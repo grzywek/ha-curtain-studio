@@ -672,12 +672,15 @@ class CurtainWorker(LaneWorker):
         else:
             level = self._level(packet.t)
         level = max(1, min(100, round(level)))
+        # The budget is a minimum gap between the starts of commands (docs/adr/005), as for lights.
+        # Counting from the end of the write made every packet at a full budget start one write later
+        # than the last, so beat pulses drifted off the beat until one was skipped.
+        self.last_packet = self.now()
         if how == "packet":
             await self.engine.brightness_packet(level, confirmed=True)
         else:
             await self.engine.native_brightness(level)
         self.level = level
-        self.last_packet = self.now()
 
 
 class LightWorker(LaneWorker):
