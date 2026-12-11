@@ -1,0 +1,158 @@
+# Music shows, several curtains and room lights (2026-12-11)
+
+Status: phase 1 done (2026-12-11); phases 2–5 planned. Decisions behind this plan: `docs/adr/001`–`004`.
+
+## Goal
+
+1. Several curtains in one Home Assistant: one at home, one in the garage.
+2. Light shows planned for specific songs. A show is a timeline: at chosen moments of the song, the curtains and the room lights change what they show, and accents flash on the beat.
+3. Songs play from Home Assistant, mainly through Music Assistant (including Spotify playlists). The show follows the playback position.
+4. An AI drafts the show for a song or a whole playlist. The owner can edit every draft.
+5. Room lights take part in shows: the LED strips on the cabinets and the main lights (strobe, flashes, colours once they are RGB).
+
+The goal is not a plain equalizer. The curtain's own microphone mode stays available as one of the looks a show can use.
+
+## Terms
+
+- **Fixture:** anything a show drives: a curtain, a Home Assistant light, later a WLED strip.
+- **Look:** what a fixture shows for a while: an effect, a picture, a scene, a colour, off.
+- **Cue:** a moment in the song when a lane switches to another look.
+- **Accent:** short changes on the beat (pulse, flash, strobe) over a stretch of the song.
+- **Lane:** one row of the timeline. It drives one fixture, or several fixtures with the same looks ("Both curtains").
+- **Budget:** how many commands, or how much Bluetooth airtime, a fixture can take per second.
+
+## What exists today
+
+- Each curtain has one config entry, keyed by its Bluetooth address. `hass.data[DOMAIN]["engines"]` holds a `CurtainEngine` per curtain. Services and websocket commands take an optional `curtain`.
+- With more than one curtain, the panel shows a curtain picker.
+- What does not yet work with two curtains:
+  - Every curtain's device is named "Curtain Studio", so entity ids become `light.curtain_studio` and `light.curtain_studio_2`.
+  - Each curtain has a *Schedule* switch, but every switch toggles the same global schedule.
+  - Schedule rules store a `curtain`, but the rule editor cannot set it. The fallback and the schedule status are global.
+  - A service call without `curtain` goes to the curtain that was set up first.
+
+## Constraints that shape the design
+
+- **Bluetooth airtime.** Uploading a busy full picture takes about 1–1.3 s. A picture where only a few pixels change takes a fraction of that. Single-packet commands (brightness and movement of the shown picture, a built-in scene, a solid colour) take one write. So the curtain cannot react to audio frame by frame. Shows are planned in advance instead, so every picture can be uploaded *before* its moment.
+- **Playback position.** Home Assistant media players report `media_position` with `media_position_updated_at`. Between updates, the position is extrapolated. Speakers add their own output delay (AirPlay buffers about 2 s) and the curtain adds Bluetooth delay. Each player and each fixture therefore gets a calibrated offset.
+- **Music analysis for streamed songs.** Spotify's audio-analysis endpoints are closed to new apps (November 2024). Music Assistant 2.7+ analyses every track it plays (Smart Fades: beats, downbeats, key, energy; Sonic Analysis: energy, danceability, mood). Checked in the Music Assistant server source on 2026-12-11:
+  - Its API returns `audio_analysis/wave_form` (1800 RMS bins over the track) and, on track objects, `audio_metadata` (BPM, key, energy).
+  - Beat and downbeat positions, the four band envelopes and vocal activity are stored, but the API does not expose them.
+  - A streamed track is analysed while it plays through Music Assistant, so its data exists after its first play. Local files (SMB, NFS, WebDAV) are also scanned in the background.
+  - Track metadata can include synced lyrics (`lrc_lyrics`) when a lyrics provider is enabled.
+- **Room lights.** Each technology has its own speed limit:
+  - Zigbee meshes choke on rapid commands.
+  - Philips Hue bridges limit the command rate.
+  - WLED and ESPHome lights are fast.
+  - Lights switched by a relay wear out when toggled quickly.
+- **Photosensitivity.** More than three flashes per second can trigger seizures (WCAG 2.3.1). By default, strobe accents are capped at 3 flashes/s. Raising the cap is a deliberate setting with a warning.
+
+## Architecture
+
+### Fixtures
+
+A fixture is anything a show can drive:
+
+| Fixture | Looks | Accents | Speed |
+| --- | --- | --- | --- |
+| Curtain (`CurtainEngine`) | any action from `sources.py`: effects, pictures, text, built-in scenes, microphone mode, colour, off | brightness pulses and movement changes via the single show packet | pictures need lead time; accents are cheap |
+| Home Assistant light (`light.*`, light groups) | on/off, brightness, colour temperature, colour, effect (by `supported_color_modes`) | flash, strobe, pulse | per-fixture command budget, default 4/s; relay lights get no accents |
+| WLED realtime (later, only if the strips run WLED) | streamed pixels over DDP | anything | tens of frames per second |
+
+Each fixture has a name, a kind, a latency offset (ms), a command budget and, for lights, a "switched by a relay" flag. When a show ends or stops, every light returns to the state it had before, from a `scene.create` snapshot taken at the start.
+
+### Show model
+
+Stored in `.storage/curtain_studio.shows`:
+
+- **Song:** title, artist, album, duration, Music Assistant URI(s), and `media_content_id` patterns that recognise the song on a player.
+- **Analysis:** its source (`music_assistant`, `file`, `tap`), BPM, beat grid (list of beat times, or BPM + phase), bars, sections (start, end, energy, label), a downsampled energy curve for the editor, and synced lyric lines when available. Audio itself is never stored.
+- **Lanes:** one per fixture or fixture group ("Home curtain", "Garage curtain", "Cabinet LEDs", "Main light", "Both curtains" with the same looks on both).
+- **Cues:** at time *t* (seconds, snapped to beat or bar when the editor asks), a lane switches to a look. The look lasts until the next cue on that lane.
+- **Accents:** a pattern (every beat, half beat, bar, off-beat, strobe) with an intensity, over a time range.
+
+### Clock and sync
+
+- The *media clock* follows one media player. While the player plays, the clock extrapolates the position and re-anchors on every state update. It glides over differences under 80 ms and jumps on seeks. Pause pauses the show. A track change ends the show or starts the next track's show.
+- Offsets: one per media player (speaker delay) and one per fixture (Bluetooth or network delay).
+  Calibration screen: a test show flashes on every beat of a known song. The owner nudges the offset in 10 ms steps, or taps along to the beat.
+
+### Runner
+
+One runner per show, and one lane worker per fixture.
+
+- Each lane looks ahead (default 4 s).
+- For each picture cue, the runner estimates the upload time from the engine's measured upload times and the number of changed pixels. It starts the upload so that the picture lands on its beat.
+- The runner sends accents between uploads.
+- If the curtain cannot keep up, the cue starts late and the runner reports the delay.
+- The show runs as one `CurtainEngine` job, so the schedule and manual shows already respect it.
+
+### Budget checker
+
+The editor runs the same cost model. It marks in red, with the reason ("needs 1.1 s, the gap is 0.6 s"), a cue that cannot be ready in time and an accent pattern denser than a fixture's budget. The AI-draft compiler uses it too.
+
+### Analysis sources (ADR 002)
+
+1. **Music Assistant**, through the client of Home Assistant's own Music Assistant integration (`config_entry.runtime_data.mass`): `audio_metadata` (BPM, key, energy), `wave_form` (energy curve and sections) and synced lyrics. The beat grid (phase and bar start) is fitted from the BPM and the energy curve. This should be good enough for steady-tempo music, but the error must be measured. The owner can nudge the grid in the editor. When Music Assistant exposes beats and downbeats (an upstream pull request for that is a separate task), the exact grid replaces the fitted one.
+2. **Own analysis of a local file** (in `/media` or uploaded through the panel): decoded with Home Assistant's ffmpeg and analysed with numpy. Onset envelope, tempo, Ellis dynamic-programming beat tracker, bars, Foote novelty sections, energy. Only the derived data is kept.
+3. **Manual:** tap tempo, and a record mode. In record mode, the owner plays the song and presses keys 1–9 to drop prepared looks at the current position. Afterwards, the cues are snapped to the grid.
+
+### AI drafts (ADR 003)
+
+- Called through Home Assistant's `ai_task.generate_data`, so the owner's configured AI provider does the work (Anthropic, OpenAI, Google, Ollama…). The integration holds no API key.
+- Input:
+  - song metadata, BPM, key, energy;
+  - sections with their energy (and vocal presence, once Music Assistant exposes it);
+  - synced lyrics (optional, off by default);
+  - the catalogue of looks (effect ids with their options, gallery categories, scenes, colours);
+  - the fixtures with their capabilities and budgets;
+  - a style prompt from the owner ("calm Christmas", "party in the garage").
+- Output: a per-section plan, sent as JSON in one text field. For each lane it gives a look, an accent pattern and intensity, and optional text cues.
+- A deterministic compiler validates every id, colour and range, places cues on the grid and fits them into the budgets. Anything it replaced or dropped appears in the show's generation report and in the editor.
+- Without a configured AI Task entity, the integration offers a rule-based draft (energy → effect intensity, choruses → accents) under its own name.
+
+### Playback and automation
+
+- `curtain_studio.play_show`: show, media player, optional fixtures. It starts the song through Music Assistant (`music_assistant.play_media`) or follows a song that is already playing.
+- *Auto shows* per media player: when a song with a show starts, its show runs on its fixtures. For a song without a show, the setting decides: nothing, a chosen fallback look (for example the microphone mode), or "draft with AI when analysis exists".
+- Playlists: *Prepare playlist* reads a Music Assistant playlist's tracks and drafts shows for the analysed ones. It lists the tracks that need one play first.
+
+### Editor (panel tab *Shows*)
+
+- Show list.
+- Timeline with the energy curve, beat and bar grid, sections and lyric lines.
+- One lane per fixture, with cues as blocks that use the existing look pickers, and accent ranges.
+- Budget warnings.
+- Preview on the stage, and play on the speaker and the fixtures.
+- Record mode.
+- AI draft, and regenerate a section.
+
+## Phases
+
+| Phase | Content | Done when |
+| --- | --- | --- |
+| 1 | Several curtains: device names, per-curtain schedule (switch, fallback, status), curtain picker in rules, `curtain` = id, list or `all` (missing = all), "All curtains" target in the panel | tests pass, including setting up two fake curtains in Home Assistant's test harness |
+| 2 | Show core: model and storage, media clock, curtain and light fixtures, runner with lead time, budget checker, offsets, `play_show`/`stop_show`, light snapshot and restore, strobe cap | tests with a fake link, a fake light and a fake clock cover sync, seek, pause, lead time, budget, restore |
+| 3 | Analysis: Music Assistant fetch and grid fit, local-file analyser, tap tempo | analyser finds the beats of synthetic click tracks within 20 ms; grid fit tested on captured Music Assistant responses |
+| 4 | Editor tab | a show can be built, previewed and played from the panel |
+| 5 | AI drafts, auto shows, playlist preparation | a draft compiles without budget violations; the generation report lists every replacement |
+
+Phases run in order, because each one needs the previous one. Phase 2 onward is large, so each phase gets its own session, started from this plan.
+
+## Checks on real hardware
+
+These need a real curtain to answer:
+
+1. Does a picture appear before the final show packet (`D0 04` and the show command)? If not, pixels can be sent early and the show packet sent exactly on the beat.
+2. How long does one show packet take from the call to the visible change, through a local adapter and through an ESPHome proxy?
+3. Does re-sending the show packet with another brightness flicker or restart a movement?
+4. How many show packets per second does the curtain accept?
+5. How fast do the room lights react, per technology?
+
+## Open questions for the owner
+
+1. Where should the code live: a fork under the owner's GitHub account, a pull request to `lucco669/ha-curtain-studio`, or both?
+2. What runs the cabinet LEDs (WLED, Zigbee, Tuya, …) and the main lights (Zigbee bulbs, a dimmer, a relay)?
+3. Which speakers play at home and in the garage, and which Music Assistant version runs?
+4. Which AI provider is configured in Home Assistant?
+5. Are the curtains already installed?
