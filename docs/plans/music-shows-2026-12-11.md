@@ -176,10 +176,10 @@ These need a real curtain to answer:
 
 - In music modes 5–8 of the Hello Fairy app, the phone listens to the music and drives the curtain's built-in music animations (`NATIVE_EVIDENCE.md` in `nzrutman/hello_fairy_ble`). Nobody has documented what the phone sends. If Home Assistant could send the same data in time with a song, the curtain would animate to the beat on its own, with no uploads. To find out, someone has to read the app's code.
 
-## Open questions for the owner
+## Answers from the owner (2026-12-11)
 
-1. Where should the code live: a fork under the owner's GitHub account, a pull request to `lucco669/ha-curtain-studio`, or both?
-2. What runs the cabinet LEDs (WLED, Zigbee, Tuya, …) and the main lights (Zigbee bulbs, a dimmer, a relay)?
-3. Which speakers play at home and in the garage, and which Music Assistant version runs?
-4. Which AI provider is configured in Home Assistant?
-5. Are the curtains already installed?
+1. **Where the code lives:** in the owner's fork `grzywek/ha-curtain-studio`. A pull request to `lucco669/ha-curtain-studio` may follow later.
+2. **Room lights:** Curtain Studio sees them only as Home Assistant light entities, so the technology behind them does not matter. The technology only affects how fast a light reacts. Each light therefore gets a default command budget (see *Terms*) that the owner can change. The calibration screen flashes the light so the owner can see whether it keeps up.
+3. **Speakers:** Audio Pro A26, played through Music Assistant (the A26 supports AirPlay 2 and Chromecast). The owner calibrates each player's offset on the calibration screen (see *Clock and sync*). The Music Assistant version is not known yet; its track analysis needs 2.7 or newer.
+4. **AI provider:** none is set up in Home Assistant yet. AI drafts (phase 5) need one, such as the Anthropic, OpenAI, Google or Ollama integration. Until then, the rule-based draft is available.
+5. **Curtains:** one curtain is installed and working. Once a build with the *Brightness test* is installed, the checks in *Checks on real hardware* can run on it.
