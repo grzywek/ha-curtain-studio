@@ -953,6 +953,7 @@ class SettingsTab extends Tab {
       <p class="hint">When a song starts on the player, Curtain Studio plays the show saved for that song. If there is no saved show, it builds a <b>rule-based draft</b> from Music Assistant's analysis of the song: calm looks for the quiet parts, livelier looks for the loud parts, and pulses on the beat.</p>
       <p class="hint">Music Assistant analyses a streamed song during its first play, so a new song gets its draft from its second play. Until then, the curtains show the look under <b>Song without a show</b>.</p>
       <p class="hint">Pick the speaker's entity from the Music Assistant integration. Changes apply from the next song.</p>
+      <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
       <div class="row"><select id="au_player"><option value="">Media player…</option></select>
         <label><input type="checkbox" id="au_on"> Auto shows</label>
         <label><input type="checkbox" id="au_draft" checked> Draft from Music Assistant</label></div>
@@ -1077,7 +1078,8 @@ data: { scene: 18, speed: 60 }</pre>
     if (st) {
       parts.push(`${words[st.state] || st.state}${st.song ? ` for ${st.song}` : ""}.`);
       if (st.message) parts.push(st.message);
-      if (st.state === "draft" && st.bpm) parts.push(`${st.bpm} BPM, grid confidence ${st.confidence}.`);
+      if (st.state === "draft" && st.bpm) parts.push(`${st.bpm} BPM.`);
+      if (st.state === "draft" && st.beats_message) parts.push(st.beats_message);
     } else if (player && this._show?.auto?.[player]?.enabled) {
       parts.push("Auto shows are on.");
     }
@@ -1109,6 +1111,7 @@ data: { scene: 18, speed: 60 }</pre>
       const lanes = r.show.lanes.map((l) => `${esc(l.name)}: ${l.cues.length} looks, ${l.accents.length} accent ranges`).join("<br>");
       box.innerHTML = `<p><b>${esc(r.show.origin.label)}</b> · ${esc(r.show.name)}</p>
         <p class="hint">${a.bpm} BPM (Music Assistant: ${a.bpm_reported}), grid confidence ${a.confidence}${a.duration !== a.duration_reported ? `, ${a.duration} s long (Music Assistant: ${a.duration_reported} s)` : ""}. ${a.lyrics.length ? `${a.lyrics.length} lyric lines.` : esc(r.track.lyrics_note || "")}</p>
+        <p class="hint">${esc(r.beats?.message || "")}</p>
         <p class="hint">Sections: ${esc(sections)}</p><p class="hint">${lanes}</p>
         ${r.notes.length ? `<ul class="hint">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
         <div class="row"><button class="act" id="au_keep"><ha-icon icon="mdi:content-save"></ha-icon>Save and play</button></div>`;
@@ -1156,7 +1159,7 @@ data: { scene: 18, speed: 60 }</pre>
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/start", media_player: player, ...(fixtures.length ? { fixtures } : {}) });
       this.$("#ca_off").textContent = `${r.offset_ms} ms`;
-      this.$("#ca_state").textContent = `Flashing on the beats of ${r.track.title || "the song"} (${r.bpm} BPM, grid confidence ${r.confidence}).${r.notes.length ? " " + r.notes.join(" ") : ""}`;
+      this.$("#ca_state").textContent = `Flashing on the beats of ${r.track.title || "the song"} (${r.bpm} BPM). ${r.beats?.message || ""}${r.notes.length ? " " + r.notes.join(" ") : ""}`;
       this._pollStatus();
     } catch {}
   }
