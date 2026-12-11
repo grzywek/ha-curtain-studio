@@ -33,6 +33,8 @@ through HACS.
 - `ble.py` `CurtainLink` (one Bluetooth connection), `protocol.py` wire format, `transport.py` upload pacing.
 - `sources.py` action types and their frame sources; `effects.py`, `gallery.py`, `render.py`, `home.py`.
 - `scheduler.py` weekly rules, per-curtain on/off and fallback; `library.py` items and playlists.
+- `analysis.py` beat grid and sections from Music Assistant's BPM and 1800-bin energy curve (pure Python;
+  Home Assistant ships no numpy). Run it in an executor.
 
 ## Invariants
 
