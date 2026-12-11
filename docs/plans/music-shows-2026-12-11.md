@@ -156,11 +156,15 @@ The editor runs the same cost model. It marks in red, with the reason ("needs 1.
 | --- | --- | --- |
 | 1 | Several curtains: device names, per-curtain schedule (switch, fallback, status), curtain picker in rules, `curtain` = id, list or `all` (missing = all), "All curtains" target in the panel | tests pass, including setting up two fake curtains in Home Assistant's test harness |
 | 2 | Show core: model and storage, media clock, curtain and light fixtures, runner with lead time, budget checker, offsets, brightness track, `play_show`/`stop_show`, light snapshot and restore, strobe cap; a *Brightness test* in Settings that answers hardware check 3 | tests with a fake link, a fake light and a fake clock cover sync, seek, pause, lead time, budget, restore |
-| 3 | Analysis: Music Assistant fetch and grid fit, local-file analyser, tap tempo | analyser finds the beats of synthetic click tracks within 20 ms; grid fit tested on captured Music Assistant responses |
-| 4 | Editor tab | a show can be built, previewed and played from the panel |
-| 5 | AI drafts, auto shows, playlist preparation | a draft compiles without budget violations; the generation report lists every replacement |
+| 3 | Analysis and auto shows: fetch `audio_metadata`, `wave_form` and lyrics from Music Assistant; fit the beat grid to the BPM and the energy curve; sections from the energy curve; the rule-based draft; *Auto shows* per media player | Grid fit and sections pass tests on synthetic curves and on captured Music Assistant responses. A song played through Music Assistant gets a drafted show on the curtain. |
+| 4 | Editor tab, tap tempo, record mode | A show can be built, previewed and played from the panel. |
+| 5 | AI drafts, playlist preparation, local-file analyser | A draft compiles without budget violations. The generation report lists every replacement. |
 
 Phases run in order, because each one needs the previous one. Phase 2 onward is large, so each phase gets its own session, started from this plan.
+
+On 2026-12-11 the owner moved auto shows ahead of the editor, so that a song played through Music Assistant shows something as early as possible.
+
+The pure analysis functions (grid fit, sections) do not touch phase 2's files, so they can be written while phase 2 is still running.
 
 ## Checks on real hardware
 
