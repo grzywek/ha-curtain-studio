@@ -1,6 +1,6 @@
 # Music shows, several curtains and room lights (2026-12-11)
 
-Status: phase 1 done (2026-12-11); phases 2–5 planned. Decisions behind this plan: `docs/adr/001`–`004`.
+Status: phases 1 and 2 done (2026-12-11); phases 3–5 planned. Decisions behind this plan: `docs/adr/001`–`005`.
 
 ## Goal
 
@@ -172,7 +172,7 @@ These need a real curtain to answer:
 
 1. Does a picture appear before the final show packet (`D0 04` and the show command)? If not, pixels can be sent early and the show packet sent exactly on the beat.
 2. How long does one show packet take from the call to the visible change, through a local adapter and through an ESPHome proxy?
-3. Does one `D0` packet with another brightness change the shown picture's brightness without an upload? Does it flicker or restart a movement? The Hello Fairy app's sliders suggest it works; Curtain Studio has never tried it.
+3. Does one `D0` packet with another brightness change the shown picture's brightness without an upload? Does it flicker or restart a movement? The Hello Fairy app's sliders suggest it works; Curtain Studio has never tried it. The panel asks this in *Settings → Brightness test* (phase 2) and keeps the answer per curtain.
 4. How many show packets per second does the curtain accept?
 5. How fast do the room lights react, per technology?
 

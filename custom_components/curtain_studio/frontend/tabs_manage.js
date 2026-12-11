@@ -903,7 +903,11 @@ class SettingsTab extends Tab {
     app.on((what) => {
       if (!this._mounted) return;
       if (what === "snapshot") ui.setSeg(this.pane, "st_prof", app.snapshot.profile);
-      if (what === "curtain" && this.$("#st_who")) this.$("#st_who").textContent = app.curtainName(app.viewCurtain);
+      if (what === "curtain") {
+        for (const el of this.pane.querySelectorAll(".st_who")) el.textContent = app.curtainName(app.viewCurtain);
+        this._btReset();
+        this._btStatus();
+      }
     });
   }
   html() {
@@ -913,12 +917,22 @@ class SettingsTab extends Tab {
       <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p>
       <div class="field"><label>Preview pace</label><label><input type="checkbox" id="st_real" ${this.app.prefs.realSpeed ? "checked" : ""}> Play previews at the curtain's real speed</label></div>
       <h3>Speed test</h3>
-      <p class="hint">Sends numbered pictures 1…N${this.app.multi ? ` to the curtain the preview follows (<span id="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span>)` : ""}. Watch the curtain: every number must appear cleanly. Skipped or garbled numbers mean the profile is too fast.</p>
+      <p class="hint">Sends numbered pictures 1…N${this.app.multi ? ` to the curtain the preview follows (<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span>)` : ""}. Watch the curtain: every number must appear cleanly. Skipped or garbled numbers mean the profile is too fast.</p>
       <div class="row">${segHtml("st_tprof", profiles.map((p) => [p, title(p)]), "fast")}
         <span class="lbl">Pictures</span><input type="number" id="st_frames" min="2" max="30" value="8">
         <label><input type="checkbox" id="st_delta"> only changed pixels</label>
         <button class="act" id="st_run"><ha-icon icon="mdi:speedometer"></ha-icon>Run test</button></div>
       <table id="st_res" style="width:100%;border-collapse:collapse;font-size:13px"></table>
+      <h3>Brightness test</h3>
+      <p class="hint">This test checks whether one short brightness packet can change a picture that is already on the curtain. If it passes, music shows can dim a picture without sending it again. Until then, a show changes the curtain's brightness only when it sends a new picture.</p>
+      <p class="hint">Show a picture on the curtain${this.app.multi ? ` the preview follows (<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span>)` : ""}, and stop everything else playing on it. Then press <b>Send brightness packet</b> and watch the curtain.</p>
+      <div class="row"><button class="act" id="st_bt"><ha-icon icon="mdi:brightness-6"></ha-icon>Send brightness packet</button></div>
+      <p class="hint" id="st_bt_state"></p>
+      <div id="st_bt_ask" class="hide">
+        <p>Did the curtain's brightness change <b id="st_bt_level"></b>?</p>
+        <div class="row"><label><input type="checkbox" id="st_bt_flicker"> It flickered, or a moving picture started over</label></div>
+        <div class="row"><button class="act" id="st_bt_yes">Yes, it changed</button><button class="act" id="st_bt_no">No, it stayed the same</button></div>
+      </div>
       <h3>Automations</h3>
       <p class="hint">Everything here is also available as actions for automations and scripts, for example:</p>
       <pre style="background:var(--secondary-background-color);padding:12px;border-radius:var(--fe-ctl-r);font-size:12px;overflow:auto">action: curtain_studio.play
@@ -933,7 +947,7 @@ data:
 
 action: curtain_studio.scene
 data: { scene: 18, speed: 60 }</pre>
-      <p class="hint">Also: <code>show_text</code>, <code>show_clock</code>, <code>show_live</code>, <code>show_picture</code>, <code>music</code>, <code>stop</code>, <code>resume_schedule</code> and each curtain's <i>Schedule</i> switch.</p>
+      <p class="hint">Also: <code>show_text</code>, <code>show_clock</code>, <code>show_live</code>, <code>show_picture</code>, <code>music</code>, <code>stop</code>, <code>resume_schedule</code>, <code>play_show</code>, <code>stop_show</code> and each curtain's <i>Schedule</i> switch.</p>
       <p class="hint">Every action takes <code>curtain</code>: a curtain device, its Bluetooth address, any of its entities, a list of those, or <code>all</code>. Without it, the action goes to every curtain.</p>
       <h3>About</h3>
       <p class="hint">Curtain Studio ${esc(this.app.info.version)} · ${this.app.info.curtains.length} curtain${this.app.info.curtains.length > 1 ? "s" : ""}</p>`;
@@ -946,7 +960,66 @@ data: { scene: 18, speed: 60 }</pre>
     });
     this.$("#st_real").addEventListener("change", (ev) => this.app.savePrefs({ realSpeed: ev.target.checked }));
     this.$("#st_run").addEventListener("click", () => this._test());
+    this.$("#st_bt").addEventListener("click", () => this._btSend());
+    this.$("#st_bt_yes").addEventListener("click", () => this._btAnswer(true));
+    this.$("#st_bt_no").addEventListener("click", () => this._btAnswer(false));
     this._table();
+    this._btStatus();
+  }
+  // Hardware check 3 of the music-shows plan: does one D0 packet dim a picture that is on show?
+  async _btStatus() {
+    const box = this.$("#st_bt_state");
+    if (!box) return;
+    let fixture = {};
+    try {
+      const settings = await this.app.ws({ type: "curtain_studio/shows/settings" }, { quiet: true });
+      fixture = settings.fixtures?.[this.app.viewCurtain] || {};
+    } catch {
+      box.textContent = "Could not read the last result.";
+      return;
+    }
+    const day = fixture.brightness_tested ? new Date(fixture.brightness_tested).toLocaleDateString() : "";
+    if (fixture.brightness_packet === true) {
+      box.textContent = `Passed on ${day}${fixture.brightness_flicker ? " (with a flicker)" : ""}. Shows dim pictures with single packets.`;
+    } else if (fixture.brightness_packet === false) {
+      box.textContent = `Failed on ${day}. Shows change brightness only with a new picture.`;
+    } else {
+      box.textContent = "Not tested yet.";
+    }
+  }
+  _btReset() {
+    this._btCurtain = null;
+    this.$("#st_bt_ask")?.classList.add("hide");
+  }
+  async _btSend() {
+    const b = this.$("#st_bt");
+    b.disabled = true;
+    try {
+      const res = await this.app.ws({ type: "curtain_studio/brightness_test", curtain: this.app.viewCurtain });
+      this._btCurtain = res.curtain;
+      this.$("#st_bt_level").textContent = `from ${res.previous} % to ${res.level} %`;
+      this.$("#st_bt_flicker").checked = false;
+      this.$("#st_bt_ask").classList.remove("hide");
+    } catch {
+    } finally {
+      b.disabled = false;
+    }
+  }
+  async _btAnswer(works) {
+    if (!this._btCurtain) return;
+    try {
+      await this.app.ws({
+        type: "curtain_studio/brightness_test/answer",
+        curtain: this._btCurtain,
+        works,
+        flicker: this.$("#st_bt_flicker").checked,
+      });
+      this.app.toast(works ? "Saved: shows will dim pictures with single packets" : "Saved: shows will change brightness only with new pictures");
+    } catch {
+    } finally {
+      this._btReset();
+      this._btStatus();
+    }
   }
   show() {
     this.app.stopPreview();
