@@ -1,0 +1,550 @@
+"""Shows: the stored model, its validation, and per-player and per-fixture settings.
+
+A show (docs/plans/music-shows-2026-12-11.md, *Show model*) is a timeline for one
+song, kept in `.storage/curtain_studio.shows`:
+
+  {"id", "name",
+   "song":     {"title", "artist", "album", "duration", "uris": [...], "match": [...]},
+   "analysis": {"source", "bpm", "beats", "phase", "beats_per_bar", "bars", "sections",
+                "energy", "energy_rate", "lyrics"},
+   "lanes":    [{"id", "name", "fixtures": [...],
+                 "cues":       [{"t", "look"}],
+                 "accents":    [{"start", "end", "pattern", "intensity", "rate"}],
+                 "brightness": [{"t", "level", "fade"}]}]}
+
+Times are seconds into the song. A lane drives one fixture or several of the same
+kind: curtains (an address, device id or curtain entity) or Home Assistant lights
+(`light.*`). A curtain look is any action of sources.py or {"type": "color"}; a
+light look is {"type": "light", ...} or {"type": "off"}. A brightness keyframe
+fades from the level before it to `level` (0-100 %) over `fade` seconds.
+
+Phase 3 fills `analysis`; until then it may hold only a BPM, or nothing.
+
+Settings, next to the shows:
+  players:  {media_player: {"offset_ms"}}   the speaker's delay: the show runs that much later
+  fixtures: {fixture id: {"offset_ms", "budget", "relay", "strobe_max_hz",
+                          "strobe_warning_accepted", "brightness_packet", ...}}
+            offset_ms is the fixture's reaction time: its commands go that much earlier.
+"""
+
+from __future__ import annotations
+
+import copy
+import fnmatch
+import math
+from typing import Any
+from uuid import uuid4
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+from homeassistant.util.color import color_name_to_rgb
+
+from .clock import Track
+from .color import RAINBOW, parse_color
+from .const import DOMAIN
+from .sources import validate_action
+
+SIGNAL_SHOWS = f"{DOMAIN}_shows"
+STORE_VERSION = 1
+
+MAX_SHOWS = 200
+MAX_LANES = 16
+MAX_CUES = 2000
+MAX_ACCENTS = 500
+MAX_KEYFRAMES = 2000
+MAX_BEATS = 10000
+MAX_ENERGY = 4000
+MAX_LYRICS = 2000
+MAX_SONG_S = 3 * 3600
+
+ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
+ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe")
+LIGHT_LOOK_KEYS = ("brightness", "color", "kelvin", "effect", "transition")
+
+# Fixture defaults (plan, *Fixtures* and *Constraints*).
+DEFAULT_BUDGET = 4.0  # commands per second
+DEFAULT_STROBE_HZ = 3.0  # WCAG 2.3.1: more than three flashes a second can trigger seizures
+SAFE_STROBE_HZ = 3.0
+MAX_STROBE_HZ = 10.0
+MAX_OFFSET_MS = 5000
+
+KIND_CURTAIN = "curtain"
+KIND_LIGHT = "light"
+
+
+def fixture_kind(ref: str, hass: HomeAssistant | None = None) -> str:
+    """Curtain or light. A curtain's own light entity (light.<curtain>) counts as the curtain."""
+    if not str(ref).startswith("light."):
+        return KIND_CURTAIN
+    if hass is not None:
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+
+        entry = er.async_get(hass).async_get(ref)
+        if entry is not None and entry.platform == DOMAIN:
+            return KIND_CURTAIN
+    return KIND_LIGHT
+
+
+def _num(value: Any, what: str, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as err:
+        raise ValueError(f"{what} must be a number") from err
+    if math.isnan(number) or not low <= number <= high:
+        raise ValueError(f"{what} must be between {low:g} and {high:g}")
+    return number
+
+
+def _opt_num(value: Any, what: str, low: float, high: float) -> float | None:
+    return None if value is None or value == "" else _num(value, what, low, high)
+
+
+def _text(value: Any, what: str, limit: int = 200, *, required: bool = False) -> str:
+    text = str(value or "").strip()
+    if required and not text:
+        raise ValueError(f"{what} is empty")
+    if len(text) > limit:
+        raise ValueError(f"{what} is longer than {limit} characters")
+    return text
+
+
+def _times(values: Any, what: str, limit: int) -> list[float]:
+    if values in (None, ""):
+        return []
+    if not isinstance(values, list) or len(values) > limit:
+        raise ValueError(f"{what} must be a list of at most {limit} times")
+    return sorted(_num(v, what, 0, MAX_SONG_S) for v in values)
+
+
+# ------------------------------------------------------------------ validation
+def normalize_song(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    uris = raw.get("uris") or []
+    match = raw.get("match") or []
+    if isinstance(uris, str):
+        uris = [uris]
+    if isinstance(match, str):
+        match = [match]
+    if not isinstance(uris, list) or not isinstance(match, list) or len(uris) > 10 or len(match) > 10:
+        raise ValueError("song uris and match take at most 10 entries each")
+    return {
+        "title": _text(raw.get("title"), "song title"),
+        "artist": _text(raw.get("artist"), "song artist"),
+        "album": _text(raw.get("album"), "song album"),
+        "duration": _opt_num(raw.get("duration"), "song duration", 0, MAX_SONG_S),
+        "uris": [_text(u, "song uri", 500, required=True) for u in uris],
+        "match": [_text(m, "match pattern", 500, required=True) for m in match],
+    }
+
+
+def normalize_analysis(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    source = raw.get("source")
+    if source not in ANALYSIS_SOURCES:
+        raise ValueError(f"analysis source must be one of {', '.join(s for s in ANALYSIS_SOURCES if s)}")
+    sections = []
+    for s in raw.get("sections") or []:
+        if not isinstance(s, dict):
+            raise ValueError("each section must be an object")
+        start = _num(s.get("start"), "section start", 0, MAX_SONG_S)
+        end = _num(s.get("end"), "section end", start, MAX_SONG_S)
+        sections.append(
+            {
+                "start": start,
+                "end": end,
+                "energy": _opt_num(s.get("energy"), "section energy", 0, 1),
+                "label": _text(s.get("label"), "section label", 40),
+            }
+        )
+    energy = raw.get("energy") or []
+    if not isinstance(energy, list) or len(energy) > MAX_ENERGY:
+        raise ValueError(f"the energy curve takes at most {MAX_ENERGY} values")
+    lyrics = []
+    for line in raw.get("lyrics") or []:
+        if not isinstance(line, dict):
+            raise ValueError("each lyric line must be an object")
+        lyrics.append({"t": _num(line.get("t"), "lyric time", 0, MAX_SONG_S), "text": _text(line.get("text"), "lyric", 300)})
+    if len(lyrics) > MAX_LYRICS:
+        raise ValueError(f"at most {MAX_LYRICS} lyric lines")
+    return {
+        "source": source,
+        "bpm": _opt_num(raw.get("bpm"), "BPM", 20, 300),
+        "beats": _times(raw.get("beats"), "beat", MAX_BEATS),
+        "phase": _opt_num(raw.get("phase"), "beat phase", 0, MAX_SONG_S),
+        "beats_per_bar": int(_num(raw.get("beats_per_bar", 4), "beats per bar", 1, 12)),
+        "bars": _times(raw.get("bars"), "bar", MAX_BEATS),
+        "sections": sorted(sections, key=lambda s: s["start"]),
+        "energy": [_num(v, "energy value", 0, 1) for v in energy],
+        "energy_rate": _opt_num(raw.get("energy_rate"), "energy rate", 0, 1000),
+        "lyrics": sorted(lyrics, key=lambda line: line["t"]),
+    }
+
+
+def _light_color(value: Any) -> str | list[int]:
+    """A light colour: a CSS colour name, #rrggbb, or [r, g, b]."""
+    if isinstance(value, list | tuple):
+        if len(value) != 3:
+            raise ValueError("a light colour list needs three numbers (r, g, b)")
+        return [int(_num(v, "colour channel", 0, 255)) for v in value]
+    text = str(value or "").strip().lower()
+    if text.startswith("#") and len(text) == 7:
+        try:
+            int(text[1:], 16)
+        except ValueError as err:
+            raise ValueError(f"{value!r} is not a colour") from err
+        return text
+    try:
+        color_name_to_rgb(text)
+    except ValueError as err:
+        raise ValueError(f"{value!r} is not a colour name or #rrggbb") from err
+    return text
+
+
+def normalize_look(hass: HomeAssistant | None, look: Any, kind: str) -> dict[str, Any]:
+    if not isinstance(look, dict) or not look.get("type"):
+        raise ValueError("a cue needs a look with a type")
+    t = look["type"]
+    if kind == KIND_LIGHT:
+        if t == "off":
+            return {"type": "off"}
+        if t != "light":
+            raise ValueError("a light lane's looks are {type: light, ...} or {type: off}")
+        out: dict[str, Any] = {"type": "light"}
+        if look.get("brightness") is not None:
+            out["brightness"] = _num(look["brightness"], "light brightness", 0, 100)
+        if look.get("color") is not None:
+            out["color"] = _light_color(look["color"])
+        if look.get("kelvin") is not None:
+            out["kelvin"] = int(_num(look["kelvin"], "colour temperature", 1000, 12000))
+        if look.get("effect"):
+            out["effect"] = _text(look["effect"], "light effect", 60)
+        if look.get("transition") is not None:
+            out["transition"] = _num(look["transition"], "transition", 0, 60)
+        return out
+    if t == "color":
+        color = parse_color(look.get("color"), 255)
+        if color == RAINBOW or color == 254:
+            raise ValueError("a colour look needs a colour (not rainbow or off)")
+        return {"type": "color", "color": look.get("color")}
+    if t == "playlist":
+        raise ValueError("a playlist cannot be a show look")
+    return copy.deepcopy(validate_action(hass, look))
+
+
+def normalize_lane(hass: HomeAssistant | None, raw: Any, index: int) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("each lane must be an object")
+    name = _text(raw.get("name"), "lane name", 80) or f"Lane {index + 1}"
+    fixtures = raw.get("fixtures") or []
+    if isinstance(fixtures, str):
+        fixtures = [fixtures]
+    fixtures = [str(f).strip() for f in fixtures if str(f).strip()]
+    if not fixtures:
+        raise ValueError(f"{name}: pick at least one fixture")
+    kinds = {fixture_kind(f, hass) for f in fixtures}
+    if len(kinds) > 1:
+        raise ValueError(f"{name}: one lane drives either curtains or lights, not both")
+    kind = kinds.pop()
+    fixtures = [f if kind == KIND_LIGHT else (f.upper() if _is_address(f) else f) for f in fixtures]
+
+    cues = []
+    for cue in raw.get("cues") or []:
+        if not isinstance(cue, dict):
+            raise ValueError(f"{name}: each cue must be an object")
+        cues.append({"t": _num(cue.get("t"), f"{name}: cue time", 0, MAX_SONG_S), "look": normalize_look(hass, cue.get("look"), kind)})
+    if len(cues) > MAX_CUES:
+        raise ValueError(f"{name}: at most {MAX_CUES} cues")
+
+    accents = []
+    for a in raw.get("accents") or []:
+        if not isinstance(a, dict):
+            raise ValueError(f"{name}: each accent must be an object")
+        start = _num(a.get("start"), f"{name}: accent start", 0, MAX_SONG_S)
+        end = _num(a.get("end"), f"{name}: accent end", start, MAX_SONG_S)
+        pattern = a.get("pattern", "beat")
+        if pattern not in ACCENT_PATTERNS:
+            raise ValueError(f"{name}: accent pattern must be one of {', '.join(ACCENT_PATTERNS)}")
+        accent = {"start": start, "end": end, "pattern": pattern, "intensity": _num(a.get("intensity", 1), "accent intensity", 0, 1)}
+        if pattern == "strobe":
+            accent["rate"] = _num(a.get("rate", DEFAULT_STROBE_HZ), "strobe rate", 0.1, 30)
+        accents.append(accent)
+    if len(accents) > MAX_ACCENTS:
+        raise ValueError(f"{name}: at most {MAX_ACCENTS} accents")
+
+    keyframes = []
+    for k in raw.get("brightness") or []:
+        if not isinstance(k, dict):
+            raise ValueError(f"{name}: each brightness keyframe must be an object")
+        keyframes.append(
+            {
+                "t": _num(k.get("t"), f"{name}: brightness time", 0, MAX_SONG_S),
+                "level": _num(k.get("level"), f"{name}: brightness level", 0, 100),
+                "fade": _num(k.get("fade", 0), f"{name}: fade", 0, 600),
+            }
+        )
+    if len(keyframes) > MAX_KEYFRAMES:
+        raise ValueError(f"{name}: at most {MAX_KEYFRAMES} brightness keyframes")
+
+    return {
+        "id": _text(raw.get("id"), "lane id", 40) or uuid4().hex[:8],
+        "name": name,
+        "kind": kind,
+        "fixtures": list(dict.fromkeys(fixtures)),
+        "cues": sorted(cues, key=lambda c: c["t"]),
+        "accents": sorted(accents, key=lambda a: a["start"]),
+        "brightness": sorted(keyframes, key=lambda k: k["t"]),
+    }
+
+
+def _is_address(value: str) -> bool:
+    parts = value.split(":")
+    return len(parts) == 6 and all(len(p) == 2 for p in parts)
+
+
+def normalize_show(hass: HomeAssistant | None, raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise ValueError("a show must be an object")
+    name = _text(raw.get("name"), "show name", 80, required=True)
+    lanes_in = raw.get("lanes") or []
+    if not isinstance(lanes_in, list) or not 1 <= len(lanes_in) <= MAX_LANES:
+        raise ValueError(f"a show needs 1 to {MAX_LANES} lanes")
+    lanes = [normalize_lane(hass, lane, i) for i, lane in enumerate(lanes_in)]
+    ids = [lane["id"] for lane in lanes]
+    if len(set(ids)) != len(ids):
+        raise ValueError("lane ids must be unique")
+    return {
+        "id": _text(raw.get("id"), "show id", 40) or uuid4().hex,
+        "name": name,
+        "song": normalize_song(raw.get("song")),
+        "analysis": normalize_analysis(raw.get("analysis")),
+        "lanes": lanes,
+    }
+
+
+# ------------------------------------------------------------------- timelines
+def beat_grid(analysis: dict[str, Any], start: float, end: float) -> list[float]:
+    """Beat times in [start, end): the stored beats, else BPM + phase. Empty without either."""
+    beats = analysis.get("beats") or []
+    if beats:
+        return [b for b in beats if start <= b < end]
+    bpm = analysis.get("bpm")
+    if not bpm:
+        return []
+    period = 60.0 / bpm
+    phase = analysis.get("phase") or 0.0
+    k = math.ceil((start - phase) / period - 1e-9)
+    out = []
+    t = phase + k * period
+    while t < end - 1e-9:
+        if t >= start - 1e-9:
+            out.append(round(t, 6))
+        k += 1
+        t = phase + k * period
+    return out
+
+
+def downbeats(analysis: dict[str, Any], start: float, end: float) -> list[float]:
+    bars = analysis.get("bars") or []
+    if bars:
+        return [b for b in bars if start <= b < end]
+    per_bar = int(analysis.get("beats_per_bar") or 4)
+    # Bars count from the first beat of the song.
+    every = beat_grid(analysis, 0.0, end)
+    return [t for i, t in enumerate(every) if i % per_bar == 0 and t >= start]
+
+
+def level_at(keyframes: list[dict[str, Any]], t: float, default: float) -> float:
+    """The brightness track's level at time t: keyframes fade from the level before them."""
+    level = default
+    for k in keyframes:
+        if k["t"] > t:
+            break
+        if k["fade"] > 0 and t < k["t"] + k["fade"]:
+            share = (t - k["t"]) / k["fade"]
+            return level + (k["level"] - level) * share
+        level = k["level"]
+    return level
+
+
+def show_end(show: dict[str, Any]) -> float:
+    """The last moment anything happens in the show, or the song's end if later."""
+    last = show["song"].get("duration") or 0.0
+    for lane in show["lanes"]:
+        for cue in lane["cues"]:
+            last = max(last, cue["t"])
+        for accent in lane["accents"]:
+            last = max(last, accent["end"])
+        for k in lane["brightness"]:
+            last = max(last, k["t"] + k["fade"])
+    return last
+
+
+def track_matches(show: dict[str, Any], track: Track | None) -> bool:
+    """Whether a player's track is this show's song.
+
+    `match` patterns (shell-style, case-insensitive) are tried on the content id,
+    then the song's URIs, then title and artist. A show without any song identity
+    follows whatever plays."""
+    if track is None:
+        return False
+    song = show["song"]
+    content = track.content_id.casefold()
+    if song["match"]:
+        return any(fnmatch.fnmatchcase(content, p.casefold()) for p in song["match"])
+    if song["uris"] and content and any(u.casefold() in content for u in song["uris"]):
+        return True
+    if song["title"]:
+        if track.title.casefold() != song["title"].casefold():
+            return False
+        return not song["artist"] or song["artist"].casefold() in track.artist.casefold()
+    return not song["uris"]
+
+
+# --------------------------------------------------------------------- settings
+def normalize_player_settings(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    return {"offset_ms": int(_num(raw.get("offset_ms", 0), "player offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))}
+
+
+def normalize_fixture_settings(raw: Any, previous: dict[str, Any] | None = None) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    previous = previous or {}
+    out = {
+        "offset_ms": int(_num(raw.get("offset_ms", 0), "fixture offset", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
+        "budget": _num(raw.get("budget", DEFAULT_BUDGET), "command budget", 0.1, 50),
+        "relay": bool(raw.get("relay", False)),
+        "strobe_max_hz": _num(raw.get("strobe_max_hz", DEFAULT_STROBE_HZ), "strobe cap", 0.1, MAX_STROBE_HZ),
+        "strobe_warning_accepted": bool(raw.get("strobe_warning_accepted", False)),
+    }
+    if out["strobe_max_hz"] > SAFE_STROBE_HZ and not out["strobe_warning_accepted"]:
+        raise ValueError(
+            "More than 3 flashes per second can trigger seizures (WCAG 2.3.1). "
+            "To raise the strobe cap, also set strobe_warning_accepted."
+        )
+    # The brightness test's answer is kept by the test, never by a settings save.
+    for key in ("brightness_packet", "brightness_flicker", "brightness_tested"):
+        if key in previous:
+            out[key] = previous[key]
+    return out
+
+
+class ShowStore:
+    """Shows and their settings in `.storage/curtain_studio.shows`."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self.store: Store = Store(hass, STORE_VERSION, f"{DOMAIN}.shows")
+        self.data: dict[str, Any] = {"shows": [], "settings": {"players": {}, "fixtures": {}}}
+
+    async def async_load(self) -> None:
+        stored = await self.store.async_load()
+        if not isinstance(stored, dict):
+            return
+        self.data["shows"] = [s for s in stored.get("shows", []) if isinstance(s, dict) and s.get("id")]
+        settings = stored.get("settings")
+        if isinstance(settings, dict):
+            self.data["settings"] = {
+                "players": dict(settings.get("players") or {}),
+                "fixtures": dict(settings.get("fixtures") or {}),
+            }
+
+    async def _save(self) -> None:
+        await self.store.async_save(self.data)
+        self._notify()
+
+    @callback
+    def _notify(self) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_SHOWS)
+
+    # ----------------------------------------------------------------- shows
+    def show(self, show_id: str) -> dict[str, Any]:
+        for show in self.data["shows"]:
+            if show["id"] == show_id:
+                return show
+        for show in self.data["shows"]:
+            if show["name"].casefold() == str(show_id).casefold():
+                return show
+        raise ValueError(f"show {show_id!r} not found")
+
+    def summary(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": s["id"],
+                "name": s["name"],
+                "song": copy.deepcopy(s["song"]),
+                "lanes": [{"id": lane["id"], "name": lane["name"], "fixtures": list(lane["fixtures"])} for lane in s["lanes"]],
+                "analysis_source": s["analysis"]["source"],
+                "updated": s.get("updated"),
+            }
+            for s in self.data["shows"]
+        ]
+
+    async def save_show(self, raw: dict[str, Any]) -> dict[str, Any]:
+        show = normalize_show(self.hass, raw)
+        now = dt_util.utcnow().isoformat()
+        for i, old in enumerate(self.data["shows"]):
+            if old["id"] == show["id"]:
+                show["created"] = old.get("created", now)
+                show["updated"] = now
+                self.data["shows"][i] = show
+                break
+        else:
+            if len(self.data["shows"]) >= MAX_SHOWS:
+                raise ValueError(f"at most {MAX_SHOWS} shows")
+            show["created"] = show["updated"] = now
+            self.data["shows"].append(show)
+        await self._save()
+        return copy.deepcopy(show)
+
+    async def delete_show(self, show_id: str) -> None:
+        show = self.show(show_id)
+        self.data["shows"] = [s for s in self.data["shows"] if s["id"] != show["id"]]
+        await self._save()
+
+    # -------------------------------------------------------------- settings
+    def settings(self) -> dict[str, Any]:
+        return copy.deepcopy(self.data["settings"])
+
+    def player_offset(self, entity_id: str) -> float:
+        return self.data["settings"]["players"].get(entity_id, {}).get("offset_ms", 0) / 1000.0
+
+    def fixture_settings(self, fixture_id: str) -> dict[str, Any]:
+        stored = self.data["settings"]["fixtures"].get(fixture_id, {})
+        return normalize_fixture_settings(stored, stored)
+
+    async def save_settings(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Merge player and fixture settings into the stored ones."""
+        players = raw.get("players") or {}
+        fixtures = raw.get("fixtures") or {}
+        if not isinstance(players, dict) or not isinstance(fixtures, dict):
+            raise ValueError("players and fixtures must be objects keyed by entity or fixture id")
+        new_players = dict(self.data["settings"]["players"])
+        for entity_id, value in players.items():
+            if not str(entity_id).startswith("media_player."):
+                raise ValueError(f"{entity_id} is not a media player")
+            new_players[entity_id] = normalize_player_settings(value)
+        new_fixtures = dict(self.data["settings"]["fixtures"])
+        for fixture_id, value in fixtures.items():
+            key = str(fixture_id).strip()
+            key = key.upper() if _is_address(key) else key
+            previous = new_fixtures.get(key, {})
+            new_fixtures[key] = normalize_fixture_settings({**previous, **(value or {})}, previous)
+        self.data["settings"] = {"players": new_players, "fixtures": new_fixtures}
+        await self._save()
+        return self.settings()
+
+    def brightness_packet(self, address: str) -> bool:
+        """Whether the owner confirmed that one D0 packet dims a shown picture (hardware check 3)."""
+        return self.data["settings"]["fixtures"].get(address.upper(), {}).get("brightness_packet") is True
+
+    async def record_brightness_test(self, address: str, *, works: bool, flicker: bool) -> dict[str, Any]:
+        key = address.upper()
+        fixtures = dict(self.data["settings"]["fixtures"])
+        entry = dict(fixtures.get(key, {}))
+        entry.update(brightness_packet=bool(works), brightness_flicker=bool(flicker), brightness_tested=dt_util.utcnow().isoformat())
+        fixtures[key] = entry
+        self.data["settings"] = {**self.data["settings"], "fixtures": fixtures}
+        await self._save()
+        return dict(entry)

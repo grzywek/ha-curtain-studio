@@ -1,0 +1,270 @@
+"""Time for shows: a replaceable time source and the media clock that follows a player.
+
+The media clock (docs/adr/001) turns a media player's reported position into a
+position that moves smoothly between updates:
+
+- while the player plays, the position is extrapolated from `media_position`
+  and `media_position_updated_at`;
+- every state update re-anchors it. A difference under GLIDE_LIMIT is glided
+  away (the clock runs at most GLIDE_RATE faster or slower until it agrees), so
+  a show never stutters on a jittery report. A larger difference is a seek and
+  the clock jumps;
+- pause and buffering freeze the position; a new track or a player that stops
+  ends what the clock follows.
+
+All show code reads time through a TimeSource, so the tests can run whole
+shows on a virtual clock.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
+
+GLIDE_LIMIT = 0.080  # seconds; smaller differences are glided, larger ones are seeks
+GLIDE_RATE = 0.10  # while gliding, the clock runs at most 10 % fast or slow
+
+PLAYING = "playing"
+PAUSED_STATES = ("paused", "buffering")
+
+
+class TimeSource:
+    """Monotonic seconds, the wall clock and sleeping. Shows use only this."""
+
+    def now(self) -> float:
+        return time.monotonic()
+
+    def utcnow(self) -> datetime:
+        return dt_util.utcnow()
+
+    async def sleep(self, seconds: float) -> None:
+        await asyncio.sleep(max(0.0, seconds))
+
+    async def wait(self, events: list[asyncio.Event], timeout: float | None) -> bool:
+        """Sleep `timeout` seconds (None = no limit) unless one of `events` is set first.
+
+        Returns True when an event ended the wait."""
+        if any(e.is_set() for e in events):
+            return True
+        if timeout is not None and timeout <= 0:
+            await asyncio.sleep(0)
+            return any(e.is_set() for e in events)
+        waiters = [asyncio.ensure_future(e.wait()) for e in events]
+        if timeout is not None:
+            waiters.append(asyncio.ensure_future(self.sleep(timeout)))
+        try:
+            await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for w in waiters:
+                w.cancel()
+        return any(e.is_set() for e in events)
+
+
+REAL_TIME = TimeSource()
+
+
+@dataclass(frozen=True)
+class Track:
+    """What a player says it plays."""
+
+    content_id: str
+    title: str
+    artist: str
+    album: str
+    duration: float | None
+
+    @classmethod
+    def from_state(cls, state: State | None) -> Track | None:
+        if state is None:
+            return None
+        a = state.attributes
+        duration = a.get("media_duration")
+        try:
+            duration = float(duration) if duration is not None else None
+        except (TypeError, ValueError):
+            duration = None
+        return cls(
+            str(a.get("media_content_id") or ""),
+            str(a.get("media_title") or ""),
+            str(a.get("media_artist") or ""),
+            str(a.get("media_album_name") or ""),
+            duration,
+        )
+
+    def same_song(self, other: Track | None) -> bool:
+        if other is None:
+            return False
+        if self.content_id and other.content_id:
+            return self.content_id == other.content_id
+        return (self.title.casefold(), self.artist.casefold()) == (other.title.casefold(), other.artist.casefold())
+
+    def describe(self) -> str:
+        if self.title and self.artist:
+            return f"{self.artist} – {self.title}"
+        return self.title or self.content_id or "nothing"
+
+
+def _as_datetime(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        return dt_util.parse_datetime(value)
+    return None
+
+
+class MediaClock:
+    """The playback position of one media player, smooth between its updates.
+
+    Listeners get one word for every change:
+      "glide"  re-anchored, within GLIDE_LIMIT (nothing to redo)
+      "seek"   the position jumped
+      "pause"  playback paused or is buffering
+      "resume" playback continues
+      "track"  another song started
+      "gone"   the player stopped, went idle or off, or disappeared
+    """
+
+    def __init__(self, hass: HomeAssistant, entity_id: str, time_source: TimeSource = REAL_TIME) -> None:
+        self.hass = hass
+        self.entity_id = entity_id
+        self.time = time_source
+        self.track: Track | None = None
+        self.playing = False
+        self.active = False  # the player plays or pauses something
+        self.has_position = False
+        self._anchor_pos = 0.0
+        self._anchor_mono = 0.0
+        self._glide_err = 0.0
+        self._glide_start = 0.0
+        self._glide_len = 0.0
+        self._listeners: set[Callable[[str], None]] = set()
+        self._unsub: CALLBACK_TYPE | None = None
+
+    # ----------------------------------------------------------------- set-up
+    @callback
+    def start(self) -> None:
+        if self._unsub is None:
+            self._unsub = async_track_state_change_event(self.hass, [self.entity_id], self._state_event)
+        self.update(self.hass.states.get(self.entity_id))
+
+    @callback
+    def stop(self) -> None:
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+        self._listeners.clear()
+
+    @callback
+    def add_listener(self, cb: Callable[[str], None]) -> Callable[[], None]:
+        self._listeners.add(cb)
+        return lambda: self._listeners.discard(cb)
+
+    @callback
+    def _state_event(self, event: Event[EventStateChangedData]) -> None:
+        self.update(event.data["new_state"])
+
+    # ---------------------------------------------------------------- reading
+    def position(self, now: float | None = None) -> float:
+        """Seconds into the song, as the player reports it, extrapolated to `now`."""
+        now = self.time.now() if now is None else now
+        pos = self._anchor_pos + (now - self._anchor_mono if self.playing else 0.0)
+        if self._glide_err and self._glide_len > 0:
+            left = 1.0 - (now - self._glide_start) / self._glide_len
+            if left > 0:
+                pos += self._glide_err * left
+        return pos
+
+    def mono_at(self, position: float) -> float:
+        """When (monotonic seconds) the clock will reach `position`, if it keeps playing.
+
+        The glide in progress counts: it ends at glide_start + glide_len, after which
+        the clock runs on the anchor's line again."""
+        if not self.playing:
+            now = self.time.now()
+            return now + (position - self.position(now))
+        after_glide = self._anchor_mono + (position - self._anchor_pos)
+        glide_end = self._glide_start + self._glide_len
+        if not self._glide_err or self._glide_len <= 0 or after_glide >= glide_end:
+            return after_glide
+        # Inside the glide: position(m) = A + (m - M) + E * (1 - (m - S) / L), solved for m.
+        e, s, length = self._glide_err, self._glide_start, self._glide_len
+        return (position - self._anchor_pos + self._anchor_mono - e - e * s / length) / (1 - e / length)
+
+    # --------------------------------------------------------------- updates
+    @callback
+    def update(self, state: State | None) -> str | None:
+        """Re-anchor from a player state. Returns the change (see the class) or None."""
+        kind = self._apply(state)
+        if kind is not None:
+            for cb in list(self._listeners):
+                cb(kind)
+        return kind
+
+    def _apply(self, state: State | None) -> str | None:
+        now = self.time.now()
+        current = self.position(now)
+        track = Track.from_state(state)
+        if state is None or state.state not in (PLAYING, *PAUSED_STATES):
+            was_active = self.active
+            self.active = self.playing = False
+            self._anchor_pos, self._anchor_mono, self._glide_err = current, now, 0.0
+            return "gone" if was_active else None
+        if self.track is not None and self.active and not self.track.same_song(track):
+            self.track = track
+            self._anchor(state, now, current, jump=True)
+            self.playing = state.state == PLAYING
+            return "track"
+        self.track = track
+        was_playing, was_active = self.playing, self.active
+        self.active = True
+        if state.state != PLAYING:
+            self.playing = False
+            reported = self._reported(state, now, playing=False)
+            self._anchor_pos = current if reported is None else reported
+            self._anchor_mono, self._glide_err = now, 0.0
+            return "pause" if was_playing or not was_active else None
+        self.playing = True
+        jumped = self._anchor(state, now, current, jump=not was_playing)
+        if not was_playing:
+            return "resume"
+        return "seek" if jumped else "glide"
+
+    def _reported(self, state: State, now: float, *, playing: bool) -> float | None:
+        """The reported position, extrapolated to `now` when playing."""
+        pos = state.attributes.get("media_position")
+        try:
+            pos = float(pos)
+        except (TypeError, ValueError):
+            self.has_position = False
+            return None
+        self.has_position = True
+        if not playing:
+            return pos
+        updated = _as_datetime(state.attributes.get("media_position_updated_at"))
+        age = (self.time.utcnow() - updated).total_seconds() if updated else 0.0
+        return pos + max(0.0, age)
+
+    def _anchor(self, state: State, now: float, current: float, *, jump: bool) -> bool:
+        """Anchor at the reported position; returns True when the clock jumped."""
+        target = self._reported(state, now, playing=True)
+        if target is None:
+            # The player gives no position: keep counting from where we were.
+            target = current
+        diff = target - current
+        self._anchor_pos, self._anchor_mono = target, now
+        if jump or abs(diff) >= GLIDE_LIMIT:
+            self._glide_err = 0.0
+            return True
+        # Keep showing `current` and close the gap slowly.
+        self._glide_err = -diff
+        self._glide_start = now
+        self._glide_len = abs(diff) / GLIDE_RATE
+        return False
