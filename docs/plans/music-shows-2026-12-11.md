@@ -182,7 +182,7 @@ These need a real curtain to answer:
 2. **Room lights:** Curtain Studio sees them only as Home Assistant light entities, so the technology behind them does not matter. The technology only affects how fast a light reacts. Each light therefore gets a default command budget (see *Terms*) that the owner can change. The calibration screen flashes the light so the owner can see whether it keeps up.
 3. **Speakers:** Audio Pro A26, played through Music Assistant. The A26 supports AirPlay 2 and Chromecast. The owner calibrates each player's offset on the calibration screen (see *Clock and sync*).
    The owner runs Music Assistant 2.10.16. Its source code shows:
-   - **Available:** the API offers `audio_analysis/wave_form` and `audio_metadata` on tracks. The stored analysis includes beats, downbeats, key, the energy curve and the sonic scores.
-   - **Not available:** band envelopes and vocal activity exist only in newer code on `main`. With 2.10, the plan must not rely on them.
+   - **Exposed through the API:** `audio_analysis/wave_form` and `audio_metadata` on tracks.
+   - **Stored, not exposed:** beats, downbeats, key, the energy curve and the sonic scores. The four band envelopes (low, low-mid, mid, high) and vocal activity are stored too, in the untyped `extra_data` (keys `band_rms` and `vocal_activity`). Music Assistant 2.11 (release candidates in December 2026) turns them into typed fields. Neither 2.10 nor 2.11 exposes any of the stored data through the API.
 4. **AI provider:** none is set up in Home Assistant yet. AI drafts (phase 5) need one, such as the Anthropic, OpenAI, Google or Ollama integration. Until then, the rule-based draft is available.
 5. **Curtains:** one curtain is installed and working. Once a build with the *Brightness test* is installed, the checks in *Checks on real hardware* can run on it.
