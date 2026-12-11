@@ -11,15 +11,15 @@ A show needs each song's beats, bars, sections and energy. Most songs will strea
 
 ## Decision
 
-Use these sources in this order. Each show stores which source it used.
+Use these sources in this order. Each show stores which source it used, so its grid can be fitted again when a better source appears (for example exact beats from Music Assistant).
 
-1. **Music Assistant**, through the client of Home Assistant's Music Assistant integration. Fit the beat grid from its BPM and energy curve. When Music Assistant exposes beats and downbeats, use them instead of the fitted grid. Consider proposing an upstream pull request for that API.
+1. **Music Assistant**, through the client of Home Assistant's Music Assistant integration. A streamed song has no analysis until it has played once through Music Assistant; until then its show can use only sources 2 and 3. Fit the beat grid from its BPM and energy curve. When Music Assistant exposes beats and downbeats, use them instead of the fitted grid. Consider proposing an upstream pull request for that API.
 2. **Own analysis of local audio files** (in `/media` or uploaded through the panel). ffmpeg (already in Home Assistant) decodes the audio and numpy analyses it. The algorithms are classic and small enough to maintain ourselves:
    - an onset envelope
    - tempo by autocorrelation
    - Ellis's dynamic-programming beat tracker
    - Foote novelty for sections
-3. **The owner**: tap tempo, and a record mode where keys drop prepared looks while the song plays.
+3. **The owner**: tap tempo, and a record mode where keys pressed in the panel drop looks prepared for the song while it plays. Both are available.
 
 Store only the derived data. Discard audio files after analysis.
 

@@ -13,8 +13,8 @@ The owner wants curtains and room lights to play a show made for a specific song
 
 - A show is a timeline of cues and accents, prepared before the song plays.
 - Home Assistant plays the show by following the position the media player reports. Between updates, it extrapolates the position.
-- Each picture is uploaded early, so it appears on the beat.
-- A calibrated offset for each media player and each fixture cancels speaker and radio delay.
+- Each picture is uploaded early, so it appears on the beat. The lead time is estimated per cue from the fixture's measured upload times (the plan's *Runner*).
+- A calibrated offset for each media player and each fixture cancels speaker delay and the Bluetooth or network delay of the fixture.
 
 ## Rejected options
 

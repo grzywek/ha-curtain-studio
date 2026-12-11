@@ -16,7 +16,7 @@ OpenAI, Google, Ollama and others).
 - **The model returns:** a plan for each section, as JSON in one text field.
 - A deterministic compiler checks every id, colour and range against the catalogue. It snaps cues to the
   grid and fits them into each fixture's budget. It lists everything it replaced or dropped in a generation
-  report, which the editor shows.
+  report, which the Shows tab of the panel shows.
 - The model receives synced lyrics only if the owner turns that on.
 
 ## Rejected options
@@ -25,5 +25,6 @@ OpenAI, Google, Ollama and others).
   to one provider. It could not use local models through Ollama.
 - **Let the model produce the final timeline with exact times.** Models are unreliable at arithmetic, and
   the Bluetooth budget is a rule that belongs in code.
-- **Use AI Task's `structure` for structured output.** Its fields are described by selectors. A nested list
-  of sections and lanes is easier to validate when it arrives as one JSON text field that the compiler checks.
+- **Use AI Task's `structure` for structured output.** Its fields are described by selectors, and we found no clean
+  way to describe a nested list of sections and lanes with them. One JSON text field that the compiler checks is
+  easier to validate.
