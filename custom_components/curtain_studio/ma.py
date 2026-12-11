@@ -1,0 +1,472 @@
+"""Music Assistant: the playing track and its analysis, through Home Assistant's Music Assistant integration.
+
+What Music Assistant 2.10 gives its API clients (read in its source at tag 2.10.16, and in
+Home Assistant's integration from 2026.10 to 2026.12):
+
+- Home Assistant's Music Assistant integration keeps its client in
+  ``entry.runtime_data.mass`` (a ``MusicAssistantClient``). ``send_command(command, **args)``
+  sends any API command and returns the raw JSON result.
+- A Music Assistant media player reports the playing item's URI as ``media_content_id``
+  (``<provider>://track/<item_id>``: ``library://track/12`` for a library track,
+  ``spotify--x1y2://track/4uLU…`` for a provider's) and its queue id as ``active_queue``.
+- ``player_queues/get`` returns the queue. Its ``current_item.streamdetails`` holds the
+  provider-native ``item_id`` and ``provider`` of what plays.
+- ``music/tracks/get`` returns the full track: ``duration`` (whole seconds),
+  ``audio_metadata`` (``{bpm, musical_key}``, None until the track was analysed),
+  ``metadata.lrc_lyrics`` (synced lyrics, when a lyrics provider found them) and
+  ``provider_mappings`` (the provider-native ids).
+- ``audio_analysis/wave_form`` returns 1800 RMS bins (0-1) over the track, or None. Analysis
+  is stored under the provider-native id, so a ``library`` id gives None.
+- ``metadata/get_track_lyrics`` looks lyrics up on demand and returns ``[lyrics, lrc_lyrics]``.
+
+Music Assistant analyses a streamed track while it plays (its Smart Fades analysis), so the
+analysis exists after the track's first play through Music Assistant. Beat positions are
+stored but not exposed in 2.10; analysis.py fits the grid instead.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
+
+from .analysis import AnalysisError, analyse_music_assistant
+from .clock import REAL_TIME, TimeSource
+
+_LOGGER = logging.getLogger(__name__)
+
+MA_DOMAIN = "music_assistant"
+ATTR_ACTIVE_QUEUE = "active_queue"
+ACTIVE_STATES = ("playing", "paused", "buffering")
+MAX_ANALYSIS_TRIES = 6  # provider ids tried for the energy curve
+MAX_URIS = 10
+MAX_LYRIC_LINES = 2000
+DURATION_STEP = 1.0  # Music Assistant gives durations in whole seconds
+STATE_KEYS = (
+    "media_content_id", "media_content_type", "media_title", "media_artist", "media_album_name",
+    "media_duration", "media_position", "media_position_updated_at", ATTR_ACTIVE_QUEUE, "mass_player_type",
+)
+
+_URI = re.compile(r"^([A-Za-z0-9_.\-]+)://([a-z_]+)/(.+)$")
+_LRC_LINE = re.compile(r"^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\](.*)$")
+
+
+class MusicAssistantMissing(ServiceValidationError):
+    """What is missing to read the playing song from Music Assistant, said exactly.
+
+    reason: unknown_player, nothing_playing, not_a_track, not_set_up, not_ma_player,
+    refused, not_analysed, no_tempo, unusable.
+    """
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass
+class PlayingTrack:
+    """The track a Music Assistant player plays, with what Music Assistant knows about it."""
+
+    player: str
+    uri: str
+    provider: str
+    item_id: str
+    title: str = ""
+    artist: str = ""
+    album: str = ""
+    duration: float | None = None
+    uris: list[str] = field(default_factory=list)
+    bpm: float | None = None
+    musical_key: str | None = None
+    energy: list[float] | None = None
+    energy_from: tuple[str, str] | None = None  # (item_id, provider) the curve came from
+    tried: list[tuple[str, str]] = field(default_factory=list)
+    lyrics: list[dict[str, Any]] = field(default_factory=list)
+    lyrics_note: str | None = None
+
+    def describe(self) -> str:
+        if self.title and self.artist:
+            return f"{self.artist} – {self.title}"
+        return self.title or self.uri
+
+    def song(self) -> dict[str, Any]:
+        """The show model's song block."""
+        return {
+            "title": self.title[:200],
+            "artist": self.artist[:200],
+            "album": self.album[:200],
+            "duration": self.duration,
+            "uris": self.uris[:MAX_URIS],
+            "match": [],
+        }
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "uri": self.uri,
+            "title": self.title,
+            "artist": self.artist,
+            "duration": self.duration,
+            "bpm": self.bpm,
+            "musical_key": self.musical_key,
+            "energy_points": len(self.energy) if self.energy else 0,
+            "energy_from": "/".join(reversed(self.energy_from)) if self.energy_from else None,
+            "lyric_lines": len(self.lyrics),
+            "lyrics_note": self.lyrics_note,
+        }
+
+
+# ------------------------------------------------------------------ parsing
+def parse_uri(uri: str) -> tuple[str, str, str] | None:
+    """(provider, media type, item id) of a Music Assistant URI, or None."""
+    match = _URI.match(str(uri or "").strip())
+    return (match.group(1), match.group(2), match.group(3)) if match else None
+
+
+def parse_lrc(text: str | None) -> list[dict[str, Any]]:
+    """Synced lyric lines from LRC text (Music Assistant gives one timestamp per line)."""
+    lines: list[dict[str, Any]] = []
+    for raw in str(text or "").splitlines():
+        match = _LRC_LINE.match(raw.strip())
+        if not match:
+            continue
+        minutes, seconds, fraction, words = match.groups()
+        t = int(minutes) * 60 + int(seconds) + (int(fraction) / 10 ** len(fraction) if fraction else 0.0)
+        lines.append({"t": round(t, 3), "text": words.strip()[:300]})
+        if len(lines) >= MAX_LYRIC_LINES:
+            break
+    return sorted(lines, key=lambda line: line["t"])
+
+
+def _names(items: Any) -> str:
+    if not isinstance(items, list):
+        return ""
+    return " / ".join(str(i.get("name")) for i in items if isinstance(i, dict) and i.get("name"))
+
+
+# ------------------------------------------------------------------- client
+def find_client(hass: HomeAssistant, player: str) -> Any:
+    """The Music Assistant client that serves `player`, or MusicAssistantMissing saying why not."""
+    loaded = [e for e in hass.config_entries.async_entries(MA_DOMAIN) if e.state is ConfigEntryState.LOADED]
+    if not loaded:
+        raise MusicAssistantMissing(
+            "not_set_up",
+            "Music Assistant is not set up in Home Assistant. To get song analysis, add the Music Assistant "
+            "integration (Settings → Devices & services).",
+        )
+    entity = er.async_get(hass).async_get(player)
+    if entity is None or entity.platform != MA_DOMAIN:
+        raise MusicAssistantMissing(
+            "not_ma_player",
+            f"{player} is not a Music Assistant player. Choose the speaker's entity from the Music Assistant integration.",
+        )
+    entry = hass.config_entries.async_get_entry(entity.config_entry_id) if entity.config_entry_id else None
+    if entry is None or entry.state is not ConfigEntryState.LOADED:
+        raise MusicAssistantMissing("not_set_up", f"The Music Assistant entry for {player} is not loaded. Reload Music Assistant in Settings → Devices & services.")
+    mass = getattr(getattr(entry, "runtime_data", None), "mass", None)
+    if mass is None or not callable(getattr(mass, "send_command", None)):
+        raise MusicAssistantMissing(
+            "not_set_up",
+            "Home Assistant's Music Assistant integration has no client to query (entry.runtime_data.mass). "
+            "This Home Assistant version may have changed it, and Curtain Studio needs an update.",
+        )
+    return mass
+
+
+async def _send(mass: Any, command: str, **args: Any) -> Any:
+    try:
+        return await mass.send_command(command, **args)
+    except asyncio.CancelledError:
+        raise
+    except Exception as err:  # noqa: BLE001 - the client raises its own error types; each is reported
+        raise MusicAssistantMissing("refused", f"Music Assistant did not respond to {command}: {err}") from err
+
+
+# -------------------------------------------------------------------- fetch
+async def fetch_playing(
+    hass: HomeAssistant, player: str, *, lookup_lyrics: bool = False, raw: dict[str, Any] | None = None
+) -> PlayingTrack:
+    """What `player` plays and what Music Assistant knows about it (BPM, energy curve, lyrics).
+
+    Missing analysis is not an error here: `energy` or `bpm` stay None and analysis_for()
+    says what is missing. `lookup_lyrics` asks Music Assistant to search lyrics providers
+    when the track has none (slower; off for auto shows). Every raw response goes into
+    `raw` when given (for captures)."""
+    raw = raw if raw is not None else {}
+    state = hass.states.get(player)
+    if state is None:
+        raise MusicAssistantMissing("unknown_player", f"{player} does not exist.")
+    mass = find_client(hass, player)  # the most basic reason first: no Music Assistant, or not its player
+    if state.state not in ACTIVE_STATES:
+        raise MusicAssistantMissing("nothing_playing", f"{player} is not playing anything.")
+    uri = str(state.attributes.get("media_content_id") or "")
+    parsed = parse_uri(uri)
+    if parsed is None or parsed[1] != "track":
+        raise MusicAssistantMissing("not_a_track", f"{player} is playing {uri or 'something without an id'}, which is not a Music Assistant track.")
+    provider, _media_type, item_id = parsed
+
+    streamdetails: dict[str, Any] | None = None
+    queue_id = state.attributes.get(ATTR_ACTIVE_QUEUE)
+    if queue_id:
+        queue = await _send(mass, "player_queues/get", queue_id=queue_id)
+        raw["queue"] = queue
+        current = (queue or {}).get("current_item") or {}
+        media = current.get("media_item") or {}
+        if media.get("uri") == uri:
+            streamdetails = current.get("streamdetails")
+    track = await _send(mass, "music/tracks/get", item_id=item_id, provider_instance_id_or_domain=provider)
+    raw["track"] = track
+    if not isinstance(track, dict):
+        raise MusicAssistantMissing("refused", f"Music Assistant returned no track for {uri}.")
+
+    album = track.get("album")
+    duration = track.get("duration") or state.attributes.get("media_duration")
+    playing = PlayingTrack(
+        player=player,
+        uri=uri,
+        provider=provider,
+        item_id=item_id,
+        title=str(track.get("name") or state.attributes.get("media_title") or ""),
+        artist=_names(track.get("artists")) or str(state.attributes.get("media_artist") or ""),
+        album=str(album.get("name") or "") if isinstance(album, dict) else str(state.attributes.get("media_album_name") or ""),
+        duration=float(duration) if duration else None,
+    )
+    mappings = [m for m in track.get("provider_mappings") or [] if isinstance(m, dict)]
+    uris = [uri, str(track.get("uri") or "")]
+    uris += [f"{m['provider_instance']}://track/{m['item_id']}" for m in mappings if m.get("provider_instance") and m.get("item_id")]
+    playing.uris = [u for u in dict.fromkeys(uris) if u][:MAX_URIS]
+
+    # The energy curve is stored under the provider-native id: what plays first, then the mappings.
+    candidates: list[tuple[str, str]] = []
+    if streamdetails and streamdetails.get("item_id") and streamdetails.get("provider"):
+        candidates.append((str(streamdetails["item_id"]), str(streamdetails["provider"])))
+    for m in sorted(mappings, key=lambda m: not m.get("available", True)):
+        if m.get("item_id") and m.get("provider_instance"):
+            candidates.append((str(m["item_id"]), str(m["provider_instance"])))
+    if provider != "library":
+        candidates.append((item_id, provider))
+    raw["wave_form"] = {}
+    for ids in list(dict.fromkeys(candidates))[:MAX_ANALYSIS_TRIES]:
+        playing.tried.append(ids)
+        curve = await _send(mass, "audio_analysis/wave_form", item_id=ids[0], provider_instance_id_or_domain=ids[1])
+        raw["wave_form"][f"{ids[1]}://track/{ids[0]}"] = curve
+        if curve:
+            playing.energy = [float(v) for v in curve]
+            playing.energy_from = ids
+            break
+
+    audio = track.get("audio_metadata") or {}
+    playing.bpm = float(audio["bpm"]) if audio.get("bpm") else None
+    playing.musical_key = audio.get("musical_key")
+
+    metadata = track.get("metadata") or {}
+    lrc = metadata.get("lrc_lyrics")
+    if not lrc and lookup_lyrics:
+        try:
+            found = await _send(mass, "metadata/get_track_lyrics", track=track)
+        except MusicAssistantMissing as err:
+            playing.lyrics_note = f"Lyrics lookup failed: {err}"
+            _LOGGER.warning("Curtain Studio: %s", playing.lyrics_note)
+        else:
+            raw["lyrics"] = found
+            if isinstance(found, list | tuple) and len(found) == 2:
+                lrc = found[1]
+    playing.lyrics = parse_lrc(lrc)
+    if not playing.lyrics and playing.lyrics_note is None:
+        playing.lyrics_note = "Music Assistant has no synced lyrics for this song."
+    return playing
+
+
+def analysis_for(playing: PlayingTrack) -> dict[str, Any]:
+    """The show model's analysis block, or MusicAssistantMissing saying what is missing.
+
+    Pure and CPU-bound (about a second on a slow host): run it in an executor."""
+    what = playing.describe()
+    if playing.energy is None:
+        raise MusicAssistantMissing(
+            "not_analysed",
+            f"Music Assistant has not analysed {what} yet. It analyses a streamed song the first time it plays "
+            "through Music Assistant (Smart Fades analysis). The song gets a show from its next play.",
+        )
+    if not playing.bpm:
+        raise MusicAssistantMissing("no_tempo", f"Music Assistant has an energy curve for {what} but no tempo (BPM), so there is no beat grid.")
+    if not playing.duration:
+        raise MusicAssistantMissing("unusable", f"Music Assistant has no duration for {what}, so its energy curve has no time scale.")
+    try:
+        analysis = analyse_music_assistant(playing.bpm, playing.energy, playing.duration, duration_step=DURATION_STEP)
+    except AnalysisError as err:
+        raise MusicAssistantMissing("unusable", f"Music Assistant's analysis of {what} is not usable: {err}.") from err
+    analysis["lyrics"] = list(playing.lyrics)
+    return analysis
+
+
+async def analyse_playing(hass: HomeAssistant, playing: PlayingTrack) -> dict[str, Any]:
+    return await hass.async_add_executor_job(analysis_for, playing)
+
+
+# ------------------------------------------------------------------ capture
+def _redact_lrc(text: Any) -> Any:
+    """Keep the timestamps of LRC lyrics, replace the words (lyrics are copyrighted)."""
+    if not isinstance(text, str):
+        return text
+    out = []
+    for n, line in enumerate(text.splitlines(), start=1):
+        match = re.match(r"^((?:\[[^\]]*\])+)", line)
+        out.append(f"{match.group(1) if match else ''}line {n}")
+    return "\n".join(out)
+
+
+def _redact(responses: dict[str, Any]) -> None:
+    for holder in (responses.get("track") or {}, ((responses.get("queue") or {}).get("current_item") or {}).get("media_item") or {}):
+        metadata = holder.get("metadata") if isinstance(holder, dict) else None
+        if isinstance(metadata, dict):
+            for key in ("lyrics", "lrc_lyrics"):
+                if metadata.get(key):
+                    metadata[key] = _redact_lrc(metadata[key])
+    if isinstance(responses.get("lyrics"), list):
+        responses["lyrics"] = [_redact_lrc(x) for x in responses["lyrics"]]
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set):
+        return [_json_safe(v) for v in value]
+    if isinstance(value, str | int | float | bool) or value is None:
+        return value
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if hasattr(value, "to_dict"):
+        return _json_safe(value.to_dict())
+    return str(value)
+
+
+def _state_snapshot(hass: HomeAssistant, player: str) -> dict[str, Any] | None:
+    state = hass.states.get(player)
+    if state is None:
+        return None
+    return {"state": state.state, "attributes": _json_safe({k: state.attributes.get(k) for k in STATE_KEYS})}
+
+
+def _queue_time(mass: Any, queue_id: str | None) -> dict[str, Any] | None:
+    """The client's copy of the queue's elapsed time (a float; the player reports whole seconds)."""
+    queues = getattr(mass, "player_queues", None)
+    queue = queues.get(queue_id) if queues is not None and queue_id and callable(getattr(queues, "get", None)) else None
+    if queue is None:
+        return None
+    return {"elapsed_time": getattr(queue, "elapsed_time", None), "elapsed_time_last_updated": getattr(queue, "elapsed_time_last_updated", None)}
+
+
+async def sample_positions(
+    hass: HomeAssistant, player: str, seconds: float, *, time_source: TimeSource = REAL_TIME
+) -> dict[str, Any]:
+    """Every state update of `player` for `seconds`, with the client's queue time beside it.
+
+    Measures how often the player reports its position and how far the whole-second
+    `media_position` is from Music Assistant's own (float) elapsed time."""
+    try:
+        mass: Any = find_client(hass, player)
+    except MusicAssistantMissing:
+        mass = None
+    queue_id = (hass.states.get(player).attributes.get(ATTR_ACTIVE_QUEUE) if hass.states.get(player) else None)
+    start = time_source.now()
+    samples: list[dict[str, Any]] = []
+
+    def record(kind: str) -> None:
+        state = hass.states.get(player)
+        now_utc = time_source.utcnow()
+        sample: dict[str, Any] = {"kind": kind, "t": round(time_source.now() - start, 3), "utc": now_utc.isoformat()}
+        if state is not None:
+            a = state.attributes
+            sample.update(state=state.state, media_position=a.get("media_position"), media_position_updated_at=_json_safe(a.get("media_position_updated_at")))
+            updated = a.get("media_position_updated_at")
+            if isinstance(updated, str):
+                updated = dt_util.parse_datetime(updated)
+            if a.get("media_position") is not None and updated is not None and state.state == "playing":
+                sample["position_now"] = round(float(a["media_position"]) + (now_utc - updated).total_seconds(), 3)
+        queue = _queue_time(mass, queue_id) if mass is not None else None
+        if queue is not None:
+            sample["queue"] = _json_safe(queue)
+            if isinstance(queue.get("elapsed_time"), int | float) and isinstance(queue.get("elapsed_time_last_updated"), int | float):
+                sample["queue_position_now"] = round(queue["elapsed_time"] + now_utc.timestamp() - queue["elapsed_time_last_updated"], 3)
+        samples.append(sample)
+
+    @callback
+    def changed(_event: Event[EventStateChangedData]) -> None:
+        record("state")
+
+    unsub = async_track_state_change_event(hass, [player], changed)
+    try:
+        while time_source.now() - start < seconds:
+            record("tick")
+            await time_source.sleep(min(1.0, seconds - (time_source.now() - start)))
+    finally:
+        unsub()
+    diffs = [s["position_now"] - s["queue_position_now"] for s in samples if "position_now" in s and "queue_position_now" in s]
+    return {
+        "seconds": seconds,
+        "state_updates": sum(1 for s in samples if s["kind"] == "state"),
+        "position_vs_queue_s": {"max": round(max(diffs), 3), "min": round(min(diffs), 3)} if diffs else None,
+        "samples": samples,
+    }
+
+
+async def capture(
+    hass: HomeAssistant,
+    player: str,
+    *,
+    sample_s: float = 0.0,
+    redact_lyrics: bool = True,
+    time_source: TimeSource = REAL_TIME,
+) -> dict[str, Any]:
+    """The raw Music Assistant responses for the playing track, for contract tests.
+
+    Lyric words are replaced by "line N" unless `redact_lyrics` is False (lyrics are
+    copyrighted); timestamps stay. A failure is kept in "error", next to whatever
+    responses came before it."""
+    from . import VERSION  # noqa: PLC0415
+
+    responses: dict[str, Any] = {}
+    out: dict[str, Any] = {
+        "captured_at": dt_util.utcnow().isoformat(),
+        "curtain_studio": VERSION,
+        "home_assistant": HA_VERSION,
+        "media_player": player,
+        "state": _state_snapshot(hass, player),
+        "responses": responses,
+    }
+    try:
+        mass = find_client(hass, player)
+        info = getattr(mass, "server_info", None)
+        out["music_assistant"] = _json_safe(info) if info is not None else None
+    except MusicAssistantMissing:
+        out["music_assistant"] = None
+    try:
+        playing = await fetch_playing(hass, player, lookup_lyrics=True, raw=responses)
+        out["track"] = playing.summary()
+        out["tried"] = [f"{p}://track/{i}" for i, p in playing.tried]
+        try:
+            analysis = await analyse_playing(hass, playing)
+            out["analysis"] = {k: analysis[k] for k in ("bpm", "bpm_reported", "phase", "first_downbeat", "confidence", "duration", "duration_reported")}
+            out["analysis"]["sections"] = analysis["sections"]
+        except MusicAssistantMissing as err:
+            out["analysis_error"] = {"reason": err.reason, "message": str(err)}
+    except MusicAssistantMissing as err:
+        out["error"] = {"reason": err.reason, "message": str(err)}
+    if sample_s > 0:
+        out["positions"] = await sample_positions(hass, player, sample_s, time_source=time_source)
+    out["responses"] = _json_safe(copy.deepcopy(responses))
+    if redact_lyrics:
+        _redact(out["responses"])
+    out["lyrics_redacted"] = redact_lyrics
+    return out

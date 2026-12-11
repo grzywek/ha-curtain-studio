@@ -5,8 +5,9 @@ song, kept in `.storage/curtain_studio.shows`:
 
   {"id", "name",
    "song":     {"title", "artist", "album", "duration", "uris": [...], "match": [...]},
-   "analysis": {"source", "bpm", "beats", "phase", "beats_per_bar", "bars", "sections",
-                "energy", "energy_rate", "lyrics"},
+   "analysis": {"source", "bpm", "bpm_reported", "beats", "phase", "first_downbeat",
+                "beats_per_bar", "bars", "confidence", "duration", "duration_reported",
+                "sections", "energy", "energy_rate", "lyrics"},
    "lanes":    [{"id", "name", "fixtures": [...],
                  "cues":       [{"t", "look"}],
                  "accents":    [{"start", "end", "pattern", "intensity", "rate"}],
@@ -18,7 +19,9 @@ kind: curtains (an address, device id or curtain entity) or Home Assistant light
 light look is {"type": "light", ...} or {"type": "off"}. A brightness keyframe
 fades from the level before it to `level` (0-100 %) over `fade` seconds.
 
-Phase 3 fills `analysis`; until then it may hold only a BPM, or nothing.
+`analysis` comes from Music Assistant (ma.py, analysis.py) or, later, from a local
+file or the owner. It may hold only a BPM, or nothing. Bars start at `bars`, else at
+`first_downbeat` every `beats_per_bar` beats, else at the first beat.
 
 Settings, next to the shows:
   players:  {media_player: {"offset_ms"}}   the speaker's delay: the show runs that much later
@@ -60,6 +63,7 @@ MAX_LYRICS = 2000
 MAX_SONG_S = 3 * 3600
 
 ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
+SECTION_LEVELS = ("", "low", "mid", "high")
 ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe")
 LIGHT_LOOK_KEYS = ("brightness", "color", "kelvin", "effect", "transition")
 
@@ -150,11 +154,15 @@ def normalize_analysis(raw: Any) -> dict[str, Any]:
             raise ValueError("each section must be an object")
         start = _num(s.get("start"), "section start", 0, MAX_SONG_S)
         end = _num(s.get("end"), "section end", start, MAX_SONG_S)
+        level = s.get("level") or ""
+        if level not in SECTION_LEVELS:
+            raise ValueError("section level must be low, mid or high")
         sections.append(
             {
                 "start": start,
                 "end": end,
                 "energy": _opt_num(s.get("energy"), "section energy", 0, 1),
+                "level": level,
                 "label": _text(s.get("label"), "section label", 40),
             }
         )
@@ -171,10 +179,15 @@ def normalize_analysis(raw: Any) -> dict[str, Any]:
     return {
         "source": source,
         "bpm": _opt_num(raw.get("bpm"), "BPM", 20, 300),
+        "bpm_reported": _opt_num(raw.get("bpm_reported"), "reported BPM", 1, 1000),
         "beats": _times(raw.get("beats"), "beat", MAX_BEATS),
         "phase": _opt_num(raw.get("phase"), "beat phase", 0, MAX_SONG_S),
+        "first_downbeat": _opt_num(raw.get("first_downbeat"), "first downbeat", 0, MAX_SONG_S),
         "beats_per_bar": int(_num(raw.get("beats_per_bar", 4), "beats per bar", 1, 12)),
         "bars": _times(raw.get("bars"), "bar", MAX_BEATS),
+        "confidence": _opt_num(raw.get("confidence"), "grid confidence", 0, 1),
+        "duration": _opt_num(raw.get("duration"), "analysed duration", 0, MAX_SONG_S),
+        "duration_reported": _opt_num(raw.get("duration_reported"), "reported duration", 0, MAX_SONG_S),
         "sections": sorted(sections, key=lambda s: s["start"]),
         "energy": [_num(v, "energy value", 0, 1) for v in energy],
         "energy_rate": _opt_num(raw.get("energy_rate"), "energy rate", 0, 1000),
@@ -350,9 +363,14 @@ def downbeats(analysis: dict[str, Any], start: float, end: float) -> list[float]
     if bars:
         return [b for b in bars if start <= b < end]
     per_bar = int(analysis.get("beats_per_bar") or 4)
-    # Bars count from the first beat of the song.
     every = beat_grid(analysis, 0.0, end)
-    return [t for i, t in enumerate(every) if i % per_bar == 0 and t >= start]
+    first = analysis.get("first_downbeat")
+    if first is None or not every:
+        # Bars count from the first beat of the song.
+        return [t for i, t in enumerate(every) if i % per_bar == 0 and t >= start]
+    # Bars count from the beat nearest the first downbeat; beats before it are a pickup.
+    anchor = min(range(len(every)), key=lambda i: abs(every[i] - first))
+    return [t for i, t in enumerate(every) if i >= anchor and (i - anchor) % per_bar == 0 and t >= start]
 
 
 def level_at(keyframes: list[dict[str, Any]], t: float, default: float) -> float:

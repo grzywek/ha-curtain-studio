@@ -13,6 +13,18 @@ not expose them. This module fits a beat grid to what is exposed:
 - sections start at bars where the energy of the following bars differs most from
   the energy of the bars before.
 
+The time scale. Music Assistant's 1800 bins cover the analysed audio, whose exact
+length the API does not give (``analysis.duration`` in its Smart Fades code). The
+track's duration is in whole seconds, so it can be up to a second off, and every
+time read from the bins scales with it: on a 4-minute song a 0.5 s error moves the
+middle by 0.25 s. Music Assistant's BPM is the mean beat spacing over long stretches
+of the song (``calculate_overall_bpm``), precise to about 0.05 % for steady music.
+So when the tempo fitted on the given duration differs from the reported BPM by no
+more than the duration's rounding allows (``duration_step``), the difference is taken
+as a duration error: the grid keeps the reported BPM and the duration is corrected.
+A larger difference means the BPM itself is off, and the fitted tempo stays. Neither
+assumption has been measured on real songs yet.
+
 Pure Python: Home Assistant does not ship numpy, and 1800 bins are little work.
 Run it in an executor all the same (about a second on a slow host).
 """
@@ -289,20 +301,55 @@ def downsample(values: Sequence[float], points: int = ENERGY_POINTS) -> list[flo
 
 
 # ------------------------------------------------------------------ together
+def fit_time_scale(grid: dict[str, float], bpm: float, duration: float, duration_step: float) -> tuple[dict[str, float], float]:
+    """Correct the duration from the reported BPM when the duration is only known to `duration_step` seconds.
+
+    `grid` was fitted with `duration`. If the true length were D', every fitted time
+    would be off by D'/duration, so the fitted tempo is the true one times
+    duration/D'. Taking the reported BPM as true gives D' = duration * fitted / reported.
+    Returns the grid on the corrected time scale and the corrected duration; both
+    unchanged when D' is further than `duration_step` from `duration`.
+    """
+    if duration_step <= 0 or not bpm:
+        return grid, duration
+    implied = duration * grid["bpm"] / bpm
+    if abs(implied - duration) > duration_step:
+        return grid, duration
+    scale = implied / duration
+    return {"bpm": bpm, "phase": grid["phase"] * scale, "confidence": grid["confidence"]}, implied
+
+
 def analyse_music_assistant(
-    bpm: float | None, energy: Sequence[float] | None, duration: float | None, *, beats_per_bar: int = 4
+    bpm: float | None,
+    energy: Sequence[float] | None,
+    duration: float | None,
+    *,
+    beats_per_bar: int = 4,
+    duration_step: float = 0.0,
 ) -> dict[str, Any]:
     """The show model's analysis block from Music Assistant's BPM and energy curve.
 
+    `duration_step`: how far the duration may be off (1.0 for Music Assistant's whole
+    seconds; 0 when it is exact). See the module's note on the time scale.
+
     Raises AnalysisError when the track has not been analysed yet (Music Assistant
-    analyses a streamed song while it plays for the first time).
+    analyses a streamed song while it plays for the first time), or when the curve is
+    not what Music Assistant documents (values 0-1).
     """
     if energy is None:
         raise AnalysisError("Music Assistant has no energy curve for this track yet")
-    grid = fit_beat_grid(bpm or 0.0, energy, duration or 0.0)
+    if any(not 0.0 <= v <= 1.0 for v in energy):
+        raise AnalysisError(
+            f"the energy curve ranges from {min(energy):g} to {max(energy):g}, "
+            "but Music Assistant documents it as normalised to 0-1"
+        )
+    reported = duration or 0.0
+    grid = fit_beat_grid(bpm or 0.0, energy, reported)
+    grid, duration = fit_time_scale(grid, bpm or 0.0, reported, duration_step)
     beats = beat_times(grid["bpm"], grid["phase"], duration)
     offset = fit_bar_offset(beats, energy, duration, beats_per_bar)
     bar_starts = beats[offset::beats_per_bar]
+    curve = downsample(energy)
     return {
         "source": "music_assistant",
         "bpm": round(grid["bpm"], 3),
@@ -313,6 +360,8 @@ def analyse_music_assistant(
         "bar_offset": offset,
         "first_downbeat": round(bar_starts[0], 4) if bar_starts else None,
         "sections": find_sections(energy, duration, bar_starts),
-        "energy": downsample(energy),
-        "duration": duration,
+        "energy": curve,
+        "energy_rate": round(len(curve) / duration, 4),
+        "duration": round(duration, 3),
+        "duration_reported": reported,
     }

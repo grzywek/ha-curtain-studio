@@ -54,7 +54,8 @@ async def test_a_show_is_normalised(hass: HomeAssistant) -> None:
     assert show["analysis"]["bpm"] == 107.0 and show["analysis"]["beats_per_bar"] == 4
     assert show["analysis"]["sections"][0]["label"] == "verse"
     assert set(show["analysis"]) == {
-        "source", "bpm", "beats", "phase", "beats_per_bar", "bars", "sections", "energy", "energy_rate", "lyrics",
+        "source", "bpm", "bpm_reported", "beats", "phase", "first_downbeat", "beats_per_bar", "bars", "confidence",
+        "duration", "duration_reported", "sections", "energy", "energy_rate", "lyrics",
     }
 
 
@@ -155,3 +156,10 @@ def test_brightness_fades_from_the_level_before() -> None:
 def test_which_track_is_the_shows_song(song: dict[str, Any], track: Track, expected: bool) -> None:
     show = normalize_show(None, {"name": "x", "song": song, "lanes": [{"fixtures": ["light.a"], "cues": []}]})
     assert track_matches(show, track) is expected
+
+
+def test_bars_count_from_the_first_downbeat() -> None:
+    """Music Assistant's grid starts on any beat of the bar; bar accents must land on the downbeats."""
+    analysis = {"bpm": 120.0, "phase": 0.1, "beats_per_bar": 4, "first_downbeat": 1.1, "bars": []}
+    assert downbeats(analysis, 0, 10) == [1.1, 3.1, 5.1, 7.1, 9.1]  # beats at 0.1 and 0.6 are a pickup
+    assert downbeats({**analysis, "first_downbeat": None}, 0, 10)[:2] == [0.1, 2.1]

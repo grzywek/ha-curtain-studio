@@ -2,6 +2,7 @@
   "domain": "curtain_studio",
   "name": "Curtain Studio for Hello Fairy",
   "after_dependencies": [
+    "music_assistant",
     "recorder"
   ],
   "bluetooth": [
