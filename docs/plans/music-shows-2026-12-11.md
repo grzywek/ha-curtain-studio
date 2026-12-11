@@ -40,6 +40,7 @@ The goal is not a plain equalizer. The curtain's own microphone mode stays avail
   - Beat and downbeat positions, the four band envelopes and vocal activity are stored, but the API does not expose them.
   - A streamed track is analysed while it plays through Music Assistant, so its data exists after its first play. Local files (SMB, NFS, WebDAV) are also scanned in the background.
   - Track metadata can include synced lyrics (`lrc_lyrics`) when a lyrics provider is enabled.
+  - **Found 2026-12-12:** The MilkDrop Visualizer plugin streams every remaining beat of the playing track over a WebSocket on the Music Assistant server, including downbeats and their audible times. It is experimental and off by default. ADR 002 makes it the first beat source.
 - **Room lights.** Each technology has its own speed limit:
   - Zigbee meshes choke on rapid commands.
   - Philips Hue bridges limit the command rate.
