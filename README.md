@@ -75,6 +75,19 @@ Copy `custom_components/curtain_studio` into your `config/custom_components/` fo
 Two integrations can't drive one curtain: each holds its own Bluetooth connection.
 Disable or remove the curtain's entry in *Hello Fairy Bluetooth Lights* first. Curtain Studio refuses to start while that entry is active.
 
+### Several curtains
+
+Add each curtain as a separate entry. Each entry gets its own device, named after the curtain (for example *Hello Fairy-1A2B*). Rename the devices to something like *Home* and *Garage*, because the page shows these names.
+
+- **The page** (*Curtain Studio* in the sidebar): pick a curtain above the preview. *All curtains* sends to every curtain. The preview still shows the curtain you picked before.
+- **Library and playlists:** shared by all curtains.
+- **Schedule:**
+  - You can limit a rule to some curtains. If you pick none, the rule applies to every curtain.
+  - Each curtain has its own *Schedule* switch.
+  - Each curtain can have its own fallback. For example, the garage switches off while the house shows a clock.
+- **Actions:** see [Automations](#automations).
+- **Bluetooth:** each curtain needs a local adapter or an ESPHome Bluetooth proxy within range. A curtain in the garage usually needs its own proxy.
+
 ## The page
 
 ![Curtain Studio page](docs/page.jpg)
@@ -274,7 +287,22 @@ All 69 pictures and small animations:
 
 ## Automations
 
-Every service takes an optional `curtain`: a Bluetooth address or the Hello Fairy light entity. Leave it empty if you have one curtain.
+Every action takes an optional `curtain` field. It accepts:
+- a curtain device
+- its Bluetooth address
+- any of its entities
+- a list of these
+- `all`
+
+Without `curtain`, the action goes to every curtain. The exception is `speed_test`: if you have several curtains, name one, or it refuses with "Pick one curtain".
+
+```yaml
+# Only the garage
+action: curtain_studio.show_effect
+data:
+  curtain: light.garage_curtain
+  effect: fire
+```
 
 ```yaml
 # Show a library item (or a playlist) for an hour
@@ -374,7 +402,7 @@ build them in the Home tab and save them to the library, then `play` the library
 
 Entities (one device per curtain):
 - *Curtain Studio* light: on/off, colour, brightness, effects and built-in scenes
-- *Schedule* switch
+- *Schedule* switch: whether this curtain follows the schedule
 - *Now showing* and *Status* sensors
 - *Brightness* number
 - *Message* text, *Text mode* and *Text colour* selects. Typing into *Message* shows it.

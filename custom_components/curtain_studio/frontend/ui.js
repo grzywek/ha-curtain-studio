@@ -243,6 +243,16 @@ export const TYPE_ICONS = {
   playlist: "mdi:playlist-play", off: "mdi:power", home: "mdi:home-analytics",
 };
 
+/** Mirrors Scheduler.enabled_for / fallback_for in scheduler.py. */
+export function scheduleEnabledFor(sc, address) {
+  const own = sc.config.curtains?.[address];
+  return own && "enabled" in own ? own.enabled : !!sc.config.enabled;
+}
+export function scheduleFallbackFor(sc, address) {
+  const own = sc.config.curtains?.[address];
+  return own && "fallback" in own ? own.fallback : sc.config.fallback;
+}
+
 export const DURATIONS = [
   ["", "until stopped"], ["30", "30 s"], ["60", "1 min"], ["300", "5 min"], ["900", "15 min"], ["1800", "30 min"], ["3600", "1 h"], ["7200", "2 h"],
 ];

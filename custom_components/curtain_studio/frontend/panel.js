@@ -4,7 +4,7 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const ui = await load("ui.js");
 const { CREATE_TABS } = await load("tabs_create.js");
 const { MANAGE_TABS } = await load("tabs_manage.js");
-const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS } = ui;
+const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, scheduleEnabledFor, scheduleFallbackFor } = ui;
 
 const ORIGIN = { page: "from Curtain Studio", manual: "by a service / automation", schedule: "by the schedule" };
 const PREF = "curtain_studio.prefs";
@@ -140,13 +140,40 @@ class CurtainStudioPanel extends HTMLElement {
     }
   }
 
+  /**
+   * `curtain` is where actions go: one address or "all".
+   * `viewCurtain` is the one curtain the stage, the stats and the speed test follow;
+   * with "all" it stays on the curtain that was picked before.
+   */
   _selectCurtain(address) {
     this.curtain = address;
-    this._unsub?.then((u) => u()).catch(() => {});
-    this._unsub = this._hass.connection.subscribeMessage((snap) => this._onSnapshot(snap), {
-      type: "curtain_studio/subscribe",
-      curtain: address,
-    });
+    const view = address === "all" ? this.viewCurtain || this.info.curtains[0].address : address;
+    const resubscribe = view !== this.viewCurtain || !this._unsub;
+    this.viewCurtain = view;
+    const hint = this.$("curtainhint");
+    if (hint) {
+      hint.textContent = address === "all" ? `Shows go to every curtain. The preview follows ${this.curtainName(view)}.` : "";
+      hint.classList.toggle("hide", address !== "all");
+    }
+    if (resubscribe) {
+      this._unsub?.then((u) => u()).catch(() => {});
+      this._unsub = this._hass.connection.subscribeMessage((snap) => this._onSnapshot(snap), {
+        type: "curtain_studio/subscribe",
+        curtain: view,
+      });
+    }
+    this._renderSched();
+    this.emit("curtain");
+  }
+  get multi() {
+    return this.info.curtains.length > 1;
+  }
+  curtainName(address) {
+    return this.info.curtains.find((c) => c.address === address)?.name || address;
+  }
+  /** The curtains the current choice covers. */
+  get targetCurtains() {
+    return this.curtain === "all" ? this.info.curtains.map((c) => c.address) : [this.curtain];
   }
 
   _render() {
@@ -156,7 +183,8 @@ class CurtainStudioPanel extends HTMLElement {
     this.$("body").innerHTML = `
     <div class="layout">
       <div class="card stage">
-        ${multi ? `<select id="curtain">${this.info.curtains.map((c) => `<option value="${esc(c.address)}">${esc(c.name)}</option>`).join("")}</select>` : ""}
+        ${multi ? `<select id="curtain" title="Which curtain">${this.info.curtains.map((c) => `<option value="${esc(c.address)}">${esc(c.name)}</option>`).join("")}<option value="all">All curtains</option></select>
+        <div class="hint hide" id="curtainhint"></div>` : ""}
         <div class="screen">
           <canvas class="grid" id="stage"></canvas>
           <button class="pill live" id="pill"><span class="dot"></span><span id="pilltext">Live</span></button>
@@ -454,8 +482,11 @@ class CurtainStudioPanel extends HTMLElement {
       box.innerHTML = "";
       return;
     }
-    const on = sc.config.enabled;
-    const st = sc.status || {};
+    const cfg = sc.config;
+    const view = this.viewCurtain;
+    // One curtain: its own state. "All curtains": on only when every curtain follows the schedule.
+    const on = this.targetCurtains.every((a) => scheduleEnabledFor(sc, a));
+    const st = (this.curtain !== "all" && sc.status?.curtains?.[view]) || sc.status || {};
     const origin = this.snapshot?.status?.origin;
     let text;
     if (!sc.config.rules.length) text = `<b>Schedule</b><br><span class="muted">No rules yet</span>`;
@@ -465,7 +496,7 @@ class CurtainStudioPanel extends HTMLElement {
       const next = st.next ? `<br><span class="muted">Next: ${esc(st.next)} · ${hhmm(st.next_at)}</span>` : "";
       text = now + next;
     }
-    const override = on && origin && origin !== "schedule" && (st.active || sc.config.fallback);
+    const override = on && origin && origin !== "schedule" && (st.active || scheduleFallbackFor(sc, view));
     box.innerHTML = `<ha-icon icon="mdi:calendar-clock"></ha-icon><div class="grow">${text}${
       override ? `<br><span class="muted">Paused by a manual show · </span><button class="link" id="resume">Resume</button>` : ""
     }</div>${
@@ -473,15 +504,18 @@ class CurtainStudioPanel extends HTMLElement {
         ? `<label class="switch" title="Schedule on/off"><input type="checkbox" id="schedon" ${on ? "checked" : ""} ${this.isAdmin ? "" : "disabled"}><span></span></label>`
         : `<button class="link" id="schedgo">Set up</button>`
     }`;
-    box.querySelector("#resume")?.addEventListener("click", () => this.ws({ type: "curtain_studio/schedule/resume" }).then(() => this.toast("Schedule resumed")));
+    box.querySelector("#resume")?.addEventListener("click", () =>
+      this.ws({ type: "curtain_studio/schedule/resume", curtain: this.curtain }).then(() => this.toast("Schedule resumed")),
+    );
     box.querySelector("#schedgo")?.addEventListener("click", () => this.openTab("schedule"));
     box.querySelector("#schedon")?.addEventListener("change", (ev) => this.setScheduleEnabled(ev.target.checked));
   }
-  async setScheduleEnabled(enabled) {
-    const cfg = this.schedule.config;
+  /** curtain: an address, or "all"/undefined for the default every curtain follows. */
+  async setScheduleEnabled(enabled, curtain = this.multi ? this.curtain : "all") {
     try {
-      await this.ws({ type: "curtain_studio/schedule/save", config: { enabled, rules: cfg.rules, fallback: cfg.fallback } });
-      this.toast(enabled ? "Schedule on" : "Schedule off");
+      await this.ws({ type: "curtain_studio/schedule/set_enabled", enabled, curtain });
+      const who = curtain && curtain !== "all" && this.multi ? ` on ${this.curtainName(curtain)}` : "";
+      this.toast((enabled ? "Schedule on" : "Schedule off") + who);
     } catch {
       this._renderSched();
     }

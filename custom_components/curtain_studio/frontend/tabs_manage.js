@@ -1,7 +1,7 @@
 // Curtain Studio – library + playlists, weekly schedule, settings.
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
-const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog } = ui;
+const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -83,13 +83,15 @@ function actionFromKey(key, current) {
   if (t === "music") return { type: "music", mode: Number(v), sensitivity: 60, color: "auto" };
   return current;
 }
-async function pickerHtml(app, id, current, { allowNone = false } = {}) {
+async function pickerHtml(app, id, current, { allowNone = false, inherit = null } = {}) {
   const cat = await app.catalogue;
-  const key = keyOf(current);
+  // inherit: {label, on}: an extra first choice "use the shared setting", selected when on.
+  const key = inherit?.on ? "inherit" : keyOf(current);
   const opt = (v, l) => `<option value="${esc(v)}" ${v === key ? "selected" : ""}>${esc(l)}</option>`;
   const lib = app.library;
   const names = app.info.scene_names || {};
   let html = `<select id="${id}" style="max-width:100%">`;
+  if (inherit) html += opt("inherit", inherit.label);
   if (allowNone) html += opt("none", "Keep whatever is showing");
   if (key === "custom") html += opt("custom", `This design: ${await actionLabel(app, current)}`);
   if (lib.items.length) html += `<optgroup label="Library">${lib.items.map((i) => opt(`item:${i.id}`, (i.favorite ? "★ " : "") + i.name)).join("")}</optgroup>`;
@@ -537,6 +539,11 @@ class ScheduleTab extends Tab {
       if (what === "library") this._rules();
     });
   }
+  /** Rule curtains for display: "" when the rule is for every curtain. */
+  _curtainsLabel(rule) {
+    if (!this.app.multi || !rule.curtain?.length) return "";
+    return rule.curtain.map((a) => this.app.curtainName(a)).join(", ");
+  }
   html() {
     return `<div class="schedbox" id="sc_head" style="margin-bottom:14px"></div>
       <div id="sc_tl"></div>
@@ -545,7 +552,8 @@ class ScheduleTab extends Tab {
       <div class="list" id="sc_rules"></div>
       <div id="sc_editor"></div>
       <h3>Outside the rules</h3>
-      <div class="field"><label>Show</label><div id="sc_fb"></div></div>
+      <div class="field"><label>${this.app.multi ? "Every curtain" : "Show"}</label><div id="sc_fb"></div></div>
+      <div id="sc_fbc"></div>
       <div class="dock hide" id="sc_savebar" style="margin:16px -16px -16px;position:sticky;bottom:0">
         <div class="grow"><ha-icon icon="mdi:content-save-alert-outline"></ha-icon> Unsaved changes</div>
         <button class="sec" id="sc_discard">Discard</button><button class="act" id="sc_save"><ha-icon icon="mdi:content-save-outline"></ha-icon>Save schedule</button>
@@ -590,20 +598,35 @@ class ScheduleTab extends Tab {
   }
   _status() {
     const sc = this.app.schedule;
-    const st = sc.status || {};
-    const on = sc.config.enabled;
     const fmt = (iso) => (iso ? new Date(iso).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "");
-    this.$("#sc_head").innerHTML = `<label class="switch"><input type="checkbox" id="sc_on" ${on ? "checked" : ""} ${this.app.isAdmin ? "" : "disabled"}><span></span></label>
-      <div class="grow"><b>${on ? "Schedule is on" : "Schedule is off"}</b><br><span class="muted">${
-        st.active ? `Now: ${esc(st.active)} until ${fmt(st.until)}` : "No rule right now"
-      }${st.next ? ` · next: ${esc(st.next)} ${fmt(st.next_at)}` : ""}</span></div>
-      ${on ? `<button class="sec" id="sc_resume" title="Apply the current rule again (after a manual show)"><ha-icon icon="mdi:play-pause"></ha-icon>Resume</button>` : ""}`;
-    this.$("#sc_on").addEventListener("change", (ev) => {
-      if (this.dirty) {
-        this.draft.enabled = ev.target.checked;
-        this._save();
-      } else this.app.setScheduleEnabled(ev.target.checked);
-    });
+    const line = (st) =>
+      `${st.active ? `Now: ${esc(st.active)} until ${fmt(st.until)}` : "No rule right now"}${st.next ? ` · next: ${esc(st.next)} ${fmt(st.next_at)}` : ""}`;
+    const dis = this.app.isAdmin ? "" : "disabled";
+    const curtains = this.app.info.curtains;
+    const anyOn = curtains.some((c) => scheduleEnabledFor(sc, c.address));
+    const resume = anyOn
+      ? `<button class="sec" id="sc_resume" title="Apply the current rule again (after a manual show)"><ha-icon icon="mdi:play-pause"></ha-icon>Resume</button>`
+      : "";
+    if (!this.app.multi) {
+      const address = curtains[0].address;
+      const on = scheduleEnabledFor(sc, address);
+      const st = sc.status?.curtains?.[address] || sc.status || {};
+      this.$("#sc_head").innerHTML = `<label class="switch"><input type="checkbox" data-on="all" ${on ? "checked" : ""} ${dis}><span></span></label>
+        <div class="grow"><b>${on ? "Schedule is on" : "Schedule is off"}</b><br><span class="muted">${line(st)}</span></div>${resume}`;
+    } else {
+      // One switch per curtain: the garage can stay dark while the house follows the schedule.
+      this.$("#sc_head").innerHTML = `<div class="grow">${curtains
+        .map((c) => {
+          const on = scheduleEnabledFor(sc, c.address);
+          const st = sc.status?.curtains?.[c.address] || {};
+          return `<div class="row" style="margin:2px 0;flex-wrap:nowrap"><label class="switch" title="Schedule on/off for ${esc(c.name)}"><input type="checkbox" data-on="${esc(c.address)}" ${on ? "checked" : ""} ${dis}><span></span></label>
+            <div class="grow"><b>${esc(c.name)}</b> · ${on ? "on" : "off"}<br><span class="muted">${on ? line(st) : "Not following the schedule"}</span></div></div>`;
+        })
+        .join("")}</div>${resume}`;
+    }
+    this.$$("[data-on]").forEach((c) =>
+      c.addEventListener("change", (ev) => this.app.setScheduleEnabled(ev.target.checked, ev.target.dataset.on)),
+    );
     this.$("#sc_resume")?.addEventListener("click", () => this.app.ws({ type: "curtain_studio/schedule/resume" }).then(() => this.app.toast("Schedule resumed")));
   }
   async _rules() {
@@ -622,7 +645,7 @@ class ScheduleTab extends Tab {
         (r, i) => `<div class="li ${r.enabled ? "" : "off"} ${this.editing === i ? "on" : ""}" data-i="${i}">
         <span class="swatch" style="background:${RULE_COLORS[i % RULE_COLORS.length]}"></span>
         ${admin ? `<label class="switch" title="Rule on/off"><input type="checkbox" data-en="${i}" ${r.enabled ? "checked" : ""}><span></span></label>` : ""}
-        <div class="grow"><div class="t">${esc(r.name)}</div><div class="d">${esc(daysLabel(r.days))} · ${esc(whenLabel(r.start))} → ${esc(whenLabel(r.end))} · ${esc(labels[i])}${r.brightness ? ` · ${r.brightness}%` : ""}</div></div>
+        <div class="grow"><div class="t">${esc(r.name)}</div><div class="d">${this._curtainsLabel(r) ? `${esc(this._curtainsLabel(r))} · ` : ""}${esc(daysLabel(r.days))} · ${esc(whenLabel(r.start))} → ${esc(whenLabel(r.end))} · ${esc(labels[i])}${r.brightness ? ` · ${r.brightness}%` : ""}</div></div>
         ${
           admin
             ? `<button class="iconbtn small ghost" data-up="${i}" title="Higher priority"><ha-icon icon="mdi:chevron-up"></ha-icon></button>
@@ -672,11 +695,40 @@ class ScheduleTab extends Tab {
       this.draft.fallback = actionFromKey(sel.value, this.draft.fallback);
       this._setDirty();
     });
+    const per = this.$("#sc_fbc");
+    if (!this.app.multi) {
+      per.innerHTML = "";
+      return;
+    }
+    // Each curtain can override the shared fallback (e.g. the garage switches off).
+    this.draft.curtains = this.draft.curtains || {};
+    const rows = await Promise.all(
+      this.app.info.curtains.map(async (c, i) => {
+        const own = this.draft.curtains[c.address] || {};
+        const picker = await pickerHtml(this.app, `sc_fbc${i}`, own.fallback ?? null, {
+          allowNone: true,
+          inherit: { label: "Same as every curtain", on: !("fallback" in own) },
+        });
+        return `<div class="field"><label>${esc(c.name)}</label><div data-fbc="${esc(c.address)}">${picker}</div></div>`;
+      }),
+    );
+    per.innerHTML = rows.join("");
+    per.querySelectorAll("[data-fbc]").forEach((cell) => {
+      const select = cell.querySelector("select");
+      select.disabled = !this.app.isAdmin;
+      select.addEventListener("change", () => {
+        const address = cell.dataset.fbc;
+        const own = (this.draft.curtains[address] = this.draft.curtains[address] || {});
+        if (select.value === "inherit") delete own.fallback;
+        else own.fallback = actionFromKey(select.value, own.fallback ?? null);
+        this._setDirty();
+      });
+    });
   }
   async _edit(index) {
     const isNew = index === "new";
     const rule = isNew
-      ? { id: null, name: "", enabled: true, days: [0, 1, 2, 3, 4, 5, 6], start: "sunset", end: "23:00", action: { type: "clock", style: "big", hours_color: "white", minutes_color: "yellow" }, brightness: null }
+      ? { id: null, name: "", enabled: true, days: [0, 1, 2, 3, 4, 5, 6], start: "sunset", end: "23:00", action: { type: "clock", style: "big", hours_color: "white", minutes_color: "yellow" }, brightness: null, curtain: null }
       : clone(this.draft.rules[index]);
     this.editing = index;
     this._rules();
@@ -689,6 +741,13 @@ class ScheduleTab extends Tab {
     };
     box.innerHTML = `<div class="paramsbox"><h3>${isNew ? "New rule" : "Edit rule"}</h3>
       <div class="field"><label>Name</label><input type="text" id="se_name" value="${esc(rule.name)}" placeholder="e.g. Evening tree" maxlength="80"></div>
+      ${
+        this.app.multi
+          ? `<div class="field"><label>Curtains</label><div><div class="chips" id="se_curtains">${this.app.info.curtains
+              .map((c) => `<button class="fchip ${rule.curtain?.includes(c.address) ? "on" : ""}" data-c="${esc(c.address)}">${esc(c.name)}</button>`)
+              .join("")}</div><div class="hint" style="margin-top:4px">None picked = every curtain.</div></div></div>`
+          : ""
+      }
       <div class="field"><label>Days</label><div><div class="chips" id="se_days">${DAYS.map((d, i) => `<button class="fchip ${rule.days.includes(i) ? "on" : ""}" data-d="${i}">${d}</button>`).join("")}</div>
         <div class="row" style="margin:6px 0 0"><button class="link" data-p="all">Every day</button>·<button class="link" data-p="wd">Weekdays</button>·<button class="link" data-p="we">Weekends</button></div></div></div>
       <div class="field"><label>From</label>${timeEditor("start")}</div>
@@ -701,6 +760,13 @@ class ScheduleTab extends Tab {
       <div class="row"><button class="act" id="se_ok">${isNew ? "Add rule" : "Apply"}</button><button class="sec" id="se_cancel">Cancel</button>
         <span class="hint">Then press <b>Save schedule</b>.</span></div></div>`;
     box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const picked = new Set(rule.curtain || []);
+    box.querySelectorAll("[data-c]").forEach((b) =>
+      b.addEventListener("click", () => {
+        picked.has(b.dataset.c) ? picked.delete(b.dataset.c) : picked.add(b.dataset.c);
+        b.classList.toggle("on", picked.has(b.dataset.c));
+      }),
+    );
     const days = new Set(rule.days);
     const paintDays = () => box.querySelectorAll("[data-d]").forEach((b) => b.classList.toggle("on", days.has(Number(b.dataset.d))));
     box.querySelectorAll("[data-d]").forEach((b) =>
@@ -745,6 +811,7 @@ class ScheduleTab extends Tab {
         end: read("end"),
         action: actionFromKey(box.querySelector("#se_action").value, rule.action),
         brightness: box.querySelector("#se_bon").checked ? Number(box.querySelector("#se_br").value) : null,
+        curtain: this.app.multi && picked.size ? [...picked].sort() : rule.curtain && !this.app.multi ? rule.curtain : null,
       };
       const err = !out.days.length ? "Pick at least one day." : !out.start || !out.end ? "Set both times." : out.start === out.end ? "Start and end are the same." : "";
       if (err) {
@@ -794,7 +861,7 @@ class ScheduleTab extends Tab {
           ${[6, 12, 18].map((h) => `<span style="position:absolute;left:${(h / 24) * 100}%;top:0;bottom:0;width:1px;background:var(--divider-color)"></span>`).join("")}
           ${bars
             .map(
-              (b) => `<span data-rule="${b.i}" title="${esc(this.draft.rules[b.i].name)}: ${hhmm(b.a)}–${hhmm(b.b)}" style="position:absolute;top:2px;bottom:2px;left:${(b.a / 24) * 100}%;width:${((b.b - b.a) / 24) * 100}%;
+              (b) => `<span data-rule="${b.i}" title="${esc(this.draft.rules[b.i].name)}${this._curtainsLabel(this.draft.rules[b.i]) ? ` (${esc(this._curtainsLabel(this.draft.rules[b.i]))})` : ""}: ${hhmm(b.a)}–${hhmm(b.b)}" style="position:absolute;top:2px;bottom:2px;left:${(b.a / 24) * 100}%;width:${((b.b - b.a) / 24) * 100}%;
               background:${RULE_COLORS[b.i % RULE_COLORS.length]};opacity:${b.off ? 0.25 : 0.9};border-radius:4px;cursor:pointer"></span>`,
             )
             .join("")}
@@ -804,9 +871,19 @@ class ScheduleTab extends Tab {
         .join("")}</div>`;
     if (this.app.isAdmin) el.querySelectorAll("[data-rule]").forEach((b) => b.addEventListener("click", () => this._edit(Number(b.dataset.rule))));
   }
+  /** The draft to save. On/off is never taken from it: the switches save at once and the draft may be older. */
+  _payload() {
+    const live = this.app.schedule.config;
+    const curtains = {};
+    for (const [address, own] of Object.entries(live.curtains || {})) if ("enabled" in own) curtains[address] = { enabled: own.enabled };
+    for (const [address, own] of Object.entries(this.draft.curtains || {})) {
+      if ("fallback" in own) curtains[address] = { ...(curtains[address] || {}), fallback: own.fallback };
+    }
+    return { ...this.draft, enabled: live.enabled, curtains };
+  }
   async _save() {
     try {
-      await this.app.ws({ type: "curtain_studio/schedule/save", config: this.draft });
+      await this.app.ws({ type: "curtain_studio/schedule/save", config: this._payload() });
       this.dirty = false;
       this._savebar();
       this.app.toast("Schedule saved");
@@ -823,7 +900,11 @@ class SettingsTab extends Tab {
   constructor(app) {
     super(app);
     this.results = [];
-    app.on((what) => what === "snapshot" && this._mounted && ui.setSeg(this.pane, "st_prof", app.snapshot.profile));
+    app.on((what) => {
+      if (!this._mounted) return;
+      if (what === "snapshot") ui.setSeg(this.pane, "st_prof", app.snapshot.profile);
+      if (what === "curtain" && this.$("#st_who")) this.$("#st_who").textContent = app.curtainName(app.viewCurtain);
+    });
   }
   html() {
     const profiles = this.app.info.profiles;
@@ -832,7 +913,7 @@ class SettingsTab extends Tab {
       <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p>
       <div class="field"><label>Preview pace</label><label><input type="checkbox" id="st_real" ${this.app.prefs.realSpeed ? "checked" : ""}> Play previews at the curtain's real speed</label></div>
       <h3>Speed test</h3>
-      <p class="hint">Sends numbered pictures 1…N. Watch the curtain: every number must appear cleanly. Skipped or garbled numbers mean the profile is too fast.</p>
+      <p class="hint">Sends numbered pictures 1…N${this.app.multi ? ` to the curtain the preview follows (<span id="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span>)` : ""}. Watch the curtain: every number must appear cleanly. Skipped or garbled numbers mean the profile is too fast.</p>
       <div class="row">${segHtml("st_tprof", profiles.map((p) => [p, title(p)]), "fast")}
         <span class="lbl">Pictures</span><input type="number" id="st_frames" min="2" max="30" value="8">
         <label><input type="checkbox" id="st_delta"> only changed pixels</label>
@@ -852,7 +933,8 @@ data:
 
 action: curtain_studio.scene
 data: { scene: 18, speed: 60 }</pre>
-      <p class="hint">Also: <code>show_text</code>, <code>show_clock</code>, <code>show_live</code>, <code>show_picture</code>, <code>music</code>, <code>stop</code>, <code>resume_schedule</code> and the <code>switch.curtain_studio_schedule</code> entity.</p>
+      <p class="hint">Also: <code>show_text</code>, <code>show_clock</code>, <code>show_live</code>, <code>show_picture</code>, <code>music</code>, <code>stop</code>, <code>resume_schedule</code> and each curtain's <i>Schedule</i> switch.</p>
+      <p class="hint">Every action takes <code>curtain</code>: a curtain device, its Bluetooth address, any of its entities, a list of those, or <code>all</code>. Without it, the action goes to every curtain.</p>
       <h3>About</h3>
       <p class="hint">Curtain Studio ${esc(this.app.info.version)} · ${this.app.info.curtains.length} curtain${this.app.info.curtains.length > 1 ? "s" : ""}</p>`;
   }
@@ -880,7 +962,12 @@ data: { scene: 18, speed: 60 }</pre>
     b.disabled = true;
     b.lastChild.textContent = "Testing – watch the curtain…";
     try {
-      const res = await this.app.call("speed_test", { profile: this._tprof, frames: Number(this.$("#st_frames").value) || 8, delta: this.$("#st_delta").checked }, true);
+      // One link at a time: the curtain the preview follows, even when "All curtains" is picked.
+      const res = await this.app.call(
+        "speed_test",
+        { curtain: this.app.viewCurtain, profile: this._tprof, frames: Number(this.$("#st_frames").value) || 8, delta: this.$("#st_delta").checked },
+        true,
+      );
       this.results.unshift(res.response);
       this._table();
     } catch {
