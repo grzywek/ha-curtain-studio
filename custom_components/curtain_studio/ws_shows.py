@@ -1,4 +1,5 @@
-"""Websocket API for shows (the Shows tab of phase 4 builds on it) and the Brightness test."""
+"""Websocket API for shows (the Shows tab of phase 4 builds on it), auto shows, Music Assistant
+captures, calibration and the Brightness test."""
 
 from __future__ import annotations
 
@@ -9,7 +10,9 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .ble import CurtainLinkError
 from .const import DOMAIN
-from .showmodel import normalize_show
+from .draft import calibration_show, make_draft
+from .ma import analyse_playing, capture, fetch_playing
+from .showmodel import MAX_OFFSET_MS, normalize_show
 from .ws import _guard
 
 
@@ -21,11 +24,16 @@ def _manager(hass: HomeAssistant):
     return hass.data[DOMAIN]["show_manager"]
 
 
+def _auto_status(hass: HomeAssistant) -> dict:
+    auto = hass.data[DOMAIN].get("auto_shows")
+    return auto.snapshot() if auto is not None else {}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows"})
 @websocket_api.async_response
 @_guard
 async def ws_shows(hass, connection, msg):
-    return {"shows": _store(hass).summary(), "running": _manager(hass).status()}
+    return {"shows": _store(hass).summary(), "running": _manager(hass).status(), "auto": _auto_status(hass)}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/get", vol.Required("id"): str})
@@ -67,19 +75,46 @@ async def ws_show_check(hass, connection, msg):
     return {"issues": await _manager(hass).check(show)}
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/shows/play",
+        vol.Required("id"): str,
+        vol.Required("media_player"): str,
+        vol.Optional("start", default="follow"): vol.In(["auto", "play", "follow"]),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_show_play(hass, connection, msg):
+    """play_show for the panel (the panel's service helper adds a curtain, which play_show does not take)."""
+    try:
+        return await _manager(hass).play(msg["id"], msg["media_player"], start=msg.get("start", "follow"))
+    except ServiceValidationError:
+        raise
+    except HomeAssistantError as err:
+        raise ValueError(str(err)) from err
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/stop", vol.Optional("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_show_stop(hass, connection, msg):
+    return {"stopped": await _manager(hass).stop(player=msg.get("media_player"))}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/status"})
 @websocket_api.async_response
 @_guard
 async def ws_show_status(hass, connection, msg):
-    return {"running": _manager(hass).status()}
+    return {"running": _manager(hass).status(), "auto": _auto_status(hass)}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/settings"})
 @websocket_api.async_response
 @_guard
 async def ws_show_settings(hass, connection, msg):
-    """Offsets and fixture settings, plus the lights and players they can be set for."""
-    return {**_store(hass).settings(), "available": _manager(hass).candidates()}
+    """Offsets, fixture and auto-show settings, plus the lights and players they can be set for."""
+    return {**_store(hass).settings(), "auto": _store(hass).auto_settings(), "available": _manager(hass).candidates()}
 
 
 @websocket_api.websocket_command(
@@ -87,12 +122,117 @@ async def ws_show_settings(hass, connection, msg):
         vol.Required("type"): "curtain_studio/shows/settings/save",
         vol.Optional("players", default=dict): dict,
         vol.Optional("fixtures", default=dict): dict,
+        vol.Optional("auto", default=dict): dict,
     }
 )
 @websocket_api.async_response
 @_guard
 async def ws_show_settings_save(hass, connection, msg):
-    return await _store(hass).save_settings({"players": msg["players"], "fixtures": msg["fixtures"]})
+    await _store(hass).save_settings({"players": msg["players"], "fixtures": msg["fixtures"], "auto": msg["auto"]})
+    return {**_store(hass).settings(), "auto": _store(hass).auto_settings()}
+
+
+# ------------------------------------------------------------- Music Assistant
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/music/capture",
+        vol.Required("media_player"): str,
+        vol.Optional("sample_s", default=0): vol.All(vol.Coerce(float), vol.Range(0, 60)),
+        vol.Optional("redact_lyrics", default=True): bool,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_music_capture(hass, connection, msg):
+    """The raw Music Assistant responses for the playing track (for contract tests), and position samples."""
+    return await capture(hass, msg["media_player"], sample_s=msg["sample_s"], redact_lyrics=msg["redact_lyrics"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/shows/draft",
+        vol.Required("media_player"): str,
+        vol.Optional("fixtures"): [str],
+        vol.Optional("save", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_show_draft(hass, connection, msg):
+    """A rule-based draft for the song playing on a media player; saved when asked."""
+    playing = await fetch_playing(hass, msg["media_player"], lookup_lyrics=True)
+    analysis = await analyse_playing(hass, playing)
+    fixtures, missing = _manager(hass).resolve_fixtures(msg.get("fixtures"))
+    if not fixtures:
+        raise ValueError("None of the fixtures is available" + (f": {'; '.join(missing)}" if missing else ""))
+    draft = await make_draft(hass, _manager(hass), playing.song(), analysis, fixtures)
+    show = await _store(hass).save_show(draft["show"]) if msg["save"] else draft["show"]
+    return {"show": show, "saved": msg["save"], "issues": draft["issues"], "notes": missing + draft["notes"], "track": playing.summary()}
+
+
+# ----------------------------------------------------------------- calibration
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/calibration/start",
+        vol.Required("media_player"): str,
+        vol.Optional("fixtures"): [str],
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_calibration_start(hass, connection, msg):
+    """Flash the fixtures on every fitted beat of the playing song, to set the speaker delay by ear."""
+    player = msg["media_player"]
+    playing = await fetch_playing(hass, player)
+    analysis = await analyse_playing(hass, playing)
+    fixtures, missing = _manager(hass).resolve_fixtures(msg.get("fixtures"))
+    raw, notes = calibration_show(playing.song(), analysis, fixtures)
+    if not raw["lanes"]:
+        raise ValueError("No fixture can flash: " + "; ".join(missing + notes))
+    show = normalize_show(hass, raw)
+    try:
+        result = await _manager(hass).start(show, player, start="follow", trigger="calibration")
+    except ServiceValidationError:
+        raise
+    except HomeAssistantError as err:
+        raise ValueError(str(err)) from err
+    return {
+        **result,
+        "bpm": analysis["bpm"],
+        "confidence": analysis["confidence"],
+        "offset_ms": round(_store(hass).player_offset(player) * 1000),
+        "notes": missing + notes,
+        "track": playing.summary(),
+    }
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/calibration/offset",
+        vol.Required("media_player"): str,
+        vol.Exclusive("step_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-1000, 1000)),
+        vol.Exclusive("offset_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-MAX_OFFSET_MS, MAX_OFFSET_MS)),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_calibration_offset(hass, connection, msg):
+    """Move a player's speaker delay (10 ms steps from the panel); a running show on it follows at once."""
+    player = msg["media_player"]
+    if not player.startswith("media_player."):
+        raise ValueError(f"{player} is not a media player")
+    current = round(_store(hass).player_offset(player) * 1000)
+    if "offset_ms" in msg:
+        new = msg["offset_ms"]
+    elif "step_ms" in msg:
+        new = current + msg["step_ms"]
+    else:
+        raise ValueError("give step_ms or offset_ms")
+    new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, new))
+    await _store(hass).save_settings({"players": {player: {"offset_ms": new}}})
+    for runner in _manager(hass).running_on(player):
+        runner.set_player_offset(new / 1000.0)
+    return {"media_player": player, "offset_ms": new}
 
 
 @websocket_api.websocket_command(
@@ -169,9 +309,15 @@ SHOW_WS = (
     ws_show_save,
     ws_show_delete,
     ws_show_check,
+    ws_show_play,
+    ws_show_stop,
     ws_show_status,
     ws_show_settings,
     ws_show_settings_save,
+    ws_music_capture,
+    ws_show_draft,
+    ws_calibration_start,
+    ws_calibration_offset,
     ws_light_test,
     ws_brightness_test,
     ws_brightness_answer,

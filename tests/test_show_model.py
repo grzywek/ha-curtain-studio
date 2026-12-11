@@ -57,6 +57,7 @@ async def test_a_show_is_normalised(hass: HomeAssistant) -> None:
         "source", "bpm", "bpm_reported", "beats", "phase", "first_downbeat", "beats_per_bar", "bars", "confidence",
         "duration", "duration_reported", "sections", "energy", "energy_rate", "lyrics",
     }
+    assert show["origin"] == {"kind": "manual", "label": "", "notes": []}
 
 
 @pytest.mark.parametrize(
@@ -163,3 +164,33 @@ def test_bars_count_from_the_first_downbeat() -> None:
     analysis = {"bpm": 120.0, "phase": 0.1, "beats_per_bar": 4, "first_downbeat": 1.1, "bars": []}
     assert downbeats(analysis, 0, 10) == [1.1, 3.1, 5.1, 7.1, 9.1]  # beats at 0.1 and 0.6 are a pickup
     assert downbeats({**analysis, "first_downbeat": None}, 0, 10)[:2] == [0.1, 2.1]
+
+
+async def test_auto_show_settings(hass: HomeAssistant, hass_storage) -> None:
+    store = ShowStore(hass)
+    await store.save_settings({"auto": {"media_player.a26": {"enabled": True, "fixtures": [HOME.lower(), "light.cabinet"],
+                                                             "fallback": {"type": "music", "mode": 1}}}})
+    auto = store.auto_settings()["media_player.a26"]
+    assert auto == {"enabled": True, "fixtures": [HOME, "light.cabinet"], "draft": True,
+                    "fallback": {"type": "music", "mode": 1}}
+    await store.save_settings({"auto": {"media_player.a26": {"draft": False}}})  # merged into what is stored
+    assert store.auto_settings()["media_player.a26"]["fixtures"] == [HOME, "light.cabinet"]
+    assert store.auto_settings()["media_player.a26"]["draft"] is False
+    with pytest.raises(ValueError, match="playlist"):
+        await store.save_settings({"auto": {"media_player.a26": {"fallback": {"type": "playlist", "id": "x"}}}})
+    with pytest.raises(ValueError, match="not a media player"):
+        await store.save_settings({"auto": {"light.cabinet": {"enabled": True}}})
+    await store.save_settings({"auto": {"media_player.a26": None}})
+    assert store.auto_settings() == {}
+
+
+async def test_a_show_says_who_made_it(hass: HomeAssistant, hass_storage) -> None:
+    show = normalize_show(hass, a_show(origin={"kind": "rules", "label": "Rule-based draft", "notes": ["no accents"]}))
+    assert show["origin"] == {"kind": "rules", "label": "Rule-based draft", "notes": ["no accents"]}
+    with pytest.raises(ValueError, match="show origin"):
+        normalize_show(hass, a_show(origin={"kind": "robot"}))
+    # Shows saved before origins existed load as made by hand.
+    hass_storage["curtain_studio.shows"] = {"version": 1, "data": {"shows": [{k: v for k, v in show.items() if k != "origin"}]}}
+    store = ShowStore(hass)
+    await store.async_load()
+    assert store.summary()[0]["origin"]["kind"] == "manual"

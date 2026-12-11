@@ -118,12 +118,14 @@ class ShowRunner:
         *,
         store: ShowStore,
         time_source: TimeSource,
+        trigger: str = "service",
     ) -> None:
         self.hass = hass
         self.manager = manager
         self.show = show
         self.player = player
         self.time = time_source
+        self.trigger = trigger  # "service" (play_show), "auto" (auto shows) or "calibration"
         self.id = uuid4().hex[:10]
         self.clock = MediaClock(hass, player, time_source)
         self.player_offset = store.player_offset(player)
@@ -157,6 +159,14 @@ class ShowRunner:
     def deadline(self, t: float, offset: float) -> float:
         """Monotonic time when a fixture with this offset reaches song time t."""
         return self.clock.mono_at(t + self.player_offset - offset)
+
+    @callback
+    def set_player_offset(self, seconds: float) -> None:
+        """A new speaker delay while the show plays (calibration): every lane re-plans its next step."""
+        self.player_offset = seconds
+        for worker in self.workers:
+            worker.wake.set()
+        self._wake.set()
 
     @property
     def following(self) -> bool:
@@ -335,11 +345,17 @@ class ShowRunner:
             self._request_stop("no fixture is left in the show")
 
     def snapshot_status(self) -> dict[str, Any]:
+        origin = self.show.get("origin") or {}
         return {
             "id": self.id,
             "show": self.show["id"],
             "name": self.show["name"],
+            "origin": origin.get("kind", "manual"),
+            "label": origin.get("label", ""),
+            "notes": list(origin.get("notes", []))[:20],
+            "trigger": self.trigger,
             "media_player": self.player,
+            "offset_ms": round(self.player_offset * 1000),
             "mode": self.mode,
             "state": self.state,
             "reason": self.reason,
@@ -866,6 +882,18 @@ class ShowManager:
             for engine in resolve_engines(self.hass, ref)
         ]
 
+    def resolve_fixtures(self, refs: list[str] | None) -> tuple[list[CurtainFixture | LightFixture], list[str]]:
+        """The fixtures a draft is made for, and the refs that could not be found. None given: every curtain."""
+        out: dict[str, CurtainFixture | LightFixture] = {}
+        missing: list[str] = []
+        for ref in refs or ["all"]:
+            try:
+                for fx in self._fixtures(ref):
+                    out.setdefault(fx.id, fx)
+            except ServiceValidationError as err:
+                missing.append(f"{ref}: {err}")
+        return list(out.values()), missing
+
     def _wanted(self, fixtures: list[str] | None) -> set[str] | None:
         if not fixtures:
             return None
@@ -911,12 +939,28 @@ class ShowManager:
 
     # ---------------------------------------------------------------- play
     async def play(
-        self, show_ref: str, player: str, *, fixtures: list[str] | None = None, start: str = "auto"
+        self, show_ref: str, player: str, *, fixtures: list[str] | None = None, start: str = "auto", trigger: str = "service"
     ) -> dict[str, Any]:
+        """Play a saved show (by id or name)."""
         try:
             show = self.store.show(show_ref)
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
+        return await self.start(show, player, fixtures=fixtures, start=start, trigger=trigger)
+
+    def running_on(self, player: str) -> list[ShowRunner]:
+        return [r for r in self.runners.values() if r.player == player and not r.done]
+
+    async def start(
+        self,
+        show: dict[str, Any],
+        player: str,
+        *,
+        fixtures: list[str] | None = None,
+        start: str = "auto",
+        trigger: str = "service",
+    ) -> dict[str, Any]:
+        """Play a show, saved or not (a draft, a fallback, the calibration show). `show` is validated."""
         state = self.hass.states.get(player)
         if state is None:
             raise ServiceValidationError(f"{player} does not exist")
@@ -946,7 +990,7 @@ class ShowManager:
             if other.player == player or ids & {w.fixture.id for w in other.workers}:
                 await other.stop(f"{show['name']} started")
         issues = await self.check(show)
-        runner = ShowRunner(self.hass, self, show, player, lanes, store=self.store, time_source=self.time)
+        runner = ShowRunner(self.hass, self, show, player, lanes, store=self.store, time_source=self.time, trigger=trigger)
         self.runners[runner.id] = runner
         try:
             await runner.start(mode)
@@ -970,10 +1014,15 @@ class ShowManager:
     async def stop(self, *, player: str | None = None, show: str | None = None) -> int:
         show_id = None
         if show:
-            try:
-                show_id = self.store.show(show)["id"]
-            except ValueError as err:
-                raise ServiceValidationError(str(err)) from err
+            # A running draft is not in the store: match running shows by id or name first.
+            running = [r.show["id"] for r in self.runners.values() if show in (r.show["id"], r.show["name"])]
+            if running:
+                show_id = running[0]
+            else:
+                try:
+                    show_id = self.store.show(show)["id"]
+                except ValueError as err:
+                    raise ServiceValidationError(str(err)) from err
         chosen = [
             r for r in list(self.runners.values())
             if (player is None or r.player == player) and (show_id is None or r.show["id"] == show_id)

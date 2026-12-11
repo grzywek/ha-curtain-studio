@@ -21,6 +21,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from . import protocol as proto
+from .autoshow import AutoShows
 from .ble import CurtainLink
 from .color import NAMED, RAINBOW, parse_color
 from .const import (
@@ -739,12 +740,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["shows"] = shows
     show_manager = ShowManager(hass, shows)
     data["show_manager"] = show_manager
+    auto_shows = AutoShows(hass, shows, show_manager)
+    data["auto_shows"] = auto_shows
     await _register_services(hass)
     for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _start_scheduler(_event=None) -> None:
         scheduler.start()
+        # Auto shows wait for Home Assistant to start, so Music Assistant and its players are there.
+        auto_shows.start()
 
     if hass.state is CoreState.running:
         await _start_scheduler()
@@ -754,6 +759,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
+        await auto_shows.shutdown()
         await show_manager.shutdown()
 
     hass.bus.async_listen_once("homeassistant_stop", _stop_shows)

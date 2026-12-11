@@ -4,6 +4,7 @@ A show (docs/plans/music-shows-2026-12-11.md, *Show model*) is a timeline for on
 song, kept in `.storage/curtain_studio.shows`:
 
   {"id", "name",
+   "origin":   {"kind", "label", "notes": [...]},
    "song":     {"title", "artist", "album", "duration", "uris": [...], "match": [...]},
    "analysis": {"source", "bpm", "bpm_reported", "beats", "phase", "first_downbeat",
                 "beats_per_bar", "bars", "confidence", "duration", "duration_reported",
@@ -12,6 +13,10 @@ song, kept in `.storage/curtain_studio.shows`:
                  "cues":       [{"t", "look"}],
                  "accents":    [{"start", "end", "pattern", "intensity", "rate"}],
                  "brightness": [{"t", "level", "fade"}]}]}
+
+`origin` says who made the show: "manual", "rules" (the rule-based draft, draft.py),
+"ai" (phase 5), "fallback" or "calibration". Drafts carry a label and notes (what
+the draft left out and why).
 
 Times are seconds into the song. A lane drives one fixture or several of the same
 kind: curtains (an address, device id or curtain entity) or Home Assistant lights
@@ -28,6 +33,8 @@ Settings, next to the shows:
   fixtures: {fixture id: {"offset_ms", "budget", "relay", "strobe_max_hz",
                           "strobe_warning_accepted", "brightness_packet", ...}}
             offset_ms is the fixture's reaction time: its commands go that much earlier.
+  auto:     {media_player: {"enabled", "fixtures": [...], "draft", "fallback"}}
+            auto shows (autoshow.py): what happens when a song starts on that player.
 """
 
 from __future__ import annotations
@@ -64,6 +71,8 @@ MAX_SONG_S = 3 * 3600
 
 ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
 SECTION_LEVELS = ("", "low", "mid", "high")
+ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration")
+MAX_NOTES = 50
 ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe")
 LIGHT_LOOK_KEYS = ("brightness", "color", "kelvin", "effect", "transition")
 
@@ -192,6 +201,21 @@ def normalize_analysis(raw: Any) -> dict[str, Any]:
         "energy": [_num(v, "energy value", 0, 1) for v in energy],
         "energy_rate": _opt_num(raw.get("energy_rate"), "energy rate", 0, 1000),
         "lyrics": sorted(lyrics, key=lambda line: line["t"]),
+    }
+
+
+def normalize_origin(raw: Any) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    kind = raw.get("kind") or "manual"
+    if kind not in ORIGIN_KINDS:
+        raise ValueError(f"show origin must be one of {', '.join(ORIGIN_KINDS)}")
+    notes = raw.get("notes") or []
+    if not isinstance(notes, list) or len(notes) > MAX_NOTES:
+        raise ValueError(f"a show takes at most {MAX_NOTES} notes")
+    return {
+        "kind": kind,
+        "label": _text(raw.get("label"), "origin label", 80),
+        "notes": [_text(n, "note", 300) for n in notes],
     }
 
 
@@ -330,6 +354,7 @@ def normalize_show(hass: HomeAssistant | None, raw: Any) -> dict[str, Any]:
     return {
         "id": _text(raw.get("id"), "show id", 40) or uuid4().hex,
         "name": name,
+        "origin": normalize_origin(raw.get("origin")),
         "song": normalize_song(raw.get("song")),
         "analysis": normalize_analysis(raw.get("analysis")),
         "lanes": lanes,
@@ -426,6 +451,36 @@ def normalize_player_settings(raw: Any) -> dict[str, Any]:
     return {"offset_ms": int(_num(raw.get("offset_ms", 0), "player offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))}
 
 
+MAX_AUTO_FIXTURES = 16
+
+
+def normalize_auto_settings(hass: HomeAssistant | None, raw: Any) -> dict[str, Any]:
+    """Auto shows for one media player.
+
+    enabled:  react when a song starts on the player
+    fixtures: curtains (address, device id, curtain entity) and lights for drafts and the
+              fallback; empty means every curtain. A saved show keeps its own lanes, limited
+              to these fixtures when some are given.
+    draft:    draft a show from Music Assistant's analysis when no saved show matches
+    fallback: a curtain look while a song without a show plays, or None (nothing)
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    fixtures = raw.get("fixtures") or []
+    if isinstance(fixtures, str):
+        fixtures = [fixtures]
+    if not isinstance(fixtures, list) or len(fixtures) > MAX_AUTO_FIXTURES:
+        raise ValueError(f"auto shows take at most {MAX_AUTO_FIXTURES} fixtures")
+    fixtures = [str(f).strip() for f in fixtures if str(f).strip()]
+    fixtures = [f.upper() if _is_address(f) else f for f in fixtures]
+    fallback = raw.get("fallback")
+    return {
+        "enabled": bool(raw.get("enabled", False)),
+        "fixtures": list(dict.fromkeys(fixtures)),
+        "draft": bool(raw.get("draft", True)),
+        "fallback": None if not fallback else normalize_look(hass, fallback, KIND_CURTAIN),
+    }
+
+
 def normalize_fixture_settings(raw: Any, previous: dict[str, Any] | None = None) -> dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     previous = previous or {}
@@ -454,18 +509,22 @@ class ShowStore:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.store: Store = Store(hass, STORE_VERSION, f"{DOMAIN}.shows")
-        self.data: dict[str, Any] = {"shows": [], "settings": {"players": {}, "fixtures": {}}}
+        self.data: dict[str, Any] = {"shows": [], "settings": {"players": {}, "fixtures": {}, "auto": {}}}
 
     async def async_load(self) -> None:
         stored = await self.store.async_load()
         if not isinstance(stored, dict):
             return
         self.data["shows"] = [s for s in stored.get("shows", []) if isinstance(s, dict) and s.get("id")]
+        for show in self.data["shows"]:
+            # Shows saved before 2.6 have no origin: they were made by hand.
+            show.setdefault("origin", {"kind": "manual", "label": "", "notes": []})
         settings = stored.get("settings")
         if isinstance(settings, dict):
             self.data["settings"] = {
                 "players": dict(settings.get("players") or {}),
                 "fixtures": dict(settings.get("fixtures") or {}),
+                "auto": dict(settings.get("auto") or {}),
             }
 
     async def _save(self) -> None:
@@ -491,6 +550,7 @@ class ShowStore:
             {
                 "id": s["id"],
                 "name": s["name"],
+                "origin": copy.deepcopy(s.get("origin") or {"kind": "manual", "label": "", "notes": []}),
                 "song": copy.deepcopy(s["song"]),
                 "lanes": [{"id": lane["id"], "name": lane["name"], "fixtures": list(lane["fixtures"])} for lane in s["lanes"]],
                 "analysis_source": s["analysis"]["source"],
@@ -532,12 +592,34 @@ class ShowStore:
         stored = self.data["settings"]["fixtures"].get(fixture_id, {})
         return normalize_fixture_settings(stored, stored)
 
+    def auto_settings(self) -> dict[str, dict[str, Any]]:
+        """Auto shows by media player, validated (a look that no longer exists drops out)."""
+        out: dict[str, dict[str, Any]] = {}
+        for entity_id, value in self.data["settings"].get("auto", {}).items():
+            try:
+                out[entity_id] = normalize_auto_settings(self.hass, value)
+            except ValueError:
+                out[entity_id] = normalize_auto_settings(self.hass, {**value, "fallback": None})
+                out[entity_id]["fallback_error"] = "the fallback look no longer exists"
+        return out
+
     async def save_settings(self, raw: dict[str, Any]) -> dict[str, Any]:
-        """Merge player and fixture settings into the stored ones."""
+        """Merge player, fixture and auto-show settings into the stored ones.
+
+        An auto-show entry set to None removes it."""
         players = raw.get("players") or {}
         fixtures = raw.get("fixtures") or {}
-        if not isinstance(players, dict) or not isinstance(fixtures, dict):
-            raise ValueError("players and fixtures must be objects keyed by entity or fixture id")
+        auto = raw.get("auto") or {}
+        if not isinstance(players, dict) or not isinstance(fixtures, dict) or not isinstance(auto, dict):
+            raise ValueError("players, fixtures and auto must be objects keyed by entity or fixture id")
+        new_auto = dict(self.data["settings"].get("auto", {}))
+        for entity_id, value in auto.items():
+            if not str(entity_id).startswith("media_player."):
+                raise ValueError(f"{entity_id} is not a media player")
+            if value is None:
+                new_auto.pop(entity_id, None)
+            else:
+                new_auto[entity_id] = normalize_auto_settings(self.hass, {**new_auto.get(entity_id, {}), **value})
         new_players = dict(self.data["settings"]["players"])
         for entity_id, value in players.items():
             if not str(entity_id).startswith("media_player."):
@@ -549,7 +631,7 @@ class ShowStore:
             key = key.upper() if _is_address(key) else key
             previous = new_fixtures.get(key, {})
             new_fixtures[key] = normalize_fixture_settings({**previous, **(value or {})}, previous)
-        self.data["settings"] = {"players": new_players, "fixtures": new_fixtures}
+        self.data["settings"] = {"players": new_players, "fixtures": new_fixtures, "auto": new_auto}
         await self._save()
         return self.settings()
 

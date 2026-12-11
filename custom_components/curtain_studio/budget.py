@@ -319,21 +319,50 @@ async def _check_curtain(
         gap = cues[i]["t"] - cues[i - 1]["t"]
         if costs[i] > gap:
             out.append(issue(lane, profile, cues[i]["t"], "late_cue", f"needs {costs[i]:.1f} s, the gap is {gap:.1f} s"))
+    # Scenes, music and colours dim with their own command; pictures need the Brightness test.
+    spans = [] if profile.brightness_packet else picture_spans(hass, lane)
     if lane["accents"]:
-        if not profile.brightness_packet:
+        on_pictures = [a for a in lane["accents"] if _overlaps(spans, a["start"], a["end"])]
+        if on_pictures:
             out.append(
-                issue(lane, profile, lane["accents"][0]["start"], "brightness_untested",
+                issue(lane, profile, on_pictures[0]["start"], "brightness_untested",
                       "accents on pictures need the Brightness test in Settings; until it passes they are skipped")
             )
         plan = curtain_hits(lane, analysis, profile)
         out += _accent_issues(lane, profile, plan)
-    if any(k["fade"] > 0 for k in lane["brightness"]) and not profile.brightness_packet:
-        first = next(k for k in lane["brightness"] if k["fade"] > 0)
+    fades = [k for k in lane["brightness"] if k["fade"] > 0 and _overlaps(spans, k["t"], k["t"] + k["fade"])]
+    if fades:
         out.append(
-            issue(lane, profile, first["t"], "brightness_untested",
+            issue(lane, profile, fades[0]["t"], "brightness_untested",
                   "fades on pictures need the Brightness test in Settings; until then brightness changes only at cues")
         )
     return out
+
+
+def is_native(hass: HomeAssistant | None, look: dict[str, Any]) -> bool:
+    """Whether a curtain look runs on the curtain's own modes (scene, music, colour, off)."""
+    if look.get("type") in NATIVE_LOOKS:
+        return True
+    if look.get("type") == "item" and hass is not None:
+        from .sources import library  # noqa: PLC0415
+
+        return library(hass).item(look["id"])["action"].get("type") in NATIVE_LOOKS
+    return False
+
+
+def picture_spans(hass: HomeAssistant | None, lane: dict[str, Any]) -> list[tuple[float, float]]:
+    """The stretches of a curtain lane that show pictures: from a picture cue to the next cue."""
+    cues = lane["cues"]
+    spans = []
+    for i, cue in enumerate(cues):
+        if not is_native(hass, cue["look"]):
+            spans.append((cue["t"], cues[i + 1]["t"] if i + 1 < len(cues) else math.inf))
+    return spans
+
+
+def _overlaps(spans: list[tuple[float, float]], start: float, end: float) -> bool:
+    end = max(end, start + 1e-6)
+    return any(a < end and start < b for a, b in spans)
 
 
 def _check_light(lane: dict[str, Any], analysis: dict[str, Any], profile: FixtureProfile) -> list[dict[str, Any]]:
