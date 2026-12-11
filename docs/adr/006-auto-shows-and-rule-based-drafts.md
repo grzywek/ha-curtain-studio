@@ -12,11 +12,26 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
 - The 1800 energy bins cover the analysed audio, but its exact length (`analysis.duration`) is not exposed. Track durations are whole seconds.
 - Music Assistant's BPM is the mean beat spacing over long stretches of the song (`calculate_overall_bpm`).
 - The player's `media_position` is `int(elapsed_time)`, so it can be up to a second short.
+- The experimental MilkDrop Visualizer plugin (`providers/milkdrop_visualizer/relay.py`, `tap.py`) serves a WebSocket
+  on the Music Assistant webserver. It sends every remaining beat of the analysed track, each with the moment it is
+  heard, in the server's monotonic clock. That moment is `anchor + beat`, where the anchor comes from the queue's
+  float elapsed time. Without the plugin the route answers 404.
 
 ## Decisions
 
 - **Reading Music Assistant.** Curtain Studio uses only the integration's client, through raw `send_command` calls in `ma.py`. It imports nothing from the client package. The player must be a Music Assistant entity. The energy curve is looked up first under the queue item's `streamdetails` id, then under the track's provider mappings.
 - **Missing analysis.** Without a BPM and an energy curve there is no grid. The reason goes to the panel and the log, for example: not analysed yet, so the song gets a show from its next play.
+- **Beat sources, in this order:** the MilkDrop Visualizer relay's beats, then the grid fitted to the BPM and the
+  energy curve. The show stores which source it used (`analysis.beat_source`: `milkdrop` or `fitted`). The panel
+  shows why the relay was not used.
+  `milkdrop.py` connects with the token from Home Assistant's Music Assistant entry and syncs the clocks with
+  `client/time`. It waits up to 4 s for the first beat, collects beats until 0.5 s pass without one, and disconnects.
+  An unknown binary tag or a frame of the wrong size ends the connection with an error.
+- **Relay beats become song time** through a media clock started on the player when the beats are collected, at the
+  song's start. Right after, the runner starts its own clock on the same player state. So the flashes land at the
+  relay's moments plus the speaker delay, however far off the whole-second position is when the show starts.
+  The relay sends only the beats still ahead. Curtain Studio extends them back to the start of the song at the
+  median spacing, and finds the sections again on the relay's bars.
 - **Time scale.** Curtain Studio fits a tempo on the whole-second duration and compares it with Music Assistant's BPM. If the duration that Music Assistant's BPM implies lies within one second of the track's duration, the gap counts as a duration error: Music Assistant's BPM sets the time scale, and the duration is corrected. If it lies further away, the BPM is taken to be wrong, and the fitted tempo stays.
 - **Rule-based draft.** `draft.py` maps section energy to looks, brightness and accents. The README lists the rules. Curtain looks are smooth effects and built-in scenes. The draft goes through the budget checker, and whatever the checker leaves out is kept in the show's `origin.notes`.
 - **Order for each song:**
@@ -40,6 +55,7 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
 | Save every draft | The store would gain a show for every song played, up to its limit of 200. |
 | Put the fallback look straight on the curtain | Nothing would end it when the song ends, and the schedule could not tell that a song was playing. |
 | Ask the lyrics providers at every song start | The lookup is slow, and the rule-based draft does not use lyrics. Auto shows read only the lyrics the track already has. Only the panel's draft and the capture ask the providers, because there the owner asked and is waiting for a full answer. |
+| Keep the relay connection open for the whole song | A connection at the song's start already brings every remaining beat. Seeks still work because the show is planned in song time. One short connection per song is less to keep alive. |
 | Import `music_assistant_client` models | It would tie Curtain Studio to one client version. Raw JSON is also exactly what a capture records. |
 
 ## Open
@@ -48,3 +64,9 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
 - Nobody has measured whether Music Assistant's BPM is precise enough to set the time scale. A BPM error smaller than the duration tolerance would be absorbed as a duration error.
 - The whole-second position may make the media clock jump on every update. The capture measures how often the position arrives and how far off it is. If it is off, the clock should read Music Assistant's own elapsed time (a follow-up to phase 2's media clock).
 - When Music Assistant exposes beats and downbeats (`audio_analysis/track_analysis`, prepared upstream), they will replace the fitted grid, and the time-scale correction will go away.
+- The relay's wire format is an experimental contract. Tests run against a fake that follows the relay's source code
+  in Music Assistant 2.10.16. The capture records the relay's frames, so contract tests can come from a real server.
+- If Home Assistant re-anchors its media clock during a song (a new whole-second position), relay beats shift with
+  it, as cues do. This is part of the whole-second position item above.
+- On a song's first play, the relay may send beats before the energy curve exists. That song still gets the fallback
+  look, because a beats-only draft is not built yet.

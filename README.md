@@ -502,7 +502,13 @@ When a song starts on that player, Curtain Studio checks these cases in order:
 
 The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. Pausing the song pauses the show. Settings you change during a song apply from the next song.
 
-**What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. It analyses a song during its first play, so a new song gets a draft only from its second play onwards. Music Assistant knows where the beats fall but doesn't share that yet. So Curtain Studio fits a beat grid to the tempo and the energy curve. It also splits the song into quiet and loud parts where the energy changes. When Music Assistant has synced lyrics, Curtain Studio stores them with the draft. The rule-based draft doesn't use them yet.
+**What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. It analyses a song during its first play, so a new song gets a draft only from its second play onwards. Curtain Studio splits the song into quiet and loud parts where the energy changes. When Music Assistant has synced lyrics, Curtain Studio stores them with the draft. The rule-based draft doesn't use them yet.
+
+**Exact beats.** Music Assistant knows where each beat falls, but its API does not share the beats. Its **MilkDrop Visualizer** plugin does: it sends the moment each remaining beat of the song will be heard.
+
+To use it, turn on the plugin in Music Assistant under *Settings → Plugins*. The plugin is experimental. From the next song on, Curtain Studio asks the plugin for the beats when a song starts and builds the show on them. You don't need to set up a separate connection: Curtain Studio uses the token that Home Assistant's Music Assistant integration already holds.
+
+If the plugin is off or sends no beats, Curtain Studio estimates a beat grid from the tempo and the energy curve instead. The *Auto shows* section of Settings shows which source a draft used and why, for example *The MilkDrop Visualizer plugin is off in Music Assistant*.
 
 **What a rule-based draft looks like:**
 - **Looks:** each part of the song gets a look that starts on its first bar. Quiet parts get calm looks and loud parts lively ones. Loud parts longer than 24 bars change look every 16 bars.
@@ -522,12 +528,13 @@ The show ends when the song ends, another song starts or the player stops. The l
 | `curtain_studio/shows/settings/save` with `auto: {media_player.x: {enabled, fixtures, draft, fallback}}` | Saves the auto-show settings for a player. `draft` turns rule-based drafts on or off; `fallback` is a curtain look or `null`. |
 | `curtain_studio/shows/status` | Lists the running shows, and what the auto shows did for each player and why. |
 | `curtain_studio/shows/draft` (`media_player`, optional `fixtures`, `save`) | Makes a rule-based draft for the playing song. |
-| `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, and `sample_s` seconds of position reports (the panel uses 15). |
+| `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/calibration/start`, `curtain_studio/calibration/offset` (`step_ms` or `offset_ms`) | Runs calibration and sets the speaker delay. |
 
 **Not yet tested on real hardware or real songs:**
 - whether shows land on the beat with a real curtain and real speakers
 - how close the fitted beat grid comes to a real song's beats (it has only been tested on synthetic energy curves)
+- the MilkDrop Visualizer plugin's beats with a real Music Assistant (tested against a fake that follows its source code)
 - how often a Music Assistant player reports its position, and how far that position (in whole seconds) is from Music Assistant's own elapsed time (the capture measures both)
 - how many brightness packets per second the curtain accepts
 - how quickly each kind of light reacts
