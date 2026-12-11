@@ -983,3 +983,69 @@ class ShowManager:
         for runner in list(self.runners.values()):
             await runner.stop("Home Assistant is stopping")
 
+    # ------------------------------------------------------------ calibration
+    def candidates(self) -> dict[str, list[dict[str, str]]]:
+        """The lights a show can drive (curtains' own light entities left out) and the media players."""
+        lights, players = [], []
+        for state in self.hass.states.async_all(["light", "media_player"]):
+            entry = {"entity_id": state.entity_id, "name": state.name}
+            if state.domain == "media_player":
+                players.append(entry)
+            elif fixture_kind(state.entity_id, self.hass) == KIND_LIGHT:
+                lights.append(entry)
+        by_name = lambda e: e["name"].casefold()  # noqa: E731
+        return {"lights": sorted(lights, key=by_name), "players": sorted(players, key=by_name)}
+
+    async def flash_test(self, entity_id: str, seconds: float = 5.0) -> dict[str, Any]:
+        """Flash a light the way show accents would, so the owner sees whether it keeps up.
+
+        Flashes come at its accent rate: half its command budget (a flash is two
+        commands), never above its flash cap. The light goes back to how it was."""
+        if fixture_kind(entity_id, self.hass) != KIND_LIGHT:
+            raise ServiceValidationError(f"{entity_id} is not a Home Assistant light (curtains have their own tests)")
+        if self.hass.states.get(entity_id) is None:
+            raise ServiceValidationError(f"{entity_id} does not exist")
+        for runner in self.runners.values():
+            if entity_id in {w.fixture.id for w in runner.workers}:
+                raise ServiceValidationError(f"{entity_id} is used by the running show {runner.show['name']}. Stop the show first.")
+        fixture = LightFixture(self.hass, entity_id, self.store.fixture_settings(entity_id))
+        if fixture.relay:
+            raise ServiceValidationError(f"{fixture.name} is switched by a relay, so shows don't flash it")
+        profile = fixture.profile()
+        rate = min(profile.strobe_max_hz, profile.budget / 2)
+        period = 1.0 / rate
+        calls = fixture.flash_calls(100.0, 0.0, 0.0)
+        snapshot = LightSnapshot(self.hass, f"curtain_studio_test_{uuid4().hex[:10]}", [entity_id])
+        await snapshot.take()
+        answers: list[float] = []
+        errors: list[str] = []
+        flashes = 0
+        start = self.time.now()
+        try:
+            while start + flashes * period < start + seconds - 1e-9 and len(errors) < 3:
+                for i, (service, data) in enumerate(calls):
+                    await self.time.sleep(start + flashes * period + i * period / 2 - self.time.now())
+                    began = self.time.now()
+                    try:
+                        await fixture.call(service, data)
+                    except (HomeAssistantError, vol.Invalid) as err:
+                        errors.append(str(err))
+                        continue
+                    answers.append(self.time.now() - began)
+                flashes += 1
+        finally:
+            took = self.time.now() - start
+            await snapshot.restore()
+        return {
+            "entity_id": entity_id,
+            "name": fixture.name,
+            "budget": profile.budget,
+            "flashes": flashes,
+            "flashes_per_s": round(rate, 2),
+            "commands": len(answers),
+            "planned_s": round(flashes * period, 2),
+            "took_s": round(took, 2),
+            "slowest_answer_s": round(max(answers), 3) if answers else None,
+            "errors": errors,
+        }
+

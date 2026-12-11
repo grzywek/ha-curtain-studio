@@ -5,6 +5,7 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .ble import CurtainLinkError
 from .const import DOMAIN
@@ -77,7 +78,8 @@ async def ws_show_status(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_show_settings(hass, connection, msg):
-    return _store(hass).settings()
+    """Offsets and fixture settings, plus the lights and players they can be set for."""
+    return {**_store(hass).settings(), "available": _manager(hass).candidates()}
 
 
 @websocket_api.websocket_command(
@@ -91,6 +93,25 @@ async def ws_show_settings(hass, connection, msg):
 @_guard
 async def ws_show_settings_save(hass, connection, msg):
     return await _store(hass).save_settings({"players": msg["players"], "fixtures": msg["fixtures"]})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/shows/light_test",
+        vol.Required("entity_id"): str,
+        vol.Optional("seconds", default=5.0): vol.All(vol.Coerce(float), vol.Range(1, 20)),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_light_test(hass, connection, msg):
+    """Flash a light at its accent rate (within its budget and flash cap), then put it back."""
+    try:
+        return await _manager(hass).flash_test(msg["entity_id"], msg["seconds"])
+    except ServiceValidationError:
+        raise
+    except HomeAssistantError as err:
+        raise ValueError(str(err)) from err
 
 
 # ------------------------------------------------------------- brightness test
@@ -151,6 +172,7 @@ SHOW_WS = (
     ws_show_status,
     ws_show_settings,
     ws_show_settings_save,
+    ws_light_test,
     ws_brightness_test,
     ws_brightness_answer,
 )

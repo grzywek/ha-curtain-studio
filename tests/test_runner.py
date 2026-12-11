@@ -393,3 +393,42 @@ async def test_the_services_start_and_stop_a_show(hass: HomeAssistant, rig) -> N
     await run_out(rig.time, task)
     assert rig.manager.runners == {}
     assert [c[0] for c in rig.scenes.calls] == ["create", "turn_on", "delete"]
+
+
+# ---------------------------------------------------------------- calibration
+async def test_the_flash_test_keeps_the_budget_and_puts_the_light_back(hass: HomeAssistant, rig) -> None:
+    result = await run_out(rig.time, rig.manager.flash_test(CABINET, 5))
+    assert result["flashes_per_s"] == 2 and result["flashes"] == 10 and result["commands"] == 20
+    times = [at for at, _service, _data in rig.lights.of(CABINET)]
+    assert all(b - a >= 0.25 - 1e-6 for a, b in zip(times, times[1:], strict=False))  # 4 commands/s
+    assert [c[0] for c in rig.scenes.calls] == ["create", "turn_on", "delete"]
+    assert hass.states.get(CABINET).attributes["brightness"] == 128
+
+
+async def test_the_flash_test_never_passes_the_flash_cap(hass: HomeAssistant, rig) -> None:
+    await rig.store.save_settings({"fixtures": {CABINET: {"budget": 20}}})
+    result = await run_out(rig.time, rig.manager.flash_test(CABINET, 4))
+    assert result["flashes_per_s"] == 3
+    ons = [at for at, service, _data in rig.lights.of(CABINET) if service == "turn_on"]
+    assert all(b - a >= 1 / 3 - 1e-6 for a, b in zip(ons, ons[1:], strict=False))
+
+
+async def test_the_flash_test_refuses_curtains_relays_and_lights_in_a_show(hass: HomeAssistant, rig, curtains) -> None:
+    with pytest.raises(ServiceValidationError, match="not a Home Assistant light"):
+        await rig.manager.flash_test(curtains["home"].light)
+    await rig.store.save_settings({"fixtures": {CABINET: {"relay": True}}})
+    with pytest.raises(ServiceValidationError, match="relay"):
+        await rig.manager.flash_test(CABINET)
+    await rig.store.save_settings({"fixtures": {CABINET: {"relay": False}}})
+    show = await save(rig, {"name": "Cabinet", "fixtures": [CABINET], "cues": [{"t": 1, "look": {"type": "light"}}]})
+    await follow(hass, rig, show)
+    with pytest.raises(ServiceValidationError, match="running show"):
+        await rig.manager.flash_test(CABINET)
+
+
+async def test_calibration_lists_lights_without_the_curtains(hass: HomeAssistant, rig, curtains) -> None:
+    hass.states.async_set(curtains["home"].light, "on", {"friendly_name": "Home"})
+    hass.states.async_set(PLAYER, "idle", {"friendly_name": "Kitchen"})
+    found = rig.manager.candidates()
+    assert [e["entity_id"] for e in found["lights"]] == [CABINET]
+    assert [e["entity_id"] for e in found["players"]] == [PLAYER]
