@@ -54,7 +54,7 @@ async def test_a_show_is_normalised(hass: HomeAssistant) -> None:
     assert show["analysis"]["bpm"] == 107.0 and show["analysis"]["beats_per_bar"] == 4
     assert show["analysis"]["sections"][0]["label"] == "verse"
     assert set(show["analysis"]) == {
-        "source", "bpm", "bpm_reported", "beats", "phase", "first_downbeat", "beats_per_bar", "bars", "confidence",
+        "source", "beat_source", "bpm", "bpm_reported", "beats", "phase", "first_downbeat", "beats_per_bar", "bars", "confidence",
         "duration", "duration_reported", "sections", "energy", "energy_rate", "lyrics",
     }
     assert show["origin"] == {"kind": "manual", "label": "", "notes": []}

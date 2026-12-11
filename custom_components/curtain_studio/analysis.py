@@ -319,6 +319,60 @@ def fit_time_scale(grid: dict[str, float], bpm: float, duration: float, duration
     return {"bpm": bpm, "phase": grid["phase"] * scale, "confidence": grid["confidence"]}, implied
 
 
+MIN_RELAY_BEATS = 8
+
+
+def apply_exact_beats(
+    analysis: dict[str, Any], energy: Sequence[float], beats: Sequence[tuple[float, bool]]
+) -> dict[str, Any]:
+    """The analysis with exact beats (song seconds, downbeat flag) in place of the fitted grid.
+
+    The beats come from Music Assistant's MilkDrop Visualizer relay (milkdrop.py), which sends the
+    beats still ahead in the song. Earlier beats, and later ones when the relay's list ends early,
+    are extended at the median beat spacing. Bars start on the flagged downbeats; the beats per bar
+    are the most common count between them. Sections are found again on these bars.
+    """
+    duration = analysis.get("duration")
+    if not duration:
+        raise AnalysisError("the analysis has no duration")
+    times = sorted({round(t, 4): d for t, d in beats if 0 <= t < duration}.items())
+    if len(times) < MIN_RELAY_BEATS:
+        raise AnalysisError(f"only {len(times)} beats fall inside the song; at least {MIN_RELAY_BEATS} are needed")
+    gaps = sorted(b[0] - a[0] for a, b in zip(times, times[1:], strict=False))
+    period = gaps[len(gaps) // 2]
+    if not 60.0 / 300 <= period <= 60.0 / 20:
+        raise AnalysisError(f"the beats are {period:.3f} s apart, outside 20-300 BPM")
+    downs = [i for i, (_t, d) in enumerate(times) if d]
+    counts = [b - a for a, b in zip(downs, downs[1:], strict=False)]
+    per_bar = max(set(counts), key=counts.count) if counts else int(analysis.get("beats_per_bar") or 4)
+    per_bar = max(1, min(12, per_bar))
+
+    first, last = times[0][0], times[-1][0]
+    before = [first - k * period for k in range(int(first / period), 0, -1)]
+    after = [last + k * period for k in range(1, int((duration - last) / period) + 1) if last + k * period < duration]
+    exact = [t for t, _d in times]
+    every = [*before, *exact, *after]
+    anchor_index = len(before) + (downs[0] if downs else 0)
+    if not downs and analysis.get("first_downbeat") is not None:
+        # No flags: keep the fitted bar position, on the nearest exact beat.
+        anchor_index = min(range(len(every)), key=lambda i: abs(every[i] - analysis["first_downbeat"]))
+    bars = [every[i] for i in range(anchor_index % per_bar, len(every), per_bar)]
+
+    out = dict(analysis)
+    out.update(
+        beat_source="milkdrop",
+        bpm=round(60.0 / period, 3),
+        phase=round(every[0], 4),
+        beats=[round(t, 4) for t in every],
+        bars=[round(t, 4) for t in bars],
+        first_downbeat=round(bars[0], 4),
+        beats_per_bar=per_bar,
+        beats_exact=len(exact),
+        sections=find_sections(energy, duration, bars),
+    )
+    return out
+
+
 def analyse_music_assistant(
     bpm: float | None,
     energy: Sequence[float] | None,
@@ -352,6 +406,7 @@ def analyse_music_assistant(
     curve = downsample(energy)
     return {
         "source": "music_assistant",
+        "beat_source": "fitted",
         "bpm": round(grid["bpm"], 3),
         "bpm_reported": bpm,
         "phase": round(grid["phase"], 4),

@@ -86,6 +86,7 @@ async def test_a_song_played_through_music_assistant_gets_a_drafted_show(hass: H
     status = await settle(hass, stage)
     assert status["state"] == "draft" and status["label"] == RULES_LABEL
     assert status["show"] == "The Fake Lanterns – Neon Harbour"
+    assert status["beats"] == "fitted" and "no Music Assistant token" in status["beats_message"]
     runner = next(iter(stage.manager.runners.values()))
     assert runner.trigger == "auto" and runner.show["origin"]["kind"] == "rules"
     assert stage.engine.status["origin"] == "show"

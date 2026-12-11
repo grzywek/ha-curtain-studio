@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from .ble import CurtainLinkError
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
-from .ma import analyse_playing, capture, fetch_playing
+from .ma import analyse_with_beats, capture, fetch_playing
 from .showmodel import MAX_OFFSET_MS, normalize_show
 from .ws import _guard
 
@@ -161,13 +161,14 @@ async def ws_music_capture(hass, connection, msg):
 async def ws_show_draft(hass, connection, msg):
     """A rule-based draft for the song playing on a media player; saved when asked."""
     playing = await fetch_playing(hass, msg["media_player"], lookup_lyrics=True)
-    analysis = await analyse_playing(hass, playing)
+    analysis, beats = await analyse_with_beats(hass, playing, time_source=_manager(hass).time)
     fixtures, missing = _manager(hass).resolve_fixtures(msg.get("fixtures"))
     if not fixtures:
         raise ValueError("None of the fixtures is available" + (f": {'; '.join(missing)}" if missing else ""))
     draft = await make_draft(hass, _manager(hass), playing.song(), analysis, fixtures)
     show = await _store(hass).save_show(draft["show"]) if msg["save"] else draft["show"]
-    return {"show": show, "saved": msg["save"], "issues": draft["issues"], "notes": missing + draft["notes"], "track": playing.summary()}
+    return {"show": show, "saved": msg["save"], "issues": draft["issues"], "notes": missing + draft["notes"],
+            "track": playing.summary(), "beats": beats}
 
 
 # ----------------------------------------------------------------- calibration
@@ -184,7 +185,7 @@ async def ws_calibration_start(hass, connection, msg):
     """Flash the fixtures on every fitted beat of the playing song, to set the speaker delay by ear."""
     player = msg["media_player"]
     playing = await fetch_playing(hass, player)
-    analysis = await analyse_playing(hass, playing)
+    analysis, beats = await analyse_with_beats(hass, playing, time_source=_manager(hass).time)
     fixtures, missing = _manager(hass).resolve_fixtures(msg.get("fixtures"))
     raw, notes = calibration_show(playing.song(), analysis, fixtures)
     if not raw["lanes"]:
@@ -203,6 +204,7 @@ async def ws_calibration_start(hass, connection, msg):
         "offset_ms": round(_store(hass).player_offset(player) * 1000),
         "notes": missing + notes,
         "track": playing.summary(),
+        "beats": beats,
     }
 
 

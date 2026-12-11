@@ -30,7 +30,7 @@ from homeassistant.util import dt as dt_util
 
 from .clock import Track
 from .draft import FALLBACK_LABEL, RULES_LABEL, fallback_show, make_draft
-from .ma import MusicAssistantMissing, analyse_playing, fetch_playing
+from .ma import MusicAssistantMissing, analyse_with_beats, fetch_playing
 from .runner import ShowManager
 from .showmodel import KIND_CURTAIN, SIGNAL_SHOWS, ShowStore, normalize_show, track_matches
 
@@ -205,7 +205,7 @@ class AutoShows:
                 playing = await fetch_playing(self.hass, player)
                 if not self._still(player, key):
                     return
-                analysis = await analyse_playing(self.hass, playing)
+                analysis, beats = await analyse_with_beats(self.hass, playing, time_source=self.manager.time)
                 found, missing = self.manager.resolve_fixtures(cfg["fixtures"])
                 if not found:
                     raise ServiceValidationError("None of the auto-show fixtures are available" + (f": {'; '.join(missing)}" if missing else ""))
@@ -214,7 +214,8 @@ class AutoShows:
                     return
                 await self.manager.start(draft["show"], player, start="follow", trigger="auto")
                 self._set(player, "draft", song, show=draft["show"]["name"], label=RULES_LABEL,
-                          notes=(missing + draft["notes"])[:10], bpm=analysis["bpm"], confidence=analysis["confidence"])
+                          notes=(missing + draft["notes"])[:10], bpm=analysis["bpm"], confidence=analysis["confidence"],
+                          beats=beats["source"], beats_message=beats["message"])
                 return
             except MusicAssistantMissing as err:
                 why = str(err)

@@ -1,0 +1,279 @@
+"""Exact beats from Music Assistant's MilkDrop Visualizer plugin (experimental in Music Assistant 2.10).
+
+The plugin's relay (``music_assistant/providers/milkdrop_visualizer/{relay.py,tap.py}`` at tag
+2.10.16) serves a WebSocket at ``/milkdrop_visualizer?player=<Music Assistant player id>`` on the
+Music Assistant webserver. Read there:
+
+- Authentication: the first message is ``{"type": "auth", "token": ...}``; the relay answers
+  ``{"type": "auth_ok"}`` or closes with code 4001 and the reason. Home Assistant's Music Assistant
+  entry holds the server URL and the token (``entry.data["url"]``, ``entry.data["token"]``).
+- Without the plugin the route does not exist, and the webserver answers 404.
+- Binary frames: ``[17][ts: int64 BE µs][flags: bit0 = downbeat]`` is one beat;
+  ``[22][ts: int64 BE µs][1024 × uint8, 0x80 = zero]`` is a waveform tail. ``ts`` is when the
+  frame becomes audible, in the relay's clock (``time.monotonic()`` of the Music Assistant server).
+- A beat's ``ts`` is ``anchor + beat / speed``: the beats are the Smart Fades analysis' beats, and
+  the anchor comes from the queue's elapsed time (a float) when the track started, resumed or was
+  seeked. When the analysis exists, every remaining beat of the track is sent at once (and replayed
+  to a viewer that attaches later), so the rest of the song can be planned. A seek re-anchors the
+  schedule and sends ``stream/clear`` first.
+- Text frames: ``stream/start``, ``stream/clear``, ``stream/end``, ``color`` (the album-art palette),
+  ``error`` (``no such player``), and ``server/time`` answering ``client/time``.
+
+This module connects, syncs the clocks, collects the beats for a few seconds and closes. Beats come
+back in Curtain Studio's own monotonic time (the TimeSource's ``now()``), as when they are audible
+according to Music Assistant. The relay's wire format is an experimental contract: an unknown
+binary tag or a frame of the wrong size fails loudly instead of being skipped.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import struct
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import quote
+
+import aiohttp
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .clock import REAL_TIME, TimeSource
+
+_LOGGER = logging.getLogger(__name__)
+
+RELAY_ROUTE = "/milkdrop_visualizer"
+BEAT_TAG = 17
+WAVE_TAG = 22
+WAVE_SAMPLES = 1024
+BEAT_FRAME = struct.Struct(">BqB")
+FRAME_HEADER = struct.Struct(">Bq")
+WAVE_FRAME_SIZE = FRAME_HEADER.size + WAVE_SAMPLES
+AUTH_REJECTED = 4001
+SYNC_PINGS = 5
+WAIT_S = 4.0  # how long to wait for the first beat
+QUIET_S = 0.5  # the beats of an analysed track come in one burst; this much silence ends it
+CONNECT_TIMEOUT_S = 10.0
+
+
+class MilkdropProtocolError(HomeAssistantError):
+    """The relay sent something its documented wire format does not have."""
+
+
+@dataclass(frozen=True)
+class RelayBeat:
+    server_us: int  # when the beat is audible, in the relay's clock
+    downbeat: bool
+
+
+def parse_frame(data: bytes) -> tuple[str, Any]:
+    """("beat", RelayBeat) or ("wave", timestamp µs) for one binary frame; anything else raises."""
+    if not data:
+        raise MilkdropProtocolError("empty binary frame")
+    tag = data[0]
+    if tag == BEAT_TAG:
+        if len(data) != BEAT_FRAME.size:
+            raise MilkdropProtocolError(f"beat frame of {len(data)} bytes, expected {BEAT_FRAME.size}")
+        _tag, ts, flags = BEAT_FRAME.unpack(data)
+        return "beat", RelayBeat(ts, bool(flags & 1))
+    if tag == WAVE_TAG:
+        if len(data) != WAVE_FRAME_SIZE:
+            raise MilkdropProtocolError(f"waveform frame of {len(data)} bytes, expected {WAVE_FRAME_SIZE}")
+        return "wave", FRAME_HEADER.unpack_from(data)[1]
+    raise MilkdropProtocolError(f"unknown frame tag {tag} ({len(data)} bytes)")
+
+
+@dataclass
+class RelayBeats:
+    """What one visit to the relay brought back.
+
+    status: beats, no_beats, not_enabled, no_token, auth, no_player, not_ma_player, unreachable,
+    protocol, no_sync.
+    """
+
+    status: str
+    message: str
+    beats: list[tuple[float, bool]] = field(default_factory=list)  # (local monotonic s, downbeat)
+    offset_s: float | None = None  # relay clock minus local clock
+    rtt_s: float | None = None
+    colors: dict[str, Any] | None = None
+    waves: int = 0
+    events: list[str] = field(default_factory=list)
+
+    def summary(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "message": self.message,
+            "beats": len(self.beats),
+            "downbeats": sum(1 for _t, d in self.beats if d),
+            "offset_s": self.offset_s,
+            "rtt_s": self.rtt_s,
+            "waves": self.waves,
+            "events": list(self.events),
+        }
+
+
+def relay_target(hass: HomeAssistant, player: str) -> tuple[str, str | None, str] | RelayBeats:
+    """(WebSocket URL, token, Music Assistant player id) for a Music Assistant media player."""
+    entity = er.async_get(hass).async_get(player)
+    if entity is None or entity.platform != "music_assistant" or not entity.config_entry_id:
+        return RelayBeats("not_ma_player", f"{player} is not a Music Assistant player.")
+    entry = hass.config_entries.async_get_entry(entity.config_entry_id)
+    if entry is None or not entry.data.get("url"):
+        return RelayBeats("not_ma_player", f"The Music Assistant entry of {player} has no server URL.")
+    base = str(entry.data["url"]).rstrip("/")
+    if base.startswith("https://"):
+        base = "wss://" + base[len("https://"):]
+    elif base.startswith("http://"):
+        base = "ws://" + base[len("http://"):]
+    return f"{base}{RELAY_ROUTE}?player={quote(entity.unique_id)}", entry.data.get("token"), entity.unique_id
+
+
+async def collect_beats(
+    hass: HomeAssistant,
+    player: str,
+    *,
+    time_source: TimeSource = REAL_TIME,
+    wait_s: float = WAIT_S,
+    quiet_s: float = QUIET_S,
+    session: aiohttp.ClientSession | None = None,
+    record: list[dict[str, Any]] | None = None,
+) -> RelayBeats:
+    """Connect to the relay for `player`, sync clocks, collect the beats, close.
+
+    Never raises for a missing plugin, a refused token or an unreachable server: the status
+    says which, so the caller can fall back to the fitted grid and show the reason."""
+    target = relay_target(hass, player)
+    if isinstance(target, RelayBeats):
+        return target
+    url, token, _player_id = target
+    if not token:
+        return RelayBeats("no_token", "Home Assistant has no Music Assistant token, so it cannot connect to the MilkDrop Visualizer relay.")
+    session = session or async_get_clientsession(hass, verify_ssl=False)
+    try:
+        async with asyncio.timeout(CONNECT_TIMEOUT_S):
+            # A visit lasts a few seconds, so no heartbeat is needed.
+            ws = await session.ws_connect(url)
+    except aiohttp.WSServerHandshakeError as err:
+        if err.status == 404:
+            return RelayBeats("not_enabled", "The MilkDrop Visualizer plugin is off in Music Assistant.")
+        return RelayBeats("unreachable", f"Music Assistant rejected the connection to the MilkDrop Visualizer relay ({err.status} {err.message}).")
+    except (aiohttp.ClientError, TimeoutError, OSError) as err:
+        return RelayBeats("unreachable", f"Could not connect to Music Assistant's MilkDrop Visualizer relay: {err or type(err).__name__}.")
+    try:
+        result = await _session(ws, token, time_source, wait_s, quiet_s, record)
+        if result.status == "no_player":
+            result.message = f"The MilkDrop Visualizer relay does not know {player}."
+        return result
+    finally:
+        await ws.close()
+
+
+MAX_RECORDED = 400
+
+
+async def _session(
+    ws: aiohttp.ClientWebSocketResponse,
+    token: str,
+    time_source: TimeSource,
+    wait_s: float,
+    quiet_s: float,
+    record: list[dict[str, Any]] | None,
+) -> RelayBeats:
+    loop = asyncio.get_running_loop()
+    result = RelayBeats("no_beats", "")
+    beats: list[RelayBeat] = []
+    samples: list[tuple[float, float]] = []  # (rtt s, offset s)
+    pings = 0
+
+    async def ping() -> None:
+        nonlocal pings
+        pings += 1
+        await ws.send_str(json.dumps({"type": "client/time", "payload": {"client_transmitted": int(time_source.now() * 1_000_000)}}))
+
+    await ws.send_str(json.dumps({"type": "auth", "token": token}))
+    started = loop.time()
+    last_beat: float | None = None
+    while True:
+        until = started + wait_s if last_beat is None else last_beat + quiet_s
+        left = until - loop.time()
+        if left <= 0:
+            break
+        try:
+            msg = await ws.receive(timeout=left)
+        except TimeoutError:
+            break
+        if record is not None and len(record) < MAX_RECORDED and msg.type in (aiohttp.WSMsgType.BINARY, aiohttp.WSMsgType.TEXT):
+            # Raw frames for contract tests; waveform frames only now and then (each is 1 kB).
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                record.append({"t": round(time_source.now(), 6), "text": msg.data})
+            elif msg.data[:1] != bytes([WAVE_TAG]) or result.waves % 200 == 0:
+                record.append({"t": round(time_source.now(), 6), "binary": msg.data.hex()})
+        if msg.type == aiohttp.WSMsgType.BINARY:
+            try:
+                kind, value = parse_frame(msg.data)
+            except MilkdropProtocolError as err:
+                _LOGGER.warning("Curtain Studio: the MilkDrop Visualizer relay sent an unknown frame: %s", err)
+                return RelayBeats("protocol", f"The MilkDrop Visualizer relay sent data Curtain Studio does not recognise: {err}.")
+            if kind == "beat":
+                beats.append(value)
+                last_beat = loop.time()
+            else:
+                result.waves += 1
+            continue
+        if msg.type == aiohttp.WSMsgType.TEXT:
+            try:
+                data = json.loads(msg.data)
+                kind = data.get("type")
+                if kind == "server/time":
+                    payload = data["payload"]
+                    sent = int(payload["client_transmitted"]) / 1_000_000
+                    server = int(payload["server_received"]) / 1_000_000
+            except (ValueError, KeyError, TypeError, AttributeError) as err:
+                _LOGGER.warning("Curtain Studio: the MilkDrop Visualizer relay sent a malformed message: %s", msg.data[:200])
+                return RelayBeats("protocol", f"The MilkDrop Visualizer relay sent a message Curtain Studio does not recognise ({type(err).__name__}).")
+            if kind == "auth_ok":
+                continue
+            if kind == "stream/start":
+                result.events.append(kind)
+                await ping()
+            elif kind == "server/time":
+                received = time_source.now()
+                samples.append((received - sent, server - (sent + received) / 2))
+                if pings < SYNC_PINGS:
+                    await ping()
+            elif kind in ("stream/clear", "stream/end"):
+                result.events.append(kind)
+                beats.clear()  # the timeline they belonged to is gone
+            elif kind == "color":
+                result.colors = data.get("payload")
+            elif kind == "error":
+                message = str(data.get("message") or "error")
+                status = "no_player" if "no such player" in message else "unreachable"
+                return RelayBeats(status, f"The MilkDrop Visualizer relay answered: {message}.")
+            else:
+                _LOGGER.debug("Curtain Studio: MilkDrop relay message %s ignored", kind)
+            continue
+        if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED):
+            if msg.data == AUTH_REJECTED:
+                return RelayBeats("auth", f"Music Assistant rejected Home Assistant's token for the MilkDrop Visualizer relay: {msg.extra or 'no reason given'}.")
+            break
+        if msg.type == aiohttp.WSMsgType.ERROR:
+            return RelayBeats("unreachable", f"The connection to the MilkDrop Visualizer relay failed: {ws.exception()}.")
+    if not beats:
+        result.message = (
+            f"No beats arrived from the MilkDrop Visualizer relay within {wait_s:g} s. "
+            "Music Assistant sends them after it has analysed the song."
+        )
+        return result
+    if not samples:
+        return RelayBeats("no_sync", "The MilkDrop Visualizer relay sent beats but did not answer the clock sync.")
+    rtt, offset = min(samples)
+    result.status = "beats"
+    result.offset_s, result.rtt_s = offset, rtt
+    result.beats = sorted((b.server_us / 1_000_000 - offset, b.downbeat) for b in beats)
+    result.message = f"{len(beats)} beats received from the MilkDrop Visualizer relay."
+    return result

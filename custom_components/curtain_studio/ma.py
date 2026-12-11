@@ -30,6 +30,7 @@ import asyncio
 import copy
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -41,8 +42,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
-from .analysis import AnalysisError, analyse_music_assistant
-from .clock import REAL_TIME, TimeSource
+from .analysis import AnalysisError, analyse_music_assistant, apply_exact_beats
+from .clock import REAL_TIME, MediaClock, TimeSource
+from .milkdrop import RelayBeats, collect_beats
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -314,6 +316,46 @@ async def analyse_playing(hass: HomeAssistant, playing: PlayingTrack) -> dict[st
     return await hass.async_add_executor_job(analysis_for, playing)
 
 
+FITTED_NOTE = "Using beats estimated from the tempo and energy curve."
+
+
+async def analyse_with_beats(
+    hass: HomeAssistant,
+    playing: PlayingTrack,
+    *,
+    time_source: TimeSource = REAL_TIME,
+    relay: Callable[..., Awaitable[RelayBeats]] = collect_beats,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The analysis, with Music Assistant's exact beats from the MilkDrop Visualizer relay when it has them.
+
+    Order of beat sources (stored as `beat_source`): the relay's beats, else the grid fitted to the
+    BPM and the energy curve. Returns the analysis and what the relay said, for the panel.
+
+    The relay gives the moment each beat is audible, in Curtain Studio's monotonic time. A media
+    clock started on the player now turns those moments into song positions. The runner's clock
+    starts on the same player state right after, so a show flashes at the relay's moments (plus
+    the speaker delay), whatever the whole-second position the player reports is off by."""
+    analysis = await analyse_playing(hass, playing)
+    found = await relay(hass, playing.player, time_source=time_source)
+    info: dict[str, Any] = {**found.summary(), "source": "fitted"}
+    if found.status != "beats":
+        info["message"] = f"{found.message} {FITTED_NOTE}"
+        return analysis, info
+    clock = MediaClock(hass, playing.player, time_source)
+    clock.start()
+    try:
+        song = [(clock.position(t), downbeat) for t, downbeat in found.beats]
+    finally:
+        clock.stop()
+    try:
+        analysis = apply_exact_beats(analysis, playing.energy or [], song)
+    except AnalysisError as err:
+        info["message"] = f"The beats from the MilkDrop Visualizer relay cannot be used: {err}. {FITTED_NOTE}"
+        return analysis, info
+    info.update(source="milkdrop", message=f"{analysis['beats_exact']} exact beats received from Music Assistant's MilkDrop Visualizer relay.")
+    return analysis, info
+
+
 # ------------------------------------------------------------------ capture
 def _redact_lrc(text: Any) -> Any:
     """Keep the timestamps of LRC lyrics, replace the words (lyrics are copyrighted)."""
@@ -463,6 +505,9 @@ async def capture(
             out["analysis_error"] = {"reason": err.reason, "message": str(err)}
     except MusicAssistantMissing as err:
         out["error"] = {"reason": err.reason, "message": str(err)}
+    frames: list[dict[str, Any]] = []
+    relay = await collect_beats(hass, player, time_source=time_source, record=frames)
+    out["milkdrop"] = {**relay.summary(), "colors": relay.colors, "frames": frames}
     if sample_s > 0:
         out["positions"] = await sample_positions(hass, player, sample_s, time_source=time_source)
     out["responses"] = _json_safe(copy.deepcopy(responses))

@@ -70,6 +70,7 @@ MAX_LYRICS = 2000
 MAX_SONG_S = 3 * 3600
 
 ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
+BEAT_SOURCES = (None, "fitted", "milkdrop", "tap")  # fitted: from BPM and energy; milkdrop: Music Assistant's exact beats
 SECTION_LEVELS = ("", "low", "mid", "high")
 ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration")
 MAX_NOTES = 50
@@ -185,8 +186,12 @@ def normalize_analysis(raw: Any) -> dict[str, Any]:
         lyrics.append({"t": _num(line.get("t"), "lyric time", 0, MAX_SONG_S), "text": _text(line.get("text"), "lyric", 300)})
     if len(lyrics) > MAX_LYRICS:
         raise ValueError(f"at most {MAX_LYRICS} lyric lines")
+    beat_source = raw.get("beat_source")
+    if beat_source not in BEAT_SOURCES:
+        raise ValueError(f"beat source must be one of {', '.join(s for s in BEAT_SOURCES if s)}")
     return {
         "source": source,
+        "beat_source": beat_source,
         "bpm": _opt_num(raw.get("bpm"), "BPM", 20, 300),
         "bpm_reported": _opt_num(raw.get("bpm_reported"), "reported BPM", 1, 1000),
         "beats": _times(raw.get("beats"), "beat", MAX_BEATS),
