@@ -1,0 +1,50 @@
+# 006: Auto shows play a rule-based draft built from Music Assistant's analysis
+
+Date: 2026-12-12. Status: accepted. Terms (cue, accent, look, lane, fixture, budget): `docs/plans/music-shows-2026-12-11.md`.
+
+## Context
+
+On 2026-12-11 the owner put auto shows ahead of the editor: a song played through Music Assistant should get a show on the curtain as early as possible. Findings from the Music Assistant source (tag 2.10.16) and Home Assistant's Music Assistant integration (2026.10 to 2026.12):
+
+- The integration keeps its client in `entry.runtime_data.mass`. The client's `send_command(command, **args)` has the same signature in `music-assistant-client` versions 1.5 to 1.10.
+- A Music Assistant player reports the item's URI as `media_content_id`. A library track appears as `library://track/<id>`.
+- Analysis is stored under the streaming provider's own id. With a library id, `audio_analysis/wave_form` returns nothing. The id of what is playing is in the queue item's `streamdetails`.
+- The 1800 energy bins cover the analysed audio, but its exact length (`analysis.duration`) is not exposed. Track durations are whole seconds.
+- Music Assistant's BPM is the mean beat spacing over long stretches of the song (`calculate_overall_bpm`).
+- The player's `media_position` is `int(elapsed_time)`, so it can be up to a second short.
+
+## Decisions
+
+- **Reading Music Assistant.** Curtain Studio uses only the integration's client, through raw `send_command` calls in `ma.py`. It imports nothing from the client package. The player must be a Music Assistant entity. The energy curve is looked up first under the queue item's `streamdetails` id, then under the track's provider mappings.
+- **Missing analysis.** Without a BPM and an energy curve there is no grid. The reason goes to the panel and the log, for example: not analysed yet, so the song gets a show from its next play.
+- **Time scale.** Curtain Studio fits a tempo on the whole-second duration and compares it with Music Assistant's BPM. If the duration that Music Assistant's BPM implies lies within one second of the track's duration, the gap counts as a duration error: Music Assistant's BPM sets the time scale, and the duration is corrected. If it lies further away, the BPM is taken to be wrong, and the fitted tempo stays.
+- **Rule-based draft.** `draft.py` maps section energy to looks, brightness and accents. The README lists the rules. Curtain looks are smooth effects and built-in scenes. The draft goes through the budget checker, and whatever the checker leaves out is kept in the show's `origin.notes`.
+- **Order for each song:**
+  1. A show already following the song stays.
+  2. Otherwise a saved show for the song plays.
+  3. Otherwise a draft plays, if Music Assistant has analysed the song.
+  4. Otherwise the fallback look shows.
+
+  A saved show without a song (no title, URI or match pattern) does not start on its own.
+- **Drafts are not saved.** Each song start creates a new draft, which takes about a second. The panel saves a draft when the owner asks.
+- **Fallback look as a one-cue show.** This way it ends with the song, and the schedule waits for it as for any show (docs/adr/005).
+- **Captures.** A capture (*Settings → Capture Music Assistant data*) saves Music Assistant's raw answers about the playing song. It replaces lyric words with "line N" and keeps the timestamps. It also samples the player's position for a while, so the whole-second position can be measured against Music Assistant's own elapsed time.
+- **Packet budget.** A curtain's budget counts from the start of each packet, as a light's does (docs/adr/005). Counting from the end of the write made pulses at full budget drift one write later each beat. The calibration test caught it.
+
+## Rejected options
+
+| Option | Why rejected |
+| --- | --- |
+| Trust the whole-second duration | On a 4-minute song, a 0.5 s rounding error moves the middle of the song by 0.25 s, and more towards the end. |
+| Live effects in drafts | They upload a picture every few hundred milliseconds, which leaves the Bluetooth link no room for beat pulses. |
+| Save every draft | The store would gain a show for every song played, up to its limit of 200. |
+| Put the fallback look straight on the curtain | Nothing would end it when the song ends, and the schedule could not tell that a song was playing. |
+| Ask the lyrics providers at every song start | The lookup is slow, and the rule-based draft does not use lyrics. Auto shows read only the lyrics the track already has. Only the panel's draft and the capture ask the providers, because there the owner asked and is waiting for a full answer. |
+| Import `music_assistant_client` models | It would tie Curtain Studio to one client version. Raw JSON is also exactly what a capture records. |
+
+## Open
+
+- Contract tests built from the owner's captures (Music Assistant 2.10.16) will replace the shapes in `tests/ma_fakes.py`.
+- Nobody has measured whether Music Assistant's BPM is precise enough to set the time scale. A BPM error smaller than the duration tolerance would be absorbed as a duration error.
+- The whole-second position may make the media clock jump on every update. The capture measures how often the position arrives and how far off it is. If it is off, the clock should read Music Assistant's own elapsed time (a follow-up to phase 2's media clock).
+- When Music Assistant exposes beats and downbeats (`audio_analysis/track_analysis`, prepared upstream), they will replace the fitted grid, and the time-scale correction will go away.
