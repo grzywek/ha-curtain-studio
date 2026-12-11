@@ -104,7 +104,7 @@ Add each curtain as a separate entry. Each entry gets its own device, named afte
 | Built-in | The curtain's 106 own scenes and the music mode |
 | Library | Saved items, favourites, playlists |
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
-| Settings | Speed profile, real-speed preview, speed test, brightness test, automation examples |
+| Settings | Speed profile, real-speed preview, speed test, brightness test, lights and speakers for shows, automation examples |
 
 The bar at the bottom always shows what is ready to send. Choose a duration ("until stopped", 5 min, 1 h…),
 then **Save** it to the library or **Show** it on the curtain.
@@ -465,13 +465,27 @@ How a show behaves:
 - **Flashing.** Each fixture flashes at most 3 times a second, because faster flashing can trigger seizures (WCAG 2.3.1). You can raise this cap per fixture with `strobe_max_hz`, but only together with `strobe_warning_accepted: true` in the same fixture settings (see offsets below). The cap counts each fixture separately. Two lights in one room that flash on alternate beats add up.
 - **Brightness.** A light dims with `light.turn_on` and a transition. A curtain can dim a picture between uploads only after it passes the *Brightness test* (below). Until then, its brightness changes only when a new picture or look goes up. Built-in scenes, music mode and colours change brightness with their own command, which works without the Brightness test.
 
-Set offsets and fixture limits with the websocket command `curtain_studio/shows/settings/save`:
-- **Media player**: the speaker's delay. AirPlay, for example, buffers about 2 s. The show runs that much later.
-  `players: {media_player.kitchen: {offset_ms: 1800}}`
-- **Fixture**: how long the fixture takes to react. Its commands are sent that much earlier. Use the light's entity id, or a curtain's Bluetooth address.
-  `fixtures: {light.cabinet: {offset_ms: 120, budget: 4, relay: false, strobe_max_hz: 3}}`
+Open *Settings → Lights and speakers in shows* to set these values for each light and each media player:
 
-**Brightness test.** *Settings → Brightness test* checks whether a curtain changes the brightness of the picture it shows when it receives one brightness packet, without the picture being sent again. Put a picture on the curtain, press *Send brightness packet* and say whether the curtain changed. The answer is saved per curtain. A curtain that passes can dim pictures between uploads in shows.
+| Setting | For | What it does | Websocket key |
+|---|---|---|---|
+| **Commands/s** | Light | The most commands a second the light gets (its budget). | `budget` |
+| **Reacts after** | Light | How long the light takes to react. Its commands are sent that much earlier. | `offset_ms` under `fixtures` |
+| **Switched by a relay** | Light | Shows only switch it on and off: no accents or fades, to spare the relay. | `relay` |
+| **Speaker delay** | Media player | How much later the speaker plays than the player reports. AirPlay, for example, buffers about 2 s. The show runs that much later, so the lights change when you hear the moment. | `offset_ms` under `players` |
+
+**Flash test.** *Flash test* flashes the chosen light as fast as show accents would, within its budget and its flash cap. It then puts the light back as it was. If the light misses flashes or lags, lower its budget.
+
+**Websocket.** The command `curtain_studio/shows/settings/save` sets the same values. It also sets each fixture's flash cap (`strobe_max_hz`, see *Flashing* above), and a curtain's reaction offset and packet budget, which the page does not show. Name a fixture by the light's entity id or by the curtain's Bluetooth address.
+- `players: {media_player.kitchen: {offset_ms: 1800}}`
+- `fixtures: {light.cabinet: {offset_ms: 120, budget: 4, relay: false, strobe_max_hz: 3}}`
+
+**Brightness test.** *Settings → Brightness test* checks whether a curtain can change the brightness of the picture it shows after one brightness packet, without the picture being sent again.
+1. Put a picture on the curtain.
+2. Press *Send brightness packet*.
+3. Say whether the curtain changed.
+
+The answer is saved for each curtain. In shows, a curtain that passes can dim pictures between uploads.
 
 **Not yet checked on real hardware:**
 - whether shows land on the beat with a real curtain and real speakers

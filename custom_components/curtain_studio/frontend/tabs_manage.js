@@ -933,6 +933,19 @@ class SettingsTab extends Tab {
         <div class="row"><label><input type="checkbox" id="st_bt_flicker"> It flickered, or a moving picture started over</label></div>
         <div class="row"><button class="act" id="st_bt_yes">Yes, it changed</button><button class="act" id="st_bt_no">No, it stayed the same</button></div>
       </div>
+      <h3>Lights and speakers in shows</h3>
+      <p class="hint">A light can handle only so many commands per second. Pick a light, set <b>Commands/s</b> and press <b>Flash test</b>. The light flashes as fast as show accents would make it, then returns to its previous state. If it misses flashes or lags, lower the number and test again.</p>
+      <p class="hint"><b>Reacts after</b> is the time the light needs to change after a command. Shows send its commands that much earlier. Adjust it in 10 ms steps until the light changes on the beat.</p>
+      <div class="row"><select id="sh_light"><option value="">Light…</option></select>
+        <span class="lbl">Commands/s</span><input type="number" id="sh_budget" min="0.5" max="50" step="0.5" value="4">
+        <span class="lbl">Reacts after (ms)</span><input type="number" id="sh_loff" min="-5000" max="5000" step="10" value="0">
+        <label><input type="checkbox" id="sh_relay"> Switched by a relay (on and off only)</label></div>
+      <div class="row"><button class="act" id="sh_lsave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button><button class="act" id="sh_ltest"><ha-icon icon="mdi:flash"></ha-icon>Flash test</button></div>
+      <p class="hint" id="sh_lres"></p>
+      <p class="hint">A speaker may play slightly later than its media player reports. Enter that delay, and shows on that player run that much later. Adjust it in 10 ms steps until the curtain and the lights change on the beat.</p>
+      <div class="row"><select id="sh_player"><option value="">Media player…</option></select>
+        <span class="lbl">Speaker delay (ms)</span><input type="number" id="sh_poff" min="-5000" max="5000" step="10" value="0">
+        <button class="act" id="sh_psave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       <h3>Automations</h3>
       <p class="hint">Everything here is also available as actions for automations and scripts, for example:</p>
       <pre style="background:var(--secondary-background-color);padding:12px;border-radius:var(--fe-ctl-r);font-size:12px;overflow:auto">action: curtain_studio.play
@@ -965,6 +978,88 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#st_bt_no").addEventListener("click", () => this._btAnswer(false));
     this._table();
     this._btStatus();
+    this.$("#sh_light").addEventListener("change", () => this._showLight());
+    this.$("#sh_player").addEventListener("change", () => this._showPlayer());
+    this.$("#sh_lsave").addEventListener("click", () => this._saveLight());
+    this.$("#sh_ltest").addEventListener("click", () => this._flashTest());
+    this.$("#sh_psave").addEventListener("click", () => this._savePlayer());
+    this._loadShowSettings();
+  }
+  // ------------------------------------------------- lights and speakers in shows
+  async _loadShowSettings() {
+    try {
+      this._show = await this.app.ws({ type: "curtain_studio/shows/settings" }, { quiet: true });
+    } catch {
+      this.$("#sh_lres").textContent = "Could not read the show settings.";
+      return;
+    }
+    const fill = (id, items, label) => {
+      const sel = this.$(id);
+      const keep = sel.value;
+      sel.innerHTML = `<option value="">${label}</option>` + items.map((e) => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join("");
+      sel.value = keep;
+    };
+    fill("#sh_light", this._show.available?.lights || [], "Light…");
+    fill("#sh_player", this._show.available?.players || [], "Media player…");
+    this._showLight();
+    this._showPlayer();
+  }
+  _showLight() {
+    const f = this._show?.fixtures?.[this.$("#sh_light").value] || {};
+    this.$("#sh_budget").value = f.budget ?? 4;
+    this.$("#sh_loff").value = f.offset_ms ?? 0;
+    this.$("#sh_relay").checked = !!f.relay;
+    this.$("#sh_lres").textContent = "";
+  }
+  _showPlayer() {
+    this.$("#sh_poff").value = this._show?.players?.[this.$("#sh_player").value]?.offset_ms ?? 0;
+  }
+  async _saveLight() {
+    const light = this.$("#sh_light").value;
+    if (!light) return this.app.toast("Pick a light first.", true);
+    try {
+      this._show = {
+        ...(await this.app.ws({
+          type: "curtain_studio/shows/settings/save",
+          fixtures: { [light]: { budget: Number(this.$("#sh_budget").value) || 4, offset_ms: Number(this.$("#sh_loff").value) || 0, relay: this.$("#sh_relay").checked } },
+        })),
+        available: this._show?.available,
+      };
+      this.app.toast("Light settings saved");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async _flashTest() {
+    const light = this.$("#sh_light").value;
+    if (!light) return this.app.toast("Pick a light first.", true);
+    if (!(await this._saveLight())) return;
+    const b = this.$("#sh_ltest");
+    b.disabled = true;
+    this.$("#sh_lres").textContent = "Flashing – watch the light…";
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/shows/light_test", entity_id: light });
+      const slow = r.slowest_answer_s != null ? ` Home Assistant took up to ${r.slowest_answer_s} s to accept a command.` : "";
+      const behind = r.took_s > r.planned_s + 0.2 ? ` The test ran ${(r.took_s - r.planned_s).toFixed(1)} s behind. Lower the number.` : "";
+      const errs = r.errors.length ? ` Refused: ${r.errors[0]}` : "";
+      this.$("#sh_lres").textContent = `${r.flashes} flashes at ${r.flashes_per_s} a second.${slow}${behind}${errs} Did you see every flash?`;
+    } catch {
+      this.$("#sh_lres").textContent = "";
+    } finally {
+      b.disabled = false;
+    }
+  }
+  async _savePlayer() {
+    const player = this.$("#sh_player").value;
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    try {
+      this._show = {
+        ...(await this.app.ws({ type: "curtain_studio/shows/settings/save", players: { [player]: { offset_ms: Number(this.$("#sh_poff").value) || 0 } } })),
+        available: this._show?.available,
+      };
+      this.app.toast("Speaker delay saved");
+    } catch {}
   }
   // Hardware check 3 of the music-shows plan: does one D0 packet dim a picture that is on show?
   async _btStatus() {
