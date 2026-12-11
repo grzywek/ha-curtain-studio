@@ -49,6 +49,29 @@ The goal is not a plain equalizer. The curtain's own microphone mode stays avail
 
 ## Architecture
 
+### Brightness as an animation channel
+
+The owner wants to use brightness creatively in shows and animations: fades, pulses on the beat, dimming during a quiet verse.
+
+What we know (checked 2026-12-11 in this code and in `PROTOCOL_CURTAIN.md`, the protocol notes of `nzrutman/hello_fairy_ble`):
+
+- A pixel's colour byte holds a hue (0–180, half the hue in degrees), white (255) or off (254). Pixels have no brightness of their own.
+- The whole curtain has one brightness:
+  - For pictures, it is sent in the final `D0` packet, together with direction, speed and action. The picture sliders in the Hello Fairy app send this packet with values 0–100.
+  - In scene, colour and microphone modes, it is part of the mode command (`03`).
+- To change a picture's brightness, Curtain Studio currently uploads the whole picture again (`CurtainEngine.send` forces a full upload when the brightness changes). Each change takes 1–3 s.
+- The `blink` and `breathe` movements make the curtain itself blink or pulse the shown picture.
+
+Design:
+
+- Each lane gets a brightness track next to its looks, with keyframes, fades (start, end, duration), pulses on beats or bars, and strobe.
+- Curtains depend on hardware check 3: does one `D0` packet change the brightness of the shown picture?
+  - If yes, each step of a fade or pulse costs one write. The budget checker then allows a few steps per second, so fades become stepped ramps.
+  - If no, brightness can change only as part of a picture upload.
+- `breathe` and `blink` can serve as slow pulses that cost nothing after the first packet. They run on the curtain's own clock, so they drift off the beat.
+- Animation frames and effect frames can carry their own brightness. Every upload already ends with a `D0` packet that carries one, so this costs no extra airtime.
+- Room lights use `light.turn_on` with `brightness` and `transition`, within each light's budget.
+
 ### Fixtures
 
 A fixture is anything a show can drive:
@@ -132,7 +155,7 @@ The editor runs the same cost model. It marks in red, with the reason ("needs 1.
 | Phase | Content | Done when |
 | --- | --- | --- |
 | 1 | Several curtains: device names, per-curtain schedule (switch, fallback, status), curtain picker in rules, `curtain` = id, list or `all` (missing = all), "All curtains" target in the panel | tests pass, including setting up two fake curtains in Home Assistant's test harness |
-| 2 | Show core: model and storage, media clock, curtain and light fixtures, runner with lead time, budget checker, offsets, `play_show`/`stop_show`, light snapshot and restore, strobe cap | tests with a fake link, a fake light and a fake clock cover sync, seek, pause, lead time, budget, restore |
+| 2 | Show core: model and storage, media clock, curtain and light fixtures, runner with lead time, budget checker, offsets, brightness track, `play_show`/`stop_show`, light snapshot and restore, strobe cap; a *Brightness test* in Settings that answers hardware check 3 | tests with a fake link, a fake light and a fake clock cover sync, seek, pause, lead time, budget, restore |
 | 3 | Analysis: Music Assistant fetch and grid fit, local-file analyser, tap tempo | analyser finds the beats of synthetic click tracks within 20 ms; grid fit tested on captured Music Assistant responses |
 | 4 | Editor tab | a show can be built, previewed and played from the panel |
 | 5 | AI drafts, auto shows, playlist preparation | a draft compiles without budget violations; the generation report lists every replacement |
@@ -145,9 +168,13 @@ These need a real curtain to answer:
 
 1. Does a picture appear before the final show packet (`D0 04` and the show command)? If not, pixels can be sent early and the show packet sent exactly on the beat.
 2. How long does one show packet take from the call to the visible change, through a local adapter and through an ESPHome proxy?
-3. Does re-sending the show packet with another brightness flicker or restart a movement?
+3. Does one `D0` packet with another brightness change the shown picture's brightness without an upload? Does it flicker or restart a movement? The Hello Fairy app's sliders suggest it works; Curtain Studio has never tried it.
 4. How many show packets per second does the curtain accept?
 5. How fast do the room lights react, per technology?
+
+## Worth researching later
+
+- In music modes 5–8 of the Hello Fairy app, the phone listens to the music and drives the curtain's built-in music animations (`NATIVE_EVIDENCE.md` in `nzrutman/hello_fairy_ble`). Nobody has documented what the phone sends. If Home Assistant could send the same data in time with a song, the curtain would animate to the beat on its own, with no uploads. To find out, someone has to read the app's code.
 
 ## Open questions for the owner
 
