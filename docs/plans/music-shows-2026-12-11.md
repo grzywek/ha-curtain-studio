@@ -65,9 +65,7 @@ What we know (checked 2026-12-11 in this code and in `PROTOCOL_CURTAIN.md`, the 
 Design:
 
 - Each lane gets a brightness track next to its looks, with keyframes, fades (start, end, duration), pulses on beats or bars, and strobe.
-- Curtains depend on hardware check 3: does one `D0` packet change the brightness of the shown picture?
-  - If yes, each step of a fade or pulse costs one write. The budget checker then allows a few steps per second, so fades become stepped ramps.
-  - If no, brightness can change only as part of a picture upload.
+- Curtains: one `D0` packet changes the brightness of the picture on the curtain (hardware check 3 below passed on the owner's curtain on 2026-12-11). Each step of a fade or pulse costs one write. The budget checker allows the curtain's packet budget (default 4 a second, ADR 005; check 4 has not measured the real limit yet), so fades become stepped ramps. The test result is stored per curtain. A curtain that has not passed the test changes brightness only with a picture upload.
 - `breathe` and `blink` can serve as slow pulses that cost nothing after the first packet. They run on the curtain's own clock, so they drift off the beat.
 - Animation frames and effect frames can carry their own brightness. Every upload already ends with a `D0` packet that carries one, so this costs no extra airtime.
 - Room lights use `light.turn_on` with `brightness` and `transition`, within each light's budget.
@@ -172,7 +170,7 @@ These need a real curtain to answer:
 
 1. Does a picture appear before the final show packet (`D0 04` and the show command)? If not, pixels can be sent early and the show packet sent exactly on the beat.
 2. How long does one show packet take from the call to the visible change, through a local adapter and through an ESPHome proxy?
-3. Does one `D0` packet with another brightness change the shown picture's brightness without an upload? Does it flicker or restart a movement? The Hello Fairy app's sliders suggest it works; Curtain Studio has never tried it. The panel asks this in *Settings → Brightness test* (phase 2) and keeps the answer per curtain.
+3. Does one `D0` packet with another brightness change the shown picture's brightness without an upload? Does it flicker or restart a movement? The panel asks this in *Settings → Brightness test* (phase 2) and keeps the answer per curtain. **Answered 2026-12-11 on the owner's curtain: yes, the brightness went from 100 % to 15 % without an upload.** The panel records with the answer whether the picture flickered.
 4. How many show packets per second does the curtain accept?
 5. How fast do the room lights react, per technology?
 
