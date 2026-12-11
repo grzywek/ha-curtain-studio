@@ -9,12 +9,13 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
 from .ble import CurtainLink, CurtainLinkError
 from .color import parse_color
-from .const import DEFAULT_PROFILE, PROFILES, SIGNAL_STATUS
+from .const import DEFAULT_PROFILE, DOMAIN, PROFILES, SIGNAL_STATUS
 from .render import Frame, blank, render_static
 from .sources import Show, action_source, library
 from .transport import UploadResult, monotonic, native_music, native_scene, upload_frame
@@ -25,14 +26,27 @@ FULL_EVERY = 20
 UPLOAD_ATTEMPTS = 3
 
 
+def curtain_device(hass: HomeAssistant, address: str, entry_id: str | None) -> dr.DeviceEntry | None:
+    """The curtain's device in the registry.
+
+    Home Assistant 2026.x deprecates looking a device up by identifier alone
+    (it breaks in 2027.8); older versions (2025.1+) only have that lookup.
+    """
+    registry = dr.async_get(hass)
+    if entry_id and hasattr(registry, "async_get_device_by_identifier"):
+        return registry.async_get_device_by_identifier((DOMAIN, address), entry_id)
+    return registry.async_get_device(identifiers={(DOMAIN, address)})
+
+
 class CurtainEngine:
     """Drives one curtain. Jobs are cooperative: stop waits for the frame in flight."""
 
-    def __init__(self, hass: HomeAssistant, link: CurtainLink, name: str) -> None:
+    def __init__(self, hass: HomeAssistant, link: CurtainLink, name: str, entry_id: str | None = None) -> None:
         self.hass = hass
         self.link = link
         self.address = link.address
         self.name = name
+        self.entry_id = entry_id
         self.profile = DEFAULT_PROFILE
         self.brightness = 100
         self.last_frame: Frame = blank()
@@ -95,10 +109,18 @@ class CurtainEngine:
         for cb in list(self._listeners):
             cb()
 
+    @property
+    def display_name(self) -> str:
+        """The name the owner gave the curtain's device, else the config entry's title."""
+        device = curtain_device(self.hass, self.address, self.entry_id)
+        if device is not None and (device.name_by_user or device.name):
+            return device.name_by_user or device.name
+        return self.name
+
     def snapshot(self) -> dict[str, Any]:
         return {
             "address": self.address,
-            "name": self.name,
+            "name": self.display_name,
             "profile": self.profile,
             "brightness": self.brightness,
             "status": dict(self.status),

@@ -3,10 +3,12 @@ show_text:
   description: Show text on the curtain as static pages, a scrolling line, or a short word scrolled by the curtain itself.
   fields:
     curtain:
-      name: Curtain
-      description: Bluetooth address or Hello Fairy light entity. Empty = the first curtain.
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     text:
       name: Text
       required: true
@@ -93,9 +95,12 @@ show_image:
   description: Convert an image or animated GIF to the curtain's 20x20 colours and show it.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     url:
       name: URL
       description: http(s) URL, /local/... (config/www) or /media/local/...
@@ -169,9 +174,12 @@ show_pixels:
   description: Show exactly 400 colours, row by row from the top-left.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     pixels:
       name: Pixels
       required: true
@@ -196,9 +204,12 @@ show_clock:
   description: Show the time (big, small, analog, binary), the date, a countdown or time with the weather. Only changed LEDs are sent.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     hours_color:
       name: Hours colour
       default: white
@@ -279,9 +290,12 @@ show_live:
   description: Show a template (sensor values, weather, PV...) and refresh it.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     template:
       name: Template
       required: true
@@ -323,18 +337,24 @@ stop:
   description: Stop the running job after the frame in flight. The last picture stays on.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
 
 settings:
   name: Settings
   description: Change the speed profile or brightness.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     profile:
       name: Speed profile
       selector:
@@ -353,8 +373,10 @@ speed_test:
   fields:
     curtain:
       name: Curtain
+      description: The curtain to test. Needed when there are several.
       selector:
-        text:
+        device:
+          integration: curtain_studio
     profile:
       name: Profile
       default: safe
@@ -379,10 +401,12 @@ show_effect:
   description: Run an animated effect (fire, plasma, snowfall, fireworks, aurora...) or a smooth one the curtain moves itself.
   fields:
     curtain:
-      name: Curtain
-      description: Bluetooth address or Hello Fairy light entity. Empty = the first curtain.
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     effect:
       name: Effect
       required: true
@@ -408,10 +432,12 @@ show_picture:
   description: Show one of the built-in pictures or small animations.
   fields:
     curtain:
-      name: Curtain
-      description: Bluetooth address or Hello Fairy light entity. Empty = the first curtain.
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     picture:
       name: Picture
       required: true
@@ -443,10 +469,12 @@ play:
   description: Play something saved in the Curtain Studio library (by name or id), or a playlist.
   fields:
     curtain:
-      name: Curtain
-      description: Bluetooth address or Hello Fairy light entity. Empty = the first curtain.
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     item:
       name: Library item
       selector:
@@ -469,10 +497,12 @@ scene:
   description: Start one of the curtain's own scenes (1-106). The curtain animates it itself.
   fields:
     curtain:
-      name: Curtain
-      description: Bluetooth address or Hello Fairy light entity. Empty = the first curtain.
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     scene:
       name: Scene number
       required: true
@@ -492,10 +522,12 @@ music:
   description: Let the curtain react to sound with its own microphone.
   fields:
     curtain:
-      name: Curtain
-      description: Bluetooth address or Hello Fairy light entity. Empty = the first curtain.
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     mode:
       name: Style
       default: 1
@@ -520,15 +552,26 @@ music:
 resume_schedule:
   name: Resume schedule
   description: Apply the schedule's current slot again (after something was shown by hand).
+  fields:
+    curtain:
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
+      selector:
+        device:
+          integration: curtain_studio
+          multiple: true
 
 show_home:
   name: Show Home screen
   description: Show Home Assistant entities as small screens – a big value with an icon, a history graph or a state icon. Redraws when they change; several entities take turns.
   fields:
     curtain:
-      name: Curtain
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
       selector:
-        text:
+        device:
+          integration: curtain_studio
+          multiple: true
     entity:
       name: Entities
       required: true

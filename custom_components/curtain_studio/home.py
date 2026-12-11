@@ -459,7 +459,7 @@ async def preview_home(hass: HomeAssistant, action: dict[str, Any]) -> list[Fram
 # ------------------------------------------------------------------ service
 HOME_SCHEMA = vol.Schema(
     {
-        vol.Optional("curtain"): cv.string,
+        vol.Optional("curtain"): vol.Any(cv.string, [cv.string]),
         vol.Required("entity"): cv.entity_ids,
         vol.Optional("style", default="value"): vol.In(list(STYLES)),
         vol.Optional("label"): cv.string,

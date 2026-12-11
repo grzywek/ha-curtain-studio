@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +36,7 @@ from .const import (
 from .font import FONTS
 from .gallery import CATEGORIES
 from .library import Library
-from .player import CurtainEngine
+from .player import CurtainEngine, curtain_device
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
 from .scheduler import Scheduler
 from .home import HOME_SCHEMA, action_from_service as home_action_from_service
@@ -62,29 +64,65 @@ def engines(hass: HomeAssistant) -> dict[str, CurtainEngine]:
     return hass.data.setdefault(DOMAIN, {}).setdefault("engines", {})
 
 
-def resolve_engine(hass: HomeAssistant, curtain: str | None) -> CurtainEngine:
-    pool = engines(hass)
-    if not pool:
-        raise ServiceValidationError("No Curtain Studio curtain is set up")
-    if not curtain:
-        return next(iter(pool.values()))
+ALL_CURTAINS = "all"
+
+
+def _engine_of_device(pool: dict[str, CurtainEngine], device: dr.DeviceEntry | None) -> CurtainEngine | None:
+    if device is None:
+        return None
+    for domain, ident in device.identifiers:
+        if domain == DOMAIN and ident.upper() in pool:
+            return pool[ident.upper()]
+    for _conn_type, value in device.connections:
+        if value.upper() in pool:
+            return pool[value.upper()]
+    return None
+
+
+def _resolve_one(hass: HomeAssistant, pool: dict[str, CurtainEngine], curtain: str) -> CurtainEngine:
     key = curtain.strip()
     if key.upper() in pool:
         return pool[key.upper()]
+    registry = dr.async_get(hass)
     if "." in key:
-        # Accept any entity of the curtain's device (the light, a sensor…).
-        from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
+        # Any entity of the curtain's device (the light, a sensor…).
+        from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
 
         ent = er.async_get(hass).async_get(key)
-        if ent and ent.device_id:
-            device = dr.async_get(hass).async_get(ent.device_id)
-            for domain, ident in device.identifiers if device else ():
-                if domain == DOMAIN and ident.upper() in pool:
-                    return pool[ident.upper()]
-            for conn_type, value in device.connections if device else ():
-                if value.upper() in pool:
-                    return pool[value.upper()]
+        if ent and ent.device_id and (engine := _engine_of_device(pool, registry.async_get(ent.device_id))):
+            return engine
+    elif engine := _engine_of_device(pool, registry.async_get(key)):
+        # A device id, as the device selector of the actions sends it.
+        return engine
     raise ServiceValidationError(f"Unknown curtain {curtain!r}")
+
+
+def resolve_engines(hass: HomeAssistant, curtain: str | list[str] | None) -> list[CurtainEngine]:
+    """The curtains a call means: empty or "all" is every curtain (docs/adr/004).
+
+    `curtain` is a Bluetooth address, a device id, any entity of a curtain's
+    device, "all", or a list of those. Duplicates are dropped, order is kept.
+    """
+    pool = engines(hass)
+    if not pool:
+        raise ServiceValidationError("No Curtain Studio curtain is set up")
+    keys = curtain if isinstance(curtain, list) else [curtain]
+    keys = [str(k).strip() for k in keys if k is not None and str(k).strip()]
+    if not keys or any(k.lower() == ALL_CURTAINS for k in keys):
+        return list(pool.values())
+    found: dict[str, CurtainEngine] = {}
+    for key in keys:
+        engine = _resolve_one(hass, pool, key)
+        found.setdefault(engine.address, engine)
+    return list(found.values())
+
+
+def resolve_engine(hass: HomeAssistant, curtain: str | list[str] | None) -> CurtainEngine:
+    """Exactly one curtain: for the page's live view and the speed test."""
+    chosen = resolve_engines(hass, curtain)
+    if len(chosen) > 1:
+        raise ServiceValidationError("Pick one curtain: there are several")
+    return chosen[0]
 
 
 def _color(value: Any, default: int | str) -> int | str:
@@ -135,12 +173,14 @@ async def _fetch_image(hass: HomeAssistant, url: str | None, path: str | None, d
 
 # --------------------------------------------------------------------------- services
 CURTAIN = vol.Optional("curtain")
+# One curtain or several: address, device id, entity of the curtain, or "all".
+CURTAINS = vol.Any(cv.string, [cv.string])
 COLOR = vol.Any(int, str, [vol.Coerce(int)])
 MOVEMENT = vol.In(list(MOVEMENTS))
 
 TEXT_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Required("text"): cv.string,
         vol.Optional("mode", default="auto"): vol.In(["auto", "static", "scroll", "native"]),
         vol.Optional("font", default="normal"): vol.In(list(FONTS)),
@@ -184,7 +224,7 @@ def _image_options(d: dict[str, Any]) -> dict[str, Any]:
 
 IMAGE_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Exclusive("url", "src"): cv.string,
         vol.Exclusive("path", "src"): cv.string,
         vol.Exclusive("data", "src"): cv.string,
@@ -201,7 +241,7 @@ IMAGE_SCHEMA = vol.Schema(
 )
 PIXELS_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Required("pixels"): [COLOR],
         vol.Optional("movement", default="still"): MOVEMENT,
         vol.Optional("speed", default=40): vol.All(vol.Coerce(int), vol.Range(0, 100)),
@@ -209,7 +249,7 @@ PIXELS_SCHEMA = vol.Schema(
 )
 CLOCK_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Optional("hours_color", default="white"): COLOR,
         vol.Optional("minutes_color", default="yellow"): COLOR,
         vol.Optional("background", default="off"): COLOR,
@@ -226,7 +266,7 @@ CLOCK_SCHEMA = vol.Schema(
 )
 LIVE_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Required("template"): cv.string,
         vol.Optional("mode", default="auto"): vol.In(["auto", "static", "scroll"]),
         vol.Optional("font", default="normal"): vol.In(list(FONTS)),
@@ -237,14 +277,14 @@ LIVE_SCHEMA = vol.Schema(
 )
 SETTINGS_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Optional("profile"): vol.In(list(PROFILES)),
         vol.Optional("brightness"): vol.All(vol.Coerce(int), vol.Range(1, 100)),
     }
 )
 EFFECT_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Required("effect"): cv.string,
         vol.Optional("params", default=dict): dict,
         vol.Optional("duration"): vol.All(vol.Coerce(float), vol.Range(1, 7 * 86400)),
@@ -252,7 +292,7 @@ EFFECT_SCHEMA = vol.Schema(
 )
 PICTURE_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Required("picture"): cv.string,
         vol.Optional("movement"): MOVEMENT,
         vol.Optional("speed"): vol.All(vol.Coerce(int), vol.Range(0, 100)),
@@ -261,7 +301,7 @@ PICTURE_SCHEMA = vol.Schema(
 )
 PLAY_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Exclusive("item", "what"): cv.string,
         vol.Exclusive("playlist", "what"): cv.string,
         vol.Optional("duration"): vol.All(vol.Coerce(float), vol.Range(1, 7 * 86400)),
@@ -269,14 +309,14 @@ PLAY_SCHEMA = vol.Schema(
 )
 SCENE_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Required("scene"): vol.All(vol.Coerce(int), vol.Range(1, NATIVE_SCENES)),
         vol.Optional("speed"): vol.All(vol.Coerce(int), vol.Range(0, 100)),
     }
 )
 MUSIC_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Optional("mode", default=1): vol.All(vol.Coerce(int), vol.Range(1, 4)),
         vol.Optional("sensitivity", default=60): vol.All(vol.Coerce(int), vol.Range(1, 100)),
         vol.Optional("color", default="auto"): cv.string,
@@ -284,7 +324,7 @@ MUSIC_SCHEMA = vol.Schema(
 )
 SPEED_SCHEMA = vol.Schema(
     {
-        CURTAIN: cv.string,
+        CURTAIN: CURTAINS,
         vol.Optional("profile", default="safe"): vol.In(list(PROFILES)),
         vol.Optional("frames", default=8): vol.All(vol.Coerce(int), vol.Range(2, 30)),
         vol.Optional("delta", default=False): cv.boolean,
@@ -309,12 +349,15 @@ async def _text_call(engine: CurtainEngine, d: dict[str, Any]) -> dict[str, Any]
     )
 
 
-async def _image_call(hass: HomeAssistant, engine: CurtainEngine, d: dict[str, Any]) -> dict[str, Any]:
+async def _image_plan(hass: HomeAssistant, d: dict[str, Any]) -> list[tuple[list[int], float]]:
     raw = await _fetch_image(hass, d.get("url"), d.get("path"), d.get("data"))
     opts = _image_options(d)
     frames = await hass.async_add_executor_job(lambda: image_to_frames(raw, **opts))
     interval = d.get("frame_interval")
-    plan = [(f, interval if interval is not None else ms / 1000.0) for f, ms in frames]
+    return [(f, interval if interval is not None else ms / 1000.0) for f, ms in frames]
+
+
+async def _play_image(engine: CurtainEngine, plan: list[tuple[list[int], float]], d: dict[str, Any]) -> None:
     await engine.play_frames(
         plan,
         loops=d.get("loops", 0) if len(plan) > 1 else 1,
@@ -322,18 +365,41 @@ async def _image_call(hass: HomeAssistant, engine: CurtainEngine, d: dict[str, A
         speed=d.get("speed", 40),
         job="image" if len(plan) == 1 else "animation",
     )
-    return {"frames": len(plan)}
+
+
+async def on_each(
+    hass: HomeAssistant, curtain: str | list[str] | None, work: Callable[[CurtainEngine], Awaitable[Any]]
+) -> list[Any]:
+    """Run `work` on every curtain the call names, all at once.
+
+    One curtain out of reach must not keep the others dark: every curtain gets
+    its turn, then the failures are raised together, each with its curtain.
+    """
+    chosen = resolve_engines(hass, curtain)
+    results = await asyncio.gather(*(work(engine) for engine in chosen), return_exceptions=True)
+    failures = [(engine, err) for engine, err in zip(chosen, results, strict=True) if isinstance(err, BaseException)]
+    if not failures:
+        return results
+    if len(chosen) == 1:
+        raise failures[0][1]
+    for engine, err in failures:
+        _LOGGER.warning("Curtain Studio: %s failed: %s", engine.display_name, err)
+    detail = "; ".join(f"{engine.display_name}: {err}" for engine, err in failures)
+    if all(isinstance(err, ServiceValidationError | ValueError) for _e, err in failures):
+        raise ServiceValidationError(detail)
+    raise HomeAssistantError(detail)
 
 
 async def _register_services(hass: HomeAssistant) -> None:
     async def show_text(call: ServiceCall) -> None:
-        await _text_call(resolve_engine(hass, call.data.get("curtain")), call.data)
+        await on_each(hass, call.data.get("curtain"), lambda e: _text_call(e, call.data))
 
     async def show_image(call: ServiceCall) -> None:
-        await _image_call(hass, resolve_engine(hass, call.data.get("curtain")), call.data)
+        resolve_engines(hass, call.data.get("curtain"))  # fail fast before fetching
+        plan = await _image_plan(hass, call.data)
+        await on_each(hass, call.data.get("curtain"), lambda e: _play_image(e, plan, call.data))
 
     async def show_pixels(call: ServiceCall) -> None:
-        engine = resolve_engine(hass, call.data.get("curtain"))
         pixels = []
         for p in call.data["pixels"]:
             c = _color(p, 254)
@@ -342,8 +408,12 @@ async def _register_services(hass: HomeAssistant) -> None:
             frame = validate_frame(pixels)
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
-        await engine.play_frames(
-            [(frame, 0)], movement=call.data["movement"], speed=call.data["speed"], job="pixels"
+        await on_each(
+            hass,
+            call.data.get("curtain"),
+            lambda e: e.play_frames(
+                [(frame, 0)], movement=call.data["movement"], speed=call.data["speed"], job="pixels"
+            ),
         )
 
     async def show_clock(call: ServiceCall) -> None:
@@ -355,28 +425,34 @@ async def _register_services(hass: HomeAssistant) -> None:
         await _play(call, home_action_from_service(call.data))
 
     async def show_live(call: ServiceCall) -> None:
-        engine = resolve_engine(hass, call.data.get("curtain"))
-        await engine.show_live(
-            call.data["template"],
-            mode=call.data["mode"],
-            font=call.data["font"],
-            color=_color(call.data["color"], 255),
-            bg=_bg(call.data["background"]),
-            interval=call.data["interval"],
+        await on_each(
+            hass,
+            call.data.get("curtain"),
+            lambda e: e.show_live(
+                call.data["template"],
+                mode=call.data["mode"],
+                font=call.data["font"],
+                color=_color(call.data["color"], 255),
+                bg=_bg(call.data["background"]),
+                interval=call.data["interval"],
+            ),
         )
 
     async def stop(call: ServiceCall) -> None:
-        await resolve_engine(hass, call.data.get("curtain")).stop()
+        await on_each(hass, call.data.get("curtain"), lambda e: e.stop())
 
     async def settings(call: ServiceCall) -> None:
-        engine = resolve_engine(hass, call.data.get("curtain"))
-        if "profile" in call.data:
-            engine.profile = call.data["profile"]
-        engine._changed()  # noqa: SLF001
-        if "brightness" in call.data:
-            await engine.set_brightness(call.data["brightness"])
+        async def apply(engine: CurtainEngine) -> None:
+            if "profile" in call.data:
+                engine.profile = call.data["profile"]
+            engine._changed()  # noqa: SLF001
+            if "brightness" in call.data:
+                await engine.set_brightness(call.data["brightness"])
+
+        await on_each(hass, call.data.get("curtain"), apply)
 
     async def speed_test(call: ServiceCall) -> ServiceResponse:
+        # One Bluetooth link at a time: the numbers only mean something per curtain.
         engine = resolve_engine(hass, call.data.get("curtain"))
         try:
             return await engine.speed_test(
@@ -386,12 +462,11 @@ async def _register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError(f"Speed test failed: {err}") from err
 
     async def _play(call: ServiceCall, action: dict[str, Any]) -> None:
-        engine = resolve_engine(hass, call.data.get("curtain"))
         try:
             validate_action(hass, action)
-            await engine.play(action, duration=call.data.get("duration"))
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
+        await on_each(hass, call.data.get("curtain"), lambda e: e.play(action, duration=call.data.get("duration")))
 
     async def show_effect(call: ServiceCall) -> None:
         await _play(call, {"type": "effect", "effect": call.data["effect"], "params": call.data["params"]})
@@ -421,21 +496,24 @@ async def _register_services(hass: HomeAssistant) -> None:
         await _play(call, {"type": "music", **{k: call.data[k] for k in ("mode", "sensitivity", "color")}})
 
     async def resume_schedule(call: ServiceCall) -> None:
-        await hass.data[DOMAIN]["scheduler"].resume()
+        chosen = resolve_engines(hass, call.data.get("curtain"))
+        await hass.data[DOMAIN]["scheduler"].resume([e.address for e in chosen])
 
     hass.services.async_register(DOMAIN, "show_effect", show_effect, schema=EFFECT_SCHEMA)
     hass.services.async_register(DOMAIN, "show_picture", show_picture, schema=PICTURE_SCHEMA)
     hass.services.async_register(DOMAIN, "play", play, schema=PLAY_SCHEMA)
     hass.services.async_register(DOMAIN, "scene", scene, schema=SCENE_SCHEMA)
     hass.services.async_register(DOMAIN, "music", music, schema=MUSIC_SCHEMA)
-    hass.services.async_register(DOMAIN, "resume_schedule", resume_schedule, schema=vol.Schema({}))
+    hass.services.async_register(
+        DOMAIN, "resume_schedule", resume_schedule, schema=vol.Schema({CURTAIN: CURTAINS})
+    )
     hass.services.async_register(DOMAIN, "show_text", show_text, schema=TEXT_SCHEMA)
     hass.services.async_register(DOMAIN, "show_image", show_image, schema=IMAGE_SCHEMA)
     hass.services.async_register(DOMAIN, "show_pixels", show_pixels, schema=PIXELS_SCHEMA)
     hass.services.async_register(DOMAIN, "show_clock", show_clock, schema=CLOCK_SCHEMA)
     hass.services.async_register(DOMAIN, "show_live", show_live, schema=LIVE_SCHEMA)
     hass.services.async_register(DOMAIN, "show_home", show_home, schema=HOME_SCHEMA)
-    hass.services.async_register(DOMAIN, "stop", stop, schema=vol.Schema({CURTAIN: cv.string}))
+    hass.services.async_register(DOMAIN, "stop", stop, schema=vol.Schema({CURTAIN: CURTAINS}))
     hass.services.async_register(DOMAIN, "settings", settings, schema=SETTINGS_SCHEMA)
     hass.services.async_register(
         DOMAIN, "speed_test", speed_test, schema=SPEED_SCHEMA, supports_response=SupportsResponse.ONLY
@@ -570,7 +648,7 @@ async def ws_convert(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/play",
-        vol.Optional("curtain"): str,
+        vol.Optional("curtain"): vol.Any(str, [str]),
         vol.Required("frames"): [[int]],
         vol.Optional("durations"): [vol.Coerce(float)],
         vol.Optional("hold", default=0): vol.Coerce(float),
@@ -582,9 +660,6 @@ async def ws_convert(hass: HomeAssistant, connection, msg) -> None:
 )
 @websocket_api.async_response
 async def ws_play(hass: HomeAssistant, connection, msg) -> None:
-    engine = _ws_engine(hass, connection, msg)
-    if engine is None:
-        return
     try:
         frames = [validate_frame(f) for f in msg["frames"]]
         durations = msg.get("durations")
@@ -592,14 +667,21 @@ async def ws_play(hass: HomeAssistant, connection, msg) -> None:
             (f, (durations[i] / 1000.0) if durations and i < len(durations) else msg["hold"])
             for i, f in enumerate(frames)
         ]
-        await engine.play_frames(
-            plan,
-            loops=msg["loops"] if len(plan) > 1 else 1,
-            movement=msg["movement"],
-            speed=msg["speed"],
-            delta=msg["delta"],
-            job="drawing" if len(plan) == 1 else "animation",
+        await on_each(
+            hass,
+            msg.get("curtain"),
+            lambda engine: engine.play_frames(
+                plan,
+                loops=msg["loops"] if len(plan) > 1 else 1,
+                movement=msg["movement"],
+                speed=msg["speed"],
+                delta=msg["delta"],
+                job="drawing" if len(plan) == 1 else "animation",
+            ),
         )
+    except ServiceValidationError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
     except Exception as err:  # noqa: BLE001
         connection.send_error(msg["id"], "failed", str(err))
         return
@@ -680,7 +762,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "Disable or remove that entry; both cannot drive one curtain."
         )
     link = CurtainLink(hass, address, entry.title)
-    engine = CurtainEngine(hass, link, entry.title)
+    engine = CurtainEngine(hass, link, entry.title, entry.entry_id)
     engines(hass)[address] = engine
     entry.runtime_data = engine
     link.start()
@@ -692,10 +774,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             return
         link._registered_info = info  # noqa: SLF001
         registry = dr.async_get(hass)
-        if hasattr(registry, "async_get_device_by_identifier"):
-            device = registry.async_get_device_by_identifier((DOMAIN, address), entry.entry_id)
-        else:
-            device = registry.async_get_device(identifiers={(DOMAIN, address)})
+        device = curtain_device(hass, address, entry.entry_id)
         if device:
             registry.async_update_device(
                 device.id, sw_version=info.firmware or None, hw_version=info.model or None

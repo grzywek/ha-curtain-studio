@@ -42,12 +42,6 @@ def _sched(hass):
     return hass.data[DOMAIN]["scheduler"]
 
 
-def _engine(hass, curtain):
-    from . import resolve_engine  # noqa: PLC0415
-
-    return resolve_engine(hass, curtain)
-
-
 # --------------------------------------------------------------- catalogue
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/catalogue"})
 @websocket_api.async_response
@@ -98,7 +92,7 @@ async def ws_preview_action(hass, connection, msg):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/play_action",
-        vol.Optional("curtain"): vol.Any(str, None),
+        vol.Optional("curtain"): vol.Any(str, [str], None),
         vol.Required("action"): dict,
         vol.Optional("duration"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(1, 7 * 86400))),
         vol.Optional("name"): vol.Any(None, vol.All(str, vol.Length(max=80))),
@@ -107,9 +101,14 @@ async def ws_preview_action(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_play_action(hass, connection, msg):
+    from . import on_each  # noqa: PLC0415
+
     action = validate_action(hass, msg["action"])
-    engine = _engine(hass, msg.get("curtain"))
-    await engine.play(action, duration=msg.get("duration"), origin="page", name=msg.get("name") or None)
+    await on_each(
+        hass,
+        msg.get("curtain"),
+        lambda e: e.play(action, duration=msg.get("duration"), origin="page", name=msg.get("name") or None),
+    )
     return {"ok": True}
 
 
@@ -244,12 +243,38 @@ async def ws_schedule_save(hass, connection, msg):
     return result
 
 
-@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/schedule/resume"})
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/schedule/resume", vol.Optional("curtain"): vol.Any(str, [str], None)}
+)
 @websocket_api.async_response
 @_guard
 async def ws_schedule_resume(hass, connection, msg):
-    await _sched(hass).resume()
+    from . import resolve_engines  # noqa: PLC0415
+
+    curtain = msg.get("curtain")
+    targets = None if curtain in (None, "", "all") else [e.address for e in resolve_engines(hass, curtain)]
+    await _sched(hass).resume(targets)
     return {"ok": True}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/schedule/set_enabled",
+        vol.Required("enabled"): bool,
+        vol.Optional("curtain"): vol.Any(str, None),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_schedule_set_enabled(hass, connection, msg):
+    """The page's schedule switch: for one curtain, or (no curtain) the default for all."""
+    from . import resolve_engine  # noqa: PLC0415
+
+    curtain = msg.get("curtain")
+    targets = None if curtain in (None, "", "all") else [resolve_engine(hass, curtain).address]
+    await _sched(hass).set_enabled(msg["enabled"], targets)
+    return _sched(hass).snapshot()
 
 
 @websocket_api.websocket_command(
@@ -298,5 +323,6 @@ EXTRA_WS = (
     ws_schedule_subscribe,
     ws_schedule_save,
     ws_schedule_resume,
+    ws_schedule_set_enabled,
     ws_schedule_preview,
 )

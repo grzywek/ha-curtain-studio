@@ -1,0 +1,13 @@
+# Test harness: Home Assistant 2026.10 and the libraries of the components Curtain Studio loads.
+# Python 3.14. Set up: uv venv --python 3.14 .venv && uv pip install -r requirements_test.txt
+pytest-homeassistant-custom-component==0.13.375
+bleak==3.0.2
+bleak-retry-connector==4.7.1
+bluetooth-adapters==2.4.0
+bluetooth-auto-recovery==1.6.4
+bluetooth-data-tools==1.29.24
+dbus-fast==5.0.22
+habluetooth==7.1.2
+aiousbwatcher==1.1.2
+serialx==1.11.0
+pillow==12.3.0

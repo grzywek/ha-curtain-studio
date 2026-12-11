@@ -22,7 +22,9 @@ class EngineEntity(Entity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, engine.address)},
             connections={(CONNECTION_BLUETOOTH, engine.address)},
-            name="Curtain Studio",
+            # The config entry's title ("Hello Fairy-1A2B"), so two curtains get
+            # two names; the owner renames the device to "Home", "Garage"...
+            name=engine.name,
             manufacturer="Hello Fairy",
             model="20x20 LED curtain",
             sw_version=info.firmware if info else None,

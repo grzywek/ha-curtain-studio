@@ -9,6 +9,11 @@ a window may cross midnight. When no rule applies, the fallback runs: nothing
 Applying happens only when the winning rule changes, so a manual show from the
 page or an automation stays until the schedule's next change ("Resume" applies
 the current rule again at once).
+
+Several curtains (docs/adr/004): a rule names the curtains it is for, or none
+for every curtain. Each curtain can switch the schedule off for itself and can
+have its own fallback; "enabled" and "fallback" at the top are the defaults for
+curtains without their own setting.
 """
 
 from __future__ import annotations
@@ -51,20 +56,40 @@ def parse_when(value: str) -> tuple[str, int, int] | None:
     return (m.group(3).lower(), offset, 0)
 
 
+def _curtain_list(value: Any) -> list[str] | None:
+    """A rule's curtains as upper-case addresses; None (or empty) = every curtain."""
+    if value in (None, "", []):
+        return None
+    items = value if isinstance(value, list) else [value]
+    clean = sorted({str(v).strip().upper() for v in items if str(v).strip()})
+    return clean or None
+
+
+def rule_applies(rule: dict[str, Any], curtain: str | None) -> bool:
+    """Whether a rule is for this curtain. curtain=None asks about any curtain."""
+    wanted = _curtain_list(rule.get("curtain"))
+    return curtain is None or wanted is None or curtain.upper() in wanted
+
+
 class Scheduler:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.store: Store = Store(hass, 1, f"{DOMAIN}.schedule")
-        self.config: dict[str, Any] = {"enabled": False, "rules": [], "fallback": None}
+        self.config: dict[str, Any] = {"enabled": False, "rules": [], "fallback": None, "curtains": {}}
         self._unsub: CALLBACK_TYPE | None = None
         # Per curtain: what the scheduler last applied and the engine job it started.
         self._applied: dict[str, dict[str, Any]] = {}
-        self.status: dict[str, Any] = {"active": None, "until": None, "next": None, "next_at": None}
+        self.status: dict[str, Any] = {"active": None, "until": None, "next": None, "next_at": None, "curtains": {}}
 
     async def async_load(self) -> None:
         stored = await self.store.async_load()
         if isinstance(stored, dict):
-            self.config.update({k: stored[k] for k in ("enabled", "rules", "fallback") if k in stored})
+            self.config.update({k: stored[k] for k in ("enabled", "rules", "fallback", "curtains") if k in stored})
+        # Version 2.3.0 stored a rule's curtain as one address string.
+        for rule in self.config["rules"]:
+            rule["curtain"] = _curtain_list(rule.get("curtain"))
+        if not isinstance(self.config.get("curtains"), dict):
+            self.config["curtains"] = {}
 
     @callback
     def start(self) -> None:
@@ -110,16 +135,18 @@ class Scheduler:
                     "end": str(raw["end"]).strip(),
                     "action": action,
                     "brightness": brightness,
-                    "curtain": raw.get("curtain") or None,
+                    "curtain": _curtain_list(raw.get("curtain")),
                 }
             )
         fallback = config.get("fallback", self.config.get("fallback"))
         if fallback is not None:
             fallback = validate_action(self.hass, fallback)
+        curtains = self._clean_curtains(config.get("curtains", self.config.get("curtains")))
         self.config = {
             "enabled": bool(config.get("enabled", self.config["enabled"])),
             "rules": rules,
             "fallback": fallback,
+            "curtains": curtains,
         }
         await self.store.async_save(self.config)
         # Re-evaluate at once; changed rules apply now.
@@ -127,14 +154,68 @@ class Scheduler:
         await self.tick()
         return self.snapshot()
 
-    async def set_enabled(self, enabled: bool) -> None:
-        self.config["enabled"] = bool(enabled)
-        await self.store.async_save(self.config)
-        self._applied.clear()
-        await self.tick()
+    def _clean_curtains(self, raw: Any) -> dict[str, dict[str, Any]]:
+        """Per-curtain settings: {"AA:BB…": {"enabled": bool, "fallback": action or None}}.
 
-    async def resume(self) -> None:
-        self._applied.clear()
+        A missing key means "use the default at the top"; a present "fallback"
+        of None means "keep whatever is shown" for that curtain.
+        """
+        if raw is None:
+            return {}
+        if not isinstance(raw, dict):
+            raise ValueError("curtains must be an object keyed by curtain address")
+        clean: dict[str, dict[str, Any]] = {}
+        for address, settings in raw.items():
+            if not isinstance(settings, dict):
+                raise ValueError(f"settings for {address} must be an object")
+            entry: dict[str, Any] = {}
+            if "enabled" in settings and settings["enabled"] is not None:
+                entry["enabled"] = bool(settings["enabled"])
+            if "fallback" in settings:
+                fb = settings["fallback"]
+                entry["fallback"] = None if fb is None else validate_action(self.hass, fb)
+            if entry:
+                clean[str(address).upper()] = entry
+        return clean
+
+    def enabled_for(self, address: str) -> bool:
+        own = self.config.get("curtains", {}).get(address.upper(), {})
+        return bool(own.get("enabled", self.config["enabled"]))
+
+    def fallback_for(self, address: str) -> dict[str, Any] | None:
+        own = self.config.get("curtains", {}).get(address.upper(), {})
+        return own["fallback"] if "fallback" in own else self.config.get("fallback")
+
+    async def set_enabled(self, enabled: bool, curtains: list[str] | None = None) -> None:
+        """Switch the schedule on or off for the given curtains, or as the default for all.
+
+        Without curtains this is the page's main switch: it sets the default
+        and drops every curtain's own on/off, so all curtains follow it.
+        """
+        per = self.config.setdefault("curtains", {})
+        if curtains is None:
+            self.config["enabled"] = bool(enabled)
+            for address in list(per):
+                per[address].pop("enabled", None)
+                if not per[address]:
+                    del per[address]
+            targets = None
+        else:
+            targets = [c.upper() for c in curtains]
+            for address in targets:
+                per.setdefault(address, {})["enabled"] = bool(enabled)
+        await self.store.async_save(self.config)
+        await self.resume(targets)
+        # The status may not change, the switches and the page must still redraw.
+        async_dispatcher_send(self.hass, SIGNAL_SCHEDULE)
+
+    async def resume(self, curtains: list[str] | None = None) -> None:
+        """Apply the current rule again now, on the given curtains or on all."""
+        if curtains is None:
+            self._applied.clear()
+        else:
+            for address in curtains:
+                self._applied.pop(address.upper(), None)
         await self.tick()
 
     def snapshot(self) -> dict[str, Any]:
@@ -174,19 +255,17 @@ class Scheduler:
 
     def active_rule(self, now: datetime, curtain: str | None = None) -> tuple[dict[str, Any] | None, datetime | None]:
         for rule in self.config["rules"]:
-            if not rule.get("enabled", True):
-                continue
-            if curtain and rule.get("curtain") and rule["curtain"].upper() != curtain.upper():
+            if not rule.get("enabled", True) or not rule_applies(rule, curtain):
                 continue
             for start, end in self.windows(rule, now, days_back=1, days_ahead=0):
                 if start <= now < end:
                     return rule, end
         return None, None
 
-    def next_change(self, now: datetime) -> tuple[str | None, datetime | None]:
+    def next_change(self, now: datetime, curtain: str | None = None) -> tuple[str | None, datetime | None]:
         best: tuple[str | None, datetime | None] = (None, None)
         for rule in self.config["rules"]:
-            if not rule.get("enabled", True):
+            if not rule.get("enabled", True) or not rule_applies(rule, curtain):
                 continue
             for start, _end in self.windows(rule, now, days_back=0, days_ahead=7):
                 if start > now and (best[1] is None or start < best[1]):
@@ -201,14 +280,22 @@ class Scheduler:
         from . import engines  # noqa: PLC0415
 
         now = dt_util.now()
-        status: dict[str, Any] = {"active": None, "until": None, "next": None, "next_at": None}
+        status: dict[str, Any] = {"active": None, "until": None, "next": None, "next_at": None, "curtains": {}}
         nxt, nxt_at = self.next_change(now)
         status["next"], status["next_at"] = nxt, nxt_at.isoformat() if nxt_at else None
         for engine in list(engines(self.hass).values()):
             rule, until = self.active_rule(now, engine.address)
             if status["active"] is None and rule is not None:
                 status["active"], status["until"] = rule["name"], until.isoformat() if until else None
-            if not self.config["enabled"]:
+            own_next, own_next_at = self.next_change(now, engine.address)
+            status["curtains"][engine.address] = {
+                "enabled": self.enabled_for(engine.address),
+                "active": rule["name"] if rule else None,
+                "until": until.isoformat() if until else None,
+                "next": own_next,
+                "next_at": own_next_at.isoformat() if own_next_at else None,
+            }
+            if not self.enabled_for(engine.address):
                 continue
             key = rule["id"] if rule else "__fallback__"
             applied = self._applied.get(engine.address)
@@ -230,7 +317,7 @@ class Scheduler:
 
     async def _apply(self, engine, rule, until, key, now) -> None:
         if rule is None:
-            action = self.config.get("fallback")
+            action = self.fallback_for(engine.address)
             name = "fallback"
             brightness = None
         else:
@@ -244,7 +331,7 @@ class Scheduler:
                     engine.brightness = brightness
                 duration = (until - now).total_seconds() + 1 if until else None
                 serial = await engine.play(action, duration=duration, origin="schedule", name=name)
-                _LOGGER.info("Schedule: %s on %s", name, engine.name)
+                _LOGGER.info("Schedule: %s on %s", name, engine.display_name)
         except Exception as err:  # noqa: BLE001 - keep the scheduler alive
             _LOGGER.warning("Schedule: could not start %s: %s", name, err)
             engine._changed(error=f"schedule {name}: {err}")  # noqa: SLF001
