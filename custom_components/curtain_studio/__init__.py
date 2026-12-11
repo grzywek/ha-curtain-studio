@@ -38,7 +38,9 @@ from .gallery import CATEGORIES
 from .library import Library
 from .player import CurtainEngine, curtain_device
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
+from .runner import ShowManager
 from .scheduler import Scheduler
+from .showmodel import ShowStore
 from .home import HOME_SCHEMA, action_from_service as home_action_from_service
 from .render import CLOCK_STYLES, SECONDS_MODES
 from .sources import validate_action
@@ -330,6 +332,20 @@ SPEED_SCHEMA = vol.Schema(
         vol.Optional("delta", default=False): cv.boolean,
     }
 )
+PLAY_SHOW_SCHEMA = vol.Schema(
+    {
+        vol.Required("show"): cv.string,
+        vol.Required("media_player"): cv.entity_domain("media_player"),
+        vol.Optional("fixtures"): vol.All(cv.ensure_list, [cv.string]),
+        vol.Optional("start", default="auto"): vol.In(["auto", "play", "follow"]),
+    }
+)
+STOP_SHOW_SCHEMA = vol.Schema(
+    {
+        vol.Optional("media_player"): cv.entity_domain("media_player"),
+        vol.Optional("show"): cv.string,
+    }
+)
 
 
 async def _text_call(engine: CurtainEngine, d: dict[str, Any]) -> dict[str, Any]:
@@ -499,6 +515,18 @@ async def _register_services(hass: HomeAssistant) -> None:
         chosen = resolve_engines(hass, call.data.get("curtain"))
         await hass.data[DOMAIN]["scheduler"].resume([e.address for e in chosen])
 
+    async def play_show(call: ServiceCall) -> ServiceResponse:
+        result = await hass.data[DOMAIN]["show_manager"].play(
+            call.data["show"],
+            call.data["media_player"],
+            fixtures=call.data.get("fixtures"),
+            start=call.data["start"],
+        )
+        return result if call.return_response else None
+
+    async def stop_show(call: ServiceCall) -> None:
+        await hass.data[DOMAIN]["show_manager"].stop(player=call.data.get("media_player"), show=call.data.get("show"))
+
     hass.services.async_register(DOMAIN, "show_effect", show_effect, schema=EFFECT_SCHEMA)
     hass.services.async_register(DOMAIN, "show_picture", show_picture, schema=PICTURE_SCHEMA)
     hass.services.async_register(DOMAIN, "play", play, schema=PLAY_SCHEMA)
@@ -518,6 +546,10 @@ async def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(
         DOMAIN, "speed_test", speed_test, schema=SPEED_SCHEMA, supports_response=SupportsResponse.ONLY
     )
+    hass.services.async_register(
+        DOMAIN, "play_show", play_show, schema=PLAY_SHOW_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(DOMAIN, "stop_show", stop_show, schema=STOP_SHOW_SCHEMA)
 
 
 # -------------------------------------------------------------------------- websocket
@@ -689,6 +721,7 @@ async def ws_play(hass: HomeAssistant, connection, msg) -> None:
 
 
 from .ws import EXTRA_WS  # noqa: E402
+from .ws_shows import SHOW_WS  # noqa: E402
 
 
 # ------------------------------------------------------------------------------ setup
@@ -701,8 +734,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     scheduler = Scheduler(hass)
     await scheduler.async_load()
     data["scheduler"] = scheduler
+    shows = ShowStore(hass)
+    await shows.async_load()
+    data["shows"] = shows
+    show_manager = ShowManager(hass, shows)
+    data["show_manager"] = show_manager
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _start_scheduler(_event=None) -> None:
@@ -713,6 +751,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     else:
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _start_scheduler)
     hass.bus.async_listen_once("homeassistant_stop", lambda _e: scheduler.shutdown())
+
+    async def _stop_shows(_event) -> None:
+        # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
+        await show_manager.shutdown()
+
+    hass.bus.async_listen_once("homeassistant_stop", _stop_shows)
     frontend_dir = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(frontend_dir), False)]

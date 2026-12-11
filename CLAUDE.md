@@ -12,7 +12,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
 - Panel: plain ES modules in `frontend/` (no build step). `panel.js` loads `ui.js`, `tabs_create.js` (which
   loads `tabs_home.js`) and `tabs_manage.js`; the module URL carries a hash of the files, so browsers load
   the new copy after an update.
-- Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`).
+- Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`).
 
 ## Commands
 
@@ -35,6 +35,10 @@ through HACS.
 - `scheduler.py` weekly rules, per-curtain on/off and fallback; `library.py` items and playlists.
 - `analysis.py` beat grid and sections from Music Assistant's BPM and 1800-bin energy curve (pure Python;
   Home Assistant ships no numpy). Run it in an executor.
+- Music shows (docs/adr/001, 005): `showmodel.py` show model, validation and `ShowStore` (shows, offsets,
+  fixture settings); `clock.py` `TimeSource` and `MediaClock`; `budget.py` cost model and budget checker;
+  `fixtures.py` curtain and light fixtures, light snapshot; `runner.py` `ShowRunner`, lane workers,
+  `ShowManager` (`play_show`/`stop_show`); `ws_shows.py` websocket API for shows and the Brightness test.
 
 ## Invariants
 
@@ -45,3 +49,10 @@ through HACS.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
 - Shows are planned timelines that follow the media player's position (docs/adr/001); real-time audio
   reaction was rejected there. AI drafts go through `ai_task` and a deterministic compiler (docs/adr/003).
+- Show code reads time only through a `TimeSource` (`engine.time`, `upload_frame(time_source=)`), so tests play
+  whole shows on virtual time (`tests/fakes.py`). `send()` and the runner's estimates share `upload_plan()`.
+- A curtain gets a brightness packet without an upload only after its Brightness test passed
+  (`ShowStore.brightness_packet`); until then brightness rides on uploads (docs/adr/005).
+- Accents are capped at 3 flashes/s per fixture; a higher cap needs `strobe_warning_accepted` (WCAG 2.3.1).
+- Every way a show ends restores its lights from the `scene.create` snapshot; the scheduler skips a curtain
+  while a show runs on it.

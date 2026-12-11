@@ -297,6 +297,9 @@ class Scheduler:
             }
             if not self.enabled_for(engine.address):
                 continue
+            if engine.running and engine.status.get("origin") == "show":
+                # A music show has the curtain; the rule applies once the show is over.
+                continue
             key = rule["id"] if rule else "__fallback__"
             applied = self._applied.get(engine.address)
             if applied and applied["key"] == key:

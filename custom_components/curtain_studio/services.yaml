@@ -644,3 +644,52 @@ show_home:
           min: 1
           max: 604800
           unit_of_measurement: s
+
+play_show:
+  name: Play show
+  description: Play a music show on its curtains and lights, in time with a media player. Starts the song through Music Assistant, or follows it if it's already playing.
+  fields:
+    show:
+      name: Show
+      description: The show's name or id.
+      required: true
+      example: "Last Christmas"
+      selector:
+        text:
+    media_player:
+      name: Media player
+      description: The player the show follows.
+      required: true
+      selector:
+        entity:
+          domain: media_player
+    fixtures:
+      name: Fixtures
+      description: Only these curtains and lights (curtain devices, Bluetooth addresses or entities; light entities). Empty = every fixture of the show.
+      selector:
+        entity:
+          domain: light
+          multiple: true
+    start:
+      name: Start
+      description: "auto: follow the song if the player is already playing it, otherwise start it. play: start it through Music Assistant. follow: follow the song only. It does not start the song."
+      default: auto
+      selector:
+        select:
+          options: [auto, play, follow]
+
+stop_show:
+  name: Stop show
+  description: Stop running music shows and put the lights back as they were before. The curtains keep their last look.
+  fields:
+    media_player:
+      name: Media player
+      description: Only the show following this player. Empty = every show.
+      selector:
+        entity:
+          domain: media_player
+    show:
+      name: Show
+      description: Only this show (name or id).
+      selector:
+        text:

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 from dataclasses import dataclass, field
 
 from . import protocol as proto
 from .ble import CurtainLink
+from .clock import REAL_TIME, TimeSource
 from .const import MOVEMENTS, PIXELS, PROFILES
 
 NATIVE_SCENES = proto.SCENES
@@ -32,12 +32,14 @@ async def upload_frame(
     previous: list[int] | None = None,
     delta: bool = False,
     clear: bool = True,
+    time_source: TimeSource = REAL_TIME,
 ) -> UploadResult:
     """Upload one 20x20 frame with the given pacing; optional native movement.
 
     delta=True sends only pixels that differ from `previous`.
     A full upload sends all 400 pixels; clear=False skips the "clear matrix"
     step first, so the old picture is painted over without going dark.
+    Pauses and the measured time come from `time_source` (virtual in tests).
     """
     if len(frame) != PIXELS:
         raise ValueError("frame must have 400 pixels")
@@ -55,30 +57,30 @@ async def upload_frame(
     messages = list(proto.pixel_messages(pixels))
     show = proto.picture_show(movement, brightness, speed)
 
-    loop = asyncio.get_running_loop()
+    clock = time_source
     marks: dict[str, float] = {}
     async with link.session(pictures=True):
         await link.ensure_on()
-        started = loop.time()
+        started = clock.now()
         if not delta and clear:
             # Clearing blanks the whole matrix (a visible blink); deltas and
             # repaints must keep the old lights.
             await link.send(proto.picture_step(proto.CLEAR))
-            await asyncio.sleep(pace["init"])
+            await clock.sleep(pace["init"])
         await link.send(proto.picture_step(proto.DRAW))
-        await asyncio.sleep(pace["draw"])
-        marks["begin"] = loop.time() - started
+        await clock.sleep(pace["draw"])
+        marks["begin"] = clock.now() - started
         for number, message in enumerate(messages, 1):
             await link.send(message)
             if number < len(messages):
-                await asyncio.sleep(pace["packet"])
-        marks["pixels"] = loop.time() - started
-        await asyncio.sleep(pace["process"])
+                await clock.sleep(pace["packet"])
+        marks["pixels"] = clock.now() - started
+        await clock.sleep(pace["process"])
         await link.send(proto.picture_step(proto.COMMIT))
-        await asyncio.sleep(pace["commit"])
+        await clock.sleep(pace["commit"])
         await link.send(show)
-        await asyncio.sleep(pace["show"])
-        seconds = loop.time() - started
+        await clock.sleep(pace["show"])
+        seconds = clock.now() - started
     link.state.update(power=True, mode=proto.MODE_SCENE, picture=True)
     link.state.pop("scene", None)
     marks["total"] = seconds

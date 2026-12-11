@@ -1,0 +1,985 @@
+"""Show runner: plays a show on its fixtures, in time with a media player.
+
+One ShowRunner per running show, one lane worker per fixture (plan, *Runner*):
+
+- The media clock (clock.py) gives the song position. Every fixture sees it
+  shifted by the player's offset (speaker delay: later) and its own offset
+  (reaction time: earlier).
+- A curtain worker runs inside one CurtainEngine job for the whole show. It looks
+  ahead to the next cue (LOOKAHEAD_S at most), estimates its upload from the
+  engine's measured uploads and the pixels that change, and starts the upload so
+  the picture lands on its moment. The current look's own frames, brightness steps
+  and accents go out only while they fit before that upload. A cue that lands
+  late is reported with the reason.
+- A light worker sends light.turn_on/turn_off at the planned moments, keeping its
+  command budget and the strobe cap (budget.py).
+- Lights are snapshot with scene.create when the show starts and restored when
+  it ends, stops, or the song changes.
+
+Curtain brightness: a single D0 packet changes the brightness of a shown picture
+only once the owner has confirmed it in Settings → Brightness test (hardware check
+3). Until then, a curtain lane's brightness is taken at each cue and rides on that
+cue's upload; scenes, music and colour change brightness with their own command.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import bisect
+import logging
+from collections.abc import AsyncIterator
+from typing import Any, NamedTuple
+from uuid import uuid4
+
+import voluptuous as vol
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+
+from .budget import (
+    NATIVE_LOOKS,
+    NATIVE_S,
+    PACKET_S,
+    PULSE_RETURN_S,
+    FixtureProfile,
+    Hit,
+    check_show,
+    curtain_hits,
+    fit_units,
+    light_plan,
+    margin,
+)
+from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, TimeSource, Track
+from .fixtures import CurtainFixture, LightFixture, LightSnapshot
+from .showmodel import KIND_LIGHT, ShowStore, fixture_kind, level_at, show_end, track_matches
+from .sources import Show, action_source, library
+
+_LOGGER = logging.getLogger(__name__)
+
+LOOKAHEAD_S = 4.0  # how far ahead a lane prepares its next cue
+LATE_CURTAIN_S = 0.05
+LATE_LIGHT_S = 0.10
+STALE_ACCENT_S = 0.08  # an accent this late is skipped: a late flash is worse than none
+END_TAIL_S = 2.0
+WAIT_FOR_TRACK_S = 30.0
+MAX_REPORTS = 100
+EPS = 1e-3
+PULSE_FALL_S = 0.2
+
+ACTIVE = ("playing", "paused")
+
+
+def native_look(hass: HomeAssistant, look: dict[str, Any]) -> dict[str, Any] | None:
+    """The native action a curtain look stands for (scene, music, colour, off), or None for pictures."""
+    if look.get("type") in NATIVE_LOOKS:
+        return look
+    if look.get("type") == "item":
+        inner = library(hass).item(look["id"])["action"]
+        if inner.get("type") in NATIVE_LOOKS:
+            return inner
+    return None
+
+
+def brightness_steps(keyframes: list[dict[str, Any]], interval: float) -> list[float]:
+    """When a curtain sends brightness packets: at each keyframe, and in steps through each fade."""
+    times: list[float] = []
+    for k in keyframes:
+        if k["fade"] <= 0:
+            times.append(k["t"])
+            continue
+        count = max(1, int(k["fade"] / interval))
+        times += [k["t"] + k["fade"] * i / count for i in range(1, count + 1)]
+    return sorted(set(round(t, 6) for t in times))
+
+
+class Packet(NamedTuple):
+    t: float
+    kind: str  # "level", "peak", "return"
+    hit: Hit | None
+
+
+class Command(NamedTuple):
+    t: float
+    order: int
+    kind: str  # "cue", "level", "peak", "return"
+    ref: Any
+
+
+# =============================================================================== runner
+class ShowRunner:
+    """One show on its fixtures, following one media player."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        manager: ShowManager,
+        show: dict[str, Any],
+        player: str,
+        lanes: list[tuple[dict[str, Any], CurtainFixture | LightFixture]],
+        *,
+        store: ShowStore,
+        time_source: TimeSource,
+    ) -> None:
+        self.hass = hass
+        self.manager = manager
+        self.show = show
+        self.player = player
+        self.time = time_source
+        self.id = uuid4().hex[:10]
+        self.clock = MediaClock(hass, player, time_source)
+        self.player_offset = store.player_offset(player)
+        self.state = "preparing"  # preparing, waiting, playing, paused, stopping, ended
+        self.mode = "follow"
+        self.reason: str | None = None
+        self.late: list[dict[str, Any]] = []
+        self.late_count = 0
+        self.errors: list[str] = []
+        self.counts = {"frames_skipped": 0, "accents_skipped": 0, "fixtures_left": 0}
+        self.workers: list[CurtainWorker | LightWorker] = [
+            CurtainWorker(self, lane, fx) if isinstance(fx, CurtainFixture) else LightWorker(self, lane, fx)
+            for lane, fx in lanes
+        ]
+        lights = [fx.entity_id for _lane, fx in lanes if isinstance(fx, LightFixture)]
+        self.snapshot = LightSnapshot(hass, f"curtain_studio_show_{self.id}", lights)
+        self.end_t = show_end(show)
+        self._paused_at: float | None = None
+        self._unsub_clock: Any = None
+        self._wake = asyncio.Event()
+        self._following = asyncio.Event()
+        self._ended = asyncio.Event()
+        self._tasks: list[asyncio.Task] = []
+        self._stop_task: asyncio.Task | None = None
+
+    # ------------------------------------------------------------------ time
+    def lane_time(self, offset: float) -> float:
+        """The song time a fixture with this offset acts on now."""
+        return self.clock.position() - self.player_offset + offset
+
+    def deadline(self, t: float, offset: float) -> float:
+        """Monotonic time when a fixture with this offset reaches song time t."""
+        return self.clock.mono_at(t + self.player_offset - offset)
+
+    @property
+    def following(self) -> bool:
+        return self.state in ACTIVE
+
+    @property
+    def done(self) -> bool:
+        return self.state in ("stopping", "ended")
+
+    # ----------------------------------------------------------------- start
+    async def start(self, mode: str) -> None:
+        """Snapshot the lights, start every lane, then start or follow the song."""
+        self.mode = mode
+        await self.snapshot.take()  # nothing has changed yet if this fails
+        try:
+            self.clock.start()
+            self._unsub_clock = self.clock.add_listener(self._clock_changed)
+            for worker in self.workers:
+                await worker.start()
+            self._tasks.append(self._background(self._conduct(), "conductor"))
+            if mode == "play":
+                self.state = "waiting"
+                self._tasks.append(self._background(self._wait_for_track(), "wait for song"))
+                await self._start_song()
+            else:
+                self._begin_following()
+        except Exception as err:
+            await self.stop(f"could not start: {err}")
+            raise
+
+    async def _start_song(self) -> None:
+        uri = self.show["song"]["uris"][0]
+        await self.hass.services.async_call(
+            "music_assistant",
+            "play_media",
+            {"entity_id": self.player, "media_id": uri, "media_type": "track", "enqueue": "play"},
+            blocking=True,
+        )
+        # The player may have switched before the call returned.
+        self._clock_changed("resume")
+
+    async def _wait_for_track(self) -> None:
+        if not await self.time.wait([self._following], WAIT_FOR_TRACK_S):
+            song = self.show["song"]["title"] or self.show["name"]
+            self._request_stop(f"{self.player} did not start {song} within {WAIT_FOR_TRACK_S:.0f} s")
+
+    def _background(self, coro: Any, what: str) -> asyncio.Task:
+        return self.hass.async_create_background_task(coro, name=f"curtain_studio show {self.id} {what}")
+
+    @callback
+    def _begin_following(self) -> None:
+        self.state = "playing" if self.clock.playing else "paused"
+        if not self.clock.playing:
+            self._paused_at = self.clock.position()
+        self._following.set()
+        for worker in self.workers:
+            worker.poke("start")
+        self._wake.set()
+
+    # ----------------------------------------------------------------- clock
+    @callback
+    def _clock_changed(self, kind: str) -> None:
+        if self.done:
+            return
+        if self.state in ("preparing", "waiting"):
+            if self.state == "waiting" and self.clock.active and track_matches(self.show, self.clock.track):
+                self._begin_following()
+            return
+        if kind == "track":
+            self._request_stop("the song changed")
+            return
+        if kind == "gone":
+            self._request_stop("the player stopped")
+            return
+        if kind == "pause":
+            self.state = "paused"
+            self._paused_at = self.clock.position()
+        elif kind == "resume":
+            self.state = "playing"
+            moved = self._paused_at is None or abs(self.clock.position() - self._paused_at) >= GLIDE_LIMIT
+            self._paused_at = None
+            kind = "seek" if moved else "resume"
+        for worker in self.workers:
+            worker.poke(kind)
+        self._wake.set()
+
+    async def _conduct(self) -> None:
+        """End the show when the song (or the last thing in the show) is over."""
+        while not self.done:
+            if self.state == "playing":
+                track: Track | None = self.clock.track
+                end = max(self.end_t, track.duration or 0.0) if track else self.end_t
+                left = end + END_TAIL_S - (self.clock.position() - self.player_offset)
+                if left <= 0:
+                    self._request_stop("the show ended")
+                    return
+                await self.time.wait([self._wake], left)
+            else:
+                await self.time.wait([self._wake], None)
+            self._wake.clear()
+
+    # ------------------------------------------------------------------ stop
+    @callback
+    def _request_stop(self, reason: str) -> None:
+        if self._stop_task is None and not self.done:
+            self._stop_task = self.hass.async_create_task(self.stop(reason))
+
+    async def stop(self, reason: str) -> None:
+        """Stop every lane and put the lights back. Safe to call more than once."""
+        if self.done:
+            await self._ended.wait()
+            return
+        self.state = "stopping"
+        self.reason = reason
+        if self._unsub_clock:
+            self._unsub_clock()
+        self.clock.stop()
+        current = asyncio.current_task()
+        for task in self._tasks:
+            if task is not current and not task.done():
+                task.cancel()
+        for worker in self.workers:
+            try:
+                await worker.stop()
+            except Exception as err:  # noqa: BLE001 - every lane must get its turn to stop
+                self.errors.append(f"{worker.fixture.name}: could not stop: {err}")
+                _LOGGER.warning("Curtain Studio show %s: %s did not stop: %s", self.show["name"], worker.fixture.name, err)
+        try:
+            await self.snapshot.restore()
+        except Exception as err:  # noqa: BLE001 - reported below and in the status
+            self.errors.append(f"lights not restored: {err}")
+            _LOGGER.warning("Curtain Studio show %s: lights not restored: %s", self.show["name"], err)
+        self.state = "ended"
+        self._ended.set()
+        _LOGGER.info(
+            "Curtain Studio show %s ended (%s): %d late cues%s", self.show["name"], reason, self.late_count,
+            f", worst {max(e['late_s'] for e in self.late):.2f} s" if self.late else "",
+        )
+        self.manager.ended(self)
+
+    # --------------------------------------------------------------- reports
+    def report_late(self, worker: LaneWorker, index: int, t: float, late: float, needed: float | None) -> None:
+        cues = worker.lane["cues"]
+        gap = t - cues[index - 1]["t"] if index > 0 else None
+        reason = f"needs {needed:.1f} s, the gap is {gap:.1f} s" if needed and gap is not None and needed > gap else None
+        message = f"{worker.fixture.name}: cue at {t:.1f} s landed {late:.2f} s late" + (f": {reason}" if reason else "")
+        self.late_count += 1
+        self.late.append(
+            {
+                "lane": worker.lane["id"],
+                "fixture": worker.fixture.id,
+                "cue": index,
+                "t": t,
+                "late_s": round(late, 3),
+                "needed_s": round(needed, 3) if needed is not None else None,
+                "gap_s": round(gap, 3) if gap is not None else None,
+                "message": message,
+            }
+        )
+        del self.late[:-MAX_REPORTS]
+        _LOGGER.info("Curtain Studio show %s: %s", self.show["name"], message)
+
+    def fixture_error(self, worker: LaneWorker, err: BaseException) -> None:
+        message = f"{worker.fixture.name}: {err}"
+        self.errors.append(message)
+        del self.errors[:-MAX_REPORTS]
+        _LOGGER.warning("Curtain Studio show %s: %s", self.show["name"], message)
+
+    def worker_left(self, worker: LaneWorker, why: str) -> None:
+        """A lane ended before the show (its curtain was taken over, or failed)."""
+        if self.done:
+            return
+        self.counts["fixtures_left"] += 1
+        self.errors.append(f"{worker.fixture.name} left the show: {why}")
+        if all(w.finished for w in self.workers):
+            self._request_stop("no fixture is left in the show")
+
+    def snapshot_status(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "show": self.show["id"],
+            "name": self.show["name"],
+            "media_player": self.player,
+            "mode": self.mode,
+            "state": self.state,
+            "reason": self.reason,
+            "position": round(self.clock.position() - self.player_offset, 3) if self.following else None,
+            "fixtures": [w.fixture.id for w in self.workers],
+            "late": list(self.late[-20:]),
+            "late_count": self.late_count,
+            "errors": list(self.errors[-20:]),
+            "counts": dict(self.counts),
+        }
+
+
+# ======================================================================== lane workers
+class LaneWorker:
+    """What every lane worker shares: its lane, its fixture, waking and sleeping on song time."""
+
+    def __init__(self, runner: ShowRunner, lane: dict[str, Any], fixture: CurtainFixture | LightFixture) -> None:
+        self.runner = runner
+        self.lane = lane
+        self.fixture = fixture
+        self.cue_times = [c["t"] for c in lane["cues"]]
+        self.wake = asyncio.Event()
+        self.resync: str | None = None
+        self.finished = False
+
+    def poke(self, kind: str) -> None:
+        if kind in ("start", "seek"):
+            self.resync = "seek" if kind == "seek" or self.resync == "seek" else "start"
+        self.wake.set()
+
+    def now(self) -> float:
+        return self.runner.lane_time(self.fixture.offset)
+
+    def active_cue(self, pos: float) -> int | None:
+        i = bisect.bisect_right(self.cue_times, pos + EPS) - 1
+        return i if i >= 0 else None
+
+    def stop_events(self) -> list[asyncio.Event]:
+        return []
+
+    async def sleep_until(self, t: float | None, extra: list[asyncio.Event] | None = None) -> None:
+        """Sleep until song time t (None: until poked), or until poked, stopped or `extra` is set."""
+        timeout = None
+        if t is not None and self.runner.clock.playing and self.runner.following:
+            timeout = self.runner.deadline(t, self.fixture.offset) - self.runner.time.now()
+        await self.runner.time.wait([self.wake, *self.stop_events(), *(extra or [])], timeout)
+        self.wake.clear()
+
+    async def start(self) -> None:
+        raise NotImplementedError
+
+    async def stop(self) -> None:
+        raise NotImplementedError
+
+
+class CurtainWorker(LaneWorker):
+    """A curtain lane: runs inside one engine job for the whole show."""
+
+    fixture: CurtainFixture
+
+    def __init__(self, runner: ShowRunner, lane: dict[str, Any], fixture: CurtainFixture) -> None:
+        super().__init__(runner, lane, fixture)
+        self.engine = fixture.engine
+        self.hass = runner.hass
+        self.profile: FixtureProfile = fixture.profile()
+        self.cues = lane["cues"]
+        self.keyframes = lane["brightness"]
+        self.default_level = self.engine.brightness
+        hits = curtain_hits(lane, runner.show["analysis"], self.profile)["hits"]
+        steps = brightness_steps(self.keyframes, self.profile.interval)
+        kept, _dropped = fit_units(steps, [[h.t, h.t + max(PULSE_RETURN_S, self.profile.interval)] for h in hits], self.profile.interval)
+        packets = [Packet(t, "level", None) for t in steps]
+        for i in kept:
+            h = hits[i]
+            packets += [Packet(h.t, "peak", h), Packet(h.t + max(PULSE_RETURN_S, self.profile.interval), "return", h)]
+        self.packets = sorted(packets, key=lambda p: (p.t, p.kind != "level"))
+        self.packet_index = 0
+        self.skipped_hits: set[Hit] = set()
+        self.last_packet = -1e9  # song time of the last packet
+        self.serial: int | None = None
+        self.shown: int | None = None  # the cue on the curtain (or None before the first)
+        self.level = self.default_level  # the brightness on the curtain
+        self.source: AsyncIterator[Show] | None = None
+        self.next_due: float | None = None
+        self.step_wake: asyncio.Event | None = None
+        self.prepared: tuple[int, AsyncIterator[Show], Show] | None = None
+        self.preloaded = False
+        self._stop: asyncio.Event | None = None
+
+    def stop_events(self) -> list[asyncio.Event]:
+        return [self._stop] if self._stop is not None else []
+
+    async def start(self) -> None:
+        self.serial = await self.engine.start(
+            f"show {self.runner.show['name']}", self.run, origin="show", item=self.runner.show["name"]
+        )
+
+    async def stop(self) -> None:
+        if self.serial is not None and self.engine.job_serial == self.serial and self.engine.running:
+            await self.engine.stop()
+
+    async def run(self) -> None:
+        """The engine job's work."""
+        self._stop = self.engine.stopping
+        why = "it ended"
+        try:
+            await self._loop()
+            why = "another job took the curtain"
+        except asyncio.CancelledError:
+            why = "cancelled"
+            raise
+        except Exception as err:
+            why = str(err)
+            self.runner.fixture_error(self, err)
+            raise
+        finally:
+            self.finished = True
+            await self._close_source()
+            await self._drop_prepared()
+            if not self.runner.done:
+                self.runner.worker_left(self, why)
+
+    # ----------------------------------------------------------------- loop
+    def _ended(self) -> bool:
+        return self.runner.done or (self._stop is not None and self._stop.is_set())
+
+    async def _loop(self) -> None:
+        while not self._ended():
+            state = self.runner.state
+            if state in ("preparing", "waiting"):
+                if state == "waiting" and not self.preloaded and self.cues:
+                    # The song has not started: put the opening look up if it would be late otherwise.
+                    self.preloaded = True
+                    if self.cues[0]["t"] <= await self._lead(0):
+                        await self._apply(0, planned=False)
+                    continue
+                await self.sleep_until(None)
+                continue
+            if state != "playing" or not self.runner.clock.playing:
+                await self.sleep_until(None)
+                continue
+            pos = self.now()
+            active = self.active_cue(pos)
+            if self.resync:
+                self.resync = None
+                self.packet_index = bisect.bisect_left([p.t for p in self.packets], pos - EPS)
+                if active != self.shown:
+                    if active is None:
+                        await self._close_source()
+                        self.shown = None
+                    else:
+                        await self._apply(active, planned=False)
+                continue
+            if active is not None and (self.shown is None or active > self.shown):
+                # The cue's moment passed before its upload could start: put it up now, late.
+                await self._apply(active, planned=True)
+                continue
+            await self._step(pos)
+
+    async def _step(self, pos: float) -> None:
+        """Do the next due thing, or sleep until it is due."""
+        nxt = 0 if self.shown is None else self.shown + 1
+        start_at = horizon = None
+        if nxt < len(self.cues):
+            t_next = self.cues[nxt]["t"]
+            if t_next - pos <= LOOKAHEAD_S:
+                start_at = t_next - await self._lead(nxt)
+            else:
+                horizon = t_next - LOOKAHEAD_S  # wake up when it comes into view
+        frame_due = self.next_due if self.source is not None else None
+        packet = self._next_packet(pos)
+        candidates = [t for t in (start_at, frame_due, packet.t if packet else None, horizon) if t is not None]
+        if not candidates:
+            await self.sleep_until(None, [self.step_wake] if self.step_wake else None)
+            return
+        when = min(candidates)
+        if when > pos + EPS:
+            await self.sleep_until(when, [self.step_wake] if self.step_wake else None)
+            if self.step_wake is not None and self.step_wake.is_set():
+                # The look wants to redraw now (a sensor or the minute changed).
+                self.step_wake = None
+                self.next_due = self.now()
+            return
+        if start_at is not None and start_at <= pos + EPS:
+            await self._apply(nxt, planned=True)
+        elif frame_due is not None and frame_due <= pos + EPS:
+            await self._next_frame(start_at)
+        elif packet is not None and packet.t <= pos + EPS:
+            await self._send_packet(packet, pos, start_at)
+
+    # --------------------------------------------------------------- looks
+    def _level(self, t: float) -> int:
+        return max(1, min(100, round(level_at(self.keyframes, t, self.default_level))))
+
+    async def _prepare(self, index: int) -> tuple[AsyncIterator[Show], Show] | None:
+        """The look of cue `index` as a source, with its first picture already drawn."""
+        if self.prepared is not None:
+            if self.prepared[0] == index:
+                return self.prepared[1], self.prepared[2]
+            await self._drop_prepared()
+        source = action_source(self.hass, self.cues[index]["look"], repeat=True)
+        try:
+            first = await source.__anext__()
+        except StopAsyncIteration:
+            await source.aclose()
+            return None
+        self.prepared = (index, source, first)
+        return source, first
+
+    async def _drop_prepared(self) -> None:
+        if self.prepared is not None:
+            _i, source, _first = self.prepared
+            self.prepared = None
+            await source.aclose()
+
+    async def _close_source(self) -> None:
+        source, self.source = self.source, None
+        self.next_due = None
+        self.step_wake = None
+        if source is not None:
+            await source.aclose()
+
+    async def _lead(self, index: int) -> float:
+        """Seconds before cue `index` its change has to start, to land on time."""
+        look = self.cues[index]["look"]
+        if native_look(self.hass, look) is not None:
+            return NATIVE_S + margin(NATIVE_S)
+        prepared = await self._prepare(index)
+        if prepared is None:
+            return 0.0
+        first = prepared[1]
+        seconds = self.engine.estimate_upload(first.frame, movement=first.movement, brightness=self._level(self.cues[index]["t"]))
+        return seconds + margin(seconds)
+
+    async def _apply(self, index: int, *, planned: bool) -> None:
+        """Put cue `index` on the curtain now. `planned`: on its schedule, so lateness counts."""
+        cue = self.cues[index]
+        needed = await self._lead(index) if planned else None
+        level = self._level(cue["t"])
+        native = native_look(self.hass, cue["look"])
+        await self._close_source()
+        if native is not None:
+            await self._drop_prepared()
+            await self.engine.show_native(native, level)
+        else:
+            prepared = await self._prepare(index)
+            self.prepared = None
+            if prepared is not None:
+                source, first = prepared
+                await self.engine.send(first.frame, movement=first.movement, speed=first.speed, brightness=level)
+                self.source = source
+                if first.hold is not None:
+                    self.next_due = max(cue["t"], self.now()) + first.hold
+                    self.step_wake = first.wake
+                else:
+                    await self._close_source()
+        self.level = level
+        self.shown = index
+        late = self.now() - cue["t"]
+        if planned and late > LATE_CURTAIN_S:
+            self.runner.report_late(self, index, cue["t"], late, needed)
+
+    async def _next_frame(self, start_at: float | None) -> None:
+        """The current look's next picture, if it fits before the next cue's upload."""
+        assert self.source is not None
+        try:
+            step = await self.source.__anext__()
+        except StopAsyncIteration:
+            await self._close_source()
+            return
+        seconds = self.engine.estimate_upload(step.frame, movement=step.movement, brightness=self.level)
+        if start_at is not None and self.now() + seconds + margin(seconds) > start_at:
+            # No room before the next cue: the look keeps its last picture until then.
+            self.runner.counts["frames_skipped"] += 1
+            await self._close_source()
+            return
+        due = self.next_due if self.next_due is not None else self.now()
+        await self.engine.send(step.frame, movement=step.movement, speed=step.speed, brightness=self.level)
+        self.step_wake = step.wake
+        self.next_due = None if step.hold is None else max(due + step.hold, self.now())
+        if step.hold is None:
+            await self._close_source()
+
+    # ------------------------------------------------------------- packets
+    def _next_packet(self, pos: float) -> Packet | None:
+        """The next brightness step or accent; stale accents and overtaken steps are skipped."""
+        while self.packet_index < len(self.packets):
+            p = self.packets[self.packet_index]
+            if p.kind == "peak" and pos - p.t > STALE_ACCENT_S:
+                self.skipped_hits.add(p.hit)
+                self.runner.counts["accents_skipped"] += 1
+            elif (p.kind == "return" and p.hit in self.skipped_hits) or (p.kind == "level" and self._overtaken(pos)):
+                pass  # its accent was skipped, or the next brightness step is due already
+            else:
+                due = max(p.t, self.last_packet + self.profile.interval)
+                return p._replace(t=due)
+            self.packet_index += 1
+        return None
+
+    def _overtaken(self, pos: float) -> bool:
+        """A brightness step is overtaken when the next one is already due too."""
+        nxt = self.packet_index + 1
+        while nxt < len(self.packets) and self.packets[nxt].kind != "level":
+            nxt += 1
+        return nxt < len(self.packets) and self.packets[nxt].t <= pos
+
+    def _can_dim(self) -> str | None:
+        """How brightness reaches the curtain right now: "packet", "native" or None (only with uploads)."""
+        showing = self.engine.showing
+        if showing == "picture":
+            return "packet" if self.fixture.brightness_packet else None
+        if showing in ("scene", "music", "color"):
+            return "native"
+        return None
+
+    async def _send_packet(self, packet: Packet, pos: float, start_at: float | None) -> None:
+        self.packet_index += 1
+        how = self._can_dim()
+        cost = PACKET_S if how == "packet" else NATIVE_S
+        fits = start_at is None or pos + cost <= start_at
+        if how is None or not fits:
+            if packet.kind == "peak":
+                self.skipped_hits.add(packet.hit)
+                self.runner.counts["accents_skipped"] += 1
+            return  # brightness steps ride on the next cue's upload instead
+        if packet.kind == "peak":
+            assert packet.hit is not None
+            base = self._level(packet.t)
+            level = base + packet.hit.intensity * (100 - base)
+        else:
+            level = self._level(packet.t)
+        level = max(1, min(100, round(level)))
+        if how == "packet":
+            await self.engine.brightness_packet(level, confirmed=True)
+        else:
+            await self.engine.native_brightness(level)
+        self.level = level
+        self.last_packet = self.now()
+
+
+class LightWorker(LaneWorker):
+    """A light lane: light.turn_on/turn_off at the planned moments, within the light's limits."""
+
+    fixture: LightFixture
+
+    def __init__(self, runner: ShowRunner, lane: dict[str, Any], fixture: LightFixture) -> None:
+        super().__init__(runner, lane, fixture)
+        self.profile = fixture.profile()
+        caps = self.profile.capabilities
+        self.track = lane["brightness"] if "brightness" in caps else []
+        plan = light_plan(lane, runner.show["analysis"], self.profile)
+        fall = max(PULSE_RETURN_S, self.profile.interval)
+        commands = [Command(c["t"], 0, "cue", i) for i, c in enumerate(lane["cues"])]
+        commands += [Command(k["t"], 1, "level", k) for k in plan["keyframes"]]
+        for h in plan["hits"]:
+            commands += [Command(h.t, 2, "peak", h), Command(h.t + fall, 2, "return", h)]
+        self.commands = sorted(commands, key=lambda c: (c.t, c.order))
+        self.times = [c.t for c in self.commands]
+        self.index = 0
+        self.skipped_hits: set[Hit] = set()
+        self.last_sent = -1e9  # monotonic
+        self.task: asyncio.Task | None = None
+
+    async def start(self) -> None:
+        self.task = self.runner.hass.async_create_background_task(
+            self.run(), name=f"curtain_studio show {self.runner.id} {self.fixture.id}"
+        )
+
+    async def stop(self) -> None:
+        task, self.task = self.task, None
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    async def run(self) -> None:
+        try:
+            await self._loop()
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:
+            # Reported in the show's status and the log; the other lanes go on.
+            self.runner.fixture_error(self, err)
+            self.finished = True
+            self.runner.worker_left(self, str(err))
+        finally:
+            self.finished = True
+
+    def _look_at(self, t: float) -> dict[str, Any] | None:
+        i = self.active_cue(t)
+        return self.lane["cues"][i]["look"] if i is not None else None
+
+    def _base(self, t: float) -> float:
+        """The level the light rests at, at time t: 0 when its look is off."""
+        look = self._look_at(t)
+        if look is None or look["type"] == "off":
+            return 0.0
+        return level_at(self.track, t, look.get("brightness", 100.0))
+
+    async def _loop(self) -> None:
+        runner = self.runner
+        while not runner.done:
+            if runner.state != "playing" or not runner.clock.playing:
+                await self.sleep_until(None)
+                continue
+            pos = self.now()
+            if self.resync:
+                self.resync = None
+                self.index = bisect.bisect_right(self.times, pos + EPS)
+                await self._send(*self._state_call(pos))
+                continue
+            if self.index >= len(self.commands):
+                await self.sleep_until(None)
+                continue
+            cmd = self.commands[self.index]
+            if cmd.t > pos + EPS:
+                await self.sleep_until(cmd.t)
+                continue
+            self.index += 1
+            await self._run_command(cmd, pos)
+
+    def _state_call(self, pos: float) -> tuple[str | None, dict[str, Any] | None]:
+        """What puts the light where the show is at `pos` (after a start or a seek)."""
+        look = self._look_at(pos)
+        if look is None:
+            return None, None
+        level = level_at(self.track, pos, look.get("brightness")) if self.track else None
+        return self.fixture.look_call(look, level, transition=0)
+
+    async def _run_command(self, cmd: Command, pos: float) -> None:
+        late = pos - cmd.t
+        if cmd.kind == "peak" and late > STALE_ACCENT_S:
+            self.skipped_hits.add(cmd.ref)
+            self.runner.counts["accents_skipped"] += 1
+            return
+        if cmd.kind == "return" and cmd.ref in self.skipped_hits:
+            return
+        if cmd.kind == "level":
+            nxt = next((c for c in self.commands[self.index :] if c.kind == "level"), None)
+            if nxt is not None and nxt.t <= pos:
+                return  # overtaken by the next step
+        wait = self.last_sent + self.profile.interval - self.runner.time.now()
+        if wait > EPS:
+            if cmd.kind == "peak":
+                self.skipped_hits.add(cmd.ref)
+                self.runner.counts["accents_skipped"] += 1
+                return
+            await self.runner.time.sleep(wait)
+            if self.runner.done:
+                return
+        service, data = self._call(cmd)
+        if service is None:
+            return
+        await self._send(service, data)
+        if cmd.kind == "cue":
+            late = self.now() - cmd.t
+            if late > LATE_LIGHT_S:
+                self.runner.report_late(self, cmd.ref, cmd.t, late, None)
+
+    def _call(self, cmd: Command) -> tuple[str | None, dict[str, Any] | None]:
+        fx = self.fixture
+        if cmd.kind == "cue":
+            look = self.lane["cues"][cmd.ref]["look"]
+            level = level_at(self.track, cmd.t, look.get("brightness")) if self.track else None
+            return fx.look_call(look, level)
+        if cmd.kind == "level":
+            look = self._look_at(cmd.t)
+            if look is None or look["type"] == "off":
+                return None, None  # a dark light stays dark
+            return fx.level_call(cmd.ref["level"], cmd.ref["fade"])
+        hit: Hit = cmd.ref
+        base = self._base(hit.t)
+        peak = 100.0 * max(hit.intensity, 0.1) if hit.kind == "flash" else base + hit.intensity * (100.0 - base)
+        fall = 0.0 if hit.kind == "flash" else PULSE_FALL_S
+        calls = fx.flash_calls(max(peak, base), self._base(cmd.t) if cmd.kind == "return" else base, fall)
+        return calls[0] if cmd.kind == "peak" else calls[1]
+
+    async def _send(self, service: str | None, data: dict[str, Any] | None) -> None:
+        if service is None or data is None:
+            return
+        self.last_sent = self.runner.time.now()
+        try:
+            await self.fixture.call(service, data)
+        except (HomeAssistantError, vol.Invalid) as err:
+            # One refused command must not end the lane; it is reported in the show's status.
+            self.runner.fixture_error(self, err)
+
+
+# =============================================================================== manager
+class ShowManager:
+    """Starts and stops shows; one show per media player, one show per fixture."""
+
+    def __init__(self, hass: HomeAssistant, store: ShowStore, time_source: TimeSource = REAL_TIME) -> None:
+        self.hass = hass
+        self.store = store
+        self.time = time_source
+        self.runners: dict[str, ShowRunner] = {}
+
+    def status(self) -> list[dict[str, Any]]:
+        return [r.snapshot_status() for r in self.runners.values()]
+
+    def ended(self, runner: ShowRunner) -> None:
+        self.runners.pop(runner.id, None)
+
+    # ------------------------------------------------------------- fixtures
+    def _fixtures(self, ref: str) -> list[CurtainFixture | LightFixture]:
+        if fixture_kind(ref, self.hass) == KIND_LIGHT:
+            if self.hass.states.get(ref) is None:
+                raise ServiceValidationError(f"{ref} does not exist")
+            return [LightFixture(self.hass, ref, self.store.fixture_settings(ref))]
+        from . import resolve_engines  # noqa: PLC0415
+
+        return [
+            CurtainFixture(
+                engine,
+                self.store.fixture_settings(engine.address),
+                brightness_packet=self.store.brightness_packet(engine.address),
+            )
+            for engine in resolve_engines(self.hass, ref)
+        ]
+
+    def _wanted(self, fixtures: list[str] | None) -> set[str] | None:
+        if not fixtures:
+            return None
+        wanted: set[str] = set()
+        for ref in fixtures:
+            wanted |= {fx.id for fx in self._fixtures(ref)}
+        return wanted
+
+    def lanes(
+        self, show: dict[str, Any], fixtures: list[str] | None = None
+    ) -> tuple[list[tuple[dict[str, Any], CurtainFixture | LightFixture]], list[str]]:
+        """Each lane with each of its fixtures, and what could not be found."""
+        wanted = self._wanted(fixtures)
+        out: list[tuple[dict[str, Any], CurtainFixture | LightFixture]] = []
+        missing: list[str] = []
+        seen: dict[str, str] = {}
+        for lane in show["lanes"]:
+            for ref in lane["fixtures"]:
+                try:
+                    found = self._fixtures(ref)
+                except ServiceValidationError as err:
+                    missing.append(f"{lane['name']}: {err}")
+                    continue
+                for fx in found:
+                    if wanted is not None and fx.id not in wanted:
+                        continue
+                    if fx.id in seen and seen[fx.id] != lane["id"]:
+                        raise ServiceValidationError(f"{fx.name} is in two lanes of {show['name']}; one fixture, one lane")
+                    if fx.id in seen:
+                        continue
+                    seen[fx.id] = lane["id"]
+                    out.append((lane, fx))
+        return out, missing
+
+    async def check(self, show: dict[str, Any]) -> list[dict[str, Any]]:
+        """The budget checker's issues for a show, with the fixtures as they are now."""
+        lanes, missing = self.lanes(show)
+        by_lane: dict[str, list[FixtureProfile]] = {lane["id"]: [] for lane in show["lanes"]}
+        for lane, fx in lanes:
+            by_lane[lane["id"]].append(fx.profile())
+        issues = [{"lane": None, "fixture": None, "t": None, "kind": "missing", "message": m} for m in missing]
+        return issues + await check_show(self.hass, show, by_lane)
+
+    # ---------------------------------------------------------------- play
+    async def play(
+        self, show_ref: str, player: str, *, fixtures: list[str] | None = None, start: str = "auto"
+    ) -> dict[str, Any]:
+        try:
+            show = self.store.show(show_ref)
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        state = self.hass.states.get(player)
+        if state is None:
+            raise ServiceValidationError(f"{player} does not exist")
+        lanes, missing = self.lanes(show, fixtures)
+        if not lanes:
+            raise ServiceValidationError(f"None of the fixtures of {show['name']} is available" + (f": {'; '.join(missing)}" if missing else ""))
+        track = Track.from_state(state)
+        plays_it = state.state in ACTIVE and track_matches(show, track)
+        mode = start
+        if mode == "auto":
+            mode = "follow" if plays_it else "play"
+        if mode == "follow":
+            if not plays_it:
+                what = track.describe() if track and state.state in ACTIVE else "nothing"
+                raise ServiceValidationError(f"{player} plays {what}, not the song of {show['name']}")
+            if state.attributes.get("media_position") is None:
+                raise ServiceValidationError(f"{player} does not report its position, so a show cannot follow it")
+        else:
+            if not show["song"]["uris"]:
+                raise ServiceValidationError(
+                    f"{show['name']} has no Music Assistant URI to start; start the song yourself and use start: follow"
+                )
+            if not self.hass.services.has_service("music_assistant", "play_media"):
+                raise ServiceValidationError("Music Assistant is not set up; start the song yourself and use start: follow")
+        ids = {fx.id for _lane, fx in lanes}
+        for other in list(self.runners.values()):
+            if other.player == player or ids & {w.fixture.id for w in other.workers}:
+                await other.stop(f"{show['name']} started")
+        issues = await self.check(show)
+        runner = ShowRunner(self.hass, self, show, player, lanes, store=self.store, time_source=self.time)
+        self.runners[runner.id] = runner
+        try:
+            await runner.start(mode)
+        except HomeAssistantError:
+            self.runners.pop(runner.id, None)
+            raise
+        except Exception as err:
+            self.runners.pop(runner.id, None)
+            raise HomeAssistantError(f"Could not start {show['name']}: {err}") from err
+        return {
+            "run": runner.id,
+            "show": show["id"],
+            "name": show["name"],
+            "media_player": player,
+            "mode": mode,
+            "fixtures": sorted(ids),
+            "missing": missing,
+            "issues": issues,
+        }
+
+    async def stop(self, *, player: str | None = None, show: str | None = None) -> int:
+        show_id = None
+        if show:
+            try:
+                show_id = self.store.show(show)["id"]
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+        chosen = [
+            r for r in list(self.runners.values())
+            if (player is None or r.player == player) and (show_id is None or r.show["id"] == show_id)
+        ]
+        for runner in chosen:
+            await runner.stop("stopped")
+        return len(chosen)
+
+    async def shutdown(self) -> None:
+        for runner in list(self.runners.values()):
+            await runner.stop("Home Assistant is stopping")
+

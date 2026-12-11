@@ -6,14 +6,17 @@ import asyncio
 import logging
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.util import dt as dt_util
 
+from . import protocol as proto
 from .ble import CurtainLink, CurtainLinkError
+from .budget import NATIVE_LOOKS, UploadModel, upload_messages
+from .clock import REAL_TIME
 from .color import parse_color
 from .const import DEFAULT_PROFILE, DOMAIN, PROFILES, SIGNAL_STATUS
 from .render import Frame, blank, render_static
@@ -24,6 +27,14 @@ _LOGGER = logging.getLogger(__name__)
 
 FULL_EVERY = 20
 UPLOAD_ATTEMPTS = 3
+
+
+class UploadPlan(NamedTuple):
+    """How the next upload of a frame would go: what send() decides, before it sends."""
+
+    delta: bool
+    clear: bool
+    messages: int
 
 
 def curtain_device(hass: HomeAssistant, address: str, entry_id: str | None) -> dr.DeviceEntry | None:
@@ -76,7 +87,12 @@ class CurtainEngine:
         self._clear_next = True
         self._deltas_in_row = 0
         self._last_movement = "still"
+        self._last_speed = 50
         self._last_brightness = None
+        # Time for uploads (virtual in tests) and what uploads have taken so far.
+        self.time = REAL_TIME
+        self.upload_model = UploadModel()
+        self._probe_restore: int | None = None
         # Bumped on every job start, so the scheduler can tell its job from a manual one.
         self.job_serial = 0
         # What the curtain shows when no job runs: "picture", "scene", "music", "color" or "off".
@@ -138,6 +154,29 @@ class CurtainEngine:
         return self._task is not None and not self._task.done()
 
     # --------------------------------------------------------------- transport
+    def upload_plan(
+        self, frame: Frame, *, movement: str = "still", brightness: int | None = None, delta: bool = True
+    ) -> UploadPlan:
+        """Whether the next upload of `frame` is a delta, clears first, and how many pixel messages it needs."""
+        brightness = self.brightness if brightness is None else brightness
+        # A moving picture is no longer where last_frame says.
+        moving = self._last_movement != "still" or movement != "still"
+        if (
+            self._full_next
+            or self._deltas_in_row >= FULL_EVERY
+            or moving
+            # A new brightness only reaches the curtain with an upload.
+            or self._last_brightness != brightness
+        ):
+            delta = False
+        clear = moving or self._clear_next
+        return UploadPlan(delta, clear, upload_messages(frame, self.last_frame, full=not delta))
+
+    def estimate_upload(self, frame: Frame, *, movement: str = "still", brightness: int | None = None) -> float:
+        """Seconds the next upload of `frame` should take, from the measured uploads so far."""
+        plan = self.upload_plan(frame, movement=movement, brightness=brightness)
+        return self.upload_model.estimate(plan.messages, plan.clear, self.profile)
+
     async def send(
         self,
         frame: Frame,
@@ -146,30 +185,25 @@ class CurtainEngine:
         speed: int = 50,
         delta: bool = True,
         profile: str | None = None,
+        brightness: int | None = None,
     ) -> UploadResult:
-        # A moving picture is no longer where last_frame says.
-        moving = self._last_movement != "still" or movement != "still"
-        if (
-            self._full_next
-            or self._deltas_in_row >= FULL_EVERY
-            or moving
-            # A new brightness only reaches the curtain with an upload.
-            or self._last_brightness != self.brightness
-        ):
-            delta = False
-        clear = moving or self._clear_next
+        """Upload a frame. `brightness` overrides the curtain's own for this upload (shows)."""
+        brightness = self.brightness if brightness is None else max(1, min(100, int(brightness)))
+        delta, clear, _messages = self.upload_plan(frame, movement=movement, brightness=brightness, delta=delta)
+        profile = profile or self.profile
         for attempt in range(1, UPLOAD_ATTEMPTS + 1):
             try:
                 result = await upload_frame(
                     self.link,
                     frame,
-                    profile=profile or self.profile,
+                    profile=profile,
                     movement=movement,
                     speed=speed,
-                    brightness=self.brightness,
+                    brightness=brightness,
                     previous=self.last_frame,
                     delta=delta,
                     clear=clear,
+                    time_source=self.time,
                 )
                 break
             except CurtainLinkError as err:
@@ -195,12 +229,14 @@ class CurtainEngine:
         avg = self.status["avg_upload_s"]
         if result.packets:
             avg = result.seconds if avg is None else avg * 0.7 + result.seconds * 0.3
+            self.upload_model.observe(result.packets, clear and not result.delta, profile, result.seconds)
         self.last_frame = list(frame)
         self._full_next = False
         self._clear_next = False
         self._deltas_in_row = self._deltas_in_row + 1 if result.delta else 0
         self._last_movement = movement
-        self._last_brightness = self.brightness
+        self._last_speed = speed
+        self._last_brightness = brightness
         self.showing = "picture"
         self._changed(
             frames_sent=self.status["frames_sent"] + (1 if result.packets else 0),
@@ -212,6 +248,11 @@ class CurtainEngine:
         return result
 
     # -------------------------------------------------------------------- jobs
+    @property
+    def stopping(self) -> asyncio.Event:
+        """Set when the running job should end (another job starts, or stop)."""
+        return self._stop
+
     async def stop(self) -> None:
         task = self._task
         if task is None or task.done():
@@ -382,9 +423,10 @@ class CurtainEngine:
         self._changed(state="idle", job=None, origin=origin, item=name or label, error=None)
         return self.job_serial
 
-    async def _send_native(self, action: dict[str, Any]) -> str:
+    async def _send_native(self, action: dict[str, Any], brightness: int | None = None) -> str:
+        level = self.brightness if brightness is None else max(1, min(100, int(brightness)))
         if action["type"] == "scene":
-            await native_scene(self.link, int(action["scene"]), brightness=self.brightness, speed=action.get("speed"))
+            await native_scene(self.link, int(action["scene"]), brightness=level, speed=action.get("speed"))
             label = f"scene {action['scene']}"
         else:
             color = action.get("color", "auto")
@@ -396,7 +438,7 @@ class CurtainEngine:
                 self.link,
                 mode=int(action.get("mode", 1)),
                 sensitivity=int(action.get("sensitivity", 60)),
-                brightness=self.brightness,
+                brightness=level,
                 hue=hue,
                 saturation=0 if color == "white" else 100,
                 auto=color in (None, "", "auto"),
@@ -453,6 +495,68 @@ class CurtainEngine:
             await self._send_native(self._native_action)
         elif self.showing == "picture":
             await self.send(self.last_frame, movement=self._last_movement, delta=False)
+
+    # ------------------------------------------------------------ show helpers
+    # A show runs as one job; these change the curtain inside it without ending it.
+    async def show_native(self, look: dict[str, Any], brightness: int | None = None) -> None:
+        """A native look as one command: built-in scene, microphone music, solid colour or off."""
+        level = self.brightness if brightness is None else max(1, min(100, int(brightness)))
+        kind = look["type"]
+        if kind not in NATIVE_LOOKS:
+            raise ValueError(f"{kind} is not a native look")
+        if kind == "off":
+            await self.link.set_power(False)
+            self.showing = "off"
+            self._native_action = None
+        elif kind == "color":
+            hue, saturation = color_look_hs(look)
+            await self.link.set_color(hue, saturation, level)
+            self.showing = "color"
+            self._native_action = None
+        else:
+            await self._send_native(look, level)
+        # Whatever was on the curtain is gone: the next picture is a full one.
+        self._full_next = True
+        self._clear_next = True
+        self._last_movement = "native"
+
+    async def native_brightness(self, level: int) -> None:
+        """Another brightness for the scene, music or colour on show: its mode command again."""
+        level = max(1, min(100, int(level)))
+        if self.showing == "color":
+            state = self.link.state
+            await self.link.set_color(state.get("hue", 0), state.get("saturation", 0), level)
+        elif self.showing in ("scene", "music") and self._native_action:
+            await self._send_native(self._native_action, level)
+
+    async def brightness_packet(self, level: int, *, confirmed: bool) -> None:
+        """One D0 show packet with another brightness for the picture on show; no pixels are sent.
+
+        Only `confirmed` packets (hardware check 3 passed) count as the curtain's new
+        brightness. An unconfirmed one leaves it unknown, so the next upload is a full one."""
+        if self.showing != "picture":
+            raise ValueError("the curtain is not showing a picture")
+        level = max(1, min(100, int(level)))
+        async with self.link.session():
+            await self.link.send(proto.picture_show(self._last_movement, level, self._last_speed))
+        self._last_brightness = level if confirmed else None
+
+    async def probe_brightness(self, level: int) -> dict[str, Any]:
+        """The Brightness test (hardware check 3): one D0 packet with another brightness, no upload."""
+        if self.running:
+            raise ValueError("First stop what's playing on the curtain. The test needs a picture that stays on it.")
+        if self.showing != "picture":
+            raise ValueError("Show a picture on the curtain first, for example one from the gallery")
+        before = self._last_brightness or self.brightness
+        self._probe_restore = before
+        await self.brightness_packet(level, confirmed=False)
+        return {"level": max(1, min(100, int(level))), "previous": before}
+
+    async def end_brightness_probe(self) -> None:
+        """Send the brightness from before the test again; the next upload is a full one anyway."""
+        before, self._probe_restore = self._probe_restore, None
+        if before is not None and self.showing == "picture" and not self.running:
+            await self.brightness_packet(before, confirmed=False)
 
     async def play_frames(
         self,
@@ -537,6 +641,14 @@ class CurtainEngine:
             "fps": round(1 / avg, 2) if avg else None,
             "check": f"The curtain should have shown 1 to {frames}, each number clearly.",
         }
+
+
+def color_look_hs(look: dict[str, Any]) -> tuple[int, int]:
+    """Hue (degrees) and saturation (%) of a {"type": "color"} look for the curtain's colour mode."""
+    color = parse_color(look.get("color"), 255)
+    if not isinstance(color, int) or color > 180:
+        return 0, 0  # white
+    return color * 2, 100
 
 
 def _job_name(action: dict[str, Any]) -> str:

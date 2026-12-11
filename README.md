@@ -104,7 +104,7 @@ Add each curtain as a separate entry. Each entry gets its own device, named afte
 | Built-in | The curtain's 106 own scenes and the music mode |
 | Library | Saved items, favourites, playlists |
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
-| Settings | Speed profile, real-speed preview, speed test, automation examples |
+| Settings | Speed profile, real-speed preview, speed test, brightness test, automation examples |
 
 The bar at the bottom always shows what is ready to send. Choose a duration ("until stopped", 5 min, 1 h…),
 then **Save** it to the library or **Show** it on the curtain.
@@ -396,6 +396,7 @@ Other services:
 - `show_picture`, `show_image` (URL or file path), `show_pixels`
 - `scene` (built-in 1–106), `music`
 - `stop`, `resume_schedule`, `settings`, `speed_test`
+- `play_show`, `stop_show`: see [Music shows](#music-shows)
 
 The full field list is in *Developer tools → Actions*. For several Home screens with different styles,
 build them in the Home tab and save them to the library, then `play` the library item.
@@ -408,6 +409,74 @@ Entities (one device per curtain):
 - *Message* text, *Text mode* and *Text colour* selects. Typing into *Message* shows it.
 - *Stop* and *Show clock* buttons
 - *Speed profile* select
+
+## Music shows
+
+A music show is a timeline for one song. At set moments (cues), each curtain and each Home Assistant light changes to a new look, and accents flash or pulse on the beat. The show follows the position the media player reports, so it stays in time when you pause or skip within the song.
+
+This release contains the engine that plays shows. The *Shows* tab for building them comes in a later release. Until then, save a show with the websocket command `curtain_studio/shows/save`. The format is described in `custom_components/curtain_studio/showmodel.py`.
+
+```yaml
+# Start the song through Music Assistant and play its show
+action: curtain_studio.play_show
+data:
+  show: "Last Christmas"
+  media_player: media_player.kitchen
+```
+
+```yaml
+# The song already plays: follow it, only in the garage
+action: curtain_studio.play_show
+data:
+  show: "Last Christmas"
+  media_player: media_player.garage
+  fixtures: [light.garage_curtain]
+  start: follow
+```
+
+```yaml
+# Stop it; the lights go back to how they were before the show
+action: curtain_studio.stop_show
+data:
+  media_player: media_player.kitchen
+```
+
+`play_show` takes:
+
+| Field | What it does |
+|---|---|
+| `show` | The show's name or id. |
+| `media_player` | The player the show follows. |
+| `fixtures` (optional) | Limits the show to these curtains and lights. Name a curtain by its device, its Bluetooth address or any of its entities, such as `light.garage_curtain`. |
+| `start` | `auto` (default): follows the song if the player already plays it, otherwise starts it.<br>`play`: always starts it through `music_assistant.play_media`.<br>`follow`: only follows. |
+
+With `start: play`, the show waits up to 30 s for the player to report the song. If the player does not report it, the show stops and restores the lights.
+
+`play_show` can return a response. It lists the fixtures the show uses, the fixtures it could not find, and the budget checker's warnings: cues that cannot be ready in time, and accents dropped by a light's budget or by the flash cap (both below).
+
+`stop_show` stops the show that follows `media_player`, or the show named in `show`. With neither, it stops every show. A show also ends by itself when the song ends, another song starts or the player stops.
+
+How a show behaves:
+- **One show per player and per fixture.** Starting a show stops any other show on the same player or with the same curtain or light.
+- **Curtains.** For each curtain, the whole show counts as one job, like anything you start on the page or from an automation. A manual action or another show can take over the curtain, and the rest of the show carries on. The schedule does not interrupt a show. If its rule changes during the show, the new rule applies within 15 s after the show ends. Otherwise each curtain keeps its last look; `resume_schedule` brings the schedule back at once.
+- **Pictures are sent early.** On the *fast* profile, a full picture takes about 1–1.3 s to send over Bluetooth. The show estimates each upload from the curtain's past uploads and the number of changed pixels, then starts it early enough to land on time. If a picture cannot be ready in time, it arrives late. The show reports how late and why, for example "needs 1.5 s, the gap is 0.5 s".
+- **Lights.** Before it starts, the show saves the lights' state as a temporary scene (`scene.create`). It restores that scene when the show ends or stops. Shows with lights therefore need the scene integration, which is part of `default_config`. If Home Assistant restarts during a show, the scene is lost and the lights stay as the show left them.
+- **Limits per light.** Each light takes at most 4 commands a second unless you change its budget. An accent uses 2 commands. Accents that do not fit are dropped. Cues always play, though one may come a little late. A light marked *switched by a relay* gets cues but no accents or fades, to spare the relay.
+- **Flashing.** Each fixture flashes at most 3 times a second, because faster flashing can trigger seizures (WCAG 2.3.1). You can raise this cap per fixture with `strobe_max_hz`, but only together with `strobe_warning_accepted: true` in the same fixture settings (see offsets below). The cap counts each fixture separately. Two lights in one room that flash on alternate beats add up.
+- **Brightness.** A light dims with `light.turn_on` and a transition. A curtain can dim a picture between uploads only after it passes the *Brightness test* (below). Until then, its brightness changes only when a new picture or look goes up. Built-in scenes, music mode and colours change brightness with their own command, which works without the Brightness test.
+
+Set offsets and fixture limits with the websocket command `curtain_studio/shows/settings/save`:
+- **Media player**: the speaker's delay. AirPlay, for example, buffers about 2 s. The show runs that much later.
+  `players: {media_player.kitchen: {offset_ms: 1800}}`
+- **Fixture**: how long the fixture takes to react. Its commands are sent that much earlier. Use the light's entity id, or a curtain's Bluetooth address.
+  `fixtures: {light.cabinet: {offset_ms: 120, budget: 4, relay: false, strobe_max_hz: 3}}`
+
+**Brightness test.** *Settings → Brightness test* checks whether a curtain changes the brightness of the picture it shows when it receives one brightness packet, without the picture being sent again. Put a picture on the curtain, press *Send brightness packet* and say whether the curtain changed. The answer is saved per curtain. A curtain that passes can dim pictures between uploads in shows.
+
+**Not yet checked on real hardware:**
+- whether shows land on the beat with a real curtain and real speakers
+- how many brightness packets a second the curtain accepts
+- how quickly each kind of light reacts
 
 ## How fast is it?
 
@@ -428,7 +497,7 @@ Limits of the hardware:
 
 ## Notes
 
-- The library, playlists and schedule are stored in Home Assistant's `.storage` and are part of your backups.
+- The library, playlists, schedule and music shows (with their offsets and the brightness test's answers) are stored in Home Assistant's `.storage` and are part of your backups.
 - *Settings → Devices & services → Curtain Studio → Download diagnostics* shows the Bluetooth link (adapter, MTU, signal), the curtain's firmware and what it reports. Attach it to bug reports.
 
 ## Credits
