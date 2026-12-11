@@ -7,6 +7,9 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RULE_COLORS = ["#ef5350", "#ffa726", "#d4e157", "#66bb6a", "#26c6da", "#42a5f5", "#7e57c2", "#ec407a", "#8d6e63", "#26a69a"];
 
+function fmtTime(s) {
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
 function fmtSeconds(s) {
   if (s < 60) return `${s} s`;
   if (s < 3600) return `${Math.round((s / 60) * 10) / 10} min`;
@@ -946,6 +949,28 @@ class SettingsTab extends Tab {
       <div class="row"><select id="sh_player"><option value="">Media player…</option></select>
         <span class="lbl">Speaker delay (ms)</span><input type="number" id="sh_poff" min="-5000" max="5000" step="10" value="0">
         <button class="act" id="sh_psave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
+      <h3>Auto shows</h3>
+      <p class="hint">When a song starts on the player, Curtain Studio plays the show saved for that song. If there is no saved show, it builds a <b>rule-based draft</b> from Music Assistant's analysis of the song: calm looks for the quiet parts, livelier looks for the loud parts, and pulses on the beat.</p>
+      <p class="hint">Music Assistant analyses a streamed song during its first play, so a new song gets its draft from its second play. Until then, the curtains show the look under <b>Song without a show</b>.</p>
+      <p class="hint">Pick the speaker's entity from the Music Assistant integration. Changes apply from the next song.</p>
+      <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
+      <div class="row"><select id="au_player"><option value="">Media player…</option></select>
+        <label><input type="checkbox" id="au_on"> Auto shows</label>
+        <label><input type="checkbox" id="au_draft" checked> Draft from Music Assistant</label></div>
+      <div class="field"><label>Curtains and lights</label><div id="au_fx" class="row" style="flex-wrap:wrap"></div></div>
+      <div class="field"><label>Song without a show</label><div id="au_fb"></div></div>
+      <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
+      <p class="hint" id="au_status"></p>
+      <div class="row"><button class="act" id="au_try"><ha-icon icon="mdi:auto-fix"></ha-icon>Draft for the playing song</button>
+        <button class="act" id="au_cap"><ha-icon icon="mdi:download"></ha-icon>Capture Music Assistant data</button></div>
+      <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
+      <div id="au_res"></div>
+      <h3>Calibration</h3>
+      <p class="hint">On the player above, play a song that Music Assistant has already analysed, then press <b>Start</b>. The curtains and lights flash on every beat Curtain Studio found in the song. If the flashes come before the beat you hear, press <b>+10 ms</b> until they match. If they come after it, press <b>−10 ms</b>. Each press changes the player's saved speaker delay by 10 ms.</p>
+      <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Start</button>
+        <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button>
+        <button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button></div>
+      <p class="hint" id="ca_state"></p>
       <h3>Automations</h3>
       <p class="hint">Everything here is also available as actions for automations and scripts, for example:</p>
       <pre style="background:var(--secondary-background-color);padding:12px;border-radius:var(--fe-ctl-r);font-size:12px;overflow:auto">action: curtain_studio.play
@@ -983,7 +1008,179 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#sh_lsave").addEventListener("click", () => this._saveLight());
     this.$("#sh_ltest").addEventListener("click", () => this._flashTest());
     this.$("#sh_psave").addEventListener("click", () => this._savePlayer());
+    this.$("#au_player").addEventListener("change", () => this._showAuto());
+    this.$("#au_save").addEventListener("click", () => this._saveAuto());
+    this.$("#au_try").addEventListener("click", () => this._tryDraft());
+    this.$("#au_cap").addEventListener("click", () => this._capture());
+    this.$("#ca_start").addEventListener("click", () => this._calStart());
+    this.$("#ca_stop").addEventListener("click", () => this._calStop());
+    this.$("#ca_minus").addEventListener("click", () => this._calStep(-10));
+    this.$("#ca_plus").addEventListener("click", () => this._calStep(10));
     this._loadShowSettings();
+  }
+  // ------------------------------------------------------------ auto shows and calibration
+  _autoPlayer() {
+    return this.$("#au_player").value;
+  }
+  async _showAuto() {
+    const player = this._autoPlayer();
+    const cfg = this._show?.auto?.[player] || { enabled: false, draft: true, fixtures: [], fallback: null };
+    this.$("#au_on").checked = !!cfg.enabled;
+    this.$("#au_draft").checked = cfg.draft !== false;
+    const fixtures = cfg.fixtures || [];
+    const curtains = this.app.info.curtains.map((c) => [c.address, this.app.curtainName(c.address)]);
+    const lights = (this._show?.available?.lights || []).map((l) => [l.entity_id, l.name]);
+    // No fixtures saved means every curtain.
+    const on = (id, isCurtain) => (fixtures.length ? fixtures.includes(id) : isCurtain);
+    this.$("#au_fx").innerHTML =
+      curtains.map(([id, name]) => `<label><input type="checkbox" data-fx="${esc(id)}" ${on(id, true) ? "checked" : ""}> ${esc(name)}</label>`).join("") +
+      lights.map(([id, name]) => `<label><input type="checkbox" data-fx="${esc(id)}" ${on(id, false) ? "checked" : ""}> ${esc(name)}</label>`).join("");
+    this.$("#au_fb").innerHTML = await pickerHtml(this.app, "au_fbsel", cfg.fallback ?? null, { allowNone: true });
+    this._autoFallback = cfg.fallback ?? null;
+    this.$("#au_fbsel").addEventListener("change", (ev) => (this._autoFallback = actionFromKey(ev.target.value, this._autoFallback)));
+    this.$("#ca_off").textContent = `${this._show?.players?.[player]?.offset_ms ?? 0} ms`;
+    this._renderStatus();
+  }
+  _autoFixtures() {
+    return this.$$("#au_fx [data-fx]").filter((el) => el.checked).map((el) => el.dataset.fx);
+  }
+  async _saveAuto() {
+    const player = this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    const fixtures = this._autoFixtures();
+    if (!fixtures.length) return this.app.toast("Pick at least one curtain or light.", true);
+    try {
+      const saved = await this.app.ws({
+        type: "curtain_studio/shows/settings/save",
+        auto: { [player]: { enabled: this.$("#au_on").checked, draft: this.$("#au_draft").checked, fixtures, fallback: this._autoFallback } },
+      });
+      this._show = { ...this._show, ...saved };
+      this.app.toast(this.$("#au_on").checked ? "Auto shows on" : "Auto shows off");
+      this._pollStatus();
+    } catch {}
+  }
+  _renderStatus() {
+    const box = this.$("#au_status");
+    if (!box) return;
+    const player = this._autoPlayer();
+    const st = this._status?.auto?.[player];
+    const run = (this._status?.running || []).find((r) => r.media_player === player);
+    const parts = [];
+    const words = {
+      idle: "Waiting for a song",
+      preparing: "Preparing a show",
+      show: `Playing the saved show “${st?.show || ""}”`,
+      draft: "Playing a rule-based draft",
+      fallback: "Showing the fallback look",
+      nothing: "No show",
+      error: "Could not start a show",
+    };
+    if (st) {
+      parts.push(`${words[st.state] || st.state}${st.song ? ` for ${st.song}` : ""}.`);
+      if (st.message) parts.push(st.message);
+      if (st.state === "draft" && st.bpm) parts.push(`${st.bpm} BPM.`);
+      if (st.state === "draft" && st.beats_message) parts.push(st.beats_message);
+    } else if (player && this._show?.auto?.[player]?.enabled) {
+      parts.push("Auto shows are on.");
+    }
+    if (run) parts.push(`Running: ${run.label ? run.label + " · " : ""}${run.name} (${run.state}${run.late_count ? `, ${run.late_count} late cues` : ""}).`);
+    box.textContent = parts.join(" ");
+    if (run?.trigger === "calibration") this.$("#ca_state").textContent = `Flashing on the beats of ${run.name.replace(/^Calibration: /, "")}. Speaker delay ${run.offset_ms} ms.`;
+  }
+  async _pollStatus() {
+    try {
+      this._status = await this.app.ws({ type: "curtain_studio/shows/status" }, { quiet: true });
+    } catch {
+      return;
+    }
+    this._renderStatus();
+  }
+  async _tryDraft() {
+    const player = this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    const fixtures = this._autoFixtures();
+    const box = this.$("#au_res");
+    const b = this.$("#au_try");
+    b.disabled = true;
+    box.innerHTML = `<p class="hint">Asking Music Assistant…</p>`;
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/shows/draft", media_player: player, ...(fixtures.length ? { fixtures } : {}) }, { quiet: true });
+      this._draft = r.show;
+      const a = r.show.analysis;
+      const sections = a.sections.map((s) => `${fmtTime(s.start)} ${s.level || "?"}`).join(" · ");
+      const lanes = r.show.lanes.map((l) => `${esc(l.name)}: ${l.cues.length} looks, ${l.accents.length} accent ranges`).join("<br>");
+      box.innerHTML = `<p><b>${esc(r.show.origin.label)}</b> · ${esc(r.show.name)}</p>
+        <p class="hint">${a.bpm} BPM (Music Assistant: ${a.bpm_reported}), grid confidence ${a.confidence}${a.duration !== a.duration_reported ? `, ${a.duration} s long (Music Assistant: ${a.duration_reported} s)` : ""}. ${a.lyrics.length ? `${a.lyrics.length} lyric lines.` : esc(r.track.lyrics_note || "")}</p>
+        <p class="hint">${esc(r.beats?.message || "")}</p>
+        <p class="hint">Sections: ${esc(sections)}</p><p class="hint">${lanes}</p>
+        ${r.notes.length ? `<ul class="hint">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+        <div class="row"><button class="act" id="au_keep"><ha-icon icon="mdi:content-save"></ha-icon>Save and play</button></div>`;
+      this.$("#au_keep").addEventListener("click", () => this._keepDraft(player));
+    } catch (e) {
+      box.innerHTML = `<p class="hint">${esc(e.message || String(e))}</p>`;
+    } finally {
+      b.disabled = false;
+    }
+  }
+  async _keepDraft(player) {
+    if (!this._draft) return;
+    try {
+      const saved = await this.app.ws({ type: "curtain_studio/shows/save", show: this._draft });
+      await this.app.ws({ type: "curtain_studio/shows/play", id: saved.show.id, media_player: player, start: "follow" });
+      this.app.toast(`Saved and playing “${saved.show.name}”`);
+      this._pollStatus();
+    } catch {}
+  }
+  async _capture() {
+    const player = this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    const b = this.$("#au_cap");
+    b.disabled = true;
+    b.lastChild.textContent = "Capturing for 15 s…";
+    try {
+      const data = await this.app.ws({ type: "curtain_studio/music/capture", media_player: player, sample_s: 15 });
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `music-assistant-capture-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      this.app.toast(data.error ? `Captured, with an error: ${data.error.message}` : "Capture downloaded");
+    } catch {
+    } finally {
+      b.disabled = false;
+      b.lastChild.textContent = "Capture Music Assistant data";
+    }
+  }
+  async _calStart() {
+    const player = this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    const fixtures = this._autoFixtures();
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/start", media_player: player, ...(fixtures.length ? { fixtures } : {}) });
+      this.$("#ca_off").textContent = `${r.offset_ms} ms`;
+      this.$("#ca_state").textContent = `Flashing on the beats of ${r.track.title || "the song"} (${r.bpm} BPM). ${r.beats?.message || ""}${r.notes.length ? " " + r.notes.join(" ") : ""}`;
+      this._pollStatus();
+    } catch {}
+  }
+  async _calStop() {
+    const player = this._autoPlayer();
+    if (!player) return;
+    try {
+      await this.app.ws({ type: "curtain_studio/shows/stop", media_player: player });
+      this.$("#ca_state").textContent = "Stopped.";
+      this._pollStatus();
+    } catch {}
+  }
+  async _calStep(ms) {
+    const player = this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/offset", media_player: player, step_ms: ms });
+      this.$("#ca_off").textContent = `${r.offset_ms} ms`;
+      if (this._show?.players) this._show.players[player] = { ...(this._show.players[player] || {}), offset_ms: r.offset_ms };
+      if (this.$("#sh_player").value === player) this.$("#sh_poff").value = r.offset_ms;
+    } catch {}
   }
   // ------------------------------------------------- lights and speakers in shows
   async _loadShowSettings() {
@@ -1001,8 +1198,16 @@ data: { scene: 18, speed: 60 }</pre>
     };
     fill("#sh_light", this._show.available?.lights || [], "Light…");
     fill("#sh_player", this._show.available?.players || [], "Media player…");
+    fill("#au_player", this._show.available?.players || [], "Media player…");
+    if (!this.$("#au_player").value) {
+      // Start on a player whose auto shows are on.
+      const on = Object.entries(this._show.auto || {}).find(([, cfg]) => cfg.enabled);
+      if (on) this.$("#au_player").value = on[0];
+    }
     this._showLight();
     this._showPlayer();
+    this._showAuto();
+    this._pollStatus();
   }
   _showLight() {
     const f = this._show?.fixtures?.[this.$("#sh_light").value] || {};
@@ -1118,6 +1323,14 @@ data: { scene: 18, speed: 60 }</pre>
   }
   show() {
     this.app.stopPreview();
+    // What the auto shows are doing, while this tab is open.
+    clearInterval(this._poll);
+    this._poll = setInterval(() => (this.pane.isConnected ? this._pollStatus() : clearInterval(this._poll)), 5000);
+    this._pollStatus();
+  }
+  hide() {
+    clearInterval(this._poll);
+    this._poll = null;
   }
   _table() {
     this.$("#st_res").innerHTML = this.results.length

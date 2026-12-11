@@ -130,6 +130,40 @@ def test_downbeat_and_sections() -> None:
     assert len(result["energy"]) == 360
 
 
+def test_a_whole_second_duration_is_corrected_from_the_bpm() -> None:
+    """Music Assistant's bins cover the exact audio length; the track says 213 s for 213.6 s of audio.
+
+    Read on 213 s, every time would be 0.3 % early: the last beat 0.6 s off. Music
+    Assistant's BPM sets the scale instead."""
+    bpm, phase, true_duration = 120.0, 0.31, 213.6
+    energy = synth_energy(bpm, phase, true_duration)
+    true = beat_times(bpm, phase, true_duration)
+
+    corrected = analyse_music_assistant(bpm, energy, 213.0, duration_step=1.0)
+    assert corrected["duration"] == pytest.approx(true_duration, abs=0.05)
+    assert corrected["duration_reported"] == 213.0
+    assert corrected["bpm"] == bpm
+    fitted = beat_times(corrected["bpm"], corrected["phase"], corrected["duration"])
+    last = min(len(fitted), len(true)) - 1
+    assert abs(fitted[last] - true[last]) < 0.03
+
+    trusting = analyse_music_assistant(bpm, energy, 213.0)  # duration taken as exact
+    fitted = beat_times(trusting["bpm"], trusting["phase"], trusting["duration"])
+    assert abs(fitted[last] - true[last]) > 0.3
+
+
+def test_a_bpm_far_from_the_fit_is_not_taken_for_a_duration_error() -> None:
+    """129 BPM reported for a 128 BPM song of exactly 240 s would mean a 1.9 s duration error: the BPM is off instead."""
+    energy = synth_energy(128.0, 0.20, 240.0)
+    result = analyse_music_assistant(129.0, energy, 240.0, duration_step=1.0)
+    assert result["duration"] == 240.0
+    assert result["bpm"] == pytest.approx(128.0, abs=0.02)
+    fitted = beat_times(result["bpm"], result["phase"], 240.0)
+    true = beat_times(128.0, 0.20, 240.0)
+    last = min(len(fitted), len(true)) - 1
+    assert abs(fitted[last] - true[last]) < 0.03
+
+
 def test_a_curve_without_a_beat_has_low_confidence() -> None:
     rng = random.Random(3)
     noise = [0.5 + rng.gauss(0, 0.05) for _ in range(BINS)]

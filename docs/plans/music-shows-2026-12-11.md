@@ -1,6 +1,6 @@
 # Music shows, several curtains and room lights (2026-12-11)
 
-Status: phases 1 and 2 done (2026-12-11); phases 3–5 planned. Decisions behind this plan: `docs/adr/001`–`005`.
+Status: phases 1 and 2 done (2026-12-11). Phase 3 is done in code and tests (2026-12-12). It waits for the owner's hardware check and for captures from the owner's Music Assistant (see *Phase 3 as built*). Phases 4–5 planned. Decisions behind this plan: `docs/adr/001`–`006`.
 
 ## Goal
 
@@ -164,6 +164,25 @@ Phases run in order, because each one needs the previous one. Phase 2 onward is 
 On 2026-12-11 the owner moved auto shows ahead of the editor, so that a song played through Music Assistant shows something as early as possible.
 
 The pure analysis functions (grid fit, sections) do not touch phase 2's files, so they can be written while phase 2 is still running.
+
+### Phase 3 as built (2026-12-12)
+
+Decisions: `docs/adr/006`.
+
+What landed:
+- **Music Assistant fetch** (`ma.py`): reads the track, its BPM, the energy curve and the synced lyrics through the integration's client. The curve is stored under the streaming provider's track id, not under Music Assistant's library id. If something is missing, it names the cause: Music Assistant not set up, not a Music Assistant player, nothing playing, not analysed yet, or no tempo.
+- **Grid fit** (`analysis.py`): Music Assistant's BPM now sets the time scale when the tempo fitted on the whole-second track duration implies a duration within one second of it (ADR 006).
+- **Rule-based draft** (`draft.py`): the budget checker (`budget.py`) checks it. Both the show (`origin`) and the panel label it.
+- **Auto shows** per media player (`autoshow.py`, *Settings → Auto shows*): plays the song's saved show, otherwise a draft, otherwise the fallback look (the curtain look chosen for songs without a show).
+- **Calibration** (*Settings → Calibration*): a test show flashes on the fitted beats while the owner moves the speaker delay in 10 ms steps.
+- **Capture** (*Capture Music Assistant data*, `curtain_studio/music/capture`): saves the raw responses without lyric words, plus 15 s of the player's position.
+- **Bug fix in phase 2's runner:** a curtain's packet budget now counts from the start of each packet.
+
+Open before phase 3 counts as done:
+1. **Real captures.** The owner captures a few analysed songs on Music Assistant 2.10.16. Song titles and ids are replaced with fake ones before the captures go into the repo. Contract tests built from these captures replace the fake shapes in `tests/ma_fakes.py`.
+2. **Live check.** The owner sets the speaker delay with calibration, then plays an analysed song on the Audio Pro A26 speaker with auto shows on, and checks that the curtain shows the draft on the beat.
+3. **Grid accuracy.** The owner checks with calibration that the flashes stay on the beat until the end of a few real songs. So far, grid fit and sections are tested on synthetic curves only.
+4. **Clock jumps.** Read the position samples from a capture. If the whole-second `media_position` makes the media clock jump, the clock should read Music Assistant's own elapsed time instead. This is a change to phase 2's `clock.py`.
 
 ## Checks on real hardware
 

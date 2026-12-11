@@ -36,9 +36,14 @@ through HACS.
 - `analysis.py` beat grid and sections from Music Assistant's BPM and 1800-bin energy curve (pure Python;
   Home Assistant ships no numpy). Run it in an executor.
 - Music shows (docs/adr/001, 005): `showmodel.py` show model, validation and `ShowStore` (shows, offsets,
-  fixture settings); `clock.py` `TimeSource` and `MediaClock`; `budget.py` cost model and budget checker;
-  `fixtures.py` curtain and light fixtures, light snapshot; `runner.py` `ShowRunner`, lane workers,
-  `ShowManager` (`play_show`/`stop_show`); `ws_shows.py` websocket API for shows and the Brightness test.
+  fixture and auto-show settings); `clock.py` `TimeSource` and `MediaClock`; `budget.py` cost model and budget
+  checker; `fixtures.py` curtain and light fixtures, light snapshot; `runner.py` `ShowRunner`, lane workers,
+  `ShowManager` (`play_show`/`stop_show`, unsaved shows via `start`); `ws_shows.py` websocket API for shows,
+  auto shows, captures, calibration and the Brightness test.
+- Auto shows (docs/adr/006): `ma.py` reads the playing track from Music Assistant (and captures raw responses);
+  `milkdrop.py` collects Music Assistant's exact beats from its MilkDrop Visualizer plugin's WebSocket relay;
+  `draft.py` the rule-based draft, calibration and fallback shows; `autoshow.py` `AutoShows`, which starts a show
+  when a song starts on a player. Tests fake Music Assistant 2.10.16 in `tests/ma_fakes.py`.
 
 ## Invariants
 
@@ -56,3 +61,9 @@ through HACS.
 - Accents are capped at 3 flashes/s per fixture; a higher cap needs `strobe_warning_accepted` (WCAG 2.3.1).
 - Every way a show ends restores its lights from the `scene.create` snapshot; the scheduler skips a curtain
   while a show runs on it.
+- Music Assistant is read only in `ma.py`, through `entry.runtime_data.mass.send_command` with raw JSON.
+  Analysis is looked up under provider-native ids (a `library` id has none). Missing analysis raises
+  `MusicAssistantMissing` with the reason; no grid is ever guessed. Beat sources, in order: the MilkDrop relay's
+  beats, then the fitted grid; the show stores `beat_source`. Unknown relay frames fail loudly.
+- A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
+- Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.

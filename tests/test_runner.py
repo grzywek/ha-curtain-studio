@@ -326,6 +326,24 @@ async def test_a_confirmed_brightness_packet_dims_without_an_upload(hass: HomeAs
     assert second["brightness"] == 30 and second["messages"] == 1  # only the changed pixels
 
 
+async def test_beat_pulses_at_a_full_budget_stay_on_the_beat(hass: HomeAssistant, rig) -> None:
+    """Two packets a beat at 120 BPM fill a 4/s budget exactly; every pulse must still start on its beat.
+
+    Regression (2026-12-12): the curtain lane counted its budget from the end of each write, so each
+    pulse started one write (8 ms here) later than allowed, 16 ms a beat, until one was skipped as stale."""
+    await rig.store.record_brightness_test(HOME, works=True, flicker=False)
+    lane = {"name": "Home", "fixtures": [HOME], "cues": [{"t": 0, "look": picture(30)}],
+            "brightness": [{"t": 0, "level": 20, "fade": 0}],
+            "accents": [{"start": 2.05, "end": 12, "pattern": "beat", "intensity": 1.0}]}
+    show = await save(rig, lane, analysis={"bpm": 120.0, "phase": 0.0})
+    runner, t0 = await follow(hass, rig, show)
+    await rig.time.advance(13)
+    peaks = [p["start"] - t0 for p in packets(rig) if p["brightness"] == 100]
+    assert len(peaks) == 19  # every beat from 2.5 s to 11.5 s
+    assert max(abs(t - round(t * 2) / 2) for t in peaks) < 0.01
+    assert runner.counts["accents_skipped"] == 0
+
+
 async def test_a_scene_changes_brightness_with_its_own_command(hass: HomeAssistant, rig) -> None:
     lane = {"name": "Home", "fixtures": [HOME], "cues": [{"t": 0, "look": {"type": "scene", "scene": 18}}],
             "brightness": [{"t": 3, "level": 40, "fade": 0}]}

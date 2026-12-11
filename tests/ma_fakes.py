@@ -1,0 +1,241 @@
+"""A fake Music Assistant 2.10.16 server behind Home Assistant's Music Assistant integration.
+
+Shaped after the Music Assistant source at tag 2.10.16 (server) and 1.1.205 (models),
+until captures from the owner's server replace these shapes:
+
+- ``music/tracks/get`` → ``Track.to_dict()``: ``duration`` in whole seconds,
+  ``audio_metadata`` {bpm, musical_key} or None, ``metadata.lrc_lyrics``,
+  ``provider_mappings`` with ``item_id``, ``provider_domain``, ``provider_instance``.
+- ``player_queues/get`` → ``PlayerQueue.to_dict()`` with ``current_item.streamdetails``
+  (``provider``, ``item_id``) and ``current_item.media_item`` (the track).
+- ``audio_analysis/wave_form`` → 1800 floats (0-1) or None. Analysis is stored under the
+  streaming provider's domain; a ``library`` id resolves to no music provider and gives None
+  (``AudioAnalysisController.get_audio_analysis``).
+- ``metadata/get_track_lyrics`` → ``[lyrics, lrc_lyrics]``.
+
+The songs, artists and ids are made up.
+"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from .fakes import FakeTime
+
+MA_PLAYER = "media_player.living_room_a26"
+MA_PLAYER_ID = "up7f3c2a1b"
+QUEUE_ID = MA_PLAYER_ID
+SPOTIFY_INSTANCE = "spotify--Xk2vA9pQ"
+SPOTIFY_ID = "6rqhFgbbKwnb9MLmUQDhG6"
+LIBRARY_ID = "412"
+LRC = "[00:12.50]First line of the song\n[00:15.00]Second line\n[01:02.25]A line in the chorus"
+
+
+class MusicAssistantError(Exception):
+    """Stands in for music_assistant_models.errors.MusicAssistantError."""
+
+
+def audio_format() -> dict[str, Any]:
+    return {"content_type": "ogg", "codec_type": "?", "sample_rate": 44100, "bit_depth": 16, "channels": 2, "output_format_str": "ogg", "bit_rate": 320}
+
+
+def track(
+    *,
+    item_id: str = LIBRARY_ID,
+    provider: str = "library",
+    name: str = "Neon Harbour",
+    artist: str = "The Fake Lanterns",
+    duration: int = 200,
+    bpm: float | None = 120.0,
+    lrc: str | None = LRC,
+) -> dict[str, Any]:
+    return {
+        "item_id": item_id,
+        "provider": provider,
+        "name": name,
+        "version": "",
+        "sort_name": name.lower(),
+        "uri": f"{provider}://track/{item_id}",
+        "external_ids": [["isrc", "QZFAK2600001"]],
+        "is_playable": True,
+        "media_type": "track",
+        "provider_mappings": [
+            {
+                "item_id": SPOTIFY_ID,
+                "provider_domain": "spotify",
+                "provider_instance": SPOTIFY_INSTANCE,
+                "available": True,
+                "in_library": None,
+                "is_unique": None,
+                "audio_format": audio_format(),
+                "url": f"https://open.spotify.com/track/{SPOTIFY_ID}",
+                "details": None,
+            }
+        ],
+        "metadata": {"description": None, "images": None, "genres": None, "mood": None, "lyrics": None, "lrc_lyrics": lrc,
+                     "explicit": False, "popularity": 41, "last_refresh": None},
+        "favorite": False,
+        "position": None,
+        "date_added": None,
+        "duration": duration,
+        "artists": [{"item_id": "77", "provider": "library", "name": artist, "version": "", "sort_name": artist.lower(),
+                     "uri": "library://artist/77", "external_ids": [], "is_playable": True, "media_type": "artist", "available": True,
+                     "image": None, "year": None, "translation_key": None}],
+        "last_played": 0,
+        "album": {"item_id": "31", "provider": "library", "name": "Fake Harbour Lights", "version": "", "sort_name": "fake harbour lights",
+                  "uri": "library://album/31", "external_ids": [], "is_playable": True, "media_type": "album", "available": True,
+                  "image": None, "year": 2024, "translation_key": None},
+        "disc_number": 1,
+        "track_number": 3,
+        "audio_metadata": {"bpm": bpm, "musical_key": "A minor"} if bpm else None,
+    }
+
+
+def queue(current: dict[str, Any] | None, *, elapsed: float = 0.0) -> dict[str, Any]:
+    item = None
+    if current is not None:
+        mapping = current["provider_mappings"][0]
+        item = {
+            "queue_id": QUEUE_ID,
+            "queue_item_id": "f3a90c1d2e4b4f5a8b6c7d8e9f0a1b2c",
+            "name": f"{current['artists'][0]['name']} - {current['name']}",
+            "duration": current["duration"],
+            "sort_index": 3,
+            "streamdetails": {
+                "provider": mapping["provider_instance"],
+                "item_id": mapping["item_id"],
+                "audio_format": audio_format(),
+                "media_type": "track",
+                "stream_type": "custom",
+                "duration": current["duration"],
+                "size": None,
+                "stream_metadata": None,
+                "audio_processing": None,
+                "loudness": -8.4,
+                "loudness_album": None,
+                "prefer_album_loudness": False,
+                "volume_normalization_mode": "fallback_dynamic",
+                "volume_normalization_gain_correct": -5.6,
+                "target_loudness": -14.0,
+            },
+            "media_item": current,
+            "image": None,
+            "index": 3,
+            "available": True,
+            "extra_attributes": {},
+        }
+    return {
+        "queue_id": QUEUE_ID, "active": True, "display_name": "Living room A26", "available": True, "items": 12,
+        "shuffle_enabled": False, "repeat_mode": "off", "crossfade_enabled": False, "autoplay_enabled": False,
+        "current_index": 3, "elapsed_time": elapsed, "elapsed_time_last_updated": 1765483200.0, "playback_speed": 1.0,
+        "state": "playing", "current_item": item, "next_item": None, "sources": [], "flow_mode": False, "resume_pos": 0,
+        "is_dynamic": False, "extra_attributes": {}, "dont_stop_the_music_enabled": False, "radio_source": [],
+    }
+
+
+class FakeMass:
+    """MusicAssistantClient.send_command over the fake server's data."""
+
+    def __init__(self) -> None:
+        self.tracks: dict[tuple[str, str], dict[str, Any]] = {}
+        self.waves: dict[tuple[str, str], list[float]] = {}  # (item_id, provider domain)
+        self.lyrics: dict[str, str] = {}
+        self.queues: dict[str, dict[str, Any]] = {}
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.fail: dict[str, Exception] = {}
+        self.server_info = SimpleNamespace(to_dict=lambda: {
+            "server_id": "fakeserver01", "server_version": "2.10.16", "schema_version": 65, "min_supported_schema_version": 28,
+            "base_url": None, "homeassistant_addon": True, "onboard_done": True, "name": "Music Assistant", "status": "running",
+            "internal_url": "http://192.0.2.10:8095",
+        })
+        self.player_queues = SimpleNamespace(get=lambda queue_id: None)
+
+    def add(self, t: dict[str, Any], wave: list[float] | None) -> dict[str, Any]:
+        self.tracks[(t["provider"], t["item_id"])] = t
+        for m in t["provider_mappings"]:
+            self.tracks[(m["provider_instance"], m["item_id"])] = t
+            if wave is not None:
+                self.waves[(m["item_id"], m["provider_domain"])] = wave
+        return t
+
+    def play(self, t: dict[str, Any], *, elapsed: float = 0.0) -> None:
+        self.queues[QUEUE_ID] = queue(t, elapsed=elapsed)
+
+    @staticmethod
+    def _domain(provider: str) -> str | None:
+        """get_provider(): a streaming provider's analysis is keyed by its domain; 'library' is no music provider."""
+        if provider == "library":
+            return None
+        return provider.split("--", 1)[0]
+
+    async def send_command(self, command: str, require_schema: int | None = None, **args: Any) -> Any:
+        self.calls.append((command, args))
+        if command in self.fail:
+            raise self.fail[command]
+        if command == "player_queues/get":
+            return self.queues.get(args["queue_id"])
+        if command == "music/tracks/get":
+            key = (args["provider_instance_id_or_domain"], args["item_id"])
+            if key not in self.tracks:
+                raise MusicAssistantError(f"Track {key[1]} not found on provider {key[0]}")
+            return self.tracks[key]
+        if command == "audio_analysis/wave_form":
+            domain = self._domain(args["provider_instance_id_or_domain"])
+            return self.waves.get((args["item_id"], domain)) if domain else None
+        if command == "metadata/get_track_lyrics":
+            lrc = self.lyrics.get(args["track"]["uri"])
+            return [None, lrc]
+        raise MusicAssistantError(f"Invalid command: {command}")
+
+    def commands(self, name: str) -> list[dict[str, Any]]:
+        return [args for command, args in self.calls if command == name]
+
+
+def unload_music_assistant(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    """Mark the fake entry unloaded, so Home Assistant's teardown does not import the real integration."""
+    entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
+
+
+def add_music_assistant(hass: HomeAssistant, mass: FakeMass, *, player: str = MA_PLAYER) -> MockConfigEntry:
+    """A loaded Music Assistant config entry whose runtime_data.mass is `mass`, and its player entity.
+
+    Call unload_music_assistant() after the test."""
+    entry = MockConfigEntry(domain="music_assistant", title="Music Assistant", data={"url": "http://192.0.2.10:8095"}, state=ConfigEntryState.LOADED)
+    entry.add_to_hass(hass)
+    entry.runtime_data = SimpleNamespace(mass=mass, listen_task=None)
+    er.async_get(hass).async_get_or_create(
+        "media_player", "music_assistant", MA_PLAYER_ID, config_entry=entry, suggested_object_id=player.split(".", 1)[1]
+    )
+    return entry
+
+
+def set_ma_player(
+    hass: HomeAssistant,
+    time: FakeTime,
+    t: dict[str, Any] | None,
+    *,
+    state: str = "playing",
+    position: float | None = 0.0,
+    player: str = MA_PLAYER,
+) -> None:
+    """The Music Assistant media player as Home Assistant shows it: media_content_id is the item's URI."""
+    attrs: dict[str, Any] = {"friendly_name": "Living room A26", "mass_player_type": "player", "active_queue": QUEUE_ID}
+    if t is not None:
+        attrs.update(
+            media_content_id=t["uri"],
+            media_content_type="music",
+            media_title=t["name"],
+            media_artist=t["artists"][0]["name"],
+            media_album_name=t["album"]["name"],
+            media_duration=t["duration"],
+        )
+    if position is not None and t is not None:
+        attrs["media_position"] = int(position)
+        attrs["media_position_updated_at"] = time.utcnow()
+    hass.states.async_set(player, state, attrs)
