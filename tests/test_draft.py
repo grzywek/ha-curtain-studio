@@ -194,3 +194,51 @@ async def test_without_the_brightness_test_calibration_uses_a_colour(hass: HomeA
     assert raw["lanes"][0]["cues"][0]["look"] == {"type": "color", "color": "white"}
     issues = await rig.manager.check(normalize_show(hass, raw))
     assert [i for i in issues if i["kind"] == "brightness_untested"] == []  # a colour dims with its own command
+
+
+# ------------------------------------------------------------- live beats (first play)
+def live_analysis(bpm: float = 120.0) -> dict[str, Any]:
+    from custom_components.curtain_studio.analysis import apply_exact_beats
+
+    period = 60.0 / bpm
+    beats = [(0.27 + k * period, k % 4 == 0) for k in range(int(190 / period))]
+    return apply_exact_beats({"source": "music_assistant", "duration": 200.0, "beats_per_bar": 4}, None, beats)
+
+
+def test_pulse_accents_hit_downbeats_hardest() -> None:
+    from custom_components.curtain_studio.budget import accent_hits
+
+    a = {"bpm": 120.0, "phase": 0.0, "beats_per_bar": 4, "first_downbeat": 0.0, "beats": [], "bars": []}
+    lane = {"accents": [{"start": 0.0, "end": 4.0, "pattern": "pulse", "intensity": 1.0}]}
+    hits, no_grid = accent_hits(lane, a)
+    assert [(h.t, h.intensity) for h in hits] == [(0.0, 1.0), (0.5, 0.6), (1.0, 0.6), (1.5, 0.6), (2.0, 1.0), (2.5, 0.6), (3.0, 0.6), (3.5, 0.6)]
+    assert no_grid == []
+
+
+async def test_a_live_draft_changes_look_every_8_bars_in_the_album_colours(hass: HomeAssistant, rig) -> None:
+    from custom_components.curtain_studio.draft import LIVE_LABEL, make_live_draft
+
+    await rig.store.record_brightness_test(HOME, works=True, flicker=False)
+    palette = {"primary": [200, 40, 90], "accent": [20, 120, 220], "background_dark": [10, 10, 10]}
+    result = await make_live_draft(hass, rig.manager, dict(SONG), live_analysis(), await fixtures(rig, HOME, CABINET), palette)
+    show = result["show"]
+    assert show["origin"]["label"] == LIVE_LABEL and show["analysis"]["sections"] == []
+    curtain, light = show["lanes"]
+    assert [round(c["t"], 2) for c in curtain["cues"][:3]] == [0.0, 16.27, 32.27]
+    assert [c["look"]["params"]["color"] for c in curtain["cues"][:3]] == ["rose", "sky", "rose"]
+    assert {a["pattern"] for a in curtain["accents"]} == {"pulse"}
+    assert curtain["accents"][0]["end"] == round(16.27 - 2.0, 4)  # quiet in the bar before the next upload
+    assert [c["look"]["color"] for c in light["cues"][:2]] == [[200, 40, 90], [20, 120, 220]]
+    assert result["issues"] == []
+
+
+async def test_a_fast_song_or_an_untested_curtain_pulses_less(hass: HomeAssistant, rig) -> None:
+    from custom_components.curtain_studio.draft import make_live_draft
+
+    fast = await make_live_draft(hass, rig.manager, dict(SONG), live_analysis(150.0), await fixtures(rig, CABINET), None)
+    assert {a["pattern"] for a in fast["show"]["lanes"][0]["accents"]} == {"bar"}  # 2 commands a 0.4 s beat do not fit 4/s
+    assert any("own colours" in n for n in fast["notes"])
+    untested = await make_live_draft(hass, rig.manager, dict(SONG), live_analysis(), await fixtures(rig, HOME), None)
+    lane = untested["show"]["lanes"][0]
+    assert lane["accents"] == [] and all(k["level"] == 100.0 for k in lane["brightness"])
+    assert any("until its Brightness test passes" in n for n in untested["notes"])

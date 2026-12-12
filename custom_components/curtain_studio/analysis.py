@@ -323,14 +323,15 @@ MIN_RELAY_BEATS = 8
 
 
 def apply_exact_beats(
-    analysis: dict[str, Any], energy: Sequence[float], beats: Sequence[tuple[float, bool]]
+    analysis: dict[str, Any], energy: Sequence[float] | None, beats: Sequence[tuple[float, bool]]
 ) -> dict[str, Any]:
     """The analysis with exact beats (song seconds, downbeat flag) in place of the fitted grid.
 
     The beats come from Music Assistant's MilkDrop Visualizer relay (milkdrop.py), which sends the
     beats still ahead in the song. Earlier beats, and later ones when the relay's list ends early,
     are extended at the median beat spacing. Bars start on the flagged downbeats; the beats per bar
-    are the most common count between them. Sections are found again on these bars.
+    are the most common count between them. Sections are found again on these bars; without an
+    energy curve (a song's first play) there are none.
     """
     duration = analysis.get("duration")
     if not duration:
@@ -368,7 +369,7 @@ def apply_exact_beats(
         first_downbeat=round(bars[0], 4),
         beats_per_bar=per_bar,
         beats_exact=len(exact),
-        sections=find_sections(energy, duration, bars),
+        sections=find_sections(energy, duration, bars) if energy else [],
     )
     return out
 

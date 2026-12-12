@@ -120,7 +120,9 @@ async def test_a_song_not_analysed_yet_gets_the_fallback_look(hass: HomeAssistan
     await start_song(hass, stage, song(bpm=None), analysed=False)
     status = await settle(hass, stage)
     assert status["state"] == "fallback" and status["label"] == FALLBACK_LABEL
-    assert "has not analysed" in status["message"] and "first time it plays" in status["message"]
+    assert status["line"] == "Showing the fallback look."
+    assert any("has not analysed" in d and "first time it plays" in d for d in status["details"])
+    assert any("no Music Assistant token" in d for d in status["details"])  # no relay beats either
     await stage.time.advance(1)
     assert [c[2][0] for c in stage.link.commands if c[1] == "scene"] == [54]
     assert stage.lights.of(CABINET) == []  # the fallback shows on curtains only
@@ -129,7 +131,8 @@ async def test_a_song_not_analysed_yet_gets_the_fallback_look(hass: HomeAssistan
 async def test_without_a_fallback_nothing_happens_and_the_reason_is_shown(hass: HomeAssistant, stage) -> None:
     await start_song(hass, stage, song(bpm=None), analysed=False)
     status = await settle(hass, stage)
-    assert status["state"] == "nothing" and "has not analysed" in status["message"]
+    assert status["state"] == "nothing" and status["line"] == "No show for this song."
+    assert any("has not analysed" in d for d in status["details"])
     assert stage.manager.runners == {}
 
 
@@ -192,7 +195,7 @@ async def test_a_show_started_by_hand_stays(hass: HomeAssistant, stage) -> None:
     await stage.manager.play(saved["id"], MA_PLAYER, start="follow")
     await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": True}}})  # auto shows turn on mid-song
     status = await settle(hass, stage)
-    assert status["state"] == "show" and status["message"] == "A show is already following this song."
+    assert status["state"] == "show" and status["message"] == "A show is already playing for this song."
     assert [r.trigger for r in stage.manager.runners.values()] == ["service"]
 
 

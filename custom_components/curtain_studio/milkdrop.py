@@ -4,9 +4,19 @@ The plugin's relay (``music_assistant/providers/milkdrop_visualizer/{relay.py,ta
 2.10.16) serves a WebSocket at ``/milkdrop_visualizer?player=<Music Assistant player id>`` on the
 Music Assistant webserver. Read there:
 
-- Authentication: the first message is ``{"type": "auth", "token": ...}``; the relay answers
-  ``{"type": "auth_ok"}`` or closes with code 4001 and the reason. Home Assistant's Music Assistant
-  entry holds the server URL and the token (``entry.data["url"]``, ``entry.data["token"]``).
+- Authentication depends on the site the request arrives on (``relay._authenticate`` and
+  ``webserver/helpers/auth_middleware.py``):
+  - On the regular webserver the first message is ``{"type": "auth", "token": ...}``; the relay answers
+    ``{"type": "auth_ok"}`` or closes with code 4001 and the reason.
+  - On the internal ingress site (172.30.32.x:8094, where Home Assistant's integration connects when
+    Music Assistant runs as an add-on) the relay reads no auth message. It asks the auth middleware,
+    which accepts an ``Authorization: Bearer <token>`` header there, also from Home Assistant's system
+    user; without the header it closes with 4001 "Ingress authentication failed" (the owner's capture
+    of 2026-12-12).
+  Curtain Studio sends both: the header on the handshake and the auth message. It connects to the URL
+  of Home Assistant's Music Assistant entry with that entry's token (``entry.data["url"]``,
+  ``entry.data["token"]``). It does not switch to the regular webserver: Music Assistant denies Home
+  Assistant's system user there (``auth_middleware.py`` and ``websocket_client.py``).
 - Without the plugin the route does not exist, and the webserver answers 404.
 - Binary frames: ``[17][ts: int64 BE µs][flags: bit0 = downbeat]`` is one beat;
   ``[22][ts: int64 BE µs][1024 × uint8, 0x80 = zero]`` is a waveform tail. ``ts`` is when the
@@ -155,8 +165,9 @@ async def collect_beats(
     session = session or async_get_clientsession(hass, verify_ssl=False)
     try:
         async with asyncio.timeout(CONNECT_TIMEOUT_S):
-            # A visit lasts a few seconds, so no heartbeat is needed.
-            ws = await session.ws_connect(url)
+            # A visit lasts a few seconds, so no heartbeat is needed. The header authenticates on the
+            # ingress site; the auth message (below) on the regular webserver.
+            ws = await session.ws_connect(url, headers={"Authorization": f"Bearer {token}"})
     except aiohttp.WSServerHandshakeError as err:
         if err.status == 404:
             return RelayBeats("not_enabled", "The MilkDrop Visualizer plugin is off in Music Assistant.")

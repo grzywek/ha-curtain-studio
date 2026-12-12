@@ -1,0 +1,1291 @@
+{
+ "captured_at": "2026-12-12T00:04:04.296151+00:00",
+ "curtain_studio": "2.6.0",
+ "home_assistant": "2026.12.2",
+ "media_player": "media_player.a26_2",
+ "state": {
+  "state": "playing",
+  "attributes": {
+   "media_content_id": "library://track/151",
+   "media_content_type": "music",
+   "media_title": "Fake Name 1",
+   "media_artist": "Fake Name 2/Fake Name 3",
+   "media_album_name": "Fake Name 1",
+   "media_duration": 249,
+   "media_position": 0,
+   "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+   "active_queue": "wiim_uuid:00000000-0000-4000-8000-a55807f5b01c",
+   "mass_player_type": "player"
+  }
+ },
+ "responses": {
+  "queue": {
+   "queue_id": "wiim_uuid:00000000-0000-4000-8000-a55807f5b01c",
+   "active": true,
+   "display_name": "Fake Name 4",
+   "available": true,
+   "items": 6,
+   "shuffle_enabled": false,
+   "repeat_mode": "off",
+   "crossfade_enabled": true,
+   "autoplay_enabled": false,
+   "overlay_enabled": false,
+   "overlay_source": null,
+   "overlay_volume": 100,
+   "smart_fades_active": true,
+   "smart_shuffle_active": false,
+   "current_index": 0,
+   "index_in_buffer": 0,
+   "ended": false,
+   "elapsed_time": 148.9331498146057,
+   "elapsed_time_last_updated": 1797033843.6797402,
+   "playback_speed": 1,
+   "state": "playing",
+   "current_item": {
+    "queue_id": "wiim_uuid:00000000-0000-4000-8000-a55807f5b01c",
+    "queue_item_id": "c69d70181a45a26c868f86cadef85d22",
+    "name": "Fake Name 3/Fake Name 2 - Fake Name 1",
+    "duration": 249,
+    "sort_index": 0,
+    "streamdetails": {
+     "provider": "spotify--FAKE0001",
+     "item_id": "FakeProviderItem000001",
+     "audio_format": {
+      "content_type": "flac",
+      "codec_type": "flac",
+      "sample_rate": 44100,
+      "bit_depth": 24,
+      "channels": 2,
+      "output_format_str": "flac",
+      "bit_rate": 0
+     },
+     "media_type": "track",
+     "stream_type": "custom",
+     "duration": 249,
+     "size": null,
+     "stream_metadata": null,
+     "audio_processing": {
+      "input_fidelity": {
+       "quality": "hi_res",
+       "bit_perfect": null
+      },
+      "queue_processing": {
+       "pcm_format": {
+        "content_type": "f32le",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 32,
+        "channels": 2,
+        "output_format_str": "pcm;codec=pcm;rate=44100;bitrate=32;channels=2",
+        "bit_rate": 0
+       },
+       "normalization": {
+        "mode": "source",
+        "measurement_source": "unknown",
+        "target_lufs": null,
+        "measured_lufs": null,
+        "applied_gain_db": null
+       },
+       "playback_speed": 1,
+       "crossfade_mode": "disabled",
+       "overlay_active": false
+      },
+      "outputs": [
+       {
+        "player_ids": [
+         "wiim_uuid:00000000-0000-4000-8000-a55807f5b01c"
+        ],
+        "dsp": {
+         "state": "disabled",
+         "input_gain": 0,
+         "filters": [],
+         "output_gain": 0,
+         "preset_id": null
+        },
+        "source_channel": null,
+        "output_format": {
+         "content_type": "flac",
+         "codec_type": "?",
+         "sample_rate": 44100,
+         "bit_depth": 16,
+         "channels": 2,
+         "output_format_str": "flac",
+         "bit_rate": 1054
+        },
+        "fidelity": {
+         "quality": "lossless",
+         "bit_perfect": false
+        }
+       }
+      ]
+     },
+     "loudness": null,
+     "loudness_album": null,
+     "prefer_album_loudness": false,
+     "volume_normalization_mode": "source",
+     "volume_normalization_gain_correct": null,
+     "target_loudness": -14,
+     "stream_title": null
+    },
+    "media_item": {
+     "item_id": "151",
+     "provider": "library",
+     "name": "Fake Name 1",
+     "version": "",
+     "sort_name": "fake name 1",
+     "uri": "library://track/151",
+     "external_ids": [
+      [
+       "isrc",
+       "QZFAK0000001"
+      ]
+     ],
+     "is_playable": true,
+     "media_type": "track",
+     "provider_mappings": [
+      {
+       "item_id": "FakeProviderItem000001",
+       "provider_domain": "spotify",
+       "provider_instance": "spotify--FAKE0001",
+       "available": true,
+       "in_library": true,
+       "is_unique": null,
+       "audio_format": {
+        "content_type": "ogg",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 16,
+        "channels": 2,
+        "output_format_str": "ogg",
+        "bit_rate": 320
+       },
+       "url": "https://example.invalid/4bc905b3ecb1",
+       "details": null
+      }
+     ],
+     "metadata": {
+      "description": null,
+      "description_language": null,
+      "life_span": null,
+      "artist_entity_type": null,
+      "review": null,
+      "explicit": false,
+      "images": [
+       {
+        "type": "thumb",
+        "path": "https://example.invalid/7935d2f7c57a",
+        "provider": "spotify--FAKE0001",
+        "remotely_accessible": true,
+        "proxy_id": "1e68c27e5c19c48baee29f29defc7fc6702866a537cd30944b43c5a0f1d3cf77"
+       }
+      ],
+      "grouping": null,
+      "genres": null,
+      "mood": null,
+      "style": null,
+      "copyright": null,
+      "lyrics": null,
+      "lrc_lyrics": null,
+      "transcript": null,
+      "transcript_cues": null,
+      "has_transcript": null,
+      "label": null,
+      "links": null,
+      "performers": null,
+      "preview": "https://example.invalid/4aa3e1ee97c5",
+      "popularity": 48,
+      "release_date": null,
+      "languages": null,
+      "chapters": null,
+      "collections": null,
+      "last_refresh": 1797033152
+     },
+     "favorite": true,
+     "position": null,
+     "date_added": "2024-10-26T23:13:01+00:00",
+     "duration": 249,
+     "artists": [
+      {
+       "item_id": "173",
+       "provider": "library",
+       "name": "Fake Name 2",
+       "version": "",
+       "sort_name": "fake name 2",
+       "uri": "library://artist/173",
+       "external_ids": [
+        [
+         "musicbrainz_artistid",
+         "00000000-0000-4000-8000-b98fcd7b6bc7"
+        ]
+       ],
+       "is_playable": true,
+       "media_type": "artist",
+       "available": true,
+       "image": null,
+       "year": null
+      },
+      {
+       "item_id": "199",
+       "provider": "library",
+       "name": "Fake Name 3",
+       "version": "",
+       "sort_name": "fake name 3",
+       "uri": "library://artist/199",
+       "external_ids": [
+        [
+         "musicbrainz_artistid",
+         "00000000-0000-4000-8000-98a06cd4ebfa"
+        ]
+       ],
+       "is_playable": true,
+       "media_type": "artist",
+       "available": true,
+       "image": null,
+       "year": null
+      }
+     ],
+     "last_played": 0,
+     "album": {
+      "item_id": "164",
+      "provider": "library",
+      "name": "Fake Name 1",
+      "version": "",
+      "sort_name": "fake name 1",
+      "uri": "library://album/164",
+      "external_ids": [],
+      "is_playable": true,
+      "media_type": "album",
+      "provider_mappings": [
+       {
+        "item_id": "FakeProviderItem000002",
+        "provider_domain": "spotify",
+        "provider_instance": "spotify--FAKE0001",
+        "available": true,
+        "in_library": true,
+        "is_unique": null,
+        "audio_format": {
+         "content_type": "ogg",
+         "codec_type": "?",
+         "sample_rate": 44100,
+         "bit_depth": 16,
+         "channels": 2,
+         "output_format_str": "ogg",
+         "bit_rate": 320
+        },
+        "url": "https://example.invalid/a8273fe4e6be",
+        "details": null
+       }
+      ],
+      "metadata": {
+       "description": null,
+       "description_language": null,
+       "life_span": null,
+       "artist_entity_type": null,
+       "review": null,
+       "explicit": null,
+       "images": [
+        {
+         "type": "thumb",
+         "path": "https://example.invalid/7935d2f7c57a",
+         "provider": "spotify--FAKE0001",
+         "remotely_accessible": true,
+         "proxy_id": "1e68c27e5c19c48baee29f29defc7fc6702866a537cd30944b43c5a0f1d3cf77"
+        }
+       ],
+       "grouping": null,
+       "genres": null,
+       "mood": null,
+       "style": null,
+       "copyright": null,
+       "lyrics": null,
+       "lrc_lyrics": null,
+       "transcript": null,
+       "transcript_cues": null,
+       "has_transcript": null,
+       "label": null,
+       "links": null,
+       "performers": null,
+       "preview": null,
+       "popularity": null,
+       "release_date": null,
+       "languages": null,
+       "chapters": null,
+       "collections": null,
+       "last_refresh": null
+      },
+      "favorite": false,
+      "position": null,
+      "date_added": "2024-10-26T23:13:02+00:00",
+      "year": 2021,
+      "artists": [
+       {
+        "item_id": "173",
+        "provider": "library",
+        "name": "Fake Name 2",
+        "version": "",
+        "sort_name": "fake name 2",
+        "uri": "library://artist/173",
+        "external_ids": [],
+        "is_playable": true,
+        "media_type": "artist",
+        "available": true,
+        "image": null,
+        "year": null
+       },
+       {
+        "item_id": "199",
+        "provider": "library",
+        "name": "Fake Name 3",
+        "version": "",
+        "sort_name": "fake name 3",
+        "uri": "library://artist/199",
+        "external_ids": [],
+        "is_playable": true,
+        "media_type": "artist",
+        "available": true,
+        "image": null,
+        "year": null
+       }
+      ],
+      "album_type": "single"
+     },
+     "disc_number": 1,
+     "track_number": 1,
+     "audio_metadata": null
+    },
+    "image": {
+     "type": "thumb",
+     "path": "https://example.invalid/7935d2f7c57a",
+     "provider": "spotify--FAKE0001",
+     "remotely_accessible": true,
+     "proxy_id": "1e68c27e5c19c48baee29f29defc7fc6702866a537cd30944b43c5a0f1d3cf77"
+    },
+    "index": 0,
+    "available": true,
+    "extra_attributes": {}
+   },
+   "next_item": {
+    "queue_id": "wiim_uuid:00000000-0000-4000-8000-a55807f5b01c",
+    "queue_item_id": "f44778bd5cbbbc50cb4beca938b49a8c",
+    "name": "Fake Name 5 - Fake Name 6",
+    "duration": 316,
+    "sort_index": 1,
+    "streamdetails": {
+     "provider": "spotify--FAKE0001",
+     "item_id": "FakeProviderItem000003",
+     "audio_format": {
+      "content_type": "flac",
+      "codec_type": "flac",
+      "sample_rate": 44100,
+      "bit_depth": 24,
+      "channels": 2,
+      "output_format_str": "flac",
+      "bit_rate": 0
+     },
+     "media_type": "track",
+     "stream_type": "custom",
+     "duration": 316,
+     "size": null,
+     "stream_metadata": null,
+     "audio_processing": null,
+     "loudness": null,
+     "loudness_album": null,
+     "prefer_album_loudness": false,
+     "volume_normalization_mode": "source",
+     "volume_normalization_gain_correct": null,
+     "target_loudness": -14,
+     "stream_title": null
+    },
+    "media_item": {
+     "item_id": "FakeProviderItem000003",
+     "provider": "spotify--FAKE0001",
+     "name": "Fake Name 6",
+     "version": "",
+     "sort_name": "fake name 6",
+     "uri": "spotify--FAKE0001://track/FakeProviderItem000003",
+     "external_ids": [
+      [
+       "isrc",
+       "QZFAK0000002"
+      ]
+     ],
+     "is_playable": true,
+     "media_type": "track",
+     "provider_mappings": [
+      {
+       "item_id": "FakeProviderItem000003",
+       "provider_domain": "spotify",
+       "provider_instance": "spotify--FAKE0001",
+       "available": true,
+       "in_library": null,
+       "is_unique": null,
+       "audio_format": {
+        "content_type": "ogg",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 16,
+        "channels": 2,
+        "output_format_str": "ogg",
+        "bit_rate": 320
+       },
+       "url": "https://example.invalid/b4fc98a3614b",
+       "details": null
+      }
+     ],
+     "metadata": {
+      "description": null,
+      "description_language": null,
+      "life_span": null,
+      "artist_entity_type": null,
+      "review": null,
+      "explicit": false,
+      "images": [
+       {
+        "type": "thumb",
+        "path": "https://example.invalid/258887f60806",
+        "provider": "spotify--FAKE0001",
+        "remotely_accessible": true,
+        "proxy_id": "30991f6641b735b67234b790f4ab5ab39008206632bc72e2a57451e237381560"
+       }
+      ],
+      "grouping": null,
+      "genres": null,
+      "mood": null,
+      "style": null,
+      "copyright": null,
+      "lyrics": null,
+      "lrc_lyrics": null,
+      "transcript": null,
+      "transcript_cues": null,
+      "has_transcript": null,
+      "label": null,
+      "links": null,
+      "performers": null,
+      "preview": null,
+      "popularity": null,
+      "release_date": null,
+      "languages": null,
+      "chapters": null,
+      "collections": null,
+      "last_refresh": null
+     },
+     "favorite": false,
+     "position": null,
+     "date_added": null,
+     "duration": 316,
+     "artists": [
+      {
+       "item_id": "FakeProviderItem000004",
+       "provider": "spotify--FAKE0001",
+       "name": "Fake Name 5",
+       "version": "",
+       "sort_name": "fake name 5",
+       "uri": "spotify--FAKE0001://artist/FakeProviderItem000004",
+       "external_ids": [],
+       "is_playable": true,
+       "media_type": "artist",
+       "provider_mappings": [
+        {
+         "item_id": "FakeProviderItem000004",
+         "provider_domain": "spotify",
+         "provider_instance": "spotify--FAKE0001",
+         "available": true,
+         "in_library": null,
+         "is_unique": null,
+         "audio_format": {
+          "content_type": "?",
+          "codec_type": "?",
+          "sample_rate": 44100,
+          "bit_depth": 16,
+          "channels": 2,
+          "output_format_str": "?",
+          "bit_rate": 0
+         },
+         "url": "https://example.invalid/dbc0bacfb2fe",
+         "details": null
+        }
+       ],
+       "metadata": {
+        "description": null,
+        "description_language": null,
+        "life_span": null,
+        "artist_entity_type": null,
+        "review": null,
+        "explicit": null,
+        "images": [],
+        "grouping": null,
+        "genres": null,
+        "mood": null,
+        "style": null,
+        "copyright": null,
+        "lyrics": null,
+        "lrc_lyrics": null,
+        "transcript": null,
+        "transcript_cues": null,
+        "has_transcript": null,
+        "label": null,
+        "links": null,
+        "performers": null,
+        "preview": null,
+        "popularity": null,
+        "release_date": null,
+        "languages": null,
+        "chapters": null,
+        "collections": null,
+        "last_refresh": null
+       },
+       "favorite": false,
+       "position": null,
+       "date_added": null,
+       "artist_type": "singer"
+      }
+     ],
+     "last_played": 0,
+     "album": {
+      "item_id": "FakeProviderItem000005",
+      "provider": "spotify--FAKE0001",
+      "name": "Fake Album 1",
+      "version": "double disc version",
+      "sort_name": "fake album 1",
+      "uri": "spotify--FAKE0001://album/FakeProviderItem000005",
+      "external_ids": [],
+      "is_playable": true,
+      "media_type": "album",
+      "available": true,
+      "image": {
+       "type": "thumb",
+       "path": "https://example.invalid/258887f60806",
+       "provider": "spotify--FAKE0001",
+       "remotely_accessible": true,
+       "proxy_id": "30991f6641b735b67234b790f4ab5ab39008206632bc72e2a57451e237381560"
+      },
+      "year": 2009
+     },
+     "disc_number": 1,
+     "track_number": 3,
+     "audio_metadata": null
+    },
+    "image": {
+     "type": "thumb",
+     "path": "https://example.invalid/258887f60806",
+     "provider": "spotify--FAKE0001",
+     "remotely_accessible": true,
+     "proxy_id": "30991f6641b735b67234b790f4ab5ab39008206632bc72e2a57451e237381560"
+    },
+    "index": 0,
+    "available": true,
+    "extra_attributes": {}
+   },
+   "sources": [
+    {
+     "item_id": "218",
+     "provider": "library",
+     "name": "Fake Playlist 🦋 1",
+     "version": "",
+     "sort_name": "Fake Playlist 🦋 2",
+     "uri": "library://playlist/218",
+     "external_ids": [],
+     "is_playable": true,
+     "media_type": "playlist",
+     "available": true,
+     "image": {
+      "type": "thumb",
+      "path": "https://example.invalid/ae1889e77339",
+      "provider": "spotify--FAKE0001",
+      "remotely_accessible": true,
+      "proxy_id": "6f1668dbb68583481f4ddd40f24a9f0d9d995be37c1084311867da43210e197e"
+     },
+     "year": null
+    }
+   ],
+   "flow_mode": true,
+   "resume_pos": 0,
+   "is_dynamic": false,
+   "extra_attributes": {
+    "play_action_in_progress": false
+   },
+   "dont_stop_the_music_enabled": false,
+   "radio_source": []
+  },
+  "track": {
+   "item_id": "151",
+   "provider": "library",
+   "name": "Fake Name 1",
+   "version": "",
+   "sort_name": "fake name 1",
+   "uri": "library://track/151",
+   "external_ids": [
+    [
+     "isrc",
+     "QZFAK0000001"
+    ]
+   ],
+   "is_playable": true,
+   "media_type": "track",
+   "provider_mappings": [
+    {
+     "item_id": "FakeProviderItem000001",
+     "provider_domain": "spotify",
+     "provider_instance": "spotify--FAKE0001",
+     "available": true,
+     "in_library": true,
+     "is_unique": null,
+     "audio_format": {
+      "content_type": "ogg",
+      "codec_type": "?",
+      "sample_rate": 44100,
+      "bit_depth": 16,
+      "channels": 2,
+      "output_format_str": "ogg",
+      "bit_rate": 320
+     },
+     "url": "https://example.invalid/4bc905b3ecb1",
+     "details": null
+    }
+   ],
+   "metadata": {
+    "description": null,
+    "description_language": null,
+    "life_span": null,
+    "artist_entity_type": null,
+    "review": null,
+    "explicit": false,
+    "images": [
+     {
+      "type": "thumb",
+      "path": "https://example.invalid/7935d2f7c57a",
+      "provider": "spotify--FAKE0001",
+      "remotely_accessible": true,
+      "proxy_id": "1e68c27e5c19c48baee29f29defc7fc6702866a537cd30944b43c5a0f1d3cf77"
+     },
+     {
+      "type": "thumb",
+      "path": "https://example.invalid/7935d2f7c57a",
+      "provider": "spotify--FAKE0001",
+      "remotely_accessible": true,
+      "proxy_id": "1e68c27e5c19c48baee29f29defc7fc6702866a537cd30944b43c5a0f1d3cf77"
+     }
+    ],
+    "grouping": null,
+    "genres": null,
+    "mood": null,
+    "style": null,
+    "copyright": null,
+    "lyrics": null,
+    "lrc_lyrics": null,
+    "transcript": null,
+    "transcript_cues": null,
+    "has_transcript": null,
+    "label": null,
+    "links": null,
+    "performers": null,
+    "preview": "https://example.invalid/4aa3e1ee97c5",
+    "popularity": 48,
+    "release_date": null,
+    "languages": null,
+    "chapters": null,
+    "collections": null,
+    "last_refresh": 1797033152
+   },
+   "favorite": true,
+   "position": null,
+   "date_added": "2024-10-26T23:13:01+00:00",
+   "duration": 249,
+   "artists": [
+    {
+     "item_id": "173",
+     "provider": "library",
+     "name": "Fake Name 2",
+     "version": "",
+     "sort_name": "fake name 2",
+     "uri": "library://artist/173",
+     "external_ids": [
+      [
+       "musicbrainz_artistid",
+       "00000000-0000-4000-8000-b98fcd7b6bc7"
+      ]
+     ],
+     "is_playable": true,
+     "media_type": "artist",
+     "provider_mappings": [
+      {
+       "item_id": "9000001",
+       "provider_domain": "tidal",
+       "provider_instance": "tidal--FAKE0002",
+       "available": true,
+       "in_library": true,
+       "is_unique": null,
+       "audio_format": {
+        "content_type": "?",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 16,
+        "channels": 2,
+        "output_format_str": "?",
+        "bit_rate": 0
+       },
+       "url": "https://example.invalid/15b826e8b98d",
+       "details": null
+      },
+      {
+       "item_id": "FakeProviderItem000006",
+       "provider_domain": "spotify",
+       "provider_instance": "spotify--FAKE0001",
+       "available": true,
+       "in_library": false,
+       "is_unique": null,
+       "audio_format": {
+        "content_type": "?",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 16,
+        "channels": 2,
+        "output_format_str": "?",
+        "bit_rate": 320
+       },
+       "url": "https://example.invalid/e7c546b3f79e",
+       "details": null
+      }
+     ],
+     "metadata": {
+      "description": null,
+      "description_language": null,
+      "life_span": null,
+      "artist_entity_type": null,
+      "review": null,
+      "explicit": null,
+      "images": [
+       {
+        "type": "thumb",
+        "path": "https://example.invalid/20184f9f4a3a",
+        "provider": "tidal",
+        "remotely_accessible": true,
+        "proxy_id": "bf1b8d5f2c367f1c77fd3feec67b246a4236f9b909de63c54c31091c9ecab8d5"
+       },
+       {
+        "type": "thumb",
+        "path": "https://example.invalid/22eee0519a9a",
+        "provider": "spotify--FAKE0001",
+        "remotely_accessible": true,
+        "proxy_id": "1ea35993ae9d089f36b021fc76b796ebc57d7afb6be415df81e8279ebca5b6d7"
+       }
+      ],
+      "grouping": null,
+      "genres": [
+       "fake genre 1"
+      ],
+      "mood": null,
+      "style": null,
+      "copyright": null,
+      "lyrics": null,
+      "lrc_lyrics": null,
+      "transcript": null,
+      "transcript_cues": null,
+      "has_transcript": null,
+      "label": null,
+      "links": null,
+      "performers": null,
+      "preview": null,
+      "popularity": null,
+      "release_date": null,
+      "languages": null,
+      "chapters": null,
+      "collections": null,
+      "last_refresh": 1730054609
+     },
+     "favorite": false,
+     "position": null,
+     "date_added": "2024-10-26T23:12:57+00:00",
+     "artist_type": "singer"
+    },
+    {
+     "item_id": "199",
+     "provider": "library",
+     "name": "Fake Name 3",
+     "version": "",
+     "sort_name": "fake name 3",
+     "uri": "library://artist/199",
+     "external_ids": [
+      [
+       "musicbrainz_artistid",
+       "00000000-0000-4000-8000-98a06cd4ebfa"
+      ]
+     ],
+     "is_playable": true,
+     "media_type": "artist",
+     "provider_mappings": [
+      {
+       "item_id": "90000002",
+       "provider_domain": "tidal",
+       "provider_instance": "tidal--FAKE0002",
+       "available": true,
+       "in_library": true,
+       "is_unique": null,
+       "audio_format": {
+        "content_type": "?",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 16,
+        "channels": 2,
+        "output_format_str": "?",
+        "bit_rate": 0
+       },
+       "url": "https://example.invalid/710d5de1c3b5",
+       "details": null
+      },
+      {
+       "item_id": "FakeProviderItem000007",
+       "provider_domain": "spotify",
+       "provider_instance": "spotify--FAKE0001",
+       "available": true,
+       "in_library": false,
+       "is_unique": null,
+       "audio_format": {
+        "content_type": "?",
+        "codec_type": "?",
+        "sample_rate": 44100,
+        "bit_depth": 16,
+        "channels": 2,
+        "output_format_str": "?",
+        "bit_rate": 320
+       },
+       "url": "https://example.invalid/333c0caa7fb9",
+       "details": null
+      }
+     ],
+     "metadata": {
+      "description": null,
+      "description_language": null,
+      "life_span": null,
+      "artist_entity_type": null,
+      "review": null,
+      "explicit": null,
+      "images": [
+       {
+        "type": "thumb",
+        "path": "https://example.invalid/95402692f03e",
+        "provider": "tidal",
+        "remotely_accessible": true,
+        "proxy_id": "d2f7e66e8b331d575acf7d4fecf22d808168670e23f25c0a50ac5deabb9cd0cd"
+       },
+       {
+        "type": "thumb",
+        "path": "https://example.invalid/6055427afe05",
+        "provider": "spotify--FAKE0001",
+        "remotely_accessible": true,
+        "proxy_id": "9e7c0f5aa0c35d92288d8290393a1b3ee6fce3636cb87cdb0c87cd6a86c66b06"
+       }
+      ],
+      "grouping": null,
+      "genres": [],
+      "mood": null,
+      "style": null,
+      "copyright": null,
+      "lyrics": null,
+      "lrc_lyrics": null,
+      "transcript": null,
+      "transcript_cues": null,
+      "has_transcript": null,
+      "label": null,
+      "links": null,
+      "performers": null,
+      "preview": null,
+      "popularity": null,
+      "release_date": null,
+      "languages": null,
+      "chapters": null,
+      "collections": null,
+      "last_refresh": 1730062987
+     },
+     "favorite": false,
+     "position": null,
+     "date_added": "2024-10-26T23:13:02+00:00",
+     "artist_type": "singer"
+    }
+   ],
+   "last_played": 0,
+   "album": {
+    "item_id": "164",
+    "provider": "library",
+    "name": "Fake Name 1",
+    "version": "",
+    "sort_name": "fake name 1",
+    "uri": "library://album/164",
+    "external_ids": [],
+    "is_playable": true,
+    "media_type": "album",
+    "provider_mappings": [
+     {
+      "item_id": "FakeProviderItem000002",
+      "provider_domain": "spotify",
+      "provider_instance": "spotify--FAKE0001",
+      "available": true,
+      "in_library": true,
+      "is_unique": null,
+      "audio_format": {
+       "content_type": "ogg",
+       "codec_type": "?",
+       "sample_rate": 44100,
+       "bit_depth": 16,
+       "channels": 2,
+       "output_format_str": "ogg",
+       "bit_rate": 320
+      },
+      "url": "https://example.invalid/a8273fe4e6be",
+      "details": null
+     }
+    ],
+    "metadata": {
+     "description": null,
+     "description_language": null,
+     "life_span": null,
+     "artist_entity_type": null,
+     "review": null,
+     "explicit": null,
+     "images": [
+      {
+       "type": "thumb",
+       "path": "https://example.invalid/7935d2f7c57a",
+       "provider": "spotify--FAKE0001",
+       "remotely_accessible": true,
+       "proxy_id": "1e68c27e5c19c48baee29f29defc7fc6702866a537cd30944b43c5a0f1d3cf77"
+      }
+     ],
+     "grouping": null,
+     "genres": null,
+     "mood": null,
+     "style": null,
+     "copyright": null,
+     "lyrics": null,
+     "lrc_lyrics": null,
+     "transcript": null,
+     "transcript_cues": null,
+     "has_transcript": null,
+     "label": null,
+     "links": null,
+     "performers": null,
+     "preview": null,
+     "popularity": null,
+     "release_date": null,
+     "languages": null,
+     "chapters": null,
+     "collections": null,
+     "last_refresh": null
+    },
+    "favorite": false,
+    "position": null,
+    "date_added": "2024-10-26T23:13:02+00:00",
+    "year": 2021,
+    "artists": [
+     {
+      "item_id": "173",
+      "provider": "library",
+      "name": "Fake Name 2",
+      "version": "",
+      "sort_name": "fake name 2",
+      "uri": "library://artist/173",
+      "external_ids": [],
+      "is_playable": true,
+      "media_type": "artist",
+      "available": true,
+      "image": null,
+      "year": null
+     },
+     {
+      "item_id": "199",
+      "provider": "library",
+      "name": "Fake Name 3",
+      "version": "",
+      "sort_name": "fake name 3",
+      "uri": "library://artist/199",
+      "external_ids": [],
+      "is_playable": true,
+      "media_type": "artist",
+      "available": true,
+      "image": null,
+      "year": null
+     }
+    ],
+    "album_type": "single"
+   },
+   "disc_number": 1,
+   "track_number": 1,
+   "audio_metadata": null
+  },
+  "wave_form": {
+   "spotify--FAKE0001://track/FakeProviderItem000001": null
+  },
+  "lyrics": [
+   null,
+   null
+  ]
+ },
+ "music_assistant": {
+  "server_id": "1b5b667ad13b88403102a9abb4c553fd",
+  "server_version": "2.10.16",
+  "schema_version": 65,
+  "min_supported_schema_version": 28,
+  "base_url": "http://192.0.2.10:8095",
+  "homeassistant_addon": true,
+  "onboard_done": true,
+  "name": "Fake Name 7",
+  "status": "running",
+  "internal_url": "http://192.0.2.10:8095",
+  "external_url": null,
+  "has_remote_access": true,
+  "unsupported_install": false,
+  "dev_mode": false
+ },
+ "track": {
+  "uri": "library://track/151",
+  "title": "Fake Name 1",
+  "artist": "Fake Name 2 / Fake Name 3",
+  "duration": 249,
+  "bpm": null,
+  "musical_key": null,
+  "energy_points": 0,
+  "energy_from": null,
+  "lyric_lines": 0,
+  "lyrics_note": "Music Assistant has no synced lyrics for this song."
+ },
+ "tried": [
+  "spotify--FAKE0001://track/FakeProviderItem000001"
+ ],
+ "analysis_error": {
+  "reason": "not_analysed",
+  "message": "Music Assistant has not analysed Fake Name 2 / Fake Name 3 – Fake Name 1 yet. It analyses a streamed song the first time it plays through Music Assistant (Smart Fades analysis). The song gets a show from its next play."
+ },
+ "milkdrop": {
+  "status": "auth",
+  "message": "Music Assistant rejected Home Assistant's token for the MilkDrop Visualizer relay: Ingress authentication failed.",
+  "beats": 0,
+  "downbeats": 0,
+  "offset_s": null,
+  "rtt_s": null,
+  "waves": 0,
+  "events": [],
+  "colors": null,
+  "frames": []
+ },
+ "positions": {
+  "seconds": 15,
+  "state_updates": 0,
+  "position_vs_queue_s": {
+   "max": -0.303,
+   "min": -0.304
+  },
+  "samples": [
+   {
+    "kind": "tick",
+    "t": 0,
+    "utc": "2026-12-12T00:04:04.314634+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 149.263,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 149.566
+   },
+   {
+    "kind": "tick",
+    "t": 1.001,
+    "utc": "2026-12-12T00:04:05.315796+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 150.264,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 150.568
+   },
+   {
+    "kind": "tick",
+    "t": 2.002,
+    "utc": "2026-12-12T00:04:06.316565+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 151.265,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 151.568
+   },
+   {
+    "kind": "tick",
+    "t": 3.003,
+    "utc": "2026-12-12T00:04:07.317753+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 152.266,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 152.57
+   },
+   {
+    "kind": "tick",
+    "t": 4.004,
+    "utc": "2026-12-12T00:04:08.318875+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 153.267,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 153.571
+   },
+   {
+    "kind": "tick",
+    "t": 5.005,
+    "utc": "2026-12-12T00:04:09.319805+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 154.268,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 154.572
+   },
+   {
+    "kind": "tick",
+    "t": 6.006,
+    "utc": "2026-12-12T00:04:10.320345+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 155.268,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 155.572
+   },
+   {
+    "kind": "tick",
+    "t": 7.008,
+    "utc": "2026-12-12T00:04:11.322942+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 156.271,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 156.575
+   },
+   {
+    "kind": "tick",
+    "t": 8.01,
+    "utc": "2026-12-12T00:04:12.324258+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 157.272,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 157.576
+   },
+   {
+    "kind": "tick",
+    "t": 9.01,
+    "utc": "2026-12-12T00:04:13.324997+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 158.273,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 158.577
+   },
+   {
+    "kind": "tick",
+    "t": 10.011,
+    "utc": "2026-12-12T00:04:14.325525+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 159.274,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 159.577
+   },
+   {
+    "kind": "tick",
+    "t": 11.011,
+    "utc": "2026-12-12T00:04:15.325892+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 160.274,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 160.578
+   },
+   {
+    "kind": "tick",
+    "t": 12.012,
+    "utc": "2026-12-12T00:04:16.326377+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 161.274,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 161.578
+   },
+   {
+    "kind": "tick",
+    "t": 13.013,
+    "utc": "2026-12-12T00:04:17.327322+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 162.275,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 162.579
+   },
+   {
+    "kind": "tick",
+    "t": 14.014,
+    "utc": "2026-12-12T00:04:18.328789+00:00",
+    "state": "playing",
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-12T00:01:35.052013+00:00",
+    "position_now": 163.277,
+    "queue": {
+     "elapsed_time": 0.8334388732910156,
+     "elapsed_time_last_updated": 1797033695.5816014
+    },
+    "queue_position_now": 163.581
+   }
+  ]
+ },
+ "lyrics_redacted": true
+}

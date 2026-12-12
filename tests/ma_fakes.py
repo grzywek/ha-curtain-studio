@@ -155,6 +155,7 @@ class FakeMass:
             "internal_url": "http://192.0.2.10:8095",
         })
         self.player_queues = SimpleNamespace(get=lambda queue_id: None)
+        self.smart_fades = "loaded"  # loaded, unavailable or missing
 
     def add(self, t: dict[str, Any], wave: list[float] | None) -> dict[str, Any]:
         self.tracks[(t["provider"], t["item_id"])] = t
@@ -188,6 +189,16 @@ class FakeMass:
         if command == "audio_analysis/wave_form":
             domain = self._domain(args["provider_instance_id_or_domain"])
             return self.waves.get((args["item_id"], domain)) if domain else None
+        if command == "providers":
+            # ProviderInstance.to_dict() (models 1.1.205): Smart Fades is an optional audio_analysis provider.
+            out = [{"type": "music", "domain": "spotify", "name": "Spotify", "instance_id": SPOTIFY_INSTANCE,
+                    "supported_features": ["library_tracks", "lyrics"], "available": True, "is_streaming_provider": True,
+                    "lookup_key": SPOTIFY_INSTANCE}]
+            if self.smart_fades != "missing":
+                out.append({"type": "audio_analysis", "domain": "smart_fades", "name": "Smart Fades", "instance_id": "smart_fades",
+                            "supported_features": [], "available": self.smart_fades == "loaded", "is_streaming_provider": None,
+                            "lookup_key": "smart_fades"})
+            return out
         if command == "metadata/get_track_lyrics":
             lrc = self.lyrics.get(args["track"]["uri"])
             return [None, lrc]
@@ -202,7 +213,7 @@ def unload_music_assistant(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
 
 
-def add_music_assistant(hass: HomeAssistant, mass: FakeMass, *, player: str = MA_PLAYER) -> MockConfigEntry:
+def add_music_assistant(hass: HomeAssistant, mass: Any, *, player: str = MA_PLAYER, player_id: str = MA_PLAYER_ID) -> MockConfigEntry:
     """A loaded Music Assistant config entry whose runtime_data.mass is `mass`, and its player entity.
 
     Call unload_music_assistant() after the test."""
@@ -210,7 +221,7 @@ def add_music_assistant(hass: HomeAssistant, mass: FakeMass, *, player: str = MA
     entry.add_to_hass(hass)
     entry.runtime_data = SimpleNamespace(mass=mass, listen_task=None)
     er.async_get(hass).async_get_or_create(
-        "media_player", "music_assistant", MA_PLAYER_ID, config_entry=entry, suggested_object_id=player.split(".", 1)[1]
+        "media_player", "music_assistant", player_id, config_entry=entry, suggested_object_id=player.split(".", 1)[1]
     )
     return entry
 

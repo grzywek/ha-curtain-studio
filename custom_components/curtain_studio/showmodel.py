@@ -74,7 +74,7 @@ BEAT_SOURCES = (None, "fitted", "milkdrop", "tap")  # fitted: from BPM and energ
 SECTION_LEVELS = ("", "low", "mid", "high")
 ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration")
 MAX_NOTES = 50
-ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe")
+ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe", "pulse")  # pulse: every beat, downbeats strongest
 LIGHT_LOOK_KEYS = ("brightness", "color", "kelvin", "effect", "transition")
 
 # Fixture defaults (plan, *Fixtures* and *Constraints*).

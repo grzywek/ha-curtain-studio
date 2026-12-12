@@ -57,6 +57,10 @@ class FakeRelay:
         self.extra_frames: list[bytes | str] = []
         self.clear_after: int | None = None
         self.auth_messages: list[dict[str, Any]] = []
+        self.release: asyncio.Event | None = None  # set: the beats exist (a first play finds them 5-10 s in)
+        # The ingress site (172.30.32.x:8094) where Home Assistant connects to a Music Assistant add-on: the relay
+        # reads no auth message there; the auth middleware accepts only an Authorization: Bearer header.
+        self.ingress = False
 
     def server_us(self, local: float) -> int:
         return int(round((local + SERVER_OFFSET) * 1_000_000))
@@ -64,13 +68,18 @@ class FakeRelay:
     async def handle(self, request: web.Request) -> web.WebSocketResponse:
         ws = web.WebSocketResponse()
         await ws.prepare(request)
-        msg = await ws.receive()
-        auth = json.loads(msg.data)
-        self.auth_messages.append(auth)
-        if auth.get("type") != "auth" or auth.get("token") != TOKEN:
-            await ws.close(code=4001, message=b"Invalid or expired token")
-            return ws
-        await ws.send_str('{"type": "auth_ok"}')
+        if self.ingress:
+            if request.headers.get("Authorization") != f"Bearer {TOKEN}":
+                await ws.close(code=4001, message=b"Ingress authentication failed")
+                return ws
+        else:
+            msg = await ws.receive()
+            auth = json.loads(msg.data)
+            self.auth_messages.append(auth)
+            if auth.get("type") != "auth" or auth.get("token") != TOKEN:
+                await ws.close(code=4001, message=b"Invalid or expired token")
+                return ws
+            await ws.send_str('{"type": "auth_ok"}')
         if request.query.get("player") != MA_PLAYER_ID:
             await ws.send_str(json.dumps({"type": "error", "message": "no such player"}))
             await ws.close()
@@ -78,6 +87,9 @@ class FakeRelay:
         await ws.send_str(json.dumps({"type": "stream/start", "payload": {"visualizer": {"types": ["waveform", "beat", "color"]}}}))
         now_us = self.server_us(self.time.now())
         await ws.send_bytes(pack_wave_frame(now_us, bytes([0x80]) * WAVE_SAMPLES))
+        if self.release is not None:
+            await self.release.wait()
+            now_us = self.server_us(self.time.now())
         sent = 0
         for song_t, downbeat in self.beats:
             ts = self.server_us(self.song_start + song_t)
@@ -354,3 +366,25 @@ async def test_the_capture_records_the_relays_frames(hass: HomeAssistant, relay_
     assert binary[1] == pack_beat_frame(stage.relay.server_us(stage.relay.song_start + 0.31), True).hex()
     assert any('"stream/start"' in f.get("text", "") for f in relay["frames"])
     await asyncio.sleep(0)
+
+
+async def test_the_ingress_site_takes_the_token_from_the_header(hass: HomeAssistant, relay_stage) -> None:
+    """Music Assistant as a Home Assistant add-on: the entry's URL is the ingress site, where the relay reads no
+    auth message. Before 2.6.1 the owner's capture showed 'Ingress authentication failed'."""
+    stage = relay_stage
+    stage.relay.ingress = True
+    stage.relay.song_start = stage.time.now()
+    stage.relay.beats = beats_120(20)
+    await stage.serve()
+    found = await collect(hass, stage)
+    assert found.status == "beats" and len(found.beats) == 20
+
+
+async def test_a_token_the_ingress_site_refuses(hass: HomeAssistant, relay_stage) -> None:
+    stage = relay_stage
+    stage.relay.ingress = True
+    await stage.serve(token="expired")
+    found = await collect(hass, stage)
+    assert found.status == "auth"
+    assert found.message == ("Music Assistant rejected Home Assistant's token for the MilkDrop Visualizer relay: "
+                             "Ingress authentication failed.")

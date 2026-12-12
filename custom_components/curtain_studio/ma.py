@@ -18,6 +18,10 @@ Home Assistant's integration from 2026.10 to 2026.12):
 - ``audio_analysis/wave_form`` returns 1800 RMS bins (0-1) over the track, or None. Analysis
   is stored under the provider-native id, so a ``library`` id gives None.
 - ``metadata/get_track_lyrics`` looks lyrics up on demand and returns ``[lyrics, lrc_lyrics]``.
+- ``providers`` (scope ``PROVIDERS_READ``, which Home Assistant's client already uses when it connects)
+  lists the loaded providers. Smart Fades (``domain: "smart_fades"``, an ``audio_analysis`` provider) is
+  optional in 2.10 (``"builtin": false``), and it is the only one that stores the energy curve and the
+  beats. Without it no song is ever analysed.
 
 Music Assistant analyses a streamed track while it plays (its Smart Fades analysis), so the
 analysis exists after the track's first play through Music Assistant. Beat positions are
@@ -68,7 +72,7 @@ class MusicAssistantMissing(ServiceValidationError):
     """What is missing to read the playing song from Music Assistant, said exactly.
 
     reason: unknown_player, nothing_playing, not_a_track, not_set_up, not_ma_player,
-    refused, not_analysed, no_tempo, unusable.
+    refused, no_smart_fades, not_analysed, no_tempo, unusable.
     """
 
     def __init__(self, reason: str, message: str) -> None:
@@ -96,6 +100,8 @@ class PlayingTrack:
     tried: list[tuple[str, str]] = field(default_factory=list)
     lyrics: list[dict[str, Any]] = field(default_factory=list)
     lyrics_note: str | None = None
+    smart_fades: str | None = None  # loaded, unavailable, missing or unknown; asked only when there is no curve
+    smart_fades_note: str | None = None
 
     def describe(self) -> str:
         if self.title and self.artist:
@@ -125,6 +131,7 @@ class PlayingTrack:
             "energy_from": "/".join(reversed(self.energy_from)) if self.energy_from else None,
             "lyric_lines": len(self.lyrics),
             "lyrics_note": self.lyrics_note,
+            "smart_fades": self.smart_fades,
         }
 
 
@@ -267,6 +274,9 @@ async def fetch_playing(
             playing.energy_from = ids
             break
 
+    if playing.energy is None:
+        playing.smart_fades, playing.smart_fades_note = await smart_fades_state(mass, raw)
+
     audio = track.get("audio_metadata") or {}
     playing.bpm = float(audio["bpm"]) if audio.get("bpm") else None
     playing.musical_key = audio.get("musical_key")
@@ -289,11 +299,34 @@ async def fetch_playing(
     return playing
 
 
+SMART_FADES = "smart_fades"
+
+
+async def smart_fades_state(mass: Any, raw: dict[str, Any] | None = None) -> tuple[str, str | None]:
+    """Whether Music Assistant's Smart Fades analysis is there: loaded, unavailable, missing or unknown (and why)."""
+    try:
+        providers = await _send(mass, "providers")
+    except MusicAssistantMissing as err:
+        return "unknown", str(err)
+    if raw is not None:
+        raw["providers"] = providers
+    found = [p for p in providers or [] if isinstance(p, dict) and p.get("domain") == SMART_FADES]
+    if not found:
+        return "missing", None
+    return ("loaded" if any(p.get("available") for p in found) else "unavailable"), None
+
+
 def analysis_for(playing: PlayingTrack) -> dict[str, Any]:
     """The show model's analysis block, or MusicAssistantMissing saying what is missing.
 
     Pure and CPU-bound (about a second on a slow host): run it in an executor."""
     what = playing.describe()
+    if playing.energy is None and playing.smart_fades == "missing":
+        raise MusicAssistantMissing("no_smart_fades", "Smart Fades analysis is not installed in Music Assistant, so no songs are analysed.")
+    if playing.energy is None and playing.smart_fades == "unavailable":
+        raise MusicAssistantMissing(
+            "no_smart_fades", "Smart Fades analysis is installed in Music Assistant but not running, so no songs are analysed."
+        )
     if playing.energy is None:
         raise MusicAssistantMissing(
             "not_analysed",
@@ -319,6 +352,16 @@ async def analyse_playing(hass: HomeAssistant, playing: PlayingTrack) -> dict[st
 FITTED_NOTE = "Using beats estimated from the tempo and energy curve."
 
 
+def relay_song_beats(hass: HomeAssistant, player: str, found: RelayBeats, time_source: TimeSource) -> list[tuple[float, bool]]:
+    """The relay's beats as song positions, through a media clock started on the player now."""
+    clock = MediaClock(hass, player, time_source)
+    clock.start()
+    try:
+        return [(clock.position(t), downbeat) for t, downbeat in found.beats]
+    finally:
+        clock.stop()
+
+
 async def analyse_with_beats(
     hass: HomeAssistant,
     playing: PlayingTrack,
@@ -341,12 +384,7 @@ async def analyse_with_beats(
     if found.status != "beats":
         info["message"] = f"{found.message} {FITTED_NOTE}"
         return analysis, info
-    clock = MediaClock(hass, playing.player, time_source)
-    clock.start()
-    try:
-        song = [(clock.position(t), downbeat) for t, downbeat in found.beats]
-    finally:
-        clock.stop()
+    song = relay_song_beats(hass, playing.player, found, time_source)
     try:
         analysis = apply_exact_beats(analysis, playing.energy or [], song)
     except AnalysisError as err:
