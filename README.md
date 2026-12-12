@@ -547,20 +547,34 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 
 **Sync with the music.** *Settings → Sync with the music* sets the delays in two steps. This screen is the reference. First, pick the auto-show player.
 
-Press *Play click track*. Curtain Studio plays a click track on that player through Music Assistant: 60 seconds at 120 clicks a minute. The first beat of each bar has a higher, louder click. The big box on the screen flashes on every click at the moment you should hear it, and counts 1-2-3-4. Beat 1 flashes brighter.
+Press *Play click track*. Curtain Studio plays a click track on that player through Music Assistant: 3 seconds of silence, then 120 clicks a minute until the minute ends. The first beat of each bar has a higher, louder click. The big box on the screen flashes on every click at the moment you should hear it and counts 1-2-3-4. Beat 1 flashes brighter.
 
-1. **Speaker.** For about 10 seconds, tap the big button or press Space on every click you hear.
-   Curtain Studio compares your taps with the clicks. It sets the speaker delay to the median difference and shows how much your taps varied. Taps far from the rest are ignored. Nothing is set if:
-   - your taps vary by more than ±50 ms, or
-   - your taps fall halfway between two clicks.
+1. **Speaker.** Tap the big button or press Space as soon as you hear the first click. Then keep tapping on every click for about 10 seconds.
 
-   Taps can move the delay by 200 ms at most. If your speaker lags more, first set a rough delay under *Advanced*.
-   Then check by ear. If the box flashes before you hear the click, press *+10 ms*. If it flashes after, press *−10 ms*.
+   Steady taps alone measure the delay only within one click: a speaker 1.2 s late would look 0.2 s late. So Curtain Studio combines two estimates:
+   - **First tap:** a rough delay. This is the moment of your first tap, minus the first click, minus a typical reaction time of 0.2 s. It tells how many whole clicks the speaker lags.
+   - **Steady taps:** the rest of the delay. Curtain Studio takes their median and ignores taps far from the others.
+
+   Curtain Studio sets no speaker delay and asks you to start again if:
+   - your first tap came before the first click could be heard, or so late that you must have missed the first click (Curtain Studio sets delays up to 5 s)
+   - your taps vary by more than ±50 ms
+   - the two estimates differ by more than 100 ms (a fifth of a click), so the number of whole clicks is uncertain
+
+   Each round of taps must start on the first click. To tap again, press *Play click track* again.
+
+   Then check by ear. The high click must land on the big 1.
+
+   | What you notice | Press |
+   |---|---|
+   | The box flashes before you hear the click | *+10 ms* |
+   | The box flashes after you hear the click | *−10 ms* |
+   | The high click lands on 2 | *+1 beat* |
+   | The high click lands on 4 | *−1 beat* |
 2. **Each device.** Pick a curtain or a light and press *Flash with the box*. The box and the device flash together. If the device flashes after the box, press *+10 ms*. If it flashes before, press *−10 ms*. This sets the device's own reaction time: a curtain has one too, separate from the speaker delay. Press *Next device* to move on.
    - A light that cannot dim switches on briefly once a bar.
    - A light switched by a relay is left out.
 
-The click track is a WAV file of about 2.6 MB. Curtain Studio writes it to Home Assistant's cache folder the first time it is needed. It serves the file without a login at `/curtain_studio_click/click-120bpm-60s.wav`, so the player can fetch it. No other file is served there. Music Assistant fetches it from Home Assistant's local URL, so set one under *Settings → System → Network* that Music Assistant can reach.
+The click track is a WAV file of about 2.6 MB. Curtain Studio writes it to Home Assistant's cache folder the first time it is needed. It serves the file without a login at `/curtain_studio_click/click-120bpm-60s-lead3s.wav`, so the player can fetch it. No other file is served there. Music Assistant fetches it from Home Assistant's local URL, so set one under *Settings → System → Network* that Music Assistant can reach.
 
 To set values by hand, open *Advanced* in the same section. It has each light's budget and reaction time, the speaker delay and the flash test.
 
@@ -577,10 +591,10 @@ To set values by hand, open *Advanced* in the same section. It has each light's 
 | `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. |
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay and the click grid, so the page can flash on the clicks. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the clicks. |
-| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the clicks, or on the beats of a calibration show. |
+| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the click track: the first on the first click heard, then on every click. |
 | `curtain_studio/calibration/offset` (`media_player`, `step_ms` or `offset_ms`) | Sets the speaker delay. |
 | `curtain_studio/calibration/fixture_offset` (`fixture`, `step_ms` or `offset_ms`) | Sets a curtain's or a light's reaction time. A running show picks up the change at once. |
-| `curtain_studio/calibration/start` (`media_player`, optional `fixtures`) | Plays a calibration show on the song that is playing. The panel no longer uses it. |
+| `curtain_studio/calibration/start` (`media_player`, optional `fixtures`) | Plays a calibration show on the song that is playing. The panel no longer uses it, and taps no longer work with it. |
 
 **Not yet tested on real hardware or real songs:**
 - whether shows land on the beat with a real curtain and real speakers

@@ -174,7 +174,7 @@ What landed:
 - **Grid fit** (`analysis.py`): Music Assistant's BPM now sets the time scale when the tempo fitted on the whole-second track duration implies a duration within one second of it (ADR 006).
 - **Rule-based draft** (`draft.py`): the budget checker (`budget.py`) checks it. Both the show (`origin`) and the panel label it.
 - **Auto shows** per media player (`autoshow.py`, *Settings → Auto shows*): plays the song's saved show, otherwise a draft, otherwise the fallback look (the curtain look chosen for songs without a show).
-- **Calibration** (*Settings → Calibration*): a test show flashes on the fitted beats while the owner moves the speaker delay in 10 ms steps.
+- **Calibration** (*Settings → Sync with the music*, docs/adr/007): a click track plays on the player and the screen flashes on the clicks. The owner taps to set the speaker delay, then sets each curtain's and light's reaction time against the screen.
 - **Capture** (*Capture Music Assistant data*, `curtain_studio/music/capture`): saves the raw responses without lyric words, plus 15 s of the player's position.
 - **Bug fix in phase 2's runner:** a curtain's packet budget now counts from the start of each packet.
 
