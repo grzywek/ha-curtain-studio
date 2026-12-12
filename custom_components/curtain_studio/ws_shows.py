@@ -98,18 +98,25 @@ async def ws_show_play(hass, connection, msg):
         raise ValueError(str(err)) from err
 
 
-@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/stop", vol.Optional("media_player"): str})
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/shows/stop", vol.Optional("media_player"): str, vol.Optional("show_id"): str}
+)
 @websocket_api.async_response
 @_guard
 async def ws_show_stop(hass, connection, msg):
-    return {"stopped": await _manager(hass).stop(player=msg.get("media_player"))}
+    """Stop the show on a player, or the show (running draft or saved) named by show_id; neither: every show."""
+    return {"stopped": await _manager(hass).stop(player=msg.get("media_player"), show=msg.get("show_id"))}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/status"})
 @websocket_api.async_response
 @_guard
 async def ws_show_status(hass, connection, msg):
-    return {"running": _manager(hass).status(), "auto": _auto_status(hass)}
+    """Running shows (with what the page's show card needs), what auto shows did, and the lights they use."""
+    auto_lights = sorted({
+        f for cfg in _store(hass).auto_settings().values() if cfg["enabled"] for f in cfg["fixtures"] if f.startswith("light.")
+    })
+    return {"running": _manager(hass).status(), "auto": _auto_status(hass), "auto_lights": auto_lights}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/settings"})

@@ -344,9 +344,31 @@ class ShowRunner:
         if all(w.finished for w in self.workers):
             self._request_stop("no fixture is left in the show")
 
+    def card(self, position: float | None) -> dict[str, Any]:
+        """What the page's show card needs: the song, the part of it now, the beat source, the next cue."""
+        song = self.show.get("song") or {}
+        analysis = self.show.get("analysis") or {}
+        section = None
+        next_cue = None
+        if position is not None:
+            for s in analysis.get("sections") or []:
+                if s["start"] <= position < s["end"]:
+                    section = s.get("level") or None
+            ahead = [c["t"] for lane in self.show["lanes"] for c in lane["cues"] if c["t"] > position + EPS]
+            next_cue = round(min(ahead) - position, 1) if ahead else None
+        return {
+            "song": " – ".join(x for x in (song.get("artist"), song.get("title")) if x) or self.show["name"],
+            "section": section,
+            "beat_source": analysis.get("beat_source"),
+            "next_cue_in": next_cue,
+            "lights": [w.fixture.id for w in self.workers if isinstance(w, LightWorker)],
+        }
+
     def snapshot_status(self) -> dict[str, Any]:
         origin = self.show.get("origin") or {}
+        position = round(self.clock.position() - self.player_offset, 3) if self.following else None
         return {
+            **self.card(position),
             "id": self.id,
             "show": self.show["id"],
             "name": self.show["name"],
@@ -359,7 +381,7 @@ class ShowRunner:
             "mode": self.mode,
             "state": self.state,
             "reason": self.reason,
-            "position": round(self.clock.position() - self.player_offset, 3) if self.following else None,
+            "position": position,
             "fixtures": [w.fixture.id for w in self.workers],
             "late": list(self.late[-20:]),
             "late_count": self.late_count,

@@ -18,7 +18,7 @@ from .ble import CurtainLink, CurtainLinkError
 from .budget import NATIVE_LOOKS, UploadModel, upload_messages
 from .clock import REAL_TIME
 from .color import parse_color
-from .const import DEFAULT_PROFILE, DOMAIN, PROFILES, SIGNAL_STATUS
+from .const import DEFAULT_PROFILE, DOMAIN, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
 from .render import Frame, blank, render_static
 from .sources import Show, action_source, library
 from .transport import UploadResult, monotonic, native_music, native_scene, upload_frame
@@ -60,6 +60,8 @@ class CurtainEngine:
         self.entry_id = entry_id
         self.profile = DEFAULT_PROFILE
         self.brightness = 100
+        # The brightness on the curtain right now: shows pulse and fade it without changing `brightness`.
+        self.level = 100
         self.last_frame: Frame = blank()
         self._task: asyncio.Task | None = None
         self._stop = asyncio.Event()
@@ -122,8 +124,34 @@ class CurtainEngine:
         self.status.update(values)
         self.status["updated"] = dt_util.utcnow().isoformat()
         async_dispatcher_send(self.hass, SIGNAL_STATUS.format(self.address))
+        self._notify()
+
+    @callback
+    def _notify(self) -> None:
+        """Tell the page (only) that what the curtain shows changed: a show's native look or brightness step."""
         for cb in list(self._listeners):
             cb()
+
+    def native_view(self) -> dict[str, Any] | None:
+        """What the page shows for a curtain that is not showing an uploaded picture, or None.
+
+        Built-in scenes and microphone music animate on the curtain itself, so the page labels them
+        instead of drawing a made-up animation."""
+        showing = self.showing
+        action = self._native_action or {}
+        if showing == "off":
+            return {"type": "off", "label": "The curtain is off"}
+        if showing == "color":
+            saturation = self.link.state.get("saturation") or 0
+            fill = WHITE_BYTE if saturation < 50 else round((self.link.state.get("hue") or 0) / 2) % 181
+            return {"type": "color", "label": "Solid colour", "fill": fill}
+        if showing == "scene" and action.get("scene") is not None:
+            number = int(action["scene"])
+            name = proto.SCENE_NAMES.get(number)
+            return {"type": "scene", "label": f"Built-in scene {number}{f' · {name}' if name else ''} · the curtain animates it itself"}
+        if showing == "music":
+            return {"type": "music", "label": f"Microphone music, mode {int(action.get('mode', 1))} · the curtain animates it itself"}
+        return None
 
     @property
     def display_name(self) -> str:
@@ -139,6 +167,9 @@ class CurtainEngine:
             "name": self.display_name,
             "profile": self.profile,
             "brightness": self.brightness,
+            "level": self.level,
+            "showing": self.showing,
+            "native": self.native_view(),
             "status": dict(self.status),
             "frame": list(self.last_frame),
             "link": {
@@ -237,6 +268,7 @@ class CurtainEngine:
         self._last_movement = movement
         self._last_speed = speed
         self._last_brightness = brightness
+        self.level = brightness
         self.showing = "picture"
         self._changed(
             frames_sent=self.status["frames_sent"] + (1 if result.packets else 0),
@@ -450,6 +482,7 @@ class CurtainEngine:
         self._last_movement = "native"
         self.showing = action["type"]
         self._native_action = dict(action)
+        self.level = level
         return label
 
     async def turn_off(self, *, origin: str = "manual") -> int:
@@ -479,6 +512,7 @@ class CurtainEngine:
         self._clear_next = True
         self._last_movement = "native"
         self.showing = "color"
+        self.level = self.brightness
         self._changed(state="idle", job=None, origin=origin, item="colour", error=None)
         return self.job_serial
 
@@ -491,8 +525,11 @@ class CurtainEngine:
         if self.showing == "color":
             state = self.link.state
             await self.link.set_color(state.get("hue", 0), state.get("saturation", 0), self.brightness)
+            self.level = self.brightness
+            self._notify()
         elif self.showing in ("scene", "music") and self._native_action:
             await self._send_native(self._native_action)
+            self._notify()
         elif self.showing == "picture":
             await self.send(self.last_frame, movement=self._last_movement, delta=False)
 
@@ -519,6 +556,9 @@ class CurtainEngine:
         self._full_next = True
         self._clear_next = True
         self._last_movement = "native"
+        if kind != "off":
+            self.level = level
+        self._notify()
 
     async def native_brightness(self, level: int) -> None:
         """Another brightness for the scene, music or colour on show: its mode command again."""
@@ -528,6 +568,10 @@ class CurtainEngine:
             await self.link.set_color(state.get("hue", 0), state.get("saturation", 0), level)
         elif self.showing in ("scene", "music") and self._native_action:
             await self._send_native(self._native_action, level)
+        else:
+            return
+        self.level = level
+        self._notify()
 
     async def brightness_packet(self, level: int, *, confirmed: bool) -> None:
         """One D0 show packet with another brightness for the picture on show; no pixels are sent.
@@ -540,6 +584,8 @@ class CurtainEngine:
         async with self.link.session():
             await self.link.send(proto.picture_show(self._last_movement, level, self._last_speed))
         self._last_brightness = level if confirmed else None
+        self.level = level
+        self._notify()
 
     async def probe_brightness(self, level: int) -> dict[str, Any]:
         """The Brightness test (hardware check 3): one D0 packet with another brightness, no upload."""

@@ -61,6 +61,7 @@ PLATFORMS = [
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
+SNAPSHOT_INTERVAL_S = 0.1  # the page gets at most about 10 snapshots a second
 
 
 def engines(hass: HomeAssistant) -> dict[str, CurtainEngine]:
@@ -586,17 +587,42 @@ def ws_info(hass: HomeAssistant, connection, msg) -> None:
 )
 @callback
 def ws_subscribe(hass: HomeAssistant, connection, msg) -> None:
+    """The curtain's snapshot on every change: the picture, or the native look, and the brightness on it.
+
+    A show can change the brightness several times a second, so pushes come at most every
+    SNAPSHOT_INTERVAL_S; a change in between is sent with the next push, never dropped."""
     engine = _ws_engine(hass, connection, msg)
     if engine is None:
         return
+    pending: dict[str, Any] = {"last": -1e9, "handle": None}
+
+    @callback
+    def send_now() -> None:
+        pending["handle"] = None
+        pending["last"] = hass.loop.time()
+        connection.send_message(websocket_api.event_message(msg["id"], engine.snapshot()))
 
     @callback
     def push() -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], engine.snapshot()))
+        if pending["handle"] is not None:
+            return  # a push is due; it sends the latest snapshot
+        wait = pending["last"] + SNAPSHOT_INTERVAL_S - hass.loop.time()
+        if wait <= 0:
+            send_now()
+        else:
+            pending["handle"] = hass.loop.call_later(wait, send_now)
 
-    connection.subscriptions[msg["id"]] = engine.add_listener(push)
+    remove = engine.add_listener(push)
+
+    @callback
+    def unsubscribe() -> None:
+        remove()
+        if pending["handle"] is not None:
+            pending["handle"].cancel()
+
+    connection.subscriptions[msg["id"]] = unsubscribe
     connection.send_result(msg["id"])
-    push()
+    send_now()
 
 
 @websocket_api.websocket_command(
