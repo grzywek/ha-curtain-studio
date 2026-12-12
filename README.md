@@ -545,17 +545,24 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 - The brightness pulses on every beat, most strongly on downbeats. If a fixture's budget (see *Limits per light*) does not allow two commands per beat, only downbeats pulse. On a curtain, the pulses pause for the bar before the next look while that look uploads.
 - Lights take the album art's colours and pulse the same way.
 
-**Sync with the music.** *Settings → Sync with the music* sets the delays in two steps. Use the auto-show player and a song with a clear beat.
+**Sync with the music.** *Settings → Sync with the music* sets the delays in two steps. This screen is the reference. First, pick the auto-show player.
 
-1. **Speaker.** Press *Start*. The curtain flashes on the beats. For about 10 seconds, tap the big button or press Space on every beat you hear.
-   Curtain Studio compares your taps with the song's beats (exact MilkDrop beats, or the estimated grid). It sets the speaker delay to the median difference and tells you how much your taps varied. It ignores taps far from the rest. If your taps vary by more than ±50 ms, it sets nothing.
-   The taps can move the delay by at most half a beat. If your speaker lags more, set a rough delay under *Advanced* first.
-   Then fine-tune with *−10 ms* and *+10 ms* until the curtain flashes on the beat you hear. The speaker delay then also covers the curtain's own Bluetooth delay.
-2. **Each light.** Pick a light and press *Flash with the curtain*. The curtain and the light flash together. If the light is late, press *+10 ms*. If it is early, press *−10 ms*. This sets the light's reaction time. Press *Next light* to move on.
-   - A light that cannot dim switches on briefly on every bar.
+Press *Play click track*. Curtain Studio plays a click track on that player through Music Assistant: 60 seconds at 120 clicks a minute. The first beat of each bar has a higher, louder click. The big box on the screen flashes on every click at the moment you should hear it, and counts 1-2-3-4. Beat 1 flashes brighter.
+
+1. **Speaker.** For about 10 seconds, tap the big button or press Space on every click you hear.
+   Curtain Studio compares your taps with the clicks. It sets the speaker delay to the median difference and shows how much your taps varied. Taps far from the rest are ignored. Nothing is set if:
+   - your taps vary by more than ±50 ms, or
+   - your taps fall halfway between two clicks.
+
+   Taps can move the delay by 200 ms at most. If your speaker lags more, first set a rough delay under *Advanced*.
+   Then check by ear. If the box flashes before you hear the click, press *+10 ms*. If it flashes after, press *−10 ms*.
+2. **Each device.** Pick a curtain or a light and press *Flash with the box*. The box and the device flash together. If the device flashes after the box, press *+10 ms*. If it flashes before, press *−10 ms*. This sets the device's own reaction time: a curtain has one too, separate from the speaker delay. Press *Next device* to move on.
+   - A light that cannot dim switches on briefly once a bar.
    - A light switched by a relay is left out.
 
-The manual fields are under *Advanced* in the same section: each light's budget and reaction time, the speaker delay and the flash test.
+The click track is a WAV file of about 2.6 MB. Curtain Studio writes it to Home Assistant's cache folder the first time it is needed. It serves the file without a login at `/curtain_studio_click/click-120bpm-60s.wav`, so the player can fetch it. No other file is served there. Music Assistant fetches it from Home Assistant's local URL, so set one under *Settings → System → Network* that Music Assistant can reach.
+
+To set values by hand, open *Advanced* in the same section. It has each light's budget and reaction time, the speaker delay and the flash test.
 
 **A song that played to the end and still has no analysis.** Curtain Studio notices when a song played to its end but still has no analysis on its next play. Music Assistant should have analysed it, so the status tells you and asks for a capture. The capture helps find out why the analysis is missing.
 
@@ -567,12 +574,18 @@ The manual fields are under *Advanced* in the same section: each light's budget 
 | `curtain_studio/shows/status` | Lists the running shows, and what the auto shows did for each player and why. |
 | `curtain_studio/shows/draft` (`media_player`, optional `fixtures`, `save`) | Makes a rule-based draft for the playing song. |
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
-| `curtain_studio/calibration/start`, `curtain_studio/calibration/offset` (`step_ms` or `offset_ms`) | Runs calibration and sets the speaker delay. |
-| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the beats. |
-| `curtain_studio/calibration/fixture_offset` (`fixture`, `step_ms` or `offset_ms`) | Sets a light's reaction time; a running show follows at once. |
+| `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. |
+| `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay and the click grid, so the page can flash on the clicks. |
+| `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the clicks. |
+| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the clicks, or on the beats of a calibration show. |
+| `curtain_studio/calibration/offset` (`media_player`, `step_ms` or `offset_ms`) | Sets the speaker delay. |
+| `curtain_studio/calibration/fixture_offset` (`fixture`, `step_ms` or `offset_ms`) | Sets a curtain's or a light's reaction time. A running show picks up the change at once. |
+| `curtain_studio/calibration/start` (`media_player`, optional `fixtures`) | Plays a calibration show on the song that is playing. The panel no longer uses it. |
 
 **Not yet tested on real hardware or real songs:**
 - whether shows land on the beat with a real curtain and real speakers
+- the click track on a real Music Assistant player: that Music Assistant accepts a plain URL was checked only in its 2.10.16 source
+- how steadily the box flashes in a real browser, against a real speaker
 - how close the fitted beat grid comes to a real song's beats (it has only been tested on synthetic energy curves)
 - the MilkDrop Visualizer plugin's beats with a real Music Assistant (tested against a fake that follows its source code)
 - how often a Music Assistant player reports its position, and how far that position (in whole seconds) is from Music Assistant's own elapsed time (the capture measures both)

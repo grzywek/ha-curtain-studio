@@ -44,6 +44,8 @@ through HACS.
   `milkdrop.py` collects Music Assistant's exact beats from its MilkDrop Visualizer plugin's WebSocket relay;
   `draft.py` the rule-based draft, calibration and fallback shows; `autoshow.py` `AutoShows`, which starts a show
   when a song starts on a player. Tests fake Music Assistant 2.10.16 in `tests/ma_fakes.py`.
+- Sync with the music (docs/adr/007): `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio`
+  and serves that one file without a login (`ClickTrackView`); `calibrate.py` tap maths and `ClickSession`.
 
 ## Invariants
 
