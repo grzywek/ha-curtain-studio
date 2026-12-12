@@ -498,7 +498,10 @@ When a song starts on that player, Curtain Studio checks these cases in order:
 1. **A show already follows the song** (one you started with `play_show`): it keeps playing.
 2. **You saved a show for the song**: that show plays. A show belongs to a song when its `match` patterns, its URIs or its title and artist match what the player reports.
 3. **Otherwise**: Curtain Studio drafts a show from Music Assistant's analysis of the song and plays it. The panel labels it a **rule-based draft**. Drafts are not saved. To view one and save it, use *Draft for the playing song*.
-4. **The song has no analysis yet**: the curtains show the look you chose under *Song without a show* (for example *Music (microphone)*). If you chose *Keep whatever is showing*, nothing changes.
+4. **The song plays for the first time**: Music Assistant analyses a song while it plays, so on the first play there is no analysis yet. The curtains show the look you chose under *Song without a show* (for example *Music (microphone)*). If the MilkDrop Visualizer plugin is on (see *Exact beats* below), the beats arrive about 5–10 s into the song. Curtain Studio then builds a show from the beats alone and starts it at the song's current position. The status says *Playing a show from live beats*. The next time the song plays, it gets the full rule-based draft.
+5. **No beats either**: the look under *Song without a show* stays. If you chose *Keep whatever is showing*, nothing changes.
+
+The status under the player is one line, such as *Waiting for beats (first play)…*. If you can do something about it, a second line tells you what, for example *Turn on the MilkDrop Visualizer plugin in Music Assistant*. *Details* shows the reasons. The drafts, the capture and calibration are under *Advanced*.
 
 The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. Pausing the song pauses the show. Settings you change during a song apply from the next song.
 
@@ -519,7 +522,12 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 - **Lights:** each part gets a colour or a colour temperature. A light that can't dim, or one switched by a relay, is on in loud parts and off in the rest.
 - **Budget:** the draft goes through the same budget checker as every show. The draft lists what it left out, and the panel shows that list.
 
-**Calibration.** *Settings → Calibration* flashes the chosen curtains and lights on every beat Curtain Studio fitted for the playing song. If the flashes come before the beat you hear, press *+10 ms* until they match. If they come after it, press *−10 ms*. Each press changes the player's saved speaker delay by 10 ms, and a show that is playing follows it at once.
+**How a live-beats show looks** (a song's first play, labelled *Live beats (first play)*):
+- The look changes every 8 bars, on a downbeat. The looks are smooth effects in the album art's colours, as far as a curtain can show them (it shows saturated colours and white).
+- The brightness pulses on every beat, most strongly on downbeats. If a fixture's budget (see *Limits per light*) does not allow two commands per beat, only downbeats pulse. On a curtain, the pulses pause for the bar before the next look while that look uploads.
+- Lights take the album art's colours and pulse the same way.
+
+**Calibration.** *Settings → Advanced → Calibration* flashes the chosen curtains and lights on every beat Curtain Studio fitted for the playing song. If the flashes come before the beat you hear, press *+10 ms* until they match. If they come after it, press *−10 ms*. Each press changes the player's saved speaker delay by 10 ms, and a show that is playing follows it at once.
 
 **Capture.** *Capture Music Assistant data* downloads a JSON file with Music Assistant's answers about the playing song. The file keeps the lyrics' timestamps and leaves out the words. It also records the player's reported position for 15 seconds. Attach it to a bug report: it lets Curtain Studio be tested against your Music Assistant version, and it shows how often the player reports its position.
 

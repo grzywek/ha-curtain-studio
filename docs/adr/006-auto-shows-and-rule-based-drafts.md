@@ -41,6 +41,21 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
   4. Otherwise the fallback look shows.
 
   A saved show without a song (no title, URI or match pattern) does not start on its own.
+- **A song's first play gets a live-beats show.** On a first play, the API has no BPM or energy curve yet, because
+  Smart Fades analyses the song while it plays. The MilkDrop Visualizer relay sends the beats about 5-10 s in.
+  Curtain Studio shows the fallback look while it waits for them (up to 45 s). It then plays a show built from the
+  beats alone, from the current position:
+  - a look every 8 bars, on a downbeat
+  - colours from the album palette, where a curtain can show them
+  - `pulse` accents on every beat, strongest on downbeats, within each fixture's command budget
+
+  The show is labelled *Live beats (first play)*. If the API's analysis has landed by then, the full draft plays
+  instead. When no beats come within 45 s, the fallback look stays for the rest of the song. The next play gets
+  the full draft.
+- **One status line.** Each player's status is one short line. When the owner can do something, a second line
+  gives one action: turn the MilkDrop Visualizer plugin on, add Music Assistant, or pick the speaker's Music
+  Assistant entity. The details sit behind a toggle.
+  Reason: in the owner's first try of 2.6.0, the status was a paragraph that did not say what to do.
 - **Drafts are not saved.** Each song start creates a new draft, which takes about a second. The panel saves a draft when the owner asks.
 - **Fallback look as a one-cue show.** This way it ends with the song, and the schedule waits for it as for any show (docs/adr/005).
 - **Captures.** A capture (*Settings → Capture Music Assistant data*) saves Music Assistant's raw answers about the playing song. It replaces lyric words with "line N" and keeps the timestamps. It also samples the player's position for a while, so the whole-second position can be measured against Music Assistant's own elapsed time.
@@ -68,5 +83,5 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
   in Music Assistant 2.10.16. The capture records the relay's frames, so contract tests can come from a real server.
 - If Home Assistant re-anchors its media clock during a song (a new whole-second position), relay beats shift with
   it, as cues do. This is part of the whole-second position item above.
-- On a song's first play, the relay may send beats before the energy curve exists. That song still gets the fallback
-  look, because a beats-only draft is not built yet.
+- Whether a real first play sends the relay's beats 5-10 s in, as Music Assistant's source says (`BEAT_RETRY_SECONDS`,
+  the neural tracker's lead), has not been measured.
