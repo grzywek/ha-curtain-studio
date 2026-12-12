@@ -17,7 +17,7 @@ from .clicktrack import BEATS_PER_BAR, BPM, SECONDS, click_analysis, click_url, 
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
 from .ma import analyse_with_beats, capture, fetch_playing
-from .showmodel import MAX_OFFSET_MS, beat_grid, normalize_show
+from .showmodel import MAX_OFFSET_MS, normalize_show
 from .ws import _guard
 
 
@@ -267,38 +267,33 @@ async def ws_calibration_clock(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_calibration_taps(hass, connection, msg):
-    """Set the speaker delay from taps on the clicks (or a calibration show's beats) the owner hears, in show-clock seconds."""
+    """Set the speaker delay from taps on the click track (show-clock seconds): the first on the first click heard,
+    then steady taps on every click (calibrate.tap_delay)."""
     player = msg["media_player"]
     session = _manager(hass).clicks.get(player)
-    runner = next((r for r in _manager(hass).running_on(player) if r.trigger == "calibration"), None)
-    if session is None and runner is None:
+    if session is None:
         raise ValueError("Press Play click track first, then tap on the clicks you hear.")
-    old = _store(hass).player_offset(player)
-    clock = session.clock if session is not None else runner.clock
-    positions = [clock.position(t) - old for t in msg["taps"]]
-    if not positions:
+    if not msg["taps"]:
         raise ValueError("No taps came.")
-    if session is not None:
-        beats, source = session.beats, "click"
-    else:
-        beats = beat_grid(runner.show["analysis"], max(0.0, min(positions) - 2.0), max(positions) + 2.0)
-        source = runner.show["analysis"].get("beat_source")
-    result = tap_delay(positions, beats, "click" if session is not None else "beat")
+    old = round(_store(hass).player_offset(player) * 1000)
+    positions = [session.clock.position(t) for t in sorted(msg["taps"])]
+    result = tap_delay(positions, session.beats, MAX_OFFSET_MS / 1000)
     out = {
         "ok": result.ok,
         "message": result.message,
         "used": result.used,
         "dropped": result.dropped,
         "spread_ms": round(result.spread_s * 1000) if result.spread_s is not None else None,
-        "offset_ms": round(old * 1000),
-        "beat_source": source,
+        "coarse_ms": round(result.coarse_s * 1000) if result.coarse_s is not None else None,
+        "offset_ms": old,
+        "beat_source": "click",
     }
     if result.ok:
-        new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, round((old + result.change_s) * 1000)))
+        new = round(result.delay_s * 1000)
         await _store(hass).save_settings({"players": {player: {"offset_ms": new}}})
         for running in _manager(hass).running_on(player):
             running.set_player_offset(new / 1000.0)
-        out.update(offset_ms=new, change_ms=new - round(old * 1000))
+        out.update(offset_ms=new, change_ms=new - old)
     return out
 
 

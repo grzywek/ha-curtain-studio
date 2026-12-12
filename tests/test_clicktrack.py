@@ -40,9 +40,9 @@ from .test_runner import rig, run_out  # noqa: F401 - rig is a fixture
 INTERNAL = "http://192.0.2.5:8123"
 
 
-def test_the_beats_are_every_half_second_from_one_second_in() -> None:
+def test_the_beats_are_every_half_second_after_three_seconds_of_silence() -> None:
     beats = beat_times()
-    assert beats[0] == 1.0 and len(beats) == 118 and beats[-1] == 59.5
+    assert beats[0] == 3.0 and len(beats) == 114 and beats[-1] == 59.5
     assert all(abs(b - a - 0.5) < 1e-9 for a, b in zip(beats, beats[1:], strict=False))
 
 
@@ -99,10 +99,14 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     rig = clicks
     await rig.store.record_brightness_test(HOME, works=True, flicker=False)
     set_player(hass, rig.time, state="idle", position=None)
+    cache = Path(hass.config.path(".cache", "curtain_studio"))
+    cache.mkdir(parents=True)
+    (cache / "click-120bpm-60s.wav").write_bytes(b"RIFF")  # the click track of an earlier version
     kind, result = await call_ws(hass, rig, ws_click_start, media_player=PLAYER)
     assert kind == "result", result
     url = f"{INTERNAL}{CLICK_URL}/{FILE_NAME}"
-    assert result["url"] == url and result["first_beat"] == 1.0
+    assert result["url"] == url and result["first_beat"] == 3.0
+    assert [f.name for f in cache.iterdir()] == [FILE_NAME]  # the old one is gone
     assert rig.calls == [("play_media", {"entity_id": PLAYER, "media_content_id": url, "media_content_type": "music"})]
     with wave.open(str(Path(hass.config.path(".cache", "curtain_studio")) / FILE_NAME)) as written:
         assert written.getnframes() == SECONDS * RATE  # generated once, in the cache folder
@@ -113,25 +117,27 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     await rig.time.advance(3)
     kind, state = await call_ws(hass, rig, ws_click_state, media_player=PLAYER)
     assert state["playing"] and state["position"] == pytest.approx(3.0, abs=0.01)
-    assert state["offset_ms"] == 0 and state["bpm"] == 120 and state["first_beat"] == 1.0
+    assert state["offset_ms"] == 0 and state["bpm"] == 120 and state["first_beat"] == 3.0
 
-    # Step 1: taps on the clicks heard 120 ms after the player's position.
+    # Step 1: the speaker plays 1.2 s after the player's position, more than two beats. The owner taps 0.2 s after
+    # hearing the first click, then on every click.
     session = rig.manager.clicks[PLAYER]
     kind, few = await call_ws(hass, rig, ws_calibration_taps, media_player=PLAYER, taps=[session.clock.mono_at(b) for b in beat_times()[4:7]])
-    assert kind == "result" and not few["ok"] and "clicks you hear" in few["message"], few  # the messages name clicks
+    assert kind == "result" and not few["ok"] and "Tap at least 8 times" in few["message"], few
     assert rig.store.player_offset(PLAYER) == 0
     rng = random.Random(4)
-    taps = [session.clock.mono_at(b) + 0.12 + rng.gauss(0, 0.01) for b in beat_times()[4:20]]
+    clicks = beat_times()
+    taps = [session.clock.mono_at(clicks[0]) + 1.2 + 0.2] + [session.clock.mono_at(b) + 1.2 + rng.gauss(0, 0.012) for b in clicks[1:20]]
     kind, tapped = await call_ws(hass, rig, ws_calibration_taps, media_player=PLAYER, taps=taps)
     assert kind == "result" and tapped["ok"] and tapped["beat_source"] == "click", tapped
-    assert 110 <= tapped["offset_ms"] <= 130
+    assert 1170 <= tapped["offset_ms"] <= 1230 and tapped["coarse_ms"] == pytest.approx(1200, abs=2)
     assert rig.store.player_offset(PLAYER) == pytest.approx(tapped["offset_ms"] / 1000)
 
     # Step 2: the curtain flashes on the clicks with the screen; its own reaction time moves.
     kind, started = await call_ws(hass, rig, ws_click_fixture, media_player=PLAYER, fixture=HOME)
     assert kind == "result", started
     (runner,) = rig.manager.runners.values()
-    assert runner.show["analysis"]["beat_source"] == "click" and runner.show["analysis"]["beats"][:2] == [1.0, 1.5]
+    assert runner.show["analysis"]["beat_source"] == "click" and runner.show["analysis"]["beats"][:2] == [3.0, 3.5]
     assert runner.player_offset == pytest.approx(tapped["offset_ms"] / 1000)
     assert started["offsets"] == {HOME: 0}
     for _ in range(2):
@@ -140,7 +146,7 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     curtain = runner.workers[0]
     assert curtain.fixture.offset == pytest.approx(0.02)  # the curtain's own offset, not the speaker's
     assert rig.store.player_offset(PLAYER) == pytest.approx(tapped["offset_ms"] / 1000)
-    await rig.time.run_until(t0 + 8)
+    await rig.time.run_until(t0 + 10)
     peaks = [p["start"] for p in rig.link.uploads() if p["kind"] == "packet" and p["brightness"] == 100]
     heard = [session.clock.mono_at(b) + rig.store.player_offset(PLAYER) for b in beat_times()]
     assert peaks and all(min(abs(p + 0.02 - h) for h in heard) < 0.012 for p in peaks[-4:])  # 20 ms early, as set

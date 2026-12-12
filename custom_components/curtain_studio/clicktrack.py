@@ -5,7 +5,9 @@
 without authentication at CLICK_URL, because Music Assistant fetches it like any stream URL: in 2.10.16 a
 plain http(s) URL resolves to its builtin provider (``helpers/uri.py``), which plays it on the player.
 
-The first click comes LEAD_S into the file, so players that clip the first moment of a stream do not lose it.
+The first click comes LEAD_S into the file, after silence: the owner taps as soon as it is heard, which gives
+the speaker delay in whole beats (calibrate.py). The silence also covers players that clip the first moment of a
+stream.
 """
 
 from __future__ import annotations
@@ -28,13 +30,14 @@ BPM = 120
 BEATS_PER_BAR = 4
 SECONDS = 60
 RATE = 22050
-LEAD_S = 1.0
+LEAD_S = 3.0  # silence before the first click
 CLICK_S = 0.04  # each click: a short decaying tone
 DECAY_S = 0.008
 ACCENT = (1760.0, 0.9)  # beat 1 of a bar: higher and louder
 BEAT = (880.0, 0.45)
 CLICK_URL = "/curtain_studio_click"
-FILE_NAME = f"click-{BPM}bpm-{SECONDS}s.wav"
+# The cached file is reused by name, so every setting that changes the sound is in the name.
+FILE_NAME = f"click-{BPM}bpm-{SECONDS}s-lead{LEAD_S:g}s.wav"
 
 
 def beat_times(bpm: float = BPM, seconds: float = SECONDS, lead: float = LEAD_S) -> list[float]:
@@ -75,6 +78,9 @@ def _write_once(directory: str) -> Path:
         tmp = path.with_suffix(".tmp")
         tmp.write_bytes(render_wav())
         tmp.replace(path)
+        for old in Path(directory).glob("click-*.wav"):  # click tracks of earlier versions
+            if old.name != FILE_NAME:
+                old.unlink()
     return path
 
 

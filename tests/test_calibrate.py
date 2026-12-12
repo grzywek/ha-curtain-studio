@@ -1,5 +1,8 @@
-"""Guided calibration: the speaker delay from taps on the beats the owner hears (calibrate.py), and each light's
-reaction time set against the curtain."""
+"""Guided sync: the speaker delay from taps on the click track (calibrate.py), and each fixture's reaction time.
+
+Taps on a periodic click give the delay only modulo one beat (parent session, 2026-12-12: a speaker 1.2 s late read
+as 0.2 s, and cues would land whole beats late). The first tap, a reaction to the first click after the silence,
+picks the whole number of beats."""
 
 from __future__ import annotations
 
@@ -8,7 +11,8 @@ import random
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.curtain_studio.calibrate import tap_delay
+from custom_components.curtain_studio.calibrate import REACTION_S, tap_delay
+from custom_components.curtain_studio.clicktrack import beat_times
 from custom_components.curtain_studio.draft import calibration_show
 from custom_components.curtain_studio.ws_shows import ws_calibration_fixture_offset, ws_calibration_start, ws_calibration_taps
 
@@ -17,83 +21,94 @@ from .ma_fakes import MA_PLAYER
 from .test_autoshow import call_ws, song, stage, start_song  # noqa: F401 - stage is a fixture
 from .test_runner import CABINET, rig  # noqa: F401 - rig is a fixture
 
-BEATS = [0.31 + k * 0.5 for k in range(200)]  # 120 BPM
+CLICKS = beat_times()  # 3.0, 3.5, …: 120 BPM after 3 s of silence
+MAX_DELAY_S = 5.0
 
 
-def taps(delay: float, count: int = 16, jitter: float = 0.0, seed: int = 3, start: int = 20) -> list[float]:
+def taps(delay: float, reaction: float = REACTION_S, count: int = 20, jitter: float = 0.012, seed: int = 3,
+         start: int = 0, first: bool = True) -> list[float]:
+    """The player's position at each tap: a reaction to click `start`, then steady taps on the clicks after it."""
     rng = random.Random(seed)
-    return [BEATS[start + k] + delay + rng.gauss(0, jitter) for k in range(count)]
+    steady = [CLICKS[start + k] + delay + rng.gauss(0, jitter) for k in range(1, count)]
+    return ([CLICKS[start] + delay + reaction] if first else []) + steady
 
 
 # ------------------------------------------------------------------ the maths
-def test_steady_taps_give_the_delay() -> None:
-    result = tap_delay(taps(0.12), BEATS)
-    assert result.ok and result.change_s == pytest.approx(0.12) and result.spread_s == pytest.approx(0.0, abs=1e-9)
-    assert result.used == 16 and result.dropped == 0
+@pytest.mark.parametrize("delay", [0.15, 0.8, 1.7, 2.3])
+def test_the_delay_is_found_in_whole_beats_and_the_rest(delay: float) -> None:
+    result = tap_delay(taps(delay), CLICKS, MAX_DELAY_S)
+    assert result.ok, result.message
+    assert result.delay_s == pytest.approx(delay, abs=0.03)
+    assert result.used == 19 and result.dropped == 0 and result.spread_s < 0.02
 
 
-def test_human_jitter_averages_out_to_the_median() -> None:
-    result = tap_delay(taps(0.12, count=20, jitter=0.015), BEATS)
-    assert result.ok and result.change_s == pytest.approx(0.12, abs=0.01)
-    assert 0.008 < result.spread_s < 0.025
+@pytest.mark.parametrize("reaction", [0.12, 0.28])
+def test_a_quicker_or_slower_first_reaction_still_picks_the_right_beat(reaction: float) -> None:
+    result = tap_delay(taps(1.7, reaction=reaction), CLICKS, MAX_DELAY_S)
+    assert result.ok, result.message
+    assert result.delay_s == pytest.approx(1.7, abs=0.03)
+    assert result.coarse_s == pytest.approx(1.7 + reaction - REACTION_S)
+
+
+@pytest.mark.parametrize("delay", [0.15, 1.7])
+def test_steady_taps_without_a_first_reaction_are_refused(delay: float) -> None:
+    """The owner missed the first click and joined in on the fifth: the whole beats would be wrong."""
+    result = tap_delay(taps(delay, first=False, start=4), CLICKS, MAX_DELAY_S)
+    assert not result.ok and "differ by" in result.message and "first click" in result.message
+
+
+def test_a_first_tap_during_the_silence_is_refused() -> None:
+    result = tap_delay([CLICKS[0] - 1.0] + taps(0.3)[1:], CLICKS, MAX_DELAY_S)
+    assert not result.ok and "before the first click could be heard" in result.message
+
+
+def test_a_first_tap_later_than_any_speaker_lags_is_refused() -> None:
+    result = tap_delay(taps(0.3, start=12), CLICKS, MAX_DELAY_S)  # first tap 6.5 s after the first click
+    assert not result.ok and "missed first click" in result.message
+
+
+def test_a_stray_first_tap_far_from_the_steady_taps_is_refused() -> None:
+    steady = taps(0.3, start=10)[1:]
+    result = tap_delay([CLICKS[0] + 0.3 + REACTION_S] + steady, CLICKS, MAX_DELAY_S)
+    assert not result.ok and "steady taps started" in result.message
 
 
 def test_taps_far_from_the_rest_are_dropped() -> None:
-    hits = taps(-0.08, count=14, jitter=0.01)
-    hits[3] += 0.2  # a stray tap
+    hits = taps(0.8, count=16, jitter=0.01)
+    hits[3] += 0.2  # stray taps
     hits[9] -= 0.15
-    result = tap_delay(hits, BEATS)
+    result = tap_delay(hits, CLICKS, MAX_DELAY_S)
     assert result.ok and result.dropped == 2
-    assert result.change_s == pytest.approx(-0.08, abs=0.01)
+    assert result.delay_s == pytest.approx(0.8, abs=0.01)
 
 
 def test_taps_that_vary_too_much_set_nothing() -> None:
-    result = tap_delay(taps(0.1, count=20, jitter=0.07), BEATS)
+    result = tap_delay(taps(0.5, jitter=0.07), CLICKS, MAX_DELAY_S)
     assert not result.ok and "varied by" in result.message and result.spread_s > 0.05
 
 
 def test_too_few_taps() -> None:
-    result = tap_delay(taps(0.1, count=5), BEATS)
+    result = tap_delay(taps(0.1, count=5), CLICKS, MAX_DELAY_S)
     assert not result.ok and "at least 8" in result.message
 
 
 def test_too_many_stray_taps() -> None:
     rng = random.Random(9)
-    hits = taps(0.05, count=10) + [b + rng.uniform(-0.24, 0.24) for b in BEATS[40:46]]
-    result = tap_delay(hits, BEATS)
+    hits = taps(0.4, count=11) + [b + 0.4 + rng.choice([-1, 1]) * rng.uniform(0.12, 0.24) for b in CLICKS[12:18]]
+    result = tap_delay(hits, CLICKS, MAX_DELAY_S)
     assert not result.ok and "Too many taps" in result.message
 
 
-def test_half_a_beat_off_is_ambiguous() -> None:
-    """At 120 BPM a tap 220 ms late may as well be 280 ms early on the next beat."""
-    result = tap_delay(taps(0.22), BEATS)
-    assert not result.ok and "halfway between two beats" in result.message
+def test_a_delay_beyond_what_can_be_stored_is_refused() -> None:
+    result = tap_delay(taps(5.04, reaction=0.15), CLICKS, MAX_DELAY_S)
+    assert not result.ok and "can set up to 5 s" in result.message
 
 
-def test_no_grid() -> None:
-    assert not tap_delay(taps(0.1), [1.0]).ok
+def test_no_clicks() -> None:
+    assert not tap_delay(taps(0.1), [3.0], MAX_DELAY_S).ok
 
 
 # ------------------------------------------------------------ on the real runner
-async def test_taps_set_the_speaker_delay_of_the_running_calibration(hass: HomeAssistant, stage) -> None:
-    await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": False}}})
-    t0 = await start_song(hass, stage, song())
-    kind, result = await call_ws(hass, stage, ws_calibration_start, media_player=MA_PLAYER, fixtures=[HOME])
-    assert kind == "result", result
-    runner = next(iter(stage.manager.runners.values()))
-    await stage.time.run_until(t0 + 20)
-    # The speaker plays 150 ms after the position the player reports; the owner taps on what he hears.
-    grid = [b for b in runner.show["analysis"]["beats"] or [] if 8 < b < 18] or [
-        runner.show["analysis"]["phase"] + k * 60 / runner.show["analysis"]["bpm"] for k in range(16, 36)]
-    rng = random.Random(1)
-    heard = [runner.clock.mono_at(b) + 0.15 + rng.gauss(0, 0.012) for b in grid]
-    kind, result = await call_ws(hass, stage, ws_calibration_taps, media_player=MA_PLAYER, taps=heard)
-    assert kind == "result" and result["ok"], result
-    assert 140 <= result["offset_ms"] <= 160 and result["spread_ms"] <= 20
-    assert stage.store.player_offset(MA_PLAYER) == pytest.approx(result["offset_ms"] / 1000)
-    assert runner.player_offset == pytest.approx(result["offset_ms"] / 1000)
-
-
 async def test_taps_need_a_running_calibration(hass: HomeAssistant, stage) -> None:
     kind, message = await call_ws(hass, stage, ws_calibration_taps, media_player=MA_PLAYER, taps=[1.0, 2.0])
     assert kind == "error" and "Press Play click track first" in message
