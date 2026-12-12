@@ -104,7 +104,7 @@ Add each curtain as a separate entry. Each entry gets its own device, named afte
 | Built-in | The curtain's 106 own scenes and the music mode |
 | Library | Saved items, favourites, playlists |
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
-| Settings | Speed profile, real-speed preview, speed test, brightness test, lights and speakers for shows, auto shows from Music Assistant, calibration, automation examples |
+| Settings | Speed profile, real-speed preview, speed test, brightness test, auto shows from Music Assistant, sync with the music (speaker and light delays), automation examples |
 
 **During a music show**, the stage shows what the curtain shows:
 - Pictures and effects appear as the curtain received them, dimmed to its current brightness, so you can see pulses and fades.
@@ -517,7 +517,7 @@ When a song starts on that player, Curtain Studio checks these cases in order:
 4. **The song plays for the first time**: Music Assistant analyses a song while it plays, so on the first play there is no analysis yet. The curtains show the look you chose under *Song without a show* (for example *Music (microphone)*). If the MilkDrop Visualizer plugin is on (see *Exact beats* below), the beats arrive about 5–10 s into the song. Curtain Studio then builds a show from the beats alone and starts it at the song's current position. The status says *Playing a show from live beats*. The next time the song plays, it gets the full rule-based draft.
 5. **No beats either**: the look under *Song without a show* stays. If you chose *Keep whatever is showing*, nothing changes.
 
-The status under the player is one line, such as *Waiting for beats (first play)…*. If you can do something about it, a second line tells you what, for example *Turn on the MilkDrop Visualizer plugin in Music Assistant*. *Details* shows the reasons. The drafts, the capture and calibration are under *Advanced*.
+The status under the player is one line, such as *Waiting for beats (first play)…*. If you can do something about it, a second line tells you what, for example *Turn on the MilkDrop Visualizer plugin in Music Assistant*. *Details* shows the reasons. The drafts and the capture are under *Advanced*.
 
 The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. Pausing the song pauses the show. Settings you change during a song apply from the next song.
 
@@ -545,7 +545,17 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 - The brightness pulses on every beat, most strongly on downbeats. If a fixture's budget (see *Limits per light*) does not allow two commands per beat, only downbeats pulse. On a curtain, the pulses pause for the bar before the next look while that look uploads.
 - Lights take the album art's colours and pulse the same way.
 
-**Calibration.** *Settings → Advanced → Calibration* flashes the chosen curtains and lights on every beat Curtain Studio fitted for the playing song. If the flashes come before the beat you hear, press *+10 ms* until they match. If they come after it, press *−10 ms*. Each press changes the player's saved speaker delay by 10 ms, and a show that is playing follows it at once.
+**Sync with the music.** *Settings → Sync with the music* sets the delays in two steps. Use the auto-show player and a song with a clear beat.
+
+1. **Speaker.** Press *Start*. The curtain flashes on the beats. For about 10 seconds, tap the big button or press Space on every beat you hear.
+   Curtain Studio compares your taps with the song's beats (exact MilkDrop beats, or the estimated grid). It sets the speaker delay to the median difference and tells you how much your taps varied. It ignores taps far from the rest. If your taps vary by more than ±50 ms, it sets nothing.
+   The taps can move the delay by at most half a beat. If your speaker lags more, set a rough delay under *Advanced* first.
+   Then fine-tune with *−10 ms* and *+10 ms* until the curtain flashes on the beat you hear. The speaker delay then also covers the curtain's own Bluetooth delay.
+2. **Each light.** Pick a light and press *Flash with the curtain*. The curtain and the light flash together. If the light is late, press *+10 ms*. If it is early, press *−10 ms*. This sets the light's reaction time. Press *Next light* to move on.
+   - A light that cannot dim switches on briefly on every bar.
+   - A light switched by a relay is left out.
+
+The manual fields are under *Advanced* in the same section: each light's budget and reaction time, the speaker delay and the flash test.
 
 **A song that played to the end and still has no analysis.** Curtain Studio notices when a song played to its end but still has no analysis on its next play. Music Assistant should have analysed it, so the status tells you and asks for a capture. The capture helps find out why the analysis is missing.
 
@@ -558,6 +568,8 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 | `curtain_studio/shows/draft` (`media_player`, optional `fixtures`, `save`) | Makes a rule-based draft for the playing song. |
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/calibration/start`, `curtain_studio/calibration/offset` (`step_ms` or `offset_ms`) | Runs calibration and sets the speaker delay. |
+| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the beats. |
+| `curtain_studio/calibration/fixture_offset` (`fixture`, `step_ms` or `offset_ms`) | Sets a light's reaction time; a running show follows at once. |
 
 **Not yet tested on real hardware or real songs:**
 - whether shows land on the beat with a real curtain and real speakers
