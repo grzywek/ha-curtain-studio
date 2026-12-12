@@ -57,6 +57,7 @@ class FakeRelay:
         self.extra_frames: list[bytes | str] = []
         self.clear_after: int | None = None
         self.auth_messages: list[dict[str, Any]] = []
+        self.release: asyncio.Event | None = None  # set: the beats exist (a first play finds them 5-10 s in)
 
     def server_us(self, local: float) -> int:
         return int(round((local + SERVER_OFFSET) * 1_000_000))
@@ -78,6 +79,9 @@ class FakeRelay:
         await ws.send_str(json.dumps({"type": "stream/start", "payload": {"visualizer": {"types": ["waveform", "beat", "color"]}}}))
         now_us = self.server_us(self.time.now())
         await ws.send_bytes(pack_wave_frame(now_us, bytes([0x80]) * WAVE_SAMPLES))
+        if self.release is not None:
+            await self.release.wait()
+            now_us = self.server_us(self.time.now())
         sent = 0
         for song_t, downbeat in self.beats:
             ts = self.server_us(self.song_start + song_t)

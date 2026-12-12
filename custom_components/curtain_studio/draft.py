@@ -33,6 +33,7 @@ and whatever is still dropped is listed in the show's notes.
 
 from __future__ import annotations
 
+import colorsys
 import copy
 import zlib
 from typing import TYPE_CHECKING, Any
@@ -40,6 +41,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import HomeAssistant
 
 from .budget import FixtureProfile, is_native
+from .color import NAMED
 from .showmodel import KIND_CURTAIN, downbeats, normalize_show
 
 if TYPE_CHECKING:
@@ -289,6 +291,24 @@ async def make_draft(
 ) -> dict[str, Any]:
     """The draft, validated and checked against the fixtures' budgets: {"show", "issues", "notes"}."""
     raw, notes = build_draft(song, analysis, fixtures, hass)
+    return await _checked(hass, manager, raw, notes)
+
+
+async def make_live_draft(
+    hass: HomeAssistant,
+    manager: ShowManager,
+    song: dict[str, Any],
+    analysis: dict[str, Any],
+    fixtures: list[CurtainFixture | LightFixture],
+    palette: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """The live-beats draft for a song's first play, validated and checked: {"show", "issues", "notes"}."""
+    raw, notes = build_live_draft(song, analysis, fixtures, palette, hass)
+    return await _checked(hass, manager, raw, notes)
+
+
+async def _checked(hass: HomeAssistant, manager: ShowManager, raw: dict[str, Any], notes: list[str]) -> dict[str, Any]:
+    """Validate a drafted show and fit it into the budgets: crowded lanes pulse on bars instead of beats."""
     show = normalize_show(hass, raw)
     issues = await manager.check(show)
     crowded = {i["lane"] for i in issues if i["kind"] in ("budget", "strobe_cap")}
@@ -296,7 +316,7 @@ async def make_draft(
         for lane in raw["lanes"]:
             if lane["id"] in crowded:
                 for accent in lane["accents"]:
-                    accent["pattern"] = "bar" if accent["pattern"] == "beat" else accent["pattern"]
+                    accent["pattern"] = "bar" if accent["pattern"] in ("beat", "pulse") else accent["pattern"]
                 notes.append(f"{lane['name']}: accents on every bar instead of every beat, to stay within its budget.")
         show = normalize_show(hass, raw)
         issues = await manager.check(show)
@@ -360,3 +380,127 @@ def fallback_show(song: dict[str, Any], look: dict[str, Any], curtains: list[Cur
             for i, fx in enumerate(curtains, start=1)
         ],
     }
+
+
+# ------------------------------------------------------------------ first play
+LIVE_LABEL = "Live beats (first play)"
+LIVE_EVERY_BARS = 8
+LIVE_LEVEL = 55.0  # rest level with pulses: beats rise to about 82 %, downbeats to 100 %
+LIVE_LOOKS: list[dict[str, Any]] = [  # "{color}" takes a curtain colour from the album's palette
+    {"type": "effect", "effect": "star_drift", "params": {"color": "{color}", "density": 4, "speed": 45}},
+    {"type": "effect", "effect": "bubbles", "params": {"color": "{color}", "count": 5, "speed": 55}},
+    {"type": "effect", "effect": "glow", "params": {"color": "{color}", "pattern": "stripes", "speed": 40}},
+    {"type": "effect", "effect": "rain_drift", "params": {"color": "{color}", "density": 4, "speed": 60}},
+]
+LIVE_DEFAULT_COLORS = ["party", "cool", "aurora", "warm"]  # effect palettes when the album has none
+PALETTE_FIELDS = ("primary", "accent", "on_dark", "background_light", "on_light", "background_dark")
+_HUES = {name: byte * 2 for name, byte in NAMED.items() if isinstance(byte, int) and byte <= 180}
+
+
+def palette_colors(payload: dict[str, Any] | None) -> list[tuple[str, list[int]]]:
+    """The album palette's colours a curtain can show: (curtain colour name, [r, g, b]), most important first.
+
+    The relay sends Music Assistant's palette of the album art (primary, accent, …). A curtain LED shows a
+    saturated hue or white, so each colour maps to the nearest named hue; greyish colours become white and
+    colours too dark for an LED are left out."""
+    out: list[tuple[str, list[int]]] = []
+    for name in PALETTE_FIELDS:
+        rgb = (payload or {}).get(name)
+        if not isinstance(rgb, list | tuple) or len(rgb) != 3:
+            continue
+        r, g, b = (max(0, min(255, int(v))) for v in rgb)
+        hue, sat, val = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+        if val < 0.25:
+            continue
+        if sat < 0.25:
+            color = "white"
+        else:
+            degrees = hue * 360
+            color = min(_HUES, key=lambda n: min(abs(_HUES[n] - degrees), 360 - abs(_HUES[n] - degrees)))
+        if color not in [c for c, _rgb in out]:
+            out.append((color, [r, g, b]))
+    return out
+
+
+def live_segments(analysis: dict[str, Any], duration: float) -> list[tuple[float, float]]:
+    """(start, end) of the live draft's looks: from the song's start, then every 8 bars on a downbeat."""
+    bars = downbeats(analysis, 0.0, duration)
+    starts = [0.0, *(bars[k] for k in range(LIVE_EVERY_BARS, len(bars), LIVE_EVERY_BARS))]
+    ends = [*starts[1:], duration]
+    return [(round(a, 4), round(b, 4)) for a, b in zip(starts, ends, strict=True) if b > a]
+
+
+def _live_look(index: int, colors: list[tuple[str, list[int]]]) -> dict[str, Any]:
+    look = copy.deepcopy(LIVE_LOOKS[index % len(LIVE_LOOKS)])
+    color = colors[index % len(colors)][0] if colors else LIVE_DEFAULT_COLORS[index % len(LIVE_DEFAULT_COLORS)]
+    look["params"]["color"] = color
+    return look
+
+
+def build_live_draft(
+    song: dict[str, Any],
+    analysis: dict[str, Any],
+    fixtures: list[CurtainFixture | LightFixture],
+    palette: dict[str, Any] | None,
+    hass: HomeAssistant | None = None,
+) -> tuple[dict[str, Any], list[str]]:
+    """A show from beats alone, for a song's first play (no energy curve yet).
+
+    The look changes every 8 bars on a downbeat, in the album's colours where a curtain can show them.
+    Every beat pulses the brightness, downbeats the most ("pulse" accents), within each fixture's budget:
+    where two commands a beat do not fit, only the bars pulse. On a curtain the pulses stop a bar before
+    the next look, while it uploads; pictures pulse only after the Brightness test passed without a flicker."""
+    duration = song.get("duration") or analysis.get("duration") or 0.0
+    if not duration:
+        raise ValueError("a draft needs the song's duration")
+    if not fixtures:
+        raise ValueError("a draft needs at least one curtain or light")
+    segments = live_segments(analysis, duration)
+    colors = palette_colors(palette)
+    bar = bar_seconds(analysis) or 0.0
+    lanes: list[dict[str, Any]] = []
+    notes: list[str] = []
+    if not colors:
+        notes.append("The album art has no colour palette, so the looks use Curtain Studio's own colours.")
+    for i, fx in enumerate(fixtures, start=1):
+        profile = fx.profile()
+        pattern = accent_pattern(analysis, profile, "high")
+        pattern = "pulse" if pattern == "beat" else pattern
+        lane: dict[str, Any] = {"id": f"{fx.kind}-{i}", "name": profile.name, "fixtures": [profile.id], "cues": [], "accents": [], "brightness": []}
+        if fx.kind == KIND_CURTAIN:
+            if pattern and not (profile.brightness_packet and not fx.settings.get("brightness_flicker")):
+                why = "because its Brightness test detected flicker" if profile.brightness_packet else "until its Brightness test passes"
+                notes.append(f"{profile.name}: no pulses {why} (Settings → Brightness test).")
+                pattern = None
+            for n, (start, end) in enumerate(segments):
+                lane["cues"].append({"t": start, "look": _live_look(n, colors)})
+                lane["brightness"].append({"t": start, "level": LIVE_LEVEL if pattern else 100.0, "fade": 0})
+                if pattern and end - bar > start + ACCENT_AFTER_CUE_S:
+                    lane["accents"].append({"start": round(start + ACCENT_AFTER_CUE_S, 4), "end": round(end - bar, 4), "pattern": pattern, "intensity": 1.0})
+        else:
+            caps = profile.capabilities
+            if profile.relay or "brightness" not in caps:
+                lane["cues"].append({"t": 0.0, "look": {"type": "light"}})
+                notes.append(f"{profile.name}: {'uses a relay' if profile.relay else 'cannot dim'}, so it stays on for the whole song.")
+            else:
+                for n, (start, end) in enumerate(segments):
+                    look: dict[str, Any] = {"type": "light", "brightness": LIVE_LEVEL if pattern else 100.0}
+                    if "color" in caps:
+                        look["color"] = colors[n % len(colors)][1] if colors else LIGHT_COLORS["high"][n % len(LIGHT_COLORS["high"])]
+                    elif "color_temp" in caps:
+                        look["kelvin"] = LIGHT_KELVIN["high"]
+                    lane["cues"].append({"t": start, "look": look})
+                    if pattern:
+                        lane["accents"].append({"start": round(start + ACCENT_AFTER_CUE_S, 4), "end": end, "pattern": pattern, "intensity": 1.0})
+        if pattern is None and fx.kind != KIND_CURTAIN and not profile.relay and "brightness" in profile.capabilities:
+            notes.append(f"{profile.name}: no pulses, because its budget is too small.")
+        lanes.append(lane)
+    title = " – ".join(x for x in (song.get("artist"), song.get("title")) if x) or "Song"
+    show = {
+        "name": title[:80],
+        "origin": {"kind": "rules", "label": LIVE_LABEL, "notes": []},
+        "song": song,
+        "analysis": analysis,
+        "lanes": lanes,
+    }
+    return show, notes

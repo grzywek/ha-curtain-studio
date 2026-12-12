@@ -37,6 +37,7 @@ PACKET_S = 0.03  # one show packet (D0), not acknowledged
 MARGIN_SHARE = 0.10
 MARGIN_S = 0.05
 PULSE_RETURN_S = 0.15  # a pulse falls back no sooner than this
+PULSE_OFFBEAT_SHARE = 0.6  # "pulse" accents: beats between downbeats rise this share as high
 NATIVE_LOOKS = ("scene", "music", "color", "off")
 
 
@@ -138,6 +139,15 @@ def accent_hits(lane: dict[str, Any], analysis: dict[str, Any]) -> tuple[list[Hi
             continue
         if pattern == "bar":
             times = downbeats(analysis, start, end)
+        elif pattern == "pulse":
+            # Every beat; the downbeats at the accent's intensity, the other beats at PULSE_OFFBEAT_SHARE of it.
+            beats = [b for b in beat_grid(analysis, start, end + 60.0) if b < end]
+            downs = {round(t, 3) for t in downbeats(analysis, start, end)}
+            if not beats and not analysis.get("beats") and not analysis.get("bpm"):
+                no_grid.append(index)
+            hits += [Hit(round(t, 6), "pulse", a["intensity"] if round(t, 3) in downs else a["intensity"] * PULSE_OFFBEAT_SHARE, index)
+                     for t in beats]
+            continue
         else:
             beats = beat_grid(analysis, start, end + 60.0)
             if pattern == "beat":

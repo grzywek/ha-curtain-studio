@@ -319,6 +319,16 @@ async def analyse_playing(hass: HomeAssistant, playing: PlayingTrack) -> dict[st
 FITTED_NOTE = "Using beats estimated from the tempo and energy curve."
 
 
+def relay_song_beats(hass: HomeAssistant, player: str, found: RelayBeats, time_source: TimeSource) -> list[tuple[float, bool]]:
+    """The relay's beats as song positions, through a media clock started on the player now."""
+    clock = MediaClock(hass, player, time_source)
+    clock.start()
+    try:
+        return [(clock.position(t), downbeat) for t, downbeat in found.beats]
+    finally:
+        clock.stop()
+
+
 async def analyse_with_beats(
     hass: HomeAssistant,
     playing: PlayingTrack,
@@ -341,12 +351,7 @@ async def analyse_with_beats(
     if found.status != "beats":
         info["message"] = f"{found.message} {FITTED_NOTE}"
         return analysis, info
-    clock = MediaClock(hass, playing.player, time_source)
-    clock.start()
-    try:
-        song = [(clock.position(t), downbeat) for t, downbeat in found.beats]
-    finally:
-        clock.stop()
+    song = relay_song_beats(hass, playing.player, found, time_source)
     try:
         analysis = apply_exact_beats(analysis, playing.energy or [], song)
     except AnalysisError as err:
