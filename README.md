@@ -505,7 +505,9 @@ The status under the player is one line, such as *Waiting for beats (first play)
 
 The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. Pausing the song pauses the show. Settings you change during a song apply from the next song.
 
-**What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. It analyses a song during its first play, so a new song gets a draft only from its second play onwards. Curtain Studio splits the song into quiet and loud parts where the energy changes. When Music Assistant has synced lyrics, Curtain Studio stores them with the draft. The rule-based draft doesn't use them yet.
+**What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. Both come from its *Smart Fades* analysis, which is optional in 2.10. To turn it on, go to *Settings → Providers → Smart Fades* in Music Assistant. If it is off, no song gets analysed, and the status tells you so.
+
+Music Assistant analyses a song during its first play, so Curtain Studio can make a draft for a new song from its second play onwards. It splits the song into quiet and loud parts where the energy changes. If Music Assistant has synced lyrics, Curtain Studio stores them with the draft. The rule-based draft doesn't use them yet.
 
 **Exact beats.** Music Assistant knows where each beat falls, but its API does not share the beats. Its **MilkDrop Visualizer** plugin does: it sends the moment each remaining beat of the song will be heard.
 
@@ -528,6 +530,8 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 - Lights take the album art's colours and pulse the same way.
 
 **Calibration.** *Settings → Advanced → Calibration* flashes the chosen curtains and lights on every beat Curtain Studio fitted for the playing song. If the flashes come before the beat you hear, press *+10 ms* until they match. If they come after it, press *−10 ms*. Each press changes the player's saved speaker delay by 10 ms, and a show that is playing follows it at once.
+
+**A song that played to the end and still has no analysis.** Curtain Studio notices when a song played to its end but still has no analysis on its next play. Music Assistant should have analysed it, so the status tells you and asks for a capture. The capture helps find out why the analysis is missing.
 
 **Capture.** *Capture Music Assistant data* downloads a JSON file with Music Assistant's answers about the playing song. The file keeps the lyrics' timestamps and leaves out the words. It also records the player's reported position for 15 seconds. Attach it to a bug report: it lets Curtain Studio be tested against your Music Assistant version, and it shows how often the player reports its position.
 

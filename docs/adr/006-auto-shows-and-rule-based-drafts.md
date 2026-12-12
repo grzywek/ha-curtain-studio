@@ -56,6 +56,19 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
   gives one action: turn the MilkDrop Visualizer plugin on, add Music Assistant, or pick the speaker's Music
   Assistant entity. The details sit behind a toggle.
   Reason: in the owner's first try of 2.6.0, the status was a paragraph that did not say what to do.
+- **Smart Fades is checked.** Smart Fades is optional in Music Assistant 2.10 (`"builtin": false`). It is the only
+  analysis that stores the energy curve and the beats, and the relay also gets its beats from it. When a song has
+  no curve, Curtain Studio queries `providers` (scope `PROVIDERS_READ`, which Home Assistant's client already uses
+  when it connects). If Smart Fades is missing or not running, the status asks the owner to turn it on, and nothing
+  waits for relay beats.
+- **If a fully played song is still not analysed, the status asks for a capture.** Curtain Studio notes each song it
+  sees play to within 10 s of its end. It has to track this itself: in the owner's capture, Music Assistant's
+  `last_played` stayed 0 after a full play. If such a song plays again without analysis, the status says so and
+  points to the capture.
+- **The relay's token also goes in a Bearer header.** When Music Assistant runs as an add-on, Home Assistant's
+  integration connects to its internal ingress site. There the relay does not read an auth message. Instead, Music
+  Assistant's auth middleware takes the token from an `Authorization: Bearer` header, also for Home Assistant's
+  system user. Without the header, the owner's capture showed "Ingress authentication failed".
 - **Drafts are not saved.** Each song start creates a new draft, which takes about a second. The panel saves a draft when the owner asks.
 - **Fallback look as a one-cue show.** This way it ends with the song, and the schedule waits for it as for any show (docs/adr/005).
 - **Captures.** A capture (*Settings → Capture Music Assistant data*) saves Music Assistant's raw answers about the playing song. It replaces lyric words with "line N" and keeps the timestamps. It also samples the player's position for a while, so the whole-second position can be measured against Music Assistant's own elapsed time.
@@ -71,11 +84,17 @@ On 2026-12-11 the owner put auto shows ahead of the editor: a song played throug
 | Put the fallback look straight on the curtain | Nothing would end it when the song ends, and the schedule could not tell that a song was playing. |
 | Ask the lyrics providers at every song start | The lookup is slow, and the rule-based draft does not use lyrics. Auto shows read only the lyrics the track already has. Only the panel's draft and the capture ask the providers, because there the owner asked and is waiting for a full answer. |
 | Keep the relay connection open for the whole song | A connection at the song's start already brings every remaining beat. Seeks still work because the show is planned in song time. One short connection per song is less to keep alive. |
+| Reach the relay on Music Assistant's regular webserver (`base_url`) with Home Assistant's token | Music Assistant denies Home Assistant's system user there on purpose (`auth_middleware.py`, `websocket_client.py`). Only the relay's own handshake lacks that check. Using this gap would bypass an access rule, and the route would close once upstream adds the check. |
+| Fake Supervisor ingress headers (`X-Remote-User-*`) | Music Assistant trusts them only from the Supervisor's address. Curtain Studio should not pretend to be the Supervisor. |
 | Import `music_assistant_client` models | It would tie Curtain Studio to one client version. Raw JSON is also exactly what a capture records. |
 
 ## Open
 
-- Contract tests built from the owner's captures (Music Assistant 2.10.16) will replace the shapes in `tests/ma_fakes.py`.
+- `tests/test_contract_ma_2_10_16.py` runs on the owner's first capture (sanitized). Captures of analysed songs and of
+  the relay's frames are still to come. Until then, `tests/ma_fakes.py` fills the gaps based on the source code.
+- It is not known why the owner's song had no analysis, although Smart Fades was on (`smart_fades_active` in the
+  queue) and the song played fully. The queue ran in flow mode. Music Assistant's logs or a capture with the
+  providers list may explain it.
 - Nobody has measured whether Music Assistant's BPM is precise enough to set the time scale. A BPM error smaller than the duration tolerance would be absorbed as a duration error.
 - The whole-second position may make the media clock jump on every update. The capture measures how often the position arrives and how far off it is. If it is off, the clock should read Music Assistant's own elapsed time (a follow-up to phase 2's media clock).
 - When Music Assistant exposes beats and downbeats (`audio_analysis/track_analysis`, prepared upstream), they will replace the fitted grid, and the time-scale correction will go away.

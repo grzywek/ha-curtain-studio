@@ -65,6 +65,9 @@ through HACS.
   Analysis is looked up under provider-native ids (a `library` id has none). Missing analysis raises
   `MusicAssistantMissing` with the reason; no grid is ever guessed. Beat sources, in order: the MilkDrop relay's
   beats, then the fitted grid; the show stores `beat_source`. Unknown relay frames fail loudly. A first play (no
-  analysis in the API yet) shows the fallback, waits for the relay's beats and plays a live-beats draft.
+  analysis in the API yet) shows the fallback, waits for the relay's beats and plays a live-beats draft. The relay
+  token goes as a Bearer header (the add-on's ingress site) and an auth message; never via Music Assistant's
+  regular webserver with Home Assistant's system token. Captures become fixtures only through
+  `tests/fixtures/sanitize_capture.py`.
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
