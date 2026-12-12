@@ -956,24 +956,29 @@ class SettingsTab extends Tab {
         <div id="au_res"></div>
       </details>
       <h3>Sync with the music</h3>
-      <p class="hint">Curtain Studio plays a click track on the player above: 3 seconds of silence, then 120 clicks a minute. A higher click marks the start of each bar. The box flashes on every click and counts 1-2-3-4.</p>
+      <p class="hint">Curtain Studio plays a 3-minute click track on the player above: 3 seconds of silence, then 120 clicks a minute, with every fourth click higher. The box flashes only on the high click, once every 2 seconds, and shows 1-2-3-4, one number per click.</p>
       <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
         <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button></div>
       <div class="clickbox" id="ca_box"><span id="ca_count">–</span></div>
       <p class="hint" id="ca_state"></p>
+      <p class="hint" id="ca_sound" style="color:var(--error-color)"></p>
       <p><b>1. Speaker</b></p>
       <p class="hint">Press Play click track. As soon as you hear the first click, tap the button or press Space. Keep tapping on every click for about 10 seconds.</p>
       <div class="row"><button class="act" id="ca_tap" style="width:100%;justify-content:center;padding:22px;font-size:18px">Tap on the click</button></div>
       <p class="hint" id="ca_tapres"></p>
       <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_bminus">−1 beat</button><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button><button class="act" id="ca_bplus">+1 beat</button></div>
-      <p class="hint">Check by ear: if the box flashes before you hear the click, press +10 ms. If after, press −10 ms. The high click must land on the big 1. If it lands on 2, press +1 beat. If it lands on 4, press −1 beat.</p>
+      <p class="hint">Check by ear: the box should flash exactly on the high click. If it flashes one click before, press +1 beat. One click after, press −1 beat. Slightly before, press +10 ms. Slightly after, press −10 ms.</p>
       <p><b>2. Each device</b></p>
-      <p class="hint">The box and the selected device flash together. If the device flashes after the box, press +10 ms. If before, press −10 ms. A light that can't dim switches on briefly once a bar.</p>
+      <p class="hint">Pick a device and press Flash with the box. Hold the laptop next to the device and watch both flash, once every 2 seconds. Then say which lit up first. Each answer adjusts the device's timing in smaller steps until both flash together. This takes a few answers, rarely more than 10.</p>
       <div class="row"><select id="ca_dev"><option value="">Device…</option></select>
         <button class="act" id="ca_dstart"><ha-icon icon="mdi:flash"></ha-icon>Flash with the box</button>
         <button class="act" id="ca_dnext">Next device</button></div>
-      <div class="row"><span class="lbl">Reacts after</span><button class="act" id="ca_dminus">−10 ms</button><span class="lbl" id="ca_doff">0 ms</span><button class="act" id="ca_dplus">+10 ms</button></div>
+      <div class="row hide" id="ca_ask">
+        <button class="act" id="ca_adev" style="flex:1;justify-content:center;padding:16px">Device first</button>
+        <button class="act" id="ca_atog" style="flex:1;justify-content:center;padding:16px">Together</button>
+        <button class="act" id="ca_abox" style="flex:1;justify-content:center;padding:16px">Box first</button></div>
       <p class="hint" id="ca_dstate"></p>
+      <div class="row"><span class="lbl">Reacts after</span><button class="act" id="ca_dminus">−10 ms</button><span class="lbl" id="ca_doff">0 ms</span><button class="act" id="ca_dplus">+10 ms</button></div>
       <details id="sy_adv"><summary><b>Advanced</b></summary>
           <p><b>Light limits and manual delays</b></p>
         <p class="hint">A light can handle only so many commands per second. Pick a light, set <b>Commands/s</b> and press <b>Flash test</b>. The light flashes as fast as show accents would make it, then returns to its previous state. If it misses flashes or lags, lower the number and test again.</p>
@@ -1038,6 +1043,9 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#ca_bplus").addEventListener("click", () => this._calStep(this._beatMs()));
     this.$("#ca_tap").addEventListener("click", () => this._tap());
     this.$("#ca_dev").addEventListener("change", () => this._showDevOffset());
+    this.$("#ca_adev").addEventListener("click", () => this._calAnswer("device_first"));
+    this.$("#ca_atog").addEventListener("click", () => this._calAnswer("together"));
+    this.$("#ca_abox").addEventListener("click", () => this._calAnswer("screen_first"));
     this.$("#ca_dstart").addEventListener("click", () => this._calDevice());
     this.$("#ca_dnext").addEventListener("click", () => this._calNextDevice());
     this.$("#ca_dminus").addEventListener("click", () => this._calDevStep(-10));
@@ -1186,7 +1194,10 @@ data: { scene: 18, speed: 60 }</pre>
       this._clkOffset = await this._clockOffset();
       this._tapArmed = true;
       this._taps = [];
-      this.$("#ca_state").textContent = `Playing the click track (about ${r.seconds} s).`;
+      this._clkStarted = performance.now() / 1000;
+      this.$("#ca_ask").classList.add("hide");  // a new click track stops the device's flashes
+      this.$("#ca_state").textContent = `Playing the click track (about ${Math.round(r.seconds / 60)} minutes).`;
+      this._showSound(r);
       this._startClickLoop();
     } catch {}
   }
@@ -1214,12 +1225,25 @@ data: { scene: 18, speed: 60 }</pre>
       const r = await this.app.ws({ type: "curtain_studio/calibration/click/state", media_player: this._clkPlayer }, { quiet: true });
       this._clk = { ...r, at: performance.now() / 1000 };
       this.$("#ca_off").textContent = `${r.offset_ms} ms`;
+      this._showSound(r);
       if (!r.active) this.$("#ca_state").textContent = "The click track has stopped. Press Play click track to restart it.";
     } catch {
       this._clk = null;
     }
   }
-  /** The box: lit for 120 ms after each click becomes audible (show clock + speaker delay); beat 1 brighter. */
+  /** Why nothing may be heard: the player's volume at 0, muted, or not playing a few seconds after Play. */
+  _showSound(r) {
+    const box = this.$("#ca_sound");
+    const name = this.$("#au_player").selectedOptions[0]?.textContent || this._clkPlayer;
+    const waited = performance.now() / 1000 - (this._clkStarted || 0) > 6;
+    let text = "";
+    if (r.muted) text = `${name} is muted. Unmute it to hear the clicks.`;
+    else if (r.volume === 0) text = `${name} is at volume 0 %. Turn it up to hear the clicks.`;
+    else if (waited && r.player_state !== "playing") text = `${name} is not playing (it reports “${r.player_state}”). Make sure it is on, or pick another player.`;
+    box.textContent = text;
+    if (!text && r.volume != null && r.player_state === "playing") this.$("#ca_state").textContent = `${name} is playing the click track at volume ${r.volume} %.`;
+  }
+  /** The box: lit for 150 ms when the high click of a bar becomes audible (show clock + speaker delay). */
   _clickFrame() {
     this._clkFrame = requestAnimationFrame(() => this._clickFrame());
     const st = this._clk;
@@ -1239,7 +1263,8 @@ data: { scene: 18, speed: 60 }</pre>
     const k = Math.floor((heard - st.first_beat) / period + 1e-6);
     const since = heard - (st.first_beat + k * period);
     const count = (((k % st.beats_per_bar) + st.beats_per_bar) % st.beats_per_bar) + 1;
-    box.className = since >= 0 && since < 0.12 ? (count === 1 ? "clickbox beat1" : "clickbox beat") : "clickbox";
+    // Only the high click flashes: one flash every 2 seconds is slow enough to tell what came first.
+    box.className = count === 1 && since >= 0 && since < 0.15 ? "clickbox beat1" : "clickbox";
     this.$("#ca_count").textContent = String(count);
   }
   _tap() {
@@ -1312,6 +1337,7 @@ data: { scene: 18, speed: 60 }</pre>
     this._showDevOffset();
   }
   _showDevOffset() {
+    this.$("#ca_ask").classList.add("hide");  // the questions start again with Flash with the box
     const id = this.$("#ca_dev").value;
     this.$("#ca_doff").textContent = `${this._show?.fixtures?.[id]?.offset_ms ?? 0} ms`;
   }
@@ -1322,11 +1348,38 @@ data: { scene: 18, speed: 60 }</pre>
     if (!id) return this.app.toast("Pick a device first.", true);
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/click/fixture", media_player: player, fixture: id });
-      const name = this.$("#ca_dev").selectedOptions[0].textContent;
-      this.$("#ca_dstate").textContent = `The box and ${name} flash together.${r.notes.length ? " " + r.notes.join(" ") : ""}`;
+      const name = this._devName();
+      this.$("#ca_adev").textContent = `${name} first`;
+      this.$("#ca_ask").classList.remove("hide");
+      this.$("#ca_dstate").textContent = `${name} and the box flash once every 2 seconds. Watch two flashes, then answer: which lit up first?${r.notes.length ? " " + r.notes.join(" ") : ""}`;
       const own = Object.values(r.offsets || {})[0];
-      if (own != null) this.$("#ca_doff").textContent = `${own} ms`;
+      if (own != null) this._setDevOffset(Object.keys(r.offsets)[0], own);
     } catch {}
+  }
+  _devName() {
+    return this.$("#ca_dev").selectedOptions[0]?.textContent || "The device";
+  }
+  /** One answer to "which lit up first?": the server moves the device's timing and says when it is set. */
+  async _calAnswer(answer) {
+    const player = this._clkPlayer;
+    const id = this.$("#ca_dev").value;
+    if (!player || !id) return this.app.toast("Press Flash with the box first.", true);
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/click/answer", media_player: player, fixture: id, answer });
+      this._setDevOffset(r.fixture, r.offset_ms);
+      const name = this._devName();
+      if (r.done) {
+        this.$("#ca_ask").classList.add("hide");
+        this.$("#ca_dstate").textContent = `${name} is set and saved: it reacts ${r.offset_ms} ms after a command. Press Next device, or Flash with the box to check it again.`;
+      } else {
+        this.$("#ca_dstate").textContent = `Timing moved by ${r.step_ms} ms (${r.answers} ${r.answers === 1 ? "answer" : "answers"} so far). Watch two more flashes, then answer again.`;
+      }
+    } catch {}
+  }
+  _setDevOffset(fixture, ms) {
+    this.$("#ca_doff").textContent = `${ms} ms`;
+    if (this._show) this._show.fixtures = { ...(this._show.fixtures || {}), [fixture]: { ...(this._show.fixtures?.[fixture] || {}), offset_ms: ms } };
+    if (this.$("#sh_light").value === fixture) this.$("#sh_loff").value = ms;
   }
   _calNextDevice() {
     const sel = this.$("#ca_dev");
@@ -1340,15 +1393,15 @@ data: { scene: 18, speed: 60 }</pre>
     if (!id) return this.app.toast("Pick a device first.", true);
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/fixture_offset", fixture: id, step_ms: ms });
-      this.$("#ca_doff").textContent = `${r.offset_ms} ms`;
-      if (this._show) this._show.fixtures = { ...(this._show.fixtures || {}), [r.fixture]: { ...(this._show.fixtures?.[r.fixture] || {}), offset_ms: r.offset_ms } };
-      if (this.$("#sh_light").value === id) this.$("#sh_loff").value = r.offset_ms;
+      this._setDevOffset(r.fixture, r.offset_ms);
     } catch {}
   }
   async _calStop() {
     const player = this._clkPlayer || this._autoPlayer();
     this._tapArmed = false;
     this._stopClickLoop();
+    this.$("#ca_ask").classList.add("hide");
+    this.$("#ca_sound").textContent = "";
     if (!player) return;
     try {
       await this.app.ws({ type: "curtain_studio/calibration/click/stop", media_player: player });

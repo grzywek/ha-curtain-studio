@@ -293,7 +293,6 @@ canvas.grid { width:100%; aspect-ratio:1; display:block; border-radius:var(--fe-
 .showcard b { font-weight:500; }
 .clickbox { height:150px; border-radius:var(--fe-box-r); display:flex; align-items:center; justify-content:center; font-size:72px; font-weight:600;
   background: var(--secondary-background-color); color: var(--secondary-text-color); margin:8px 0; user-select:none; }
-.clickbox.beat { background:#ffd54f; color:#5d4037; }
 .clickbox.beat1 { background:#ff5722; color:#fff; }
 .now .what { flex:1; min-width:0; }
 .now .name { font-size:16px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
