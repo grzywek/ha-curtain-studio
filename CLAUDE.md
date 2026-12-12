@@ -71,3 +71,6 @@ through HACS.
   `tests/fixtures/sanitize_capture.py`.
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
+- A websocket command never takes a top-level `id`: Home Assistant uses it as the message id (2.6.0 "Save and play"
+  failed with "expected str at 'id'"). Name things `show_id`, `item_id`, `playlist_id`; `tests/test_websocket_api.py`
+  checks every command, and new panel calls get a round trip through `hass_ws_client`.

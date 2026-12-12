@@ -1120,7 +1120,7 @@ data: { scene: 18, speed: 60 }</pre>
     if (!this._draft) return;
     try {
       const saved = await this.app.ws({ type: "curtain_studio/shows/save", show: this._draft });
-      await this.app.ws({ type: "curtain_studio/shows/play", id: saved.show.id, media_player: player, start: "follow" });
+      await this.app.ws({ type: "curtain_studio/shows/play", show_id: saved.show.id, media_player: player, start: "follow" });
       this.app.toast(`Saved and playing “${saved.show.name}”`);
       this._pollStatus();
     } catch {}

@@ -1,0 +1,86 @@
+"""The panel's websocket commands, through Home Assistant's own websocket API.
+
+Regression (2026-12-12, 2.6.0): "Save and play" on a draft showed "expected str at 'id'. Got 85". In Home
+Assistant's websocket API `id` is the message id, which its client sets to its message counter, so a
+command whose schema takes a show `id` can never receive one. The tests called the handlers directly
+and never saw it. The class guard below checks every Curtain Studio command; the round trip goes through
+the real websocket client."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
+
+from custom_components.curtain_studio.const import DOMAIN
+
+from .conftest import HOME
+from .fakes import PLAYER, SONG, picture, set_player
+from .test_runner import rig  # noqa: F401 - rig is a fixture
+from .test_setup import setup_two_curtains
+
+WS_DOMAIN = "websocket_api"
+
+
+def id_keys(schema: Any) -> list[Any]:
+    """The keys named "id" in a websocket command's schema (False: a command without fields)."""
+    if schema is False or schema is None:
+        return []
+    inner = schema.validators[0] if isinstance(schema, vol.All) else schema
+    return [key for key in inner.schema if str(key) == "id"]
+
+
+async def test_no_command_takes_a_field_called_id(hass: HomeAssistant) -> None:
+    """Every curtain_studio/* command leaves `id` to Home Assistant's message id (a positive integer)."""
+    await setup_two_curtains(hass)
+    commands = {c: s for c, (_h, s) in hass.data[WS_DOMAIN].items() if c.startswith(f"{DOMAIN}/")}
+    assert len(commands) > 30  # every command of the panel is registered
+    wrong = []
+    for command, schema in sorted(commands.items()):
+        inner = schema.validators[0] if isinstance(schema, vol.All) else schema
+        for key in id_keys(schema):
+            if type(key) is not vol.Required or inner.schema[key] is not cv.positive_int:
+                wrong.append(command)
+    assert wrong == []
+
+
+async def test_save_a_draft_and_play_it_by_show_id(hass: HomeAssistant, rig, hass_ws_client) -> None:
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    client = await hass_ws_client(hass)
+    draft = {
+        "name": "Wham! – Last Christmas",
+        "origin": {"kind": "rules", "label": "Rule-based draft", "notes": []},
+        "song": dict(SONG),
+        "lanes": [{"name": "Home", "fixtures": [HOME], "cues": [{"t": 0, "look": picture(30)}]}],
+    }
+    await client.send_json_auto_id({"type": "curtain_studio/shows/save", "show": draft})
+    saved = await client.receive_json()
+    assert saved["success"], saved
+    show_id = saved["result"]["show"]["id"]
+
+    await client.send_json_auto_id({"type": "curtain_studio/shows/get", "show_id": show_id})
+    got = await client.receive_json()
+    assert got["success"] and got["result"]["origin"]["label"] == "Rule-based draft"
+
+    set_player(hass, rig.time, position=0.0)
+    await client.send_json_auto_id({"type": "curtain_studio/shows/play", "show_id": show_id, "media_player": PLAYER, "start": "follow"})
+    played = await client.receive_json()
+    assert played["success"], played
+    assert played["result"]["show"] == show_id and played["result"]["mode"] == "follow"
+
+    await client.send_json_auto_id({"type": "curtain_studio/shows/check", "show_id": show_id})
+    checked = await client.receive_json()
+    assert checked["success"] and checked["result"]["issues"] == []
+
+    await client.send_json_auto_id({"type": "curtain_studio/shows/stop", "media_player": PLAYER})
+    assert (await client.receive_json())["result"] == {"stopped": 1}
+    await client.send_json_auto_id({"type": "curtain_studio/shows/delete", "show_id": show_id})
+    assert (await client.receive_json())["success"]
+    assert rig.store.summary() == []

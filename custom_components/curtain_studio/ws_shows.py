@@ -1,5 +1,8 @@
 """Websocket API for shows (the Shows tab of phase 4 builds on it), auto shows, Music Assistant
-captures, calibration and the Brightness test."""
+captures, calibration and the Brightness test.
+
+A show is named by `show_id`: in Home Assistant's websocket API `id` is the message id, which the client
+sets to its own counter (tests/test_websocket_api.py guards every command)."""
 
 from __future__ import annotations
 
@@ -36,11 +39,11 @@ async def ws_shows(hass, connection, msg):
     return {"shows": _store(hass).summary(), "running": _manager(hass).status(), "auto": _auto_status(hass)}
 
 
-@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/get", vol.Required("id"): str})
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/get", vol.Required("show_id"): str})
 @websocket_api.async_response
 @_guard
 async def ws_show_get(hass, connection, msg):
-    return _store(hass).show(msg["id"])
+    return _store(hass).show(msg["show_id"])
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/save", vol.Required("show"): dict})
@@ -51,16 +54,16 @@ async def ws_show_save(hass, connection, msg):
     return {"show": show, "issues": await _manager(hass).check(show)}
 
 
-@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/delete", vol.Required("id"): str})
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/delete", vol.Required("show_id"): str})
 @websocket_api.async_response
 @_guard
 async def ws_show_delete(hass, connection, msg):
-    await _store(hass).delete_show(msg["id"])
+    await _store(hass).delete_show(msg["show_id"])
     return {}
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "curtain_studio/shows/check", vol.Exclusive("id", "what"): str, vol.Exclusive("show", "what"): dict}
+    {vol.Required("type"): "curtain_studio/shows/check", vol.Exclusive("show_id", "what"): str, vol.Exclusive("show", "what"): dict}
 )
 @websocket_api.async_response
 @_guard
@@ -68,17 +71,17 @@ async def ws_show_check(hass, connection, msg):
     """The budget checker's issues, for a stored show or a draft that is not saved yet."""
     if "show" in msg:
         show = normalize_show(hass, msg["show"])
-    elif "id" in msg:
-        show = _store(hass).show(msg["id"])
+    elif "show_id" in msg:
+        show = _store(hass).show(msg["show_id"])
     else:
-        raise ValueError("give id or show")
+        raise ValueError("give show_id or show")
     return {"issues": await _manager(hass).check(show)}
 
 
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/shows/play",
-        vol.Required("id"): str,
+        vol.Required("show_id"): str,
         vol.Required("media_player"): str,
         vol.Optional("start", default="follow"): vol.In(["auto", "play", "follow"]),
     }
@@ -88,7 +91,7 @@ async def ws_show_check(hass, connection, msg):
 async def ws_show_play(hass, connection, msg):
     """play_show for the panel (the panel's service helper adds a curtain, which play_show does not take)."""
     try:
-        return await _manager(hass).play(msg["id"], msg["media_player"], start=msg.get("start", "follow"))
+        return await _manager(hass).play(msg["show_id"], msg["media_player"], start=msg.get("start", "follow"))
     except ServiceValidationError:
         raise
     except HomeAssistantError as err:
