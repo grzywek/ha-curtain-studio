@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import bisect
 import logging
+from collections import Counter
 from collections.abc import AsyncIterator
 from typing import Any, NamedTuple
 from uuid import uuid4
@@ -1063,14 +1064,24 @@ class ShowManager:
 
     # ------------------------------------------------------------ calibration
     def candidates(self) -> dict[str, list[dict[str, str]]]:
-        """The lights a show can drive (curtains' own light entities left out) and the media players."""
+        """The lights a show can drive (curtains' own light entities left out) and Music Assistant's players.
+
+        Only players of the Music Assistant integration (they carry `mass_player_type`): auto shows read the
+        song from Music Assistant, and the click track goes through it. The same speaker also shows up once per
+        other integration (Cast, LinkPlay, Android TV) and as Music Assistant's dashboard display, so listing
+        every media player gave one speaker up to four times under one name (owner, 2026-12-12)."""
         lights, players = [], []
         for state in self.hass.states.async_all(["light", "media_player"]):
             entry = {"entity_id": state.entity_id, "name": state.name}
             if state.domain == "media_player":
-                players.append(entry)
+                if state.attributes.get("mass_player_type") is not None:
+                    players.append(entry)
             elif fixture_kind(state.entity_id, self.hass) == KIND_LIGHT:
                 lights.append(entry)
+        names = Counter(e["name"].casefold() for e in players)
+        for e in players:
+            if names[e["name"].casefold()] > 1:
+                e["name"] = f"{e['name']} ({e['entity_id']})"
         by_name = lambda e: e["name"].casefold()  # noqa: E731
         return {"lights": sorted(lights, key=by_name), "players": sorted(players, key=by_name)}
 

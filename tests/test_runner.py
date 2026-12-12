@@ -446,7 +446,27 @@ async def test_the_flash_test_refuses_curtains_relays_and_lights_in_a_show(hass:
 
 async def test_calibration_lists_lights_without_the_curtains(hass: HomeAssistant, rig, curtains) -> None:
     hass.states.async_set(curtains["home"].light, "on", {"friendly_name": "Home"})
-    hass.states.async_set(PLAYER, "idle", {"friendly_name": "Kitchen"})
+    hass.states.async_set(PLAYER, "idle", {"friendly_name": "Kitchen", "mass_player_type": "player"})
     found = rig.manager.candidates()
     assert [e["entity_id"] for e in found["lights"]] == [CABINET]
     assert [e["entity_id"] for e in found["players"]] == [PLAYER]
+
+
+async def test_one_speaker_is_listed_once_from_music_assistant(hass: HomeAssistant, rig) -> None:
+    """Owner, 2026-12-12: "why do I see A26 twice and Maxik four times?" Every integration adds its own entity
+    for the same speaker, and Music Assistant adds a dashboard display. Only its players are listed."""
+    hass.states.async_set("media_player.a26", "unknown", {"friendly_name": "A26"})  # LinkPlay
+    hass.states.async_set("media_player.a26_2", "idle", {"friendly_name": "A26", "mass_player_type": "player"})
+    hass.states.async_set("media_player.maxik", "on", {"friendly_name": "Maxik"})  # Android TV Remote
+    hass.states.async_set("media_player.maxik_2", "playing", {"friendly_name": "Maxik"})  # Cast
+    hass.states.async_set("media_player.maxik_3", "idle", {"friendly_name": "Maxik", "mass_player_type": "player"})
+    hass.states.async_set("media_player.maxik_4", "playing", {"friendly_name": "Maxik"})  # Music Assistant's dashboard
+    hass.states.async_set("media_player.salon", "idle", {"friendly_name": "Salon", "mass_player_type": "player"})
+    hass.states.async_set("media_player.salon_mass", "idle", {"friendly_name": "salon", "mass_player_type": "group"})
+    found = rig.manager.candidates()["players"]
+    assert found == [
+        {"entity_id": "media_player.a26_2", "name": "A26"},
+        {"entity_id": "media_player.maxik_3", "name": "Maxik"},
+        {"entity_id": "media_player.salon", "name": "Salon (media_player.salon)"},  # two Music Assistant players, one name
+        {"entity_id": "media_player.salon_mass", "name": "salon (media_player.salon_mass)"},
+    ]

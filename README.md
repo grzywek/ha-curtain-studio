@@ -507,7 +507,9 @@ The answer is saved for each curtain. In shows, a curtain that passes can dim pi
 
 ### Auto shows from Music Assistant
 
-To turn them on, open *Settings → Auto shows* and pick the speaker's entity from the Music Assistant integration. Don't use the speaker's own Cast or AirPlay entity, because it doesn't report which song is playing. Then choose the curtains and lights the shows use.
+To turn them on, open *Settings → Auto shows*, pick the speaker, then choose the curtains and lights the shows use.
+
+The list shows only the speakers of the Music Assistant integration. Home Assistant often has the same speaker several times, once per integration (Cast, LinkPlay, Android TV), and those entities don't report which song is playing.
 
 When a song starts on that player, Curtain Studio checks these cases in order:
 

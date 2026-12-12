@@ -224,14 +224,20 @@ def set_player(
     artist: str = SONG["artist"],
     duration: float = SONG["duration"],
     entity_id: str = PLAYER,
+    volume: float | None = 0.3,
+    muted: bool = False,
 ) -> None:
-    """The media player reports `position` as of now."""
+    """The media player, a Music Assistant player, reports `position` as of now."""
     attrs: dict[str, Any] = {
         "media_content_id": content_id,
         "media_title": title,
         "media_artist": artist,
         "media_duration": duration,
+        "mass_player_type": "player",
+        "is_volume_muted": muted,
     }
+    if volume is not None:
+        attrs["volume_level"] = volume
     if position is not None:
         attrs["media_position"] = position
         attrs["media_position_updated_at"] = time.utcnow()
