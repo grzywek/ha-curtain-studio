@@ -344,8 +344,20 @@ def calibration_show(
                     "cues": [{"t": 0.0, "look": copy.deepcopy(look)}],
                     "brightness": [{"t": 0.0, "level": CALIBRATION_REST, "fade": 0}]}
         else:
-            if profile.relay or "brightness" not in profile.capabilities:
-                notes.append(f"{profile.name}: left out because it cannot pulse ({'relay' if profile.relay else 'no dimming'}).")
+            if profile.relay:
+                notes.append(f"{profile.name}: skipped. It is switched by a relay, and flashing would wear the relay out.")
+                continue
+            if "brightness" not in profile.capabilities:
+                # It can only switch: off, and on for a moment once a bar (a slow pace within any budget).
+                bar = bar_seconds(analysis)
+                first = analysis.get("first_downbeat") or 0.0
+                if not bar:
+                    notes.append(f"{profile.name}: left out, the song has no tempo to blink to.")
+                    continue
+                lanes.append({"id": f"light-{i}", "name": profile.name, "fixtures": [profile.id],
+                              "cues": [{"t": 0.0, "look": {"type": "off"}}], "brightness": [],
+                              "accents": [{"start": first, "end": duration, "pattern": "strobe", "rate": round(max(0.1, 1.0 / bar), 6), "intensity": 1.0}]})
+                notes.append(f"{profile.name}: cannot dim, so it switches on briefly on every bar.")
                 continue
             look = {"type": "light", "brightness": CALIBRATION_REST}
             if "color" in profile.capabilities:

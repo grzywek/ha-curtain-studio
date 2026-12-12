@@ -12,10 +12,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .ble import CurtainLinkError
+from .calibrate import tap_delay
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
 from .ma import analyse_with_beats, capture, fetch_playing
-from .showmodel import MAX_OFFSET_MS, normalize_show
+from .showmodel import MAX_OFFSET_MS, beat_grid, normalize_show
 from .ws import _guard
 
 
@@ -247,6 +248,83 @@ async def ws_calibration_offset(hass, connection, msg):
     return {"media_player": player, "offset_ms": new}
 
 
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/clock"})
+@websocket_api.async_response
+@_guard
+async def ws_calibration_clock(hass, connection, msg):
+    """The show clock now (monotonic seconds), so the page can put its taps on the same clock."""
+    return {"now": _manager(hass).time.now()}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/calibration/taps",
+        vol.Required("media_player"): str,
+        vol.Required("taps"): vol.All([vol.Coerce(float)], vol.Length(max=200)),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_calibration_taps(hass, connection, msg):
+    """Set the speaker delay from taps on the beats the owner hears (show-clock seconds, calibrate.py)."""
+    player = msg["media_player"]
+    runner = next((r for r in _manager(hass).running_on(player) if r.trigger == "calibration"), None)
+    if runner is None:
+        raise ValueError("Press Start in step 1 first so the curtain flashes on the beats while you tap.")
+    old = runner.player_offset
+    positions = [runner.clock.position(t) - old for t in msg["taps"]]
+    if not positions:
+        raise ValueError("No taps came.")
+    beats = beat_grid(runner.show["analysis"], max(0.0, min(positions) - 2.0), max(positions) + 2.0)
+    result = tap_delay(positions, beats)
+    out = {
+        "ok": result.ok,
+        "message": result.message,
+        "used": result.used,
+        "dropped": result.dropped,
+        "spread_ms": round(result.spread_s * 1000) if result.spread_s is not None else None,
+        "offset_ms": round(old * 1000),
+        "beat_source": runner.show["analysis"].get("beat_source"),
+    }
+    if result.ok:
+        new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, round((old + result.change_s) * 1000)))
+        await _store(hass).save_settings({"players": {player: {"offset_ms": new}}})
+        runner.set_player_offset(new / 1000.0)
+        out.update(offset_ms=new, change_ms=new - round(old * 1000))
+    return out
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/calibration/fixture_offset",
+        vol.Required("fixture"): str,
+        vol.Exclusive("step_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-1000, 1000)),
+        vol.Exclusive("offset_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-MAX_OFFSET_MS, MAX_OFFSET_MS)),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_calibration_fixture_offset(hass, connection, msg):
+    """Move a light's (or curtain's) reaction time in 10 ms steps; a running show on it follows at once."""
+    fixture = msg["fixture"].strip()
+    current = _store(hass).fixture_settings(fixture)["offset_ms"]
+    if "offset_ms" in msg:
+        new = msg["offset_ms"]
+    elif "step_ms" in msg:
+        new = current + msg["step_ms"]
+    else:
+        raise ValueError("give step_ms or offset_ms")
+    new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, new))
+    saved = await _store(hass).save_settings({"fixtures": {fixture: {"offset_ms": new}}})
+    key = fixture.upper() if fixture.count(":") == 5 else fixture
+    for runner in _manager(hass).runners.values():
+        for worker in runner.workers:
+            if worker.fixture.id == key:
+                worker.fixture.settings["offset_ms"] = new
+                worker.wake.set()
+    return {"fixture": key, "offset_ms": saved["fixtures"][key]["offset_ms"]}
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/shows/light_test",
@@ -330,6 +408,9 @@ SHOW_WS = (
     ws_show_draft,
     ws_calibration_start,
     ws_calibration_offset,
+    ws_calibration_clock,
+    ws_calibration_taps,
+    ws_calibration_fixture_offset,
     ws_light_test,
     ws_brightness_test,
     ws_brightness_answer,
