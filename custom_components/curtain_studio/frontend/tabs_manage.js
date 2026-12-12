@@ -950,27 +950,30 @@ class SettingsTab extends Tab {
         <span class="lbl">Speaker delay (ms)</span><input type="number" id="sh_poff" min="-5000" max="5000" step="10" value="0">
         <button class="act" id="sh_psave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       <h3>Auto shows</h3>
-      <p class="hint">When a song starts on the player, Curtain Studio plays the show saved for that song. If there is no saved show, it builds a <b>rule-based draft</b> from Music Assistant's analysis of the song: calm looks for the quiet parts, livelier looks for the loud parts, and pulses on the beat.</p>
-      <p class="hint">Music Assistant analyses a streamed song during its first play, so a new song gets its draft from its second play. Until then, the curtains show the look under <b>Song without a show</b>.</p>
-      <p class="hint">Pick the speaker's entity from the Music Assistant integration. Changes apply from the next song.</p>
-      <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
       <div class="row"><select id="au_player"><option value="">Media player…</option></select>
-        <label><input type="checkbox" id="au_on"> Auto shows</label>
-        <label><input type="checkbox" id="au_draft" checked> Draft from Music Assistant</label></div>
+        <label><input type="checkbox" id="au_on"> Auto shows</label></div>
+      <p id="au_status" style="margin:6px 0"></p>
+      <p class="hint" id="au_action" style="color:var(--primary-color)"></p>
+      <details id="au_det" class="hide"><summary class="hint">Details</summary><ul class="hint" id="au_details"></ul></details>
+      <p class="hint">When a song starts on the player, its saved show plays. If it has none, a rule-based draft plays, based on Music Assistant's analysis. Pick the speaker's entity from the Music Assistant integration.</p>
       <div class="field"><label>Curtains and lights</label><div id="au_fx" class="row" style="flex-wrap:wrap"></div></div>
       <div class="field"><label>Song without a show</label><div id="au_fb"></div></div>
       <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
-      <p class="hint" id="au_status"></p>
-      <div class="row"><button class="act" id="au_try"><ha-icon icon="mdi:auto-fix"></ha-icon>Draft for the playing song</button>
-        <button class="act" id="au_cap"><ha-icon icon="mdi:download"></ha-icon>Capture Music Assistant data</button></div>
-      <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
-      <div id="au_res"></div>
-      <h3>Calibration</h3>
-      <p class="hint">On the player above, play a song that Music Assistant has already analysed, then press <b>Start</b>. The curtains and lights flash on every beat Curtain Studio found in the song. If the flashes come before the beat you hear, press <b>+10 ms</b> until they match. If they come after it, press <b>−10 ms</b>. Each press changes the player's saved speaker delay by 10 ms.</p>
-      <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Start</button>
-        <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button>
-        <button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button></div>
-      <p class="hint" id="ca_state"></p>
+      <details id="au_adv"><summary><b>Advanced</b></summary>
+        <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
+        <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
+        <div class="row"><label><input type="checkbox" id="au_draft" checked> Draft from Music Assistant</label></div>
+        <div class="row"><button class="act" id="au_try"><ha-icon icon="mdi:auto-fix"></ha-icon>Draft for the playing song</button>
+          <button class="act" id="au_cap"><ha-icon icon="mdi:download"></ha-icon>Capture Music Assistant data</button></div>
+        <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
+        <div id="au_res"></div>
+        <h3>Calibration</h3>
+        <p class="hint">On the player above, play a song that Music Assistant has already analysed, then press <b>Start</b>. The curtains and lights flash on every beat Curtain Studio found in the song. If the flashes come before the beat you hear, press <b>+10 ms</b> until they match. If they come after it, press <b>−10 ms</b>. Each press changes the player's saved speaker delay by 10 ms.</p>
+        <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Start</button>
+          <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button>
+          <button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button></div>
+        <p class="hint" id="ca_state"></p>
+      </details>
       <h3>Automations</h3>
       <p class="hint">Everything here is also available as actions for automations and scripts, for example:</p>
       <pre style="background:var(--secondary-background-color);padding:12px;border-radius:var(--fe-ctl-r);font-size:12px;overflow:auto">action: curtain_studio.play
@@ -1065,26 +1068,17 @@ data: { scene: 18, speed: 60 }</pre>
     const player = this._autoPlayer();
     const st = this._status?.auto?.[player];
     const run = (this._status?.running || []).find((r) => r.media_player === player);
-    const parts = [];
-    const words = {
-      idle: "Waiting for a song",
-      preparing: "Preparing a show",
-      show: `Playing the saved show “${st?.show || ""}”`,
-      draft: "Playing a rule-based draft",
-      fallback: "Showing the fallback look",
-      nothing: "No show",
-      error: "Could not start a show",
-    };
-    if (st) {
-      parts.push(`${words[st.state] || st.state}${st.song ? ` for ${st.song}` : ""}.`);
-      if (st.message) parts.push(st.message);
-      if (st.state === "draft" && st.bpm) parts.push(`${st.bpm} BPM.`);
-      if (st.state === "draft" && st.beats_message) parts.push(st.beats_message);
-    } else if (player && this._show?.auto?.[player]?.enabled) {
-      parts.push("Auto shows are on.");
-    }
-    if (run) parts.push(`Running: ${run.label ? run.label + " · " : ""}${run.name} (${run.state}${run.late_count ? `, ${run.late_count} late cues` : ""}).`);
-    box.textContent = parts.join(" ");
+    let line = "";
+    if (st) line = st.line || st.state;
+    else if (player && this._show?.auto?.[player]?.enabled) line = "Auto shows are on. Waiting for a song.";
+    else if (player) line = "Auto shows are off.";
+    box.innerHTML = line ? `<b>${esc(line)}</b>${st?.song ? ` <span class="hint">${esc(st.song)}</span>` : ""}` : "";
+    this.$("#au_action").textContent = st?.action || "";
+    const details = [...(st?.details || [])];
+    if (st?.bpm) details.push(`${st.bpm} BPM${st.confidence != null && st.beats !== "milkdrop" ? `, grid confidence ${st.confidence}` : ""}.`);
+    if (run) details.push(`Running: ${run.label ? run.label + " · " : ""}${run.name} (${run.state}${run.late_count ? `, ${run.late_count} late cues` : ""}).`);
+    this.$("#au_details").innerHTML = details.map((d) => `<li>${esc(d)}</li>`).join("");
+    this.$("#au_det").classList.toggle("hide", !details.length);
     if (run?.trigger === "calibration") this.$("#ca_state").textContent = `Flashing on the beats of ${run.name.replace(/^Calibration: /, "")}. Speaker delay ${run.offset_ms} ms.`;
   }
   async _pollStatus() {
