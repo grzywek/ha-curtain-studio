@@ -106,6 +106,22 @@ Add each curtain as a separate entry. Each entry gets its own device, named afte
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
 | Settings | Speed profile, real-speed preview, speed test, brightness test, lights and speakers for shows, auto shows from Music Assistant, calibration, automation examples |
 
+**During a music show**, the stage shows what the curtain shows:
+- Pictures and effects appear as the curtain received them, dimmed to its current brightness, so you can see pulses and fades.
+- Previews from the tabs wait until the show ends.
+- When the curtain shows a colour, that colour fills the stage. When the curtain is off, the stage is dark.
+- A built-in scene or the microphone music mode shows a label instead, for example *Built-in scene 18 · Xmas · the curtain animates it itself*. The page does not imitate these animations.
+
+Under the stage, there is a chip for each light in the show. Each chip gives the light's name, colour and brightness, live from Home Assistant. When no show is running, the chips show the lights chosen for auto shows.
+
+A card shows:
+- the song and its current part (quiet, medium or loud)
+- the beat source: exact MilkDrop beats, live beats, or beats estimated from the tempo
+- when the next cue comes
+- how many cues came late
+
+The card's *Stop* button stops the show.
+
 The bar at the bottom always shows what is ready to send. Choose a duration ("until stopped", 5 min, 1 h…),
 then **Save** it to the library or **Show** it on the curtain.
 
