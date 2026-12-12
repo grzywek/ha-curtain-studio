@@ -956,17 +956,17 @@ class SettingsTab extends Tab {
         <div id="au_res"></div>
       </details>
       <h3>Sync with the music</h3>
-      <p class="hint">Curtain Studio plays a click track on the player above: 120 clicks a minute, with a higher click at the start of each bar. The box flashes on every click and counts 1-2-3-4.</p>
+      <p class="hint">Curtain Studio plays a click track on the player above: 3 seconds of silence, then 120 clicks a minute. A higher click marks the start of each bar. The box flashes on every click and counts 1-2-3-4.</p>
       <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
         <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button></div>
       <div class="clickbox" id="ca_box"><span id="ca_count">–</span></div>
       <p class="hint" id="ca_state"></p>
       <p><b>1. Speaker</b></p>
-      <p class="hint">Tap the button or press Space on every click you hear, for about 10 seconds.</p>
+      <p class="hint">Press Play click track. As soon as you hear the first click, tap the button or press Space. Keep tapping on every click for about 10 seconds.</p>
       <div class="row"><button class="act" id="ca_tap" style="width:100%;justify-content:center;padding:22px;font-size:18px">Tap on the click</button></div>
       <p class="hint" id="ca_tapres"></p>
-      <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button></div>
-      <p class="hint">Check by ear: if the box flashes before you hear the click, press +10 ms. If after, press −10 ms.</p>
+      <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_bminus">−1 beat</button><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button><button class="act" id="ca_bplus">+1 beat</button></div>
+      <p class="hint">Check by ear: if the box flashes before you hear the click, press +10 ms. If after, press −10 ms. The high click must land on the big 1. If it lands on 2, press +1 beat. If it lands on 4, press −1 beat.</p>
       <p><b>2. Each device</b></p>
       <p class="hint">The box and the selected device flash together. If the device flashes after the box, press +10 ms. If before, press −10 ms. A light that can't dim switches on briefly once a bar.</p>
       <div class="row"><select id="ca_dev"><option value="">Device…</option></select>
@@ -1034,6 +1034,8 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#ca_stop").addEventListener("click", () => this._calStop());
     this.$("#ca_minus").addEventListener("click", () => this._calStep(-10));
     this.$("#ca_plus").addEventListener("click", () => this._calStep(10));
+    this.$("#ca_bminus").addEventListener("click", () => this._calStep(-this._beatMs()));
+    this.$("#ca_bplus").addEventListener("click", () => this._calStep(this._beatMs()));
     this.$("#ca_tap").addEventListener("click", () => this._tap());
     this.$("#ca_dev").addEventListener("change", () => this._showDevOffset());
     this.$("#ca_dstart").addEventListener("click", () => this._calDevice());
@@ -1108,7 +1110,6 @@ data: { scene: 18, speed: 60 }</pre>
     if (run) details.push(`Running: ${run.label ? run.label + " · " : ""}${run.name} (${run.state}${run.late_count ? `, ${run.late_count} late cues` : ""}).`);
     this.$("#au_details").innerHTML = details.map((d) => `<li>${esc(d)}</li>`).join("");
     this.$("#au_det").classList.toggle("hide", !details.length);
-    if (run?.trigger === "calibration") this.$("#ca_state").textContent = `Flashing on the beats of ${run.name.replace(/^Calibration: /, "")}. Speaker delay ${run.offset_ms} ms.`;
   }
   async _pollStatus() {
     try {
@@ -1242,7 +1243,7 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#ca_count").textContent = String(count);
   }
   _tap() {
-    if (!this._tapArmed) return this.app.toast("Press Play click track first.", true);
+    if (!this._tapArmed) return this.app.toast(this._clkPlayer ? "To tap again, press Play click track first. Your taps must start on the first click." : "Press Play click track first.", true);
     const now = performance.now() / 1000;
     if (!this._taps?.length) {
       this._taps = [];
@@ -1251,7 +1252,11 @@ data: { scene: 18, speed: 60 }</pre>
     }
     this._taps.push(now);
     this.$("#ca_tapres").textContent = `${this._taps.length} taps…`;
-    if (this._taps.length >= 30) this._submitTaps();
+    if (this._taps.length >= 40) this._submitTaps();
+  }
+  /** One beat of the click track, in ms. */
+  _beatMs() {
+    return Math.round(60000 / (this._clk?.bpm || 120));
   }
   /** The page's clock against the show clock: the ping with the shortest round trip wins. */
   async _clockOffset() {
@@ -1268,6 +1273,8 @@ data: { scene: 18, speed: 60 }</pre>
     clearTimeout(this._tapTimer);
     const taps = this._taps || [];
     this._taps = [];
+    // Only the first round after Play starts on the first click, which gives the whole beats.
+    this._tapArmed = false;
     const player = this._clkPlayer || this._autoPlayer();
     if (!player || !taps.length) return;
     const box = this.$("#ca_tapres");
