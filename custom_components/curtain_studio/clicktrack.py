@@ -1,6 +1,6 @@
 """A click track for the guided sync: a metronome whose beat times are known exactly.
 
-120 beats a minute for about a minute, the first click of each bar higher and louder, as a small mono WAV
+120 beats a minute for three minutes, the first click of each bar higher and louder, as a mono WAV
 (22.05 kHz, 16-bit). It is written once into Home Assistant's cache folder (not in backups) and served
 without authentication at CLICK_URL, because Music Assistant fetches it like any stream URL: in 2.10.16 a
 plain http(s) URL resolves to its builtin provider (``helpers/uri.py``), which plays it on the player.
@@ -28,7 +28,7 @@ from .const import DOMAIN
 
 BPM = 120
 BEATS_PER_BAR = 4
-SECONDS = 60
+SECONDS = 180  # long enough to set several devices one after another
 RATE = 22050
 LEAD_S = 3.0  # silence before the first click
 CLICK_S = 0.04  # each click: a short decaying tone

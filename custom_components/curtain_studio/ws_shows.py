@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .ble import CurtainLinkError
-from .calibrate import ClickSession, tap_delay
+from .calibrate import ANSWERS, ClickSession, OffsetSearch, tap_delay
 from .clicktrack import BEATS_PER_BAR, BPM, SECONDS, click_analysis, click_url, ensure_click_track
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
@@ -298,6 +298,18 @@ async def ws_calibration_taps(hass, connection, msg):
 
 
 # --------------------------------------------------------------- click track sync
+def _sound(hass, player: str) -> dict:
+    """What the player reports about playing and volume, so the page can say why nothing is heard."""
+    state = hass.states.get(player)
+    attrs = state.attributes if state is not None else {}
+    level = attrs.get("volume_level")
+    return {
+        "player_state": state.state if state is not None else "missing",
+        "volume": round(level * 100) if isinstance(level, (int, float)) else None,
+        "muted": bool(attrs.get("is_volume_muted")),
+    }
+
+
 def _click(hass, player: str) -> ClickSession:
     session = _manager(hass).clicks.get(player)
     if session is None:
@@ -330,7 +342,8 @@ async def ws_click_start(hass, connection, msg):
         raise ValueError(f"{player} did not play the click track: {err}") from err
     manager.clicks[player] = ClickSession(hass, player, manager.time)
     beats = manager.clicks[player].beats
-    return {"url": url, "bpm": BPM, "beats_per_bar": BEATS_PER_BAR, "first_beat": beats[0], "beats": len(beats), "seconds": SECONDS}
+    return {"url": url, "bpm": BPM, "beats_per_bar": BEATS_PER_BAR, "first_beat": beats[0], "beats": len(beats), "seconds": SECONDS,
+            **_sound(hass, player)}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/click/state", vol.Required("media_player"): str})
@@ -354,6 +367,7 @@ async def ws_click_state(hass, connection, msg):
         "first_beat": session.beats[0],
         "last_beat": session.beats[-1],
         "fixtures": [w.fixture.id for w in runner.workers] if runner else [],
+        **_sound(hass, player),
     }
 
 
@@ -363,12 +377,12 @@ async def ws_click_state(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_click_fixture(hass, connection, msg):
-    """Flash one fixture (a curtain or a light) on the click track's beats, together with the screen."""
+    """Flash one fixture (a curtain or a light) on the high click of each bar, together with the screen."""
     player = msg["media_player"]
-    _click(hass, player)
+    session = _click(hass, player)
     manager = _manager(hass)
     fixtures, missing = manager.resolve_fixtures([msg["fixture"]])
-    raw, notes = calibration_show({"title": "", "duration": float(SECONDS)}, click_analysis(), fixtures)
+    raw, notes = calibration_show({"title": "", "duration": float(SECONDS)}, click_analysis(), fixtures, bars_only=True)
     if not raw["lanes"]:
         raise ValueError("This device cannot flash: " + "; ".join(missing + notes))
     raw["name"] = "Calibration: click track"
@@ -379,7 +393,31 @@ async def ws_click_fixture(hass, connection, msg):
     except HomeAssistantError as err:
         raise ValueError(str(err)) from err
     offsets = {fx.id: _store(hass).fixture_settings(fx.id)["offset_ms"] for fx in fixtures}
+    session.searches = {fx.id: OffsetSearch() for fx in fixtures}
     return {**result, "notes": notes, "offsets": offsets}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/calibration/click/answer",
+        vol.Required("media_player"): str,
+        vol.Required("fixture"): str,
+        vol.Required("answer"): vol.In(ANSWERS),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_click_answer(hass, connection, msg):
+    """The owner saw which lit up first, the device or the screen: move the device's reaction time (OffsetSearch)."""
+    session = _click(hass, msg["media_player"])
+    key = _fixture_key(msg["fixture"])
+    search = session.searches.get(key)
+    if search is None:
+        raise ValueError("Press Flash with the box first.")
+    current = _store(hass).fixture_settings(key)["offset_ms"]
+    new = search.answer(msg["answer"], current, MAX_OFFSET_MS)
+    saved = await _set_fixture_offset(hass, key, new)
+    return {"fixture": key, "offset_ms": saved, "step_ms": search.step_ms, "done": search.done, "answers": search.answers}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/click/stop", vol.Required("media_player"): str})
@@ -416,8 +454,7 @@ async def ws_click_stop(hass, connection, msg):
 @_guard
 async def ws_calibration_fixture_offset(hass, connection, msg):
     """Move a light's (or curtain's) reaction time in 10 ms steps; a running show on it follows at once."""
-    fixture = msg["fixture"].strip()
-    key = fixture.upper() if fixture.count(":") == 5 else fixture  # curtains are stored under their upper-case address
+    key = _fixture_key(msg["fixture"])
     current = _store(hass).fixture_settings(key)["offset_ms"]
     if "offset_ms" in msg:
         new = msg["offset_ms"]
@@ -425,6 +462,16 @@ async def ws_calibration_fixture_offset(hass, connection, msg):
         new = current + msg["step_ms"]
     else:
         raise ValueError("give step_ms or offset_ms")
+    return {"fixture": key, "offset_ms": await _set_fixture_offset(hass, key, new)}
+
+
+def _fixture_key(fixture: str) -> str:
+    fixture = fixture.strip()
+    return fixture.upper() if fixture.count(":") == 5 else fixture  # curtains are stored under their upper-case address
+
+
+async def _set_fixture_offset(hass, key: str, new: int) -> int:
+    """Save a fixture's reaction time; a running show on it follows at once."""
     new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, new))
     saved = await _store(hass).save_settings({"fixtures": {key: {"offset_ms": new}}})
     for runner in _manager(hass).runners.values():
@@ -432,7 +479,7 @@ async def ws_calibration_fixture_offset(hass, connection, msg):
             if worker.fixture.id == key:
                 worker.fixture.settings["offset_ms"] = new
                 worker.wake.set()
-    return {"fixture": key, "offset_ms": saved["fixtures"][key]["offset_ms"]}
+    return saved["fixtures"][key]["offset_ms"]
 
 
 @websocket_api.websocket_command(
@@ -523,6 +570,7 @@ SHOW_WS = (
     ws_click_start,
     ws_click_state,
     ws_click_fixture,
+    ws_click_answer,
     ws_click_stop,
     ws_calibration_fixture_offset,
     ws_light_test,

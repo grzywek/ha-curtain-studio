@@ -84,3 +84,24 @@ async def test_save_a_draft_and_play_it_by_show_id(hass: HomeAssistant, rig, has
     await client.send_json_auto_id({"type": "curtain_studio/shows/delete", "show_id": show_id})
     assert (await client.receive_json())["success"]
     assert rig.store.summary() == []
+
+
+async def test_the_which_came_first_answer_goes_through_the_websocket(hass: HomeAssistant, rig, hass_ws_client) -> None:
+    """The panel's answer buttons: the command's schema, through the real client."""
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {"type": "curtain_studio/calibration/click/answer", "media_player": PLAYER, "fixture": HOME, "answer": "screen_first"}
+    )
+    reply = await client.receive_json()
+    assert not reply["success"] and "Press Play click track first" in reply["error"]["message"]
+    await client.send_json_auto_id(
+        {"type": "curtain_studio/calibration/click/answer", "media_player": PLAYER, "fixture": HOME, "answer": "sooner"}
+    )
+    reply = await client.receive_json()
+    assert not reply["success"] and reply["error"]["code"] == "invalid_format"

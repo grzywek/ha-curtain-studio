@@ -1,9 +1,11 @@
 """Guided sync: a click track on the speaker, the owner's taps, and each fixture against the screen.
 
 The click track (clicktrack.py) plays on the Music Assistant player; a ClickSession follows its position
-with a media clock. The page flashes on every click at the moment it should be audible (the player's
-position plus the speaker delay), so the screen, not a fixture with its own unknown delay, is the
-reference. Each fixture's own reaction time is then set against the screen.
+with a media clock. The page flashes on the high click that starts each bar, at the moment it should be
+audible (the player's position plus the speaker delay), so the screen, not a fixture with its own unknown
+delay, is the reference. Each fixture then flashes on the same clicks, and its own reaction time is set
+from the owner's answers to "which lit up first?" (OffsetSearch). One flash every two seconds is slow enough
+to tell which came first; a flash on every click was not (owner, 2026-12-12).
 
 Tap-along: the speaker delay from the owner's taps on the clicks they hear.
 
@@ -105,6 +107,66 @@ def tap_delay(positions: list[float], clicks: list[float], max_delay_s: float) -
     return TapResult(True, "", **common)
 
 
+DEVICE_FIRST = "device_first"
+TOGETHER = "together"
+SCREEN_FIRST = "screen_first"
+ANSWERS = (DEVICE_FIRST, TOGETHER, SCREEN_FIRST)
+FIRST_STEP_MS = 160
+MIN_STEP_MS = 10
+MAX_STEP_MS = 640
+DOUBLE_AFTER = 2  # this many moves the same way in a row, and the step doubles (a device far off gets there sooner)
+
+
+@dataclass
+class OffsetSearch:
+    """A device's reaction time from the owner's answers to "which lit up first, the device or the screen?".
+
+    Judging how many milliseconds apart two flashes are is too hard, and telling which came first is not, so
+    the owner only answers that, like at an eye test. A device that lit up after the screen reacts later than
+    set: its commands go out earlier by one step. A device that lit up first: later by one step. A step keeps
+    its size while the answers agree and doubles after DOUBLE_AFTER moves the same way; when the answer
+    flips, the step halves. "Together" ends the search; so does a flip at the finest step, half a step back
+    between the two values that were too early and too late.
+
+    The search starts from the device's saved reaction time each time, so a hand-made 10 ms step in between
+    counts.
+    """
+
+    step_ms: int = FIRST_STEP_MS
+    direction: int = 0  # the last move: +1 sent earlier (the device was late), -1 later
+    streak: int = 0
+    answers: int = 0
+    done: bool = False
+
+    def answer(self, answer: str, offset_ms: int, limit_ms: int) -> int:
+        """The new reaction time after one answer, given the saved one."""
+        if answer not in ANSWERS:
+            raise ValueError(f"unknown answer {answer!r}")
+        if self.done:
+            raise ValueError("This device is set. Press Flash with the box to check it again.")
+        self.answers += 1
+        if answer == TOGETHER:
+            self.done = True
+            return offset_ms
+        direction = 1 if answer == SCREEN_FIRST else -1
+        if self.direction and direction != self.direction:
+            if self.step_ms <= MIN_STEP_MS:
+                self.done = True
+                return _clamp(offset_ms + direction * MIN_STEP_MS // 2, limit_ms)
+            self.step_ms = max(MIN_STEP_MS, self.step_ms // 2)
+            self.streak = 1
+        else:
+            self.streak += 1
+            if self.streak > DOUBLE_AFTER:
+                self.step_ms = min(MAX_STEP_MS, self.step_ms * 2)
+        self.direction = direction
+        return _clamp(offset_ms + direction * self.step_ms, limit_ms)
+
+
+def _clamp(value: int, limit: int) -> int:
+    return max(-limit, min(limit, value))
+
+
 class ClickSession:
     """The click track playing on one media player, followed by a media clock."""
 
@@ -113,6 +175,7 @@ class ClickSession:
         self.beats = beat_times()
         self.clock = MediaClock(hass, player, time_source)
         self.clock.start()
+        self.searches: dict[str, OffsetSearch] = {}  # by fixture: each device's which-came-first questions
 
     def stop(self) -> None:
         self.clock.stop()

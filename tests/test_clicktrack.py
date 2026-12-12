@@ -26,6 +26,7 @@ from custom_components.curtain_studio.clicktrack import (
 from custom_components.curtain_studio.ws_shows import (
     ws_calibration_fixture_offset,
     ws_calibration_taps,
+    ws_click_answer,
     ws_click_fixture,
     ws_click_start,
     ws_click_state,
@@ -42,7 +43,7 @@ INTERNAL = "http://192.0.2.5:8123"
 
 def test_the_beats_are_every_half_second_after_three_seconds_of_silence() -> None:
     beats = beat_times()
-    assert beats[0] == 3.0 and len(beats) == 114 and beats[-1] == 59.5
+    assert beats[0] == 3.0 and len(beats) == 354 and beats[-1] == 179.5  # three minutes: time for several devices
     assert all(abs(b - a - 0.5) < 1e-9 for a, b in zip(beats, beats[1:], strict=False))
 
 
@@ -63,7 +64,7 @@ def test_the_file_has_a_click_on_every_beat_and_silence_between() -> None:
             assert peak > 25000  # beat 1: louder
         else:
             assert 9000 < peak < 16000
-    assert len(data) < 3_000_000  # mono, 22.05 kHz, 16-bit
+    assert len(data) < 8_500_000  # three minutes, mono, 22.05 kHz, 16-bit
 
 
 async def test_the_file_is_served_without_a_login_and_nothing_else_is(hass: HomeAssistant, hass_client_no_auth, tmp_path) -> None:
@@ -98,7 +99,7 @@ async def clicks(hass: HomeAssistant, rig, tmp_path):
 async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     rig = clicks
     await rig.store.record_brightness_test(HOME, works=True, flicker=False)
-    set_player(hass, rig.time, state="idle", position=None)
+    set_player(hass, rig.time, state="idle", position=None, volume=0.0)
     cache = Path(hass.config.path(".cache", "curtain_studio"))
     cache.mkdir(parents=True)
     (cache / "click-120bpm-60s.wav").write_bytes(b"RIFF")  # the click track of an earlier version
@@ -106,6 +107,8 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     assert kind == "result", result
     url = f"{INTERNAL}{CLICK_URL}/{FILE_NAME}"
     assert result["url"] == url and result["first_beat"] == 3.0
+    # Owner, 2026-12-12: the A26 played the click track at volume 0 and nothing was heard. The page says so.
+    assert (result["player_state"], result["volume"], result["muted"]) == ("idle", 0, False)
     assert [f.name for f in cache.iterdir()] == [FILE_NAME]  # the old one is gone
     assert rig.calls == [("play_media", {"entity_id": PLAYER, "media_content_id": url, "media_content_type": "music"})]
     with wave.open(str(Path(hass.config.path(".cache", "curtain_studio")) / FILE_NAME)) as written:
@@ -118,6 +121,7 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     kind, state = await call_ws(hass, rig, ws_click_state, media_player=PLAYER)
     assert state["playing"] and state["position"] == pytest.approx(3.0, abs=0.01)
     assert state["offset_ms"] == 0 and state["bpm"] == 120 and state["first_beat"] == 3.0
+    assert (state["player_state"], state["volume"]) == ("playing", 30)
 
     # Step 1: the speaker plays 1.2 s after the player's position, more than two beats. The owner taps 0.2 s after
     # hearing the first click, then on every click.
@@ -146,10 +150,22 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     curtain = runner.workers[0]
     assert curtain.fixture.offset == pytest.approx(0.02)  # the curtain's own offset, not the speaker's
     assert rig.store.player_offset(PLAYER) == pytest.approx(tapped["offset_ms"] / 1000)
-    await rig.time.run_until(t0 + 10)
+    await rig.time.run_until(t0 + 14)
     peaks = [p["start"] for p in rig.link.uploads() if p["kind"] == "packet" and p["brightness"] == 100]
-    heard = [session.clock.mono_at(b) + rig.store.player_offset(PLAYER) for b in beat_times()]
-    assert peaks and all(min(abs(p + 0.02 - h) for h in heard) < 0.012 for p in peaks[-4:])  # 20 ms early, as set
+    bars = [session.clock.mono_at(b) + rig.store.player_offset(PLAYER) for b in beat_times()[::BEATS_PER_BAR]]
+    assert len(peaks) >= 3 and all(min(abs(p + 0.02 - h) for h in bars) < 0.012 for p in peaks[-3:])  # 20 ms early
+    assert all(b - a == pytest.approx(2.0, abs=0.012) for a, b in zip(peaks[-3:], peaks[-2:]))  # once a bar only
+
+    # Which lit up first? The curtain was seen after the screen: its commands go out earlier, then the answer flips.
+    kind, first = await call_ws(hass, rig, ws_click_answer, media_player=PLAYER, fixture=HOME, answer="screen_first")
+    assert kind == "result" and first == {"fixture": HOME, "offset_ms": 180, "step_ms": 160, "done": False, "answers": 1}
+    assert curtain.fixture.offset == pytest.approx(0.18)  # the flashing curtain follows at once
+    kind, second = await call_ws(hass, rig, ws_click_answer, media_player=PLAYER, fixture=HOME, answer="device_first")
+    assert second["offset_ms"] == 100 and second["step_ms"] == 80
+    kind, last = await call_ws(hass, rig, ws_click_answer, media_player=PLAYER, fixture=HOME, answer="together")
+    assert last["done"] and last["offset_ms"] == 100 and rig.store.fixture_settings(HOME)["offset_ms"] == 100
+    kind, again = await call_ws(hass, rig, ws_click_answer, media_player=PLAYER, fixture=HOME, answer="together")
+    assert kind == "error" and "Flash with the box" in again
 
     kind, stopped = await call_ws(hass, rig, ws_click_stop, media_player=PLAYER)
     assert stopped == {"stopped": 1, "click_track": True}

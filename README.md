@@ -549,7 +549,9 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 
 **Sync with the music.** *Settings → Sync with the music* sets the delays in two steps. This screen is the reference. First, pick the auto-show player.
 
-Press *Play click track*. Curtain Studio plays a click track on that player through Music Assistant: 3 seconds of silence, then 120 clicks a minute until the minute ends. The first beat of each bar has a higher, louder click. The big box on the screen flashes on every click at the moment you should hear it and counts 1-2-3-4. Beat 1 flashes brighter.
+Press *Play click track*. Curtain Studio plays a 3-minute click track on that player through Music Assistant: 3 seconds of silence, then 120 clicks a minute. The first beat of each bar has a higher, louder click. The big box on the screen flashes only on the high click, once every 2 seconds, at the moment you should hear it. Between flashes it counts 1-2-3-4.
+
+Below the box, the panel shows what the player reports. It tells you if the player is muted, at volume 0 %, or not playing a few seconds after you press Play.
 
 1. **Speaker.** Tap the big button or press Space as soon as you hear the first click. Then keep tapping on every click for about 10 seconds.
 
@@ -564,19 +566,28 @@ Press *Play click track*. Curtain Studio plays a click track on that player thro
 
    Each round of taps must start on the first click. To tap again, press *Play click track* again.
 
-   Then check by ear. The high click must land on the big 1.
+   Then check by ear. The box should flash exactly when you hear the high click. If it doesn't:
 
-   | What you notice | Press |
+   | The box flashes | Press |
    |---|---|
-   | The box flashes before you hear the click | *+10 ms* |
-   | The box flashes after you hear the click | *−10 ms* |
-   | The high click lands on 2 | *+1 beat* |
-   | The high click lands on 4 | *−1 beat* |
-2. **Each device.** Pick a curtain or a light and press *Flash with the box*. The box and the device flash together. If the device flashes after the box, press *+10 ms*. If it flashes before, press *−10 ms*. This sets the device's own reaction time: a curtain has one too, separate from the speaker delay. Press *Next device* to move on.
+   | on the click before the high one | *+1 beat* |
+   | on the click after the high one | *−1 beat* |
+   | slightly before you hear the high click | *+10 ms* |
+   | slightly after you hear the high click | *−10 ms* |
+2. **Each device.** Pick a curtain or a light and press *Flash with the box*. The device and the box flash together once every 2 seconds. Hold the laptop next to the device and answer which lit up first: *Device first*, *Together* or *Box first*.
+
+   Each answer moves the device's timing and saves it at once:
+   - by 160 ms at first
+   - by half as much each time the answer flips
+   - by twice as much from the third answer in a row the same way
+
+   *Together* ends the questions. So does a flip at the smallest step (10 ms).
+
+   This sets the device's own reaction time. A curtain has one too, separate from the speaker delay. You can still adjust it by hand with *−10 ms* and *+10 ms*. Press *Next device* to move on.
    - A light that cannot dim switches on briefly once a bar.
    - A light switched by a relay is left out.
 
-The click track is a WAV file of about 2.6 MB. Curtain Studio writes it to Home Assistant's cache folder the first time it is needed. It serves the file without a login at `/curtain_studio_click/click-120bpm-60s-lead3s.wav`, so the player can fetch it. No other file is served there. Music Assistant fetches it from Home Assistant's local URL, so set one under *Settings → System → Network* that Music Assistant can reach.
+The click track is a WAV file of about 7.9 MB. Curtain Studio writes it to Home Assistant's cache folder the first time it is needed. It serves the file without a login at `/curtain_studio_click/click-120bpm-180s-lead3s.wav`, so the player can fetch it. No other file is served there. Music Assistant fetches it from Home Assistant's local URL, so set one under *Settings → System → Network* that Music Assistant can reach.
 
 To set values by hand, open *Advanced* in the same section. It has each light's budget and reaction time, the speaker delay and the flash test.
 
@@ -591,8 +602,9 @@ To set values by hand, open *Advanced* in the same section. It has each light's 
 | `curtain_studio/shows/draft` (`media_player`, optional `fixtures`, `save`) | Makes a rule-based draft for the playing song. |
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. |
-| `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay and the click grid, so the page can flash on the clicks. |
-| `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the clicks. |
+| `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
+| `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
+| `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
 | `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the click track: the first on the first click heard, then on every click. |
 | `curtain_studio/calibration/offset` (`media_player`, `step_ms` or `offset_ms`) | Sets the speaker delay. |
 | `curtain_studio/calibration/fixture_offset` (`fixture`, `step_ms` or `offset_ms`) | Sets a curtain's or a light's reaction time. A running show picks up the change at once. |

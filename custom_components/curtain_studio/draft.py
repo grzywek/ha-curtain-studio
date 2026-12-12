@@ -326,18 +326,25 @@ async def _checked(hass: HomeAssistant, manager: ShowManager, raw: dict[str, Any
 
 
 def calibration_show(
-    song: dict[str, Any], analysis: dict[str, Any], fixtures: list[CurtainFixture | LightFixture]
+    song: dict[str, Any],
+    analysis: dict[str, Any],
+    fixtures: list[CurtainFixture | LightFixture],
+    *,
+    bars_only: bool = False,
 ) -> tuple[dict[str, Any], list[str]]:
     """A test show that flashes every fixture on every fitted beat of the playing song.
 
     The owner listens and nudges the speaker delay until the flashes land on the beat.
-    Beats when the budget and the flash cap allow two commands a beat, else bars."""
+    Beats when the budget and the flash cap allow two commands a beat, else bars. With `bars_only` (the
+    click track's guided sync) every fixture flashes once a bar, on the high click."""
     duration = song.get("duration") or analysis.get("duration") or 0.0
     lanes: list[dict[str, Any]] = []
     notes: list[str] = []
     for i, fx in enumerate(fixtures, start=1):
         profile = fx.profile()
         pattern = accent_pattern(analysis, profile, "high")
+        if bars_only and pattern == "beat":
+            pattern = "bar"
         if fx.kind == KIND_CURTAIN:
             look = WHITE_PICTURE if profile.brightness_packet else {"type": "color", "color": "white"}
             lane = {"id": f"curtain-{i}", "name": profile.name, "fixtures": [profile.id],
@@ -357,7 +364,8 @@ def calibration_show(
                 lanes.append({"id": f"light-{i}", "name": profile.name, "fixtures": [profile.id],
                               "cues": [{"t": 0.0, "look": {"type": "off"}}], "brightness": [],
                               "accents": [{"start": first, "end": duration, "pattern": "strobe", "rate": round(max(0.1, 1.0 / bar), 6), "intensity": 1.0}]})
-                notes.append(f"{profile.name}: cannot dim, so it switches on briefly on every bar.")
+                if not bars_only:
+                    notes.append(f"{profile.name}: cannot dim, so it switches on briefly on every bar.")
                 continue
             look = {"type": "light", "brightness": CALIBRATION_REST}
             if "color" in profile.capabilities:
@@ -366,7 +374,7 @@ def calibration_show(
         if pattern is None:
             notes.append(f"{profile.name}: left out because its budget is too small for two commands per bar.")
             continue
-        if pattern == "bar":
+        if pattern == "bar" and not bars_only:
             notes.append(f"{profile.name}: flashes on every bar, because flashing on every beat would exceed its budget or flash cap.")
         lane["accents"] = [{"start": 0.0, "end": duration, "pattern": pattern, "intensity": 1.0}]
         lanes.append(lane)
