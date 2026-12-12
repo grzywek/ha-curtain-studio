@@ -64,10 +64,15 @@ LINES = {
 ACTION_PLUGIN = "Turn on the MilkDrop Visualizer plugin in Music Assistant (Settings → Plugins) for exact beats."
 ACTION_PLUGIN_FIRST_PLAY = "Turn on the MilkDrop Visualizer plugin in Music Assistant (Settings → Plugins) so a song gets a show on its first play."
 NO_BEATS_YET = "No beats arrived during this first play. The song will get a show from its next play."
+NOT_ANALYSING = "Music Assistant is not analysing songs."
+PLAYED_NOT_ANALYSED = "Music Assistant has not analysed this song, even though it played to the end."
+ACTION_CAPTURE = "While the song plays, use Capture Music Assistant data (under Advanced), then send the file to help find the cause."
 ACTIONS = {
     "not_set_up": "Add the Music Assistant integration to Home Assistant.",
     "not_ma_player": "Pick the speaker's Music Assistant entity above.",
+    "no_smart_fades": "Turn on Smart Fades in Music Assistant (Settings → Providers → Smart Fades) so songs get analysed.",
 }
+PLAYED_THROUGH_MARGIN_S = 10.0  # a song that stopped this close to its end counts as played to the end
 
 
 def song_key(track: Track | None) -> str:
@@ -107,6 +112,7 @@ class AutoShows:
         self._tasks: dict[str, asyncio.Task] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
+        self._played_through: dict[str, str] = {}  # song key → when Curtain Studio saw it play to the end
 
     # ----------------------------------------------------------------- set-up
     @callback
@@ -156,7 +162,30 @@ class AutoShows:
     # ---------------------------------------------------------------- events
     @callback
     def _state_event(self, event: Event[EventStateChangedData]) -> None:
+        self._note_played_through(event.data["old_state"], event.data["new_state"])
         self._consider(event.data["entity_id"], event.data["new_state"])
+
+    @callback
+    def _note_played_through(self, old: State | None, new: State | None) -> None:
+        """Remember a song that played to (nearly) its end, to tell a later play why there is still no analysis.
+
+        The player reports its position rarely while it plays, so the last report plus the time since then
+        is where the song was when it ended or the next one started."""
+        if old is None or old.state != "playing":
+            return
+        key = song_key(Track.from_state(old))
+        if not key or (new is not None and new.state in ACTIVE and song_key(Track.from_state(new)) == key):
+            return
+        a = old.attributes
+        position, duration, updated = a.get("media_position"), a.get("media_duration"), a.get("media_position_updated_at")
+        if isinstance(updated, str):
+            updated = dt_util.parse_datetime(updated)
+        if position is None or not duration or updated is None:
+            return
+        now = self.manager.time.utcnow()
+        reached = float(position) + (now - updated).total_seconds()
+        if reached >= float(duration) - PLAYED_THROUGH_MARGIN_S:
+            self._played_through[key] = now.isoformat()
 
     @callback
     def _consider(self, player: str, state: State | None) -> None:
@@ -294,23 +323,36 @@ class AutoShows:
                   beats=beats["source"], beats_message=beats["message"])
 
     async def _first_play(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str, playing: PlayingTrack) -> None:
-        """No analysis in the API yet: show the fallback, wait for the relay's beats, then a live-beats draft."""
+        """No analysis in the API yet: show the fallback, wait for the relay's beats, then a live-beats draft.
+
+        Without Smart Fades nothing is analysed and the relay has no beats either, so there is nothing to wait
+        for. A song Curtain Studio already saw play to the end without getting analysed is not a first play:
+        its status says so and asks for a capture."""
         try:
             analysis_for(playing)
-            why = ""
+            why, reason = "", ""
         except MusicAssistantMissing as err:
-            why = str(err)
+            why, reason = str(err), err.reason
         name = await self._start_fallback(player, track, cfg, why)
-        self._set(player, "waiting_beats", song, details=[why], **({"show": name, "label": FALLBACK_LABEL} if name else {}))
+        shown = {"show": name, "label": FALLBACK_LABEL} if name else {}
+        state = "fallback" if name else "nothing"
+        if reason == "no_smart_fades":
+            self._set(player, state, song, line=NOT_ANALYSING, action=ACTIONS["no_smart_fades"], details=[why], message=why, **shown)
+            return
+        played = self._played_through.get(key)
+        played_note = f"Curtain Studio saw this song play to the end at {played[:16].replace('T', ' ')} UTC." if played else ""
+        self._set(player, "waiting_beats", song, line=None if not played else "Waiting for beats…", details=[why, played_note], **shown)
         found = await self.relay(self.hass, player, time_source=self.manager.time, wait_s=LIVE_WAIT_S)
         if not self._still(player, key):
             return
         if found.status != "beats":
-            state = "fallback" if name else "nothing"
-            line = NO_BEATS_YET if found.status == "no_beats" else None
-            action = ACTION_PLUGIN_FIRST_PLAY if found.status == "not_enabled" else None
-            self._set(player, state, song, line=line, action=action, details=[found.message, why], message=found.message,
-                      beats_message=found.message, **({"show": name, "label": FALLBACK_LABEL} if name else {}))
+            if played:
+                line, action = PLAYED_NOT_ANALYSED, ACTION_CAPTURE
+            else:
+                line = NO_BEATS_YET if found.status == "no_beats" else None
+                action = ACTION_PLUGIN_FIRST_PLAY if found.status == "not_enabled" else None
+            self._set(player, state, song, line=line, action=action, details=[found.message, why, played_note], message=found.message,
+                      beats_message=found.message, **shown)
             return
         # The full analysis may have landed while the relay was waited for.
         playing = await fetch_playing(self.hass, player)

@@ -149,3 +149,69 @@ async def test_a_first_play_whose_beats_never_come(hass: HomeAssistant, relay_st
         assert stage.manager.runners == {}
     finally:
         await auto.shutdown()
+
+
+async def test_without_smart_fades_nothing_gets_analysed_and_the_status_says_so(hass: HomeAssistant, relay_stage) -> None:
+    """Smart Fades is optional in Music Assistant 2.10 ("builtin": false) and the only analysis that stores beats."""
+    from custom_components.curtain_studio.autoshow import ACTIONS, NOT_ANALYSING
+
+    stage = relay_stage
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": True, "fixtures": [HOME], "fallback": FALLBACK}}})
+    asked: list[str] = []
+
+    async def relay(hass_, player, *, time_source, wait_s=4.0):
+        asked.append(player)
+        raise AssertionError("no beats to wait for without Smart Fades")
+
+    for state, words in (("missing", "is not installed"), ("unavailable", "but not running")):
+        stage.mass.smart_fades = state
+        auto = AutoShows(hass, stage.store, stage.manager, relay=relay)
+        auto.start()
+        try:
+            first = track(bpm=None, name=f"Song {state}")
+            stage.mass.add(first, None)
+            stage.mass.play(first)
+            set_ma_player(hass, stage.time, first)
+            status = await wait_for(auto, stage, "fallback")
+            assert status["line"] == NOT_ANALYSING
+            assert status["action"] == "Turn on Smart Fades in Music Assistant (Settings → Providers → Smart Fades) so songs get analysed."
+            assert status["action"] == ACTIONS["no_smart_fades"] and words in status["details"][0]
+        finally:
+            await auto.shutdown()
+            set_ma_player(hass, stage.time, None, state="idle")
+            await stage.time.advance(1)
+    assert asked == []
+
+
+async def test_a_song_that_played_to_the_end_without_analysis_asks_for_a_capture(hass: HomeAssistant, relay_stage) -> None:
+    """The owner's case (2026-12-12): Smart Fades on, the song played fully, and the next play still had no analysis."""
+    from custom_components.curtain_studio.autoshow import ACTION_CAPTURE, PLAYED_NOT_ANALYSED
+
+    stage = relay_stage
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": True, "fixtures": [HOME], "fallback": FALLBACK}}})
+    await stage.serve()
+    auto = AutoShows(hass, stage.store, stage.manager, relay=lambda h, p, *, time_source, wait_s=4.0: collect_beats(
+        h, p, time_source=time_source, session=stage.session, wait_s=0.3, quiet_s=0.2))
+    auto.start()
+    try:
+        song = track(bpm=None)  # 200 s long
+        stage.mass.add(song, None)
+        stage.mass.play(song)
+        set_ma_player(hass, stage.time, song, position=0.0)
+        status = await wait_for(auto, stage, "fallback")
+        assert status["line"] == NO_BEATS_YET  # a first play: the next one should have the analysis
+        await stage.time.advance(195)
+        set_ma_player(hass, stage.time, None, state="idle")  # it played to the end
+        await stage.time.advance(5)
+
+        set_ma_player(hass, stage.time, song, position=0.0)  # played again, still not analysed
+        for _ in range(300):
+            if auto.status[MA_PLAYER].get("line") == PLAYED_NOT_ANALYSED:
+                break
+            await asyncio.sleep(0.01)
+            await stage.time.settle()
+        status = auto.status[MA_PLAYER]
+        assert status["line"] == PLAYED_NOT_ANALYSED and status["action"] == ACTION_CAPTURE
+        assert any("saw this song play to the end" in d for d in status["details"])
+    finally:
+        await auto.shutdown()
