@@ -23,6 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 from . import protocol as proto
 from .autoshow import AutoShows
 from .ble import CurtainLink
+from .clicktrack import ClickTrackView
 from .color import NAMED, RAINBOW, parse_color
 from .const import (
     CONF_ADDRESS,
@@ -793,6 +794,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(frontend_dir), False)]
     )
+    # The sync click track: Music Assistant fetches it like any stream URL, without a login.
+    hass.http.register_view(ClickTrackView())
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL,

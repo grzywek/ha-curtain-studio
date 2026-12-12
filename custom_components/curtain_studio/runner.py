@@ -880,6 +880,7 @@ class ShowManager:
         self.store = store
         self.time = time_source
         self.runners: dict[str, ShowRunner] = {}
+        self.clicks: dict[str, Any] = {}  # media player → calibrate.ClickSession
 
     def status(self) -> list[dict[str, Any]]:
         return [r.snapshot_status() for r in self.runners.values()]
@@ -1056,6 +1057,9 @@ class ShowManager:
     async def shutdown(self) -> None:
         for runner in list(self.runners.values()):
             await runner.stop("Home Assistant is stopping")
+        for session in self.clicks.values():
+            session.stop()
+        self.clicks.clear()
 
     # ------------------------------------------------------------ calibration
     def candidates(self) -> dict[str, list[dict[str, str]]]:

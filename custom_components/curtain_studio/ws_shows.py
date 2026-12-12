@@ -12,7 +12,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .ble import CurtainLinkError
-from .calibrate import tap_delay
+from .calibrate import ClickSession, tap_delay
+from .clicktrack import BEATS_PER_BAR, BPM, SECONDS, click_analysis, click_url, ensure_click_track
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
 from .ma import analyse_with_beats, capture, fetch_playing
@@ -266,17 +267,23 @@ async def ws_calibration_clock(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_calibration_taps(hass, connection, msg):
-    """Set the speaker delay from taps on the beats the owner hears (show-clock seconds, calibrate.py)."""
+    """Set the speaker delay from taps on the clicks (or a calibration show's beats) the owner hears, in show-clock seconds."""
     player = msg["media_player"]
+    session = _manager(hass).clicks.get(player)
     runner = next((r for r in _manager(hass).running_on(player) if r.trigger == "calibration"), None)
-    if runner is None:
-        raise ValueError("Press Start in step 1 first so the curtain flashes on the beats while you tap.")
-    old = runner.player_offset
-    positions = [runner.clock.position(t) - old for t in msg["taps"]]
+    if session is None and runner is None:
+        raise ValueError("Press Play click track first, then tap on the clicks you hear.")
+    old = _store(hass).player_offset(player)
+    clock = session.clock if session is not None else runner.clock
+    positions = [clock.position(t) - old for t in msg["taps"]]
     if not positions:
         raise ValueError("No taps came.")
-    beats = beat_grid(runner.show["analysis"], max(0.0, min(positions) - 2.0), max(positions) + 2.0)
-    result = tap_delay(positions, beats)
+    if session is not None:
+        beats, source = session.beats, "click"
+    else:
+        beats = beat_grid(runner.show["analysis"], max(0.0, min(positions) - 2.0), max(positions) + 2.0)
+        source = runner.show["analysis"].get("beat_source")
+    result = tap_delay(positions, beats, "click" if session is not None else "beat")
     out = {
         "ok": result.ok,
         "message": result.message,
@@ -284,14 +291,122 @@ async def ws_calibration_taps(hass, connection, msg):
         "dropped": result.dropped,
         "spread_ms": round(result.spread_s * 1000) if result.spread_s is not None else None,
         "offset_ms": round(old * 1000),
-        "beat_source": runner.show["analysis"].get("beat_source"),
+        "beat_source": source,
     }
     if result.ok:
         new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, round((old + result.change_s) * 1000)))
         await _store(hass).save_settings({"players": {player: {"offset_ms": new}}})
-        runner.set_player_offset(new / 1000.0)
+        for running in _manager(hass).running_on(player):
+            running.set_player_offset(new / 1000.0)
         out.update(offset_ms=new, change_ms=new - round(old * 1000))
     return out
+
+
+# --------------------------------------------------------------- click track sync
+def _click(hass, player: str) -> ClickSession:
+    session = _manager(hass).clicks.get(player)
+    if session is None:
+        raise ValueError("Press Play click track first.")
+    return session
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/click/start", vol.Required("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_click_start(hass, connection, msg):
+    """Play the click track on a media player and follow its position (the screen flashes on the clicks)."""
+    player = msg["media_player"]
+    if hass.states.get(player) is None:
+        raise ValueError(f"{player} does not exist")
+    await ensure_click_track(hass)
+    url = click_url(hass)
+    manager = _manager(hass)
+    for runner in manager.running_on(player):
+        await runner.stop("the click track started")
+    old = manager.clicks.pop(player, None)
+    if old is not None:
+        old.stop()
+    try:
+        await hass.services.async_call(
+            "media_player", "play_media",
+            {"entity_id": player, "media_content_id": url, "media_content_type": "music"}, blocking=True,
+        )
+    except HomeAssistantError as err:
+        raise ValueError(f"{player} did not play the click track: {err}") from err
+    manager.clicks[player] = ClickSession(hass, player, manager.time)
+    beats = manager.clicks[player].beats
+    return {"url": url, "bpm": BPM, "beats_per_bar": BEATS_PER_BAR, "first_beat": beats[0], "beats": len(beats), "seconds": SECONDS}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/click/state", vol.Required("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_click_state(hass, connection, msg):
+    """Where the click track is, on the show clock, for the page's flashes: position now, speaker delay, grid."""
+    player = msg["media_player"]
+    session = _click(hass, player)
+    manager = _manager(hass)
+    now = manager.time.now()
+    runner = next((r for r in manager.running_on(player) if r.trigger == "calibration"), None)
+    return {
+        "now": now,
+        "position": session.clock.position(now),
+        "playing": session.clock.playing,
+        "active": session.clock.active,
+        "offset_ms": round(_store(hass).player_offset(player) * 1000),
+        "bpm": BPM,
+        "beats_per_bar": BEATS_PER_BAR,
+        "first_beat": session.beats[0],
+        "last_beat": session.beats[-1],
+        "fixtures": [w.fixture.id for w in runner.workers] if runner else [],
+    }
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/calibration/click/fixture", vol.Required("media_player"): str, vol.Required("fixture"): str}
+)
+@websocket_api.async_response
+@_guard
+async def ws_click_fixture(hass, connection, msg):
+    """Flash one fixture (a curtain or a light) on the click track's beats, together with the screen."""
+    player = msg["media_player"]
+    _click(hass, player)
+    manager = _manager(hass)
+    fixtures, missing = manager.resolve_fixtures([msg["fixture"]])
+    raw, notes = calibration_show({"title": "", "duration": float(SECONDS)}, click_analysis(), fixtures)
+    if not raw["lanes"]:
+        raise ValueError("This device cannot flash: " + "; ".join(missing + notes))
+    raw["name"] = "Calibration: click track"
+    try:
+        result = await manager.start(normalize_show(hass, raw), player, start="follow", trigger="calibration")
+    except ServiceValidationError:
+        raise
+    except HomeAssistantError as err:
+        raise ValueError(str(err)) from err
+    offsets = {fx.id: _store(hass).fixture_settings(fx.id)["offset_ms"] for fx in fixtures}
+    return {**result, "notes": notes, "offsets": offsets}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/click/stop", vol.Required("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_click_stop(hass, connection, msg):
+    """Stop the flashes and the click track."""
+    player = msg["media_player"]
+    manager = _manager(hass)
+    stopped = 0
+    for runner in manager.running_on(player):
+        if runner.trigger == "calibration":
+            await runner.stop("stopped")
+            stopped += 1
+    session = manager.clicks.pop(player, None)
+    if session is not None:
+        session.stop()
+        try:
+            await hass.services.async_call("media_player", "media_stop", {"entity_id": player}, blocking=True)
+        except HomeAssistantError as err:
+            raise ValueError(f"The flashes stopped, but {player} did not stop playing: {err}") from err
+    return {"stopped": stopped, "click_track": session is not None}
 
 
 @websocket_api.websocket_command(
@@ -307,7 +422,8 @@ async def ws_calibration_taps(hass, connection, msg):
 async def ws_calibration_fixture_offset(hass, connection, msg):
     """Move a light's (or curtain's) reaction time in 10 ms steps; a running show on it follows at once."""
     fixture = msg["fixture"].strip()
-    current = _store(hass).fixture_settings(fixture)["offset_ms"]
+    key = fixture.upper() if fixture.count(":") == 5 else fixture  # curtains are stored under their upper-case address
+    current = _store(hass).fixture_settings(key)["offset_ms"]
     if "offset_ms" in msg:
         new = msg["offset_ms"]
     elif "step_ms" in msg:
@@ -315,8 +431,7 @@ async def ws_calibration_fixture_offset(hass, connection, msg):
     else:
         raise ValueError("give step_ms or offset_ms")
     new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, new))
-    saved = await _store(hass).save_settings({"fixtures": {fixture: {"offset_ms": new}}})
-    key = fixture.upper() if fixture.count(":") == 5 else fixture
+    saved = await _store(hass).save_settings({"fixtures": {key: {"offset_ms": new}}})
     for runner in _manager(hass).runners.values():
         for worker in runner.workers:
             if worker.fixture.id == key:
@@ -410,6 +525,10 @@ SHOW_WS = (
     ws_calibration_offset,
     ws_calibration_clock,
     ws_calibration_taps,
+    ws_click_start,
+    ws_click_state,
+    ws_click_fixture,
+    ws_click_stop,
     ws_calibration_fixture_offset,
     ws_light_test,
     ws_brightness_test,

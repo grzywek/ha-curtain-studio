@@ -67,7 +67,7 @@ def test_too_many_stray_taps() -> None:
 def test_half_a_beat_off_is_ambiguous() -> None:
     """At 120 BPM a tap 220 ms late may as well be 280 ms early on the next beat."""
     result = tap_delay(taps(0.22), BEATS)
-    assert not result.ok and "half a beat" in result.message
+    assert not result.ok and "halfway between two beats" in result.message
 
 
 def test_no_grid() -> None:
@@ -96,7 +96,7 @@ async def test_taps_set_the_speaker_delay_of_the_running_calibration(hass: HomeA
 
 async def test_taps_need_a_running_calibration(hass: HomeAssistant, stage) -> None:
     kind, message = await call_ws(hass, stage, ws_calibration_taps, media_player=MA_PLAYER, taps=[1.0, 2.0])
-    assert kind == "error" and "Press Start" in message
+    assert kind == "error" and "Press Play click track first" in message
 
 
 async def test_a_lights_reaction_time_moves_while_it_flashes_with_the_curtain(hass: HomeAssistant, stage) -> None:
