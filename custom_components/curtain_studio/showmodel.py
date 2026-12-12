@@ -70,7 +70,7 @@ MAX_LYRICS = 2000
 MAX_SONG_S = 3 * 3600
 
 ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
-BEAT_SOURCES = (None, "fitted", "milkdrop", "tap")  # fitted: from BPM and energy; milkdrop: Music Assistant's exact beats
+BEAT_SOURCES = (None, "fitted", "milkdrop", "tap", "click")  # fitted: from BPM and energy; milkdrop: Music Assistant's exact beats; click: the sync click track
 SECTION_LEVELS = ("", "low", "mid", "high")
 ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration")
 MAX_NOTES = 50

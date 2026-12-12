@@ -936,19 +936,6 @@ class SettingsTab extends Tab {
         <div class="row"><label><input type="checkbox" id="st_bt_flicker"> It flickered, or a moving picture started over</label></div>
         <div class="row"><button class="act" id="st_bt_yes">Yes, it changed</button><button class="act" id="st_bt_no">No, it stayed the same</button></div>
       </div>
-      <h3>Lights and speakers in shows</h3>
-      <p class="hint">A light can handle only so many commands per second. Pick a light, set <b>Commands/s</b> and press <b>Flash test</b>. The light flashes as fast as show accents would make it, then returns to its previous state. If it misses flashes or lags, lower the number and test again.</p>
-      <p class="hint"><b>Reacts after</b> is the time the light needs to change after a command. Shows send its commands that much earlier. Adjust it in 10 ms steps until the light changes on the beat.</p>
-      <div class="row"><select id="sh_light"><option value="">Light…</option></select>
-        <span class="lbl">Commands/s</span><input type="number" id="sh_budget" min="0.5" max="50" step="0.5" value="4">
-        <span class="lbl">Reacts after (ms)</span><input type="number" id="sh_loff" min="-5000" max="5000" step="10" value="0">
-        <label><input type="checkbox" id="sh_relay"> Switched by a relay (on and off only)</label></div>
-      <div class="row"><button class="act" id="sh_lsave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button><button class="act" id="sh_ltest"><ha-icon icon="mdi:flash"></ha-icon>Flash test</button></div>
-      <p class="hint" id="sh_lres"></p>
-      <p class="hint">A speaker may play slightly later than its media player reports. Enter that delay, and shows on that player run that much later. Adjust it in 10 ms steps until the curtain and the lights change on the beat.</p>
-      <div class="row"><select id="sh_player"><option value="">Media player…</option></select>
-        <span class="lbl">Speaker delay (ms)</span><input type="number" id="sh_poff" min="-5000" max="5000" step="10" value="0">
-        <button class="act" id="sh_psave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       <h3>Auto shows</h3>
       <div class="row"><select id="au_player"><option value="">Media player…</option></select>
         <label><input type="checkbox" id="au_on"> Auto shows</label></div>
@@ -967,12 +954,40 @@ class SettingsTab extends Tab {
           <button class="act" id="au_cap"><ha-icon icon="mdi:download"></ha-icon>Capture Music Assistant data</button></div>
         <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
         <div id="au_res"></div>
-        <h3>Calibration</h3>
-        <p class="hint">On the player above, play a song that Music Assistant has already analysed, then press <b>Start</b>. The curtains and lights flash on every beat Curtain Studio found in the song. If the flashes come before the beat you hear, press <b>+10 ms</b> until they match. If they come after it, press <b>−10 ms</b>. Each press changes the player's saved speaker delay by 10 ms.</p>
-        <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Start</button>
-          <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button>
-          <button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button></div>
-        <p class="hint" id="ca_state"></p>
+      </details>
+      <h3>Sync with the music</h3>
+      <p class="hint">Curtain Studio plays a click track on the player above: 3 seconds of silence, then 120 clicks a minute. A higher click marks the start of each bar. The box flashes on every click and counts 1-2-3-4.</p>
+      <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
+        <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button></div>
+      <div class="clickbox" id="ca_box"><span id="ca_count">–</span></div>
+      <p class="hint" id="ca_state"></p>
+      <p><b>1. Speaker</b></p>
+      <p class="hint">Press Play click track. As soon as you hear the first click, tap the button or press Space. Keep tapping on every click for about 10 seconds.</p>
+      <div class="row"><button class="act" id="ca_tap" style="width:100%;justify-content:center;padding:22px;font-size:18px">Tap on the click</button></div>
+      <p class="hint" id="ca_tapres"></p>
+      <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_bminus">−1 beat</button><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button><button class="act" id="ca_bplus">+1 beat</button></div>
+      <p class="hint">Check by ear: if the box flashes before you hear the click, press +10 ms. If after, press −10 ms. The high click must land on the big 1. If it lands on 2, press +1 beat. If it lands on 4, press −1 beat.</p>
+      <p><b>2. Each device</b></p>
+      <p class="hint">The box and the selected device flash together. If the device flashes after the box, press +10 ms. If before, press −10 ms. A light that can't dim switches on briefly once a bar.</p>
+      <div class="row"><select id="ca_dev"><option value="">Device…</option></select>
+        <button class="act" id="ca_dstart"><ha-icon icon="mdi:flash"></ha-icon>Flash with the box</button>
+        <button class="act" id="ca_dnext">Next device</button></div>
+      <div class="row"><span class="lbl">Reacts after</span><button class="act" id="ca_dminus">−10 ms</button><span class="lbl" id="ca_doff">0 ms</span><button class="act" id="ca_dplus">+10 ms</button></div>
+      <p class="hint" id="ca_dstate"></p>
+      <details id="sy_adv"><summary><b>Advanced</b></summary>
+          <p><b>Light limits and manual delays</b></p>
+        <p class="hint">A light can handle only so many commands per second. Pick a light, set <b>Commands/s</b> and press <b>Flash test</b>. The light flashes as fast as show accents would make it, then returns to its previous state. If it misses flashes or lags, lower the number and test again.</p>
+        <p class="hint"><b>Reacts after</b> is the time the light needs to change after a command. Shows send its commands that much earlier. Adjust it in 10 ms steps until the light changes on the beat.</p>
+        <div class="row"><select id="sh_light"><option value="">Light…</option></select>
+          <span class="lbl">Commands/s</span><input type="number" id="sh_budget" min="0.5" max="50" step="0.5" value="4">
+          <span class="lbl">Reacts after (ms)</span><input type="number" id="sh_loff" min="-5000" max="5000" step="10" value="0">
+          <label><input type="checkbox" id="sh_relay"> Switched by a relay (on and off only)</label></div>
+        <div class="row"><button class="act" id="sh_lsave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button><button class="act" id="sh_ltest"><ha-icon icon="mdi:flash"></ha-icon>Flash test</button></div>
+        <p class="hint" id="sh_lres"></p>
+        <p class="hint">A speaker may play slightly later than its media player reports. Enter that delay, and shows on that player run that much later. Adjust it in 10 ms steps until the curtain and the lights change on the beat.</p>
+        <div class="row"><select id="sh_player"><option value="">Media player…</option></select>
+          <span class="lbl">Speaker delay (ms)</span><input type="number" id="sh_poff" min="-5000" max="5000" step="10" value="0">
+          <button class="act" id="sh_psave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       </details>
       <h3>Automations</h3>
       <p class="hint">Everything here is also available as actions for automations and scripts, for example:</p>
@@ -1019,6 +1034,22 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#ca_stop").addEventListener("click", () => this._calStop());
     this.$("#ca_minus").addEventListener("click", () => this._calStep(-10));
     this.$("#ca_plus").addEventListener("click", () => this._calStep(10));
+    this.$("#ca_bminus").addEventListener("click", () => this._calStep(-this._beatMs()));
+    this.$("#ca_bplus").addEventListener("click", () => this._calStep(this._beatMs()));
+    this.$("#ca_tap").addEventListener("click", () => this._tap());
+    this.$("#ca_dev").addEventListener("change", () => this._showDevOffset());
+    this.$("#ca_dstart").addEventListener("click", () => this._calDevice());
+    this.$("#ca_dnext").addEventListener("click", () => this._calNextDevice());
+    this.$("#ca_dminus").addEventListener("click", () => this._calDevStep(-10));
+    this.$("#ca_dplus").addEventListener("click", () => this._calDevStep(10));
+    // Space taps on the beat while step 1 runs (not while typing in a field).
+    this._spaceTap = (ev) => {
+      if (ev.code !== "Space" || !this._tapArmed) return;
+      const target = ev.composedPath()[0];
+      if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
+      ev.preventDefault();
+      this._tap();
+    };
     this._loadShowSettings();
   }
   // ------------------------------------------------------------ auto shows and calibration
@@ -1079,7 +1110,6 @@ data: { scene: 18, speed: 60 }</pre>
     if (run) details.push(`Running: ${run.label ? run.label + " · " : ""}${run.name} (${run.state}${run.late_count ? `, ${run.late_count} late cues` : ""}).`);
     this.$("#au_details").innerHTML = details.map((d) => `<li>${esc(d)}</li>`).join("");
     this.$("#au_det").classList.toggle("hide", !details.length);
-    if (run?.trigger === "calibration") this.$("#ca_state").textContent = `Flashing on the beats of ${run.name.replace(/^Calibration: /, "")}. Speaker delay ${run.offset_ms} ms.`;
   }
   async _pollStatus() {
     try {
@@ -1146,34 +1176,192 @@ data: { scene: 18, speed: 60 }</pre>
       b.lastChild.textContent = "Capture Music Assistant data";
     }
   }
+  /** Play the click track; the box flashes on each click at the moment it should be audible. */
   async _calStart() {
     const player = this._autoPlayer();
     if (!player) return this.app.toast("Pick a media player first.", true);
-    const fixtures = this._autoFixtures();
     try {
-      const r = await this.app.ws({ type: "curtain_studio/calibration/start", media_player: player, ...(fixtures.length ? { fixtures } : {}) });
+      const r = await this.app.ws({ type: "curtain_studio/calibration/click/start", media_player: player });
+      this._clkPlayer = player;
+      this._clkOffset = await this._clockOffset();
+      this._tapArmed = true;
+      this._taps = [];
+      this.$("#ca_state").textContent = `Playing the click track (about ${r.seconds} s).`;
+      this._startClickLoop();
+    } catch {}
+  }
+  _startClickLoop() {
+    clearInterval(this._clkPoll);
+    this._clkPoll = setInterval(() => this._pollClick(), 1000);
+    this._pollClick();
+    if (!this._clkFrame) this._clkFrame = requestAnimationFrame(() => this._clickFrame());
+  }
+  _stopClickLoop() {
+    clearInterval(this._clkPoll);
+    this._clkPoll = null;
+    if (this._clkFrame) cancelAnimationFrame(this._clkFrame);
+    this._clkFrame = null;
+    this._clk = null;
+    const box = this.$("#ca_box");
+    if (box) {
+      box.className = "clickbox";
+      this.$("#ca_count").textContent = "–";
+    }
+  }
+  async _pollClick() {
+    if (!this._clkPlayer) return;
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/click/state", media_player: this._clkPlayer }, { quiet: true });
+      this._clk = { ...r, at: performance.now() / 1000 };
       this.$("#ca_off").textContent = `${r.offset_ms} ms`;
-      this.$("#ca_state").textContent = `Flashing on the beats of ${r.track.title || "the song"} (${r.bpm} BPM). ${r.beats?.message || ""}${r.notes.length ? " " + r.notes.join(" ") : ""}`;
-      this._pollStatus();
+      if (!r.active) this.$("#ca_state").textContent = "The click track has stopped. Press Play click track to restart it.";
+    } catch {
+      this._clk = null;
+    }
+  }
+  /** The box: lit for 120 ms after each click becomes audible (show clock + speaker delay); beat 1 brighter. */
+  _clickFrame() {
+    this._clkFrame = requestAnimationFrame(() => this._clickFrame());
+    const st = this._clk;
+    const box = this.$("#ca_box");
+    if (!box || !st || !st.playing) {
+      if (box) box.className = "clickbox";
+      return;
+    }
+    const serverNow = performance.now() / 1000 + (this._clkOffset || 0);
+    const heard = st.position + (serverNow - st.now) - st.offset_ms / 1000;
+    const period = 60 / st.bpm;
+    if (heard < st.first_beat - 0.05 || heard > st.last_beat + period) {
+      box.className = "clickbox";
+      this.$("#ca_count").textContent = "–";
+      return;
+    }
+    const k = Math.floor((heard - st.first_beat) / period + 1e-6);
+    const since = heard - (st.first_beat + k * period);
+    const count = (((k % st.beats_per_bar) + st.beats_per_bar) % st.beats_per_bar) + 1;
+    box.className = since >= 0 && since < 0.12 ? (count === 1 ? "clickbox beat1" : "clickbox beat") : "clickbox";
+    this.$("#ca_count").textContent = String(count);
+  }
+  _tap() {
+    if (!this._tapArmed) return this.app.toast(this._clkPlayer ? "To tap again, press Play click track first. Your taps must start on the first click." : "Press Play click track first.", true);
+    const now = performance.now() / 1000;
+    if (!this._taps?.length) {
+      this._taps = [];
+      clearTimeout(this._tapTimer);
+      this._tapTimer = setTimeout(() => this._submitTaps(), 10000);
+    }
+    this._taps.push(now);
+    this.$("#ca_tapres").textContent = `${this._taps.length} taps…`;
+    if (this._taps.length >= 40) this._submitTaps();
+  }
+  /** One beat of the click track, in ms. */
+  _beatMs() {
+    return Math.round(60000 / (this._clk?.bpm || 120));
+  }
+  /** The page's clock against the show clock: the ping with the shortest round trip wins. */
+  async _clockOffset() {
+    let best = null;
+    for (let i = 0; i < 5; i++) {
+      const sent = performance.now() / 1000;
+      const r = await this.app.ws({ type: "curtain_studio/calibration/clock" }, { quiet: true });
+      const back = performance.now() / 1000;
+      if (!best || back - sent < best.rtt) best = { rtt: back - sent, offset: r.now - (sent + back) / 2 };
+    }
+    return best.offset;
+  }
+  async _submitTaps() {
+    clearTimeout(this._tapTimer);
+    const taps = this._taps || [];
+    this._taps = [];
+    // Only the first round after Play starts on the first click, which gives the whole beats.
+    this._tapArmed = false;
+    const player = this._clkPlayer || this._autoPlayer();
+    if (!player || !taps.length) return;
+    const box = this.$("#ca_tapres");
+    box.textContent = "Checking the taps…";
+    try {
+      this._clkOffset = await this._clockOffset();
+      const r = await this.app.ws({ type: "curtain_studio/calibration/taps", media_player: player, taps: taps.map((t) => t + this._clkOffset) }, { quiet: true });
+      if (!r.ok) {
+        box.textContent = r.message;
+        return;
+      }
+      this._applySpeakerDelay(player, r.offset_ms);
+      const ignored = r.dropped ? ` ${r.dropped} of ${r.used + r.dropped} taps ignored.` : "";
+      box.textContent = `Speaker delay set to ${r.offset_ms} ms. Taps varied by ±${r.spread_ms} ms.${ignored}`;
+    } catch (e) {
+      box.textContent = e.message || String(e);
+    }
+  }
+  _applySpeakerDelay(player, ms) {
+    this.$("#ca_off").textContent = `${ms} ms`;
+    if (this._clk) this._clk.offset_ms = ms;
+    if (this._show?.players) this._show.players[player] = { ...(this._show.players[player] || {}), offset_ms: ms };
+    if (this.$("#sh_player").value === player) this.$("#sh_poff").value = ms;
+  }
+  /** Step 2: every curtain and light, one at a time, flashes with the box; its own reaction time moves. */
+  _fillCalDevices() {
+    const sel = this.$("#ca_dev");
+    const keep = sel.value;
+    const curtains = this.app.info.curtains.map((c) => [c.address, this.app.curtainName(c.address)]);
+    const lights = this._show?.available?.lights || [];
+    const auto = new Set(this._autoFixtures());
+    const ordered = [...lights.filter((l) => auto.has(l.entity_id)), ...lights.filter((l) => !auto.has(l.entity_id))].map((l) => [l.entity_id, l.name]);
+    sel.innerHTML = `<option value="">Device…</option>` + [...curtains, ...ordered].map(([id, name]) => `<option value="${esc(id)}">${esc(name)}</option>`).join("");
+    sel.value = keep;
+    this._showDevOffset();
+  }
+  _showDevOffset() {
+    const id = this.$("#ca_dev").value;
+    this.$("#ca_doff").textContent = `${this._show?.fixtures?.[id]?.offset_ms ?? 0} ms`;
+  }
+  async _calDevice() {
+    const player = this._clkPlayer;
+    const id = this.$("#ca_dev").value;
+    if (!player) return this.app.toast("Press Play click track first.", true);
+    if (!id) return this.app.toast("Pick a device first.", true);
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/click/fixture", media_player: player, fixture: id });
+      const name = this.$("#ca_dev").selectedOptions[0].textContent;
+      this.$("#ca_dstate").textContent = `The box and ${name} flash together.${r.notes.length ? " " + r.notes.join(" ") : ""}`;
+      const own = Object.values(r.offsets || {})[0];
+      if (own != null) this.$("#ca_doff").textContent = `${own} ms`;
+    } catch {}
+  }
+  _calNextDevice() {
+    const sel = this.$("#ca_dev");
+    if (sel.options.length < 2) return this.app.toast("No curtain or light to set.", true);
+    sel.selectedIndex = sel.selectedIndex + 1 < sel.options.length ? sel.selectedIndex + 1 : 1;
+    this._showDevOffset();
+    this._calDevice();
+  }
+  async _calDevStep(ms) {
+    const id = this.$("#ca_dev").value;
+    if (!id) return this.app.toast("Pick a device first.", true);
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/fixture_offset", fixture: id, step_ms: ms });
+      this.$("#ca_doff").textContent = `${r.offset_ms} ms`;
+      if (this._show) this._show.fixtures = { ...(this._show.fixtures || {}), [r.fixture]: { ...(this._show.fixtures?.[r.fixture] || {}), offset_ms: r.offset_ms } };
+      if (this.$("#sh_light").value === id) this.$("#sh_loff").value = r.offset_ms;
     } catch {}
   }
   async _calStop() {
-    const player = this._autoPlayer();
+    const player = this._clkPlayer || this._autoPlayer();
+    this._tapArmed = false;
+    this._stopClickLoop();
     if (!player) return;
     try {
-      await this.app.ws({ type: "curtain_studio/shows/stop", media_player: player });
+      await this.app.ws({ type: "curtain_studio/calibration/click/stop", media_player: player });
       this.$("#ca_state").textContent = "Stopped.";
-      this._pollStatus();
     } catch {}
+    this._clkPlayer = null;
   }
   async _calStep(ms) {
-    const player = this._autoPlayer();
+    const player = this._clkPlayer || this._autoPlayer();
     if (!player) return this.app.toast("Pick a media player first.", true);
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/offset", media_player: player, step_ms: ms });
-      this.$("#ca_off").textContent = `${r.offset_ms} ms`;
-      if (this._show?.players) this._show.players[player] = { ...(this._show.players[player] || {}), offset_ms: r.offset_ms };
-      if (this.$("#sh_player").value === player) this.$("#sh_poff").value = r.offset_ms;
+      this._applySpeakerDelay(player, r.offset_ms);
     } catch {}
   }
   // ------------------------------------------------- lights and speakers in shows
@@ -1201,6 +1389,7 @@ data: { scene: 18, speed: 60 }</pre>
     this._showLight();
     this._showPlayer();
     this._showAuto();
+    this._fillCalDevices();
     this._pollStatus();
   }
   _showLight() {
@@ -1317,6 +1506,8 @@ data: { scene: 18, speed: 60 }</pre>
   }
   show() {
     this.app.stopPreview();
+    window.addEventListener("keydown", this._spaceTap);
+    if (this._clkPlayer) this._startClickLoop();
     // What the auto shows are doing, while this tab is open.
     clearInterval(this._poll);
     this._poll = setInterval(() => (this.pane.isConnected ? this._pollStatus() : clearInterval(this._poll)), 5000);
@@ -1325,6 +1516,11 @@ data: { scene: 18, speed: 60 }</pre>
   hide() {
     clearInterval(this._poll);
     this._poll = null;
+    window.removeEventListener("keydown", this._spaceTap);
+    clearInterval(this._clkPoll);
+    this._clkPoll = null;
+    if (this._clkFrame) cancelAnimationFrame(this._clkFrame);
+    this._clkFrame = null;
   }
   _table() {
     this.$("#st_res").innerHTML = this.results.length
