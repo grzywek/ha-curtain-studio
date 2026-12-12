@@ -6,8 +6,31 @@ const { CREATE_TABS } = await load("tabs_create.js");
 const { MANAGE_TABS } = await load("tabs_manage.js");
 const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, scheduleEnabledFor, scheduleFallbackFor } = ui;
 
-const ORIGIN = { page: "from Curtain Studio", manual: "by a service / automation", schedule: "by the schedule" };
+const ORIGIN = { page: "from Curtain Studio", manual: "by a service / automation", schedule: "by the schedule", show: "by a music show" };
 const PREF = "curtain_studio.prefs";
+const LIVE_LABEL = "Live beats (first play)";
+
+/** CSS colour of a Home Assistant light: rgb, hs or colour temperature (Tanner Helland's approximation). */
+function lightSwatch(a, on) {
+  if (!on) return "#333";
+  if (Array.isArray(a.rgb_color)) return `rgb(${a.rgb_color.join(",")})`;
+  if (Array.isArray(a.hs_color)) return `hsl(${a.hs_color[0]}, ${a.hs_color[1]}%, 55%)`;
+  const k = a.color_temp_kelvin || (a.color_temp ? 1e6 / a.color_temp : null);
+  if (!k) return "#ffd9a0";
+  const t = k / 100;
+  const r = t <= 66 ? 255 : 329.7 * Math.pow(t - 60, -0.1332);
+  const g = t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * Math.pow(t - 60, -0.0755);
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04;
+  const c = (v) => Math.round(Math.max(0, Math.min(255, v)));
+  return `rgb(${c(r)},${c(g)},${c(b)})`;
+}
+function lightChip(id, st) {
+  if (!st) return `<span class="lchip off" title="${esc(id)}"><i style="background:#333"></i>${esc(id)} · unavailable</span>`;
+  const a = st.attributes || {};
+  const on = st.state === "on";
+  const level = on ? (a.brightness != null ? `${Math.round(a.brightness / 2.55)} %` : "on") : "off";
+  return `<span class="lchip ${on ? "" : "off"}" title="${esc(id)}"><i style="background:${lightSwatch(a, on)}"></i>${esc(a.friendly_name || id)} · ${level}</span>`;
+}
 
 function prefs() {
   try {
@@ -52,6 +75,14 @@ class CurtainStudioPanel extends HTMLElement {
     const first = !this._hass;
     this._hass = hass;
     if (first) this._init();
+    else if (this._shows && !this._lightsQueued) {
+      // Light chips follow hass.states; at most one redraw a frame.
+      this._lightsQueued = true;
+      requestAnimationFrame(() => {
+        this._lightsQueued = false;
+        this._renderLights();
+      });
+    }
   }
   get hass() {
     return this._hass;
@@ -98,6 +129,7 @@ class CurtainStudioPanel extends HTMLElement {
     this._render();
     this._selectCurtain(this.info.curtains[0].address);
     this._subscribeShared();
+    this._startShowPoll();
   }
 
   disconnectedCallback() {
@@ -106,12 +138,92 @@ class CurtainStudioPanel extends HTMLElement {
       this[k] = null;
     }
     this._stopAnim?.();
+    clearInterval(this._showTimer);
+    this._showTimer = null;
   }
   connectedCallback() {
     if (this._hass && this.curtain && !this._unsub) {
       this._selectCurtain(this.curtain);
       this._subscribeShared();
+      this._startShowPoll();
     }
+  }
+
+  // ------------------------------------------------------------- shows on the stage
+  /** Running shows and the lights they use: polled every 2 s while the page is visible; the card counts down in between. */
+  _startShowPoll() {
+    clearInterval(this._showTimer);
+    let tick = 0;
+    this._showTimer = setInterval(() => {
+      if (document.hidden) return;
+      if (tick++ % 2 === 0) this._pollShows();
+      else this._renderShowCard();
+    }, 1000);
+    this._pollShows();
+  }
+  async _pollShows() {
+    try {
+      this._shows = await this.ws({ type: "curtain_studio/shows/status" }, { quiet: true });
+      this._showsAt = Date.now();
+    } catch {
+      return;
+    }
+    this._renderShowCard();
+    this._renderLights();
+  }
+  _currentRun() {
+    const runs = this._shows?.running || [];
+    return runs.find((r) => (r.fixtures || []).includes(this.viewCurtain)) || runs[0] || null;
+  }
+  _renderShowCard() {
+    const card = this.$("showcard");
+    if (!card) return;
+    const run = this._currentRun();
+    card.classList.toggle("hide", !run);
+    if (!run) return;
+    const since = this._showsAt ? (Date.now() - this._showsAt) / 1000 : 0;
+    const next = run.next_cue_in != null ? Math.max(0, run.next_cue_in - (run.state === "playing" ? since : 0)) : null;
+    const beats = run.label === LIVE_LABEL ? "live beats" : run.beat_source === "milkdrop" ? "exact beats (MilkDrop)" : run.beat_source === "fitted" ? "beats estimated from the tempo" : "";
+    const part = { low: "quiet part", mid: "medium part", high: "loud part" }[run.section] || "";
+    const facts = [
+      part,
+      beats,
+      next != null ? `next cue in ${Math.round(next)} s` : "",
+      run.late_count ? `${run.late_count} late cue${run.late_count > 1 ? "s" : ""}` : "",
+      run.state !== "playing" ? run.state : "",
+    ].filter(Boolean);
+    card.innerHTML = `<ha-icon icon="mdi:music-note"></ha-icon><div class="grow"><b>${esc(run.label || "Show")}</b> · ${esc(run.song || run.name)}<br><span class="muted">${esc(facts.join(" · "))}</span></div>
+      <button class="iconbtn small" id="showstop" title="Stop the show"><ha-icon icon="mdi:stop"></ha-icon></button>`;
+    card.querySelector("#showstop").addEventListener("click", () =>
+      this.ws({ type: "curtain_studio/shows/stop", show_id: run.show }).then(() => {
+        this.toast("Show stopped");
+        this._pollShows();
+      }),
+    );
+  }
+  _renderLights() {
+    const box = this.$("lchips");
+    if (!box) return;
+    const runs = this._shows?.running || [];
+    const ids = runs.length ? [...new Set(runs.flatMap((r) => r.lights || []))] : this._shows?.auto_lights || [];
+    box.innerHTML = ids.map((id) => lightChip(id, this._hass?.states?.[id])).join("");
+    box.classList.toggle("hide", !ids.length);
+  }
+  _inShow(snap = this.snapshot) {
+    return snap?.status?.origin === "show" && snap?.status?.state === "playing";
+  }
+  /** The curtain as the page can show it: the uploaded picture, or the native look, dimmed by its brightness. */
+  _drawSnapshot(snap) {
+    const n = snap.native;
+    if (n?.type === "color") this.stage.set(new Array(400).fill(n.fill));
+    else if (n) this.stage.set(new Array(400).fill(254));
+    else this.stage.set(snap.frame);
+    const note = this.$("stagenote");
+    const label = n && n.type !== "color" ? n.label : "";
+    note.textContent = label;
+    note.classList.toggle("hide", !label);
+    const level = typeof snap.level === "number" ? snap.level : 100;
+    this.$("stage").style.filter = n?.type === "off" ? "" : `brightness(${(0.25 + (0.75 * level) / 100).toFixed(3)})`;
   }
 
   _subscribeShared() {
@@ -188,12 +300,15 @@ class CurtainStudioPanel extends HTMLElement {
         <div class="screen">
           <canvas class="grid" id="stage"></canvas>
           <button class="pill live" id="pill"><span class="dot"></span><span id="pilltext">Live</span></button>
+          <div class="stagenote hide" id="stagenote"></div>
         </div>
+        <div class="lchips hide" id="lchips"></div>
         <div class="now">
           <div class="what"><div class="name" id="nowname">–</div><div class="sub" id="nowsub"></div></div>
           <button class="iconbtn" id="stop" title="Stop (keep the last picture)"><ha-icon icon="mdi:stop"></ha-icon></button>
           <button class="iconbtn" id="off" title="Turn the curtain off"><ha-icon icon="mdi:power"></ha-icon></button>
         </div>
+        <div class="showcard hide" id="showcard"></div>
         <div class="slider"><ha-icon icon="mdi:brightness-6"></ha-icon><input type="range" id="brightness" min="1" max="100"><output id="bval"></output></div>
         <div class="errbar hide" id="error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span id="errtext"></span></div>
         <div class="schedbox" id="sched"></div>
@@ -403,7 +518,15 @@ class CurtainStudioPanel extends HTMLElement {
   previewFrames(frames, durations, { streamed = true, label = "Preview" } = {}) {
     this._stopAnim?.();
     if (!frames?.length) return;
+    if (this._inShow()) {
+      // During a show the stage mirrors the curtain.
+      if (!this._showToastAt || Date.now() - this._showToastAt > 30000) this.toast("A show is running. The stage shows the curtain until it ends.");
+      this._showToastAt = Date.now();
+      return;
+    }
     this.previewing = true;
+    this.$("stage").style.filter = "";
+    this.$("stagenote").classList.add("hide");
     this._pill(label);
     this._stopAnim = animate(this.stage, frames, durations, streamed ? this.curtainMs : 0);
   }
@@ -414,7 +537,7 @@ class CurtainStudioPanel extends HTMLElement {
       if (serial !== this._pv) return res;
       if (res.native) {
         this.stopPreview();
-        this._pill("Plays on the curtain only", true);
+        if (!this._inShow()) this._pill("Plays on the curtain only", true);
       } else this.previewFrames(res.frames, res.durations, { streamed: res.streamed, label });
       return res;
     } catch (e) {
@@ -428,14 +551,14 @@ class CurtainStudioPanel extends HTMLElement {
     this._stopAnim = null;
     this.previewing = false;
     this._pill();
-    if (this.snapshot) this.stage.set(this.snapshot.frame);
+    if (this.snapshot) this._drawSnapshot(this.snapshot);
   }
   _pill(label, note = false) {
     const pill = this.$("pill");
     if (!pill) return;
     if (!this.previewing && !note) {
       pill.className = "pill live";
-      this.$("pilltext").textContent = "Live on curtain";
+      this.$("pilltext").textContent = this._inShow() ? "Live on curtain · show" : "Live on curtain";
       pill.title = "";
       return;
     }
@@ -447,8 +570,19 @@ class CurtainStudioPanel extends HTMLElement {
 
   // --------------------------------------------------------------- snapshot
   _onSnapshot(snap) {
+    const wasInShow = this._inShow();
     this.snapshot = snap;
-    if (!this.previewing) this.stage.set(snap.frame);
+    if (this._inShow() && this.previewing) {
+      // A show took the curtain: the stage follows it instead of the preview.
+      this._stopAnim?.();
+      this._stopAnim = null;
+      this.previewing = false;
+    }
+    if (this._inShow() !== wasInShow) {
+      this._pill();
+      this._pollShows();
+    }
+    if (!this.previewing) this._drawSnapshot(snap);
     const s = snap.status;
     const showing = s.item || s.job;
     this.$("nowname").textContent = showing ? showing : s.state === "idle" ? "Nothing running" : s.state;

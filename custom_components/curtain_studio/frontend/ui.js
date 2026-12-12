@@ -283,6 +283,14 @@ canvas.grid { width:100%; aspect-ratio:1; display:block; border-radius:var(--fe-
 .pill.preview { background: rgba(2,136,209,.85); cursor:pointer; }
 .pill.preview .dot { background:#fff; }
 .now { display:flex; align-items:center; gap:10px; min-height:40px; }
+.stagenote { position:absolute; left:8px; right:8px; bottom:8px; padding:6px 10px; border-radius:10px; font-size:12px; background:rgba(0,0,0,.65); color:#fff; text-align:center; }
+.lchips { display:flex; flex-wrap:wrap; gap:6px; }
+.lchip { display:inline-flex; align-items:center; gap:6px; padding:3px 9px 3px 5px; border-radius:14px; font-size:12px; background: var(--secondary-background-color); color: var(--primary-text-color); }
+.lchip i { width:14px; height:14px; border-radius:50%; display:inline-block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.3); }
+.lchip.off { opacity:.6; }
+.showcard { border-radius:var(--fe-box-r); padding:10px 12px; background: var(--secondary-background-color); font-size:13px; display:flex; gap:10px; align-items:flex-start; }
+.showcard .grow { flex:1; min-width:0; line-height:1.45; }
+.showcard b { font-weight:500; }
 .now .what { flex:1; min-width:0; }
 .now .name { font-size:16px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .now .sub { font-size:12px; color: var(--secondary-text-color); }
