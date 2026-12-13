@@ -1,76 +1,94 @@
-# Custom shows per song (2026-12-13)
+# Automatic shows designed for each song (2026-12-13)
 
-Status: proposed, waiting for the owner's OK. This plan builds on phases 4 and 5 of `docs/plans/music-shows-2026-12-11.md`. It replaces that plan's free-form timeline editor with a section editor (`docs/adr/008`).
+Status: proposed, waiting for the owner's OK. Revised the same day after his feedback: the whole process must be automatic, and the owner only corrects. This plan builds on phases 4 and 5 of `docs/plans/music-shows-2026-12-11.md` and replaces their editor and AI draft. Decisions: `docs/adr/008`. ADR 003 still applies, except that the AI now receives the lyrics by default.
 
 ## Goal
 
-The owner makes a show for one song his own. He decides what each part of the song looks like on each curtain and light, and which single moments stand out. A saved show already plays by itself when its song starts (auto shows). This plan adds a way to make one.
+When a song plays through Music Assistant, Curtain Studio builds a show designed for that song without any help. An AI designer receives everything that can be learned about the song and plans every scene. Each scene is timed to the words, the beats, the tempo and the changes in the music. The album cover sets the colours, as a hint rather than a rule, so the shows feel consistent. Scenes may pass into each other with smooth transitions. The owner only corrects what he does not like.
 
-The first song is *Miasto Szczęścia (Live)* by Miuosh, Smolik, NOSPR and Natalia Grosiak, from the album *MIUOSH | SMOLIK | NOSPR*. It is in the owner's Music Assistant library as `library://track/594`. With this song, the owner will judge whether per-song shows are worth the work.
+The first song is *Miasto Szczęścia (Live)* by Miuosh, Smolik, NOSPR and Natalia Grosiak, from the album *MIUOSH | SMOLIK | NOSPR* (`library://track/594` in the owner's Music Assistant library). It is a Spotify track and a live recording with a symphony orchestra, so its tempo drifts. The plan does not wait for Music Assistant 2.11: the relay and the worker supply everything the show needs. With this song, the owner will judge whether designed shows are worth the work.
 
-## What we know about the first song (2026-12-13)
+## What the sources give (checked 2026-12-13)
 
-- It is a live recording with a symphony orchestra, so the tempo is not constant. A beat grid fitted to one BPM would drift. Accents on the beat therefore need Music Assistant's own beats. These come from the MilkDrop Visualizer relay now, or from the analysis once Music Assistant 2.11 is installed.
-- Music Assistant 2.10.16 never saves an analysis for Spotify tracks (music-assistant/support#7341, fixed in 2.11.0, due 2026-12-16). Until then, the API has no energy curve and no beat list for this song.
-- The owner can mark the song's parts and big moments by ear while it plays. This needs no analysis.
+- **Music Assistant's API:** the track's metadata, the cover, the BPM, an energy curve (1800 bins), and synced lyrics only line by line (`lrc_lyrics`, when a lyrics provider finds them). Version 2.10.16 saves no analysis for Spotify tracks (music-assistant/support#7341, fixed in 2.11.0, due 2026-12-16). Beats, band envelopes and vocal activity are stored, but no version exposes them.
+- **The MilkDrop Visualizer relay** (`tap.py` at tag 2.10.16) sends:
+  - every beat and downbeat
+  - the cover's palette
+  - the decoded audio of the song being played: every sample, in mono, at 8 bits, in consecutive windows of 1024 samples, each stamped with the moment it is heard
 
-## Design
+  The relay does this for any player that Music Assistant streams to.
+- **Wokal** (the owner's own project, `~/Code/wokal`, `lyrics_sync.py`) times lyrics to the word. It separates the voice (BS-RoFormer) and runs CTC forced alignment of the text on it (torchaudio's MMS aligner). On one song, measured against line starts read from the voice's spectrogram, its median error was 40 ms. LRCLIB's synced lines were 250 ms off at the median, and once 3.2 s off (Wokal's `docs/plans/lyrics-sync-spike-2026-11-07.md`). Wokal also separates stems (HTDemucs) and transcribes piano notes (Transkun).
+- **Home Assistant** cannot do the heavy analysis. It ships no numpy, and the owner's Home Assistant runs in a VM on a 2-core NAS processor (Ryzen R1600).
 
-### Section plan (docs/adr/008)
+## Pipeline
 
-The show stores what the owner edits as `plan`:
+1. **Capture (in Home Assistant).** On a song's first play through Music Assistant, Curtain Studio records the relay for the whole song: the audio, the beats and the palette. A pause continues the recording. A seek, or a gap longer than a second, leaves the recording incomplete: Curtain Studio discards it, says so in the status, and records again on the song's next play. It adds the metadata, the cover and the lyrics from Music Assistant. The audio stays in memory, or in a temporary file, until the analysis has finished, and is then deleted. Only derived data is kept, the same way Music Assistant's own analysis and visualizer work. Audio never leaves the home network. A song in a local library can later be read from its file at full quality.
+2. **Analysis (a worker outside Home Assistant).** A Python service, like Wokal's worker, takes jobs from Curtain Studio over HTTP and returns a **song dossier**. It runs on the Mac first. Later it moves to an always-on machine: the dev VM or a container on the NAS, decided at deploy time with the owner. The dossier contains:
+   - **tempo:** every beat and downbeat, the metre, and how the tempo drifts
+   - **structure:** sections with their function (intro, verse, chorus, bridge, instrumental, outro)
+   - **instruments:** loudness of the voice, drums, bass and the rest (here the orchestra) for every beat; the strongest hits; where the voice sings
+   - **lyrics:** every line and every word with its start and end, from Wokal's method on the voice stem. Music Assistant's synced lines serve as a check.
+   - **harmony and notes:** the key, the chords on each beat, the sung melody, and the notes of the bass and the rest (transcribed to notes). Per bar, it summarises the range, the density and the direction of the melody.
+   - **colours:** the cover's palette
+
+   Each item states its source and confidence. A missing item is named, with the reason. Nothing is guessed (the rule of `CLAUDE.md`).
+3. **Design (AI, through Home Assistant's AI Task, ADR 003).** The AI designer receives:
+   - the dossier, including the full lyrics with word times
+   - the catalogue of looks, with what each look costs in Bluetooth time
+   - the fixtures, with their budgets and lead times
+   - the palette, as a hint
+
+   Everything in the dossier, the lyrics included, goes to the AI provider the owner sets up in Home Assistant. None is set up yet (2026-12-13). With a local model (Ollama), nothing leaves the home.
+
+   It returns a **show plan** (ADR 008): scenes for each part of the song and each lane, the transitions between them, and moments tied to a word, a beat, a hit or a section.
+4. **Compile (code).** `plan.py` turns the anchors into times. It moves scene changes onto downbeats, plans each upload's lead time, and enforces the budgets and the strobe cap. The palette is not enforced. A generation report lists every change the compiler made.
+5. **Play.** The designed show is saved for the song and plays whenever the song starts, from its second play on. The first play uses the live-beats draft, as today.
+6. **Correct (the panel's Shows tab).** The owner sees the scenes next to the lyrics. He can:
+   - move a scene's start to another beat or word
+   - swap a look
+   - change the brightness or a transition
+   - have one scene, or the whole show, designed again with a hint ("calmer here")
+
+   A scene he corrected is marked as his. The next design keeps it.
+
+## Show plan
 
 ```
 "plan": {
-  "sections": [{"start", "label",
-                "lanes": {lane id: {"look", "accent", "intensity", "brightness": [from, to]}}}],
-  "moments":  [{"t", "lanes": [lane id, ...], "kind": "flash" | "blackout" | "strobe", "length"}]
+  "palette": [colour, ...],
+  "scenes":  [{"at": anchor, "label", "by": "ai" | "owner",
+               "lanes": {lane id: {"look", "accent", "intensity", "brightness": [from, to], "transition"}}}],
+  "moments": [{"at": anchor, "lanes": [lane id, ...], "kind": "flash" | "blackout" | "strobe", "length", "by"}]
 }
+anchor: {"section": n} | {"bar": n} | {"beat": n} | {"line": n} | {"word": n} | {"hit": n} | {"t": seconds}
 ```
 
-- A section lasts until the next one starts. The last one lasts until the end of the song.
-- If a section leaves out a lane, or one of a lane's settings, the lane keeps its settings from the previous section.
-- `look`: any curtain or light look the show model accepts.
-- `accent`: one of the show model's accent patterns (beat, half, bar, offbeat, pulse, strobe), or none.
-- `brightness`: ramps from `from` to `to` over the section.
-- Moments compile into brightness keyframes and short accents. The strobe cap and every budget apply to them.
+- A scene lasts until the next one. If a scene leaves out a lane, or one of a lane's settings, the lane keeps it from the scene before.
+- Anchors refer to the dossier. If the owner moves a beat or a word, every anchor on it moves with it.
+- `transition`:
+  - `cut`, on the downbeat
+  - `fade`: the brightness goes down before the change and comes back after it
+  - `slide`: the new picture moves in with one of the curtain's own movements (for example Slide down or Loop left), sent in its show packet
 
-A new module, `plan.py`, compiles the plan into the lanes' cues, accents and brightness keyframes. `normalize_show` and the budget checker then run on the result. The generation report lists everything the compiler changed or dropped, and why.
-
-A show with a plan gets its lanes only from the compiler. A show without a plan plays as before. This covers older saved shows, the live-beats draft, the fallback and calibration.
-
-The rule-based draft (`draft.py`) also produces a section plan, so every draft opens in the editor. In a long section, the draft changes the look every 16 bars, and each of those stretches becomes its own section.
-
-### Sections of a song
-
-- Sections come from the owner's marks. Without marks, they come from the analysis' energy sections. Without an analysis, the song is one section.
-- A mark is the song position the owner heard when he tapped. It is the media clock's position, minus the speaker delay, minus a typical reaction time of 0.2 s (as in the tap calibration).
-- When the show has beats, a section start snaps to the nearest downbeat within half a beat. Without beats, it stays where it was marked.
-- The synced lyric lines from Music Assistant appear next to the sections, to help find the parts. They stay in Home Assistant's storage. They do not go into the repo.
-
-### Shows tab in the panel
-
-- **Show list:** the song, who made the show (draft or owner), Play, Delete.
-- **New show for the playing song:** the song, whatever analysis and lyrics Music Assistant has, and the fixtures from the auto-show settings.
-- **Listen and mark:** while the song plays, the panel follows its position. The fixtures keep doing whatever they do. A big button and Space add a section start. A second button adds a moment. Undo removes the last mark.
-- **Section list**, one row per section:
-  - the start, with nudges of one beat or 0.1 s
-  - a label
-  - for each lane: a look chip (the existing look pickers), an accent (none or one of the patterns above), an intensity, a brightness ramp, and *Same as above*, which copies that lane's settings from the previous section
-  - mood presets that fill the row: Calm, Build, Full, Hit, Blackout
-- **Moments list:** time, lanes, kind and length. A strobe stays at 3 flashes/s or slower unless the strobe warning was accepted.
-- **Preview** shows a section's look on the stage. **Play from here** seeks the player to the section's start and runs the show.
-- Each row shows the budget checker's warnings and the reason.
-- **Save.** From then on, the show plays whenever its song starts.
+  A curtain shows one picture at a time, so a fade is made with brightness.
+- Moments compile into brightness keyframes and short accents, within the strobe cap and the budgets.
 
 ## Slices
 
 | # | Slice | Done when |
 | --- | --- | --- |
-| 1 | Section plan: model, validation, `plan.py` compiler, websocket commands, and the rule-based draft producing a plan | Tests compile plans into lanes, check budgets and the report, and play an old show without a plan. |
-| 2 | Shows tab: list, new show for the playing song, listen and mark, section list, moments, preview, play from here, save | Each new panel command has a round trip through `hass_ws_client`, and the tab is checked on the harness. |
-| 3 | First show: *Miasto Szczęścia (Live)*, written with the owner and played on his curtains and lights | The owner says whether per-song shows are worth it. |
-| 4 | After Music Assistant 2.11: the song's analysis and beats, accents and section starts on the beat, an energy strip in the section list | The song's show uses Music Assistant's beats, and the flashes stay on the beat to the end. |
-| 5 | AI draft into a section plan (docs/adr/003), regenerating one section. Needs an AI provider in Home Assistant. | A draft compiles into a section plan without budget violations, and the report lists every replacement. |
+| 0 | **Spike on the Mac**, using the owner's Wokal songs already on this Mac (the originals in iCloud Drive/Wokal, their aligned lyrics in `~/Code/wokal/data/lyrics`), each at full quality and in its 8-bit relay form. It measures which tools run on Apple Silicon and on Linux CPU, how long each takes (and, from the Linux numbers, how long on the NAS's 2 cores), and how much 8-bit mono degrades each part of the dossier, especially the word timing. | `docs/plans/song-analysis-spike-<date>.md` records the measurements and the chosen tools. |
+| 1 | **Capture** in Home Assistant: record the relay for a whole song, a job queue, the worker's HTTP API with a token, and storing the dossier with the show | Tests with a fake relay and a fake worker cover a whole song, a seek, a pause and a worker that is offline. |
+| 2 | **Worker:** the dossier from audio with the tools chosen in slice 0, runnable on the Mac | Contract tests on fixtures pass, and the dossier of one Wokal song matches its known lyric times. |
+| 3 | **Show plan and compiler**, with anchors and transitions. The rule-based draft also produces a plan. | Tests compile plans, check budgets and the report, and play an old show without a plan. |
+| 4 | **AI designer** through AI Task, and the first designed show: *Miasto Szczęścia (Live)* on the owner's curtains and lights | The owner says whether designed shows are worth it. Needs an AI provider in Home Assistant. |
+| 5 | **Shows tab** for corrections | Each new panel command has a round trip through `hass_ws_client`, and the tab is checked on the harness. |
+| 6 | **Always-on host** for the worker | It runs there, and a new song gets its show without the Mac. Deployed only on the owner's word. |
 
-Slices 1 and 2 are large. Each gets its own session, started from this plan. Slice 3 needs the owner at the curtains.
+Slices 0 and 3 do not depend on each other, so they can run at the same time. Slice 4 needs slices 1–3. Each slice gets its own session, started from this plan.
+
+## Rules
+
+- Audio goes only from Home Assistant to the worker, inside the home network. It is deleted once the analysis has finished, and is never committed or sent anywhere else. Only derived data is kept.
+- Before code from Wokal (private) or from a model's authors goes into this public repository, check that its licence allows that. Models are downloaded at runtime and never committed.
+- Lyrics stay in Home Assistant's storage and in the worker's job. They never go into the repository. Test fixtures use invented text.
