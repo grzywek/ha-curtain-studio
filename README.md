@@ -36,7 +36,8 @@ Other shops sell the same curtain under other names; if the Hello Fairy app show
 - **Image / GIF.** Paste, drop or give a URL. You get fit, zoom, pan, rotate, mirror, saturation, black/white points and hue, with a live preview. Animated GIFs keep their frames.
 - **The curtain's own 106 built-in scenes and its music mode,** one click each.
 - **Library.** Save anything you made, mark favourites, rename, and edit again later.
-- **Playlists.** Run library items in a row, each for its own time, looped or shuffled.
+- **Playlists.** Play library items one after another, each for its own time, in a loop or shuffled. Each step can have its own size, position and mirror. *Duplicate* copies a playlist.
+- **Visible area and mirror** for a curtain that is partly hidden or seen through a window. See [A curtain in a window](#a-curtain-in-a-window).
 - **Scheduler.** Weekly rules: days of the week, from/until a time or sunrise/sunset ± minutes, what to show, and the brightness.
   - The first matching rule wins. A fallback runs when nothing matches.
   - A timeline shows the week. Showing something by hand pauses the schedule until the next rule change, or until you press *Resume*.
@@ -87,6 +88,22 @@ Add each curtain as a separate entry. Each entry gets its own device, named afte
   - Each curtain can have its own fallback. For example, the garage switches off while the house shows a clock.
 - **Actions:** see [Automations](#automations).
 - **Bluetooth:** each curtain needs a local adapter or an ESPHome Bluetooth proxy within range. A curtain in the garage usually needs its own proxy.
+
+### A curtain in a window
+
+Seen from outside, a curtain in a window is often only partly visible, and everything on it appears mirrored. To fix this, click *Set a visible area* under the preview (Home Assistant admins only). It opens the view for that curtain. Each curtain has its own view.
+
+- **Visible area.** Drag across the grid to mark the part people can see. Everything the curtain shows is fitted to that part, and the rest stays dark.
+- **Mirror left and right.** Pictures and text read correctly from outside. The curtain's built-in movements are mirrored too, so Loop left still scrolls left as seen from outside.
+- **Upside down,** for a curtain hung the other way up.
+- **Pictures in the area.** *Shrink to fit the area* scales 20×20 pictures down. Down to 10×10 it keeps single lit pixels and thin lines, but dark details inside a lit shape, such as a snowman's buttons, can disappear. *Keep one LED per pixel* cuts off the edges instead. Text is always drawn at the size of the area.
+
+Good to know:
+
+- The preview shows the curtain as seen from outside, with the hidden part dimmed. *Show from the room* flips it.
+- In a playlist, a step's crop button sets the step's size (fit the area, one LED per pixel, or a size in LEDs), the position of its top-left corner and its mirror. Options set to *Curtain* use the curtain's settings.
+- A drawing is not moved or scaled: it shows where you drew it, mirrored like everything else. The Draw tab dims the part outside the visible area.
+- The curtain's built-in movements (Loop left, Slide down and the others) move the whole 20×20 picture, so a moving picture also passes through the hidden part.
 
 ## The page
 

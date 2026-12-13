@@ -4,7 +4,8 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const ui = await load("ui.js");
 const { CREATE_TABS } = await load("tabs_create.js");
 const { MANAGE_TABS } = await load("tabs_manage.js");
-const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, MOVEMENT_LABELS, scheduleEnabledFor, scheduleFallbackFor } = ui;
+const { editView } = await load("view_editor.js");
+const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, MOVEMENT_LABELS, scheduleEnabledFor, scheduleFallbackFor, gridView, plainView } = ui;
 
 const ORIGIN = { page: "from Curtain Studio", manual: "by a service / automation", schedule: "by the schedule", show: "by a music show" };
 const PREF = "curtain_studio.prefs";
@@ -223,9 +224,11 @@ class CurtainStudioPanel extends HTMLElement {
     else if (m) this._showMotion(snap);
     else this.stage.set(snap.frame);
     const note = this.$("stagenote");
+    const v = snap.view;
+    const hidden = v && (v.width < 20 || v.height < 20) ? " · crosses the hidden part" : "";
     const label = n && n.type !== "color"
       ? n.label
-      : m ? `${MOVEMENT_LABELS[m.movement] || m.movement}, speed ${m.speed} · moved by the curtain` : "";
+      : m ? `${MOVEMENT_LABELS[m.movement] || m.movement}, speed ${m.speed} · moved by the curtain${hidden}` : "";
     note.textContent = label;
     note.classList.toggle("hide", !label);
     const level = typeof snap.level === "number" ? snap.level : 100;
@@ -334,6 +337,9 @@ class CurtainStudioPanel extends HTMLElement {
           <button class="pill live" id="pill"><span class="dot"></span><span id="pilltext">Live</span></button>
           <div class="stagenote hide" id="stagenote"></div>
         </div>
+        <div class="viewrow"><ha-icon icon="mdi:crop"></ha-icon><span class="grow" id="viewtext"></span>
+          <button class="link hide" id="seen" title="The curtain is mirrored: show it as seen from outside or from the room"></button>
+          ${this.isAdmin ? `<button class="link" id="vedit" title="Visible area and mirror"></button>` : ""}</div>
         <div class="lchips hide" id="lchips"></div>
         <div class="now">
           <div class="what"><div class="name" id="nowname">–</div><div class="sub" id="nowsub"></div></div>
@@ -379,8 +385,14 @@ class CurtainStudioPanel extends HTMLElement {
     const setStage = this.stage.set.bind(this.stage);
     this.stage.set = (frame) => {
       setStage(frame);
+      mini.view = this.stage.view;
       if (this.$("dockmini").offsetWidth) mini.set(frame);
     };
+    this.$("seen").addEventListener("click", () => {
+      this.savePrefs({ room: !this.prefs.room });
+      this._applyView();
+    });
+    this.$("vedit")?.addEventListener("click", () => editView(this));
     this.$("dockmini").addEventListener("click", () => this.$("stage").scrollIntoView({ behavior: "smooth", block: "center" }));
     this.$("curtain")?.addEventListener("change", (ev) => this._selectCurtain(ev.target.value));
     this.$("pill").addEventListener("click", () => this.previewing && this.stopPreview());
@@ -547,7 +559,7 @@ class CurtainStudioPanel extends HTMLElement {
     const avg = this.snapshot?.status?.avg_upload_s;
     return Math.min(3500, Math.max(300, (avg || 0.6) * 1000));
   }
-  previewFrames(frames, durations, { streamed = true, label = "Preview" } = {}) {
+  _previewFrames(frames, durations, { streamed = true, label = "Preview" } = {}) {
     this._stopAnim?.();
     if (!frames?.length) return;
     if (this._inShow()) {
@@ -563,15 +575,47 @@ class CurtainStudioPanel extends HTMLElement {
     this._pill(label);
     this._stopAnim = animate(this.stage, frames, durations, streamed ? this.curtainMs : 0);
   }
-  async previewAction(action, { label = "Preview" } = {}) {
+  /** The curtain the stage follows: its visible area and mirror (docs/adr/009), or null for the whole curtain. */
+  get curtainView() {
+    return plainView(this.snapshot?.view) ? null : this.snapshot.view;
+  }
+  /** The stage shows the LEDs as the audience sees them, the hidden part dimmed; "from the room" keeps the LEDs' left and right. */
+  _applyView() {
+    const v = this.snapshot?.view;
+    const key = JSON.stringify([v, !!this.prefs.room]);
+    const part = v && (v.width < 20 || v.height < 20);
+    const seen = this.$("seen");
+    seen.classList.toggle("hide", !v?.mirror);
+    seen.textContent = this.prefs.room ? "Show from outside" : "Show from the room";
+    this.$("viewtext").textContent = `${part ? `Visible area ${v.width}×${v.height}` : "Whole curtain"}${v?.mirror ? ", mirrored" : ""}${
+      v?.flip_vertical ? ", upside down" : ""}${v?.mirror ? (this.prefs.room ? " · seen from the room" : " · seen from outside") : ""}`;
+    const edit = this.$("vedit");
+    if (edit) edit.textContent = this.curtainView ? "Change" : "Set a visible area";
+    if (key === this._viewKey) return;
+    this._viewKey = key;
+    this.stage.setView(gridView(v, { room: !!this.prefs.room }));
+    this.emit("view");
+  }
+  /** Frames a tab made itself. With a visible area or mirror the server places them first, as the curtain would. */
+  previewFrames(frames, durations, opts = {}) {
+    if (!frames?.length || !this.curtainView) return this._previewFrames(frames, durations, opts);
+    const action = frames.length === 1
+      ? { type: "picture", frame: frames[0] }
+      : { type: "animation", frames, durations: frames.map((_, i) => (Array.isArray(durations) ? durations[i] : durations) || 500), loops: 0 };
+    if (opts.place) action.place = opts.place;
+    return this.previewAction(action, { label: opts.label, count: Math.min(200, frames.length) });
+  }
+  async previewAction(action, { label = "Preview", place = null, count = 60 } = {}) {
     const serial = (this._pv = (this._pv || 0) + 1);
     try {
-      const res = await this.ws({ type: "curtain_studio/preview_action", action, frames: 60 }, { quiet: true });
+      const msg = { type: "curtain_studio/preview_action", action, frames: count, curtain: this.viewCurtain };
+      if (place) msg.place = place;
+      const res = await this.ws(msg, { quiet: true });
       if (serial !== this._pv) return res;
       if (res.native) {
         this.stopPreview();
         if (!this._inShow()) this._pill("Plays on the curtain only", true);
-      } else this.previewFrames(res.frames, res.durations, { streamed: res.streamed, label });
+      } else this._previewFrames(res.frames, res.durations, { streamed: res.streamed, label });
       return res;
     } catch (e) {
       if (serial === this._pv) this._pill(e.message || "Preview failed", true);
@@ -605,6 +649,7 @@ class CurtainStudioPanel extends HTMLElement {
   _onSnapshot(snap) {
     const wasInShow = this._inShow();
     this.snapshot = snap;
+    this._applyView();
     if (this._inShow() && this.previewing) {
       // A show took the curtain: the stage follows it instead of the preview.
       this._stopAnim?.();

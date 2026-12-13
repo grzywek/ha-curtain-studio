@@ -80,12 +80,40 @@ async def ws_thumbnail(hass, connection, msg):
         vol.Required("type"): "curtain_studio/preview_action",
         vol.Required("action"): dict,
         vol.Optional("frames", default=60): vol.All(int, vol.Range(1, 200)),
+        # With a curtain the frames are what its LEDs would get: its visible area and mirror (docs/adr/009),
+        # with `place` (a playlist step's) over the action's own placement.
+        vol.Optional("curtain"): vol.Any(str, None),
+        vol.Optional("place"): vol.Any(dict, None),
     }
 )
 @websocket_api.async_response
 @_guard
 async def ws_preview_action(hass, connection, msg):
-    return await preview_action(hass, msg["action"], msg["frames"])
+    view = None
+    if msg.get("curtain"):
+        from . import resolve_engine  # noqa: PLC0415
+
+        view = resolve_engine(hass, msg["curtain"]).view
+    return await preview_action(hass, msg["action"], msg["frames"], view=view, place=msg.get("place"))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/curtain_view/save",
+        vol.Required("curtain"): str,
+        vol.Required("view"): dict,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_curtain_view_save(hass, connection, msg):
+    """One curtain's visible area, mirror and picture size (docs/adr/009)."""
+    from . import resolve_engine  # noqa: PLC0415
+
+    engine = resolve_engine(hass, msg["curtain"])
+    view = await engine.set_view(msg["view"])
+    return {"curtain": engine.address, "view": view.as_dict()}
 
 
 # ------------------------------------------------------------------ playing
@@ -209,6 +237,21 @@ async def ws_playlist_save(hass, connection, msg):
     return {"playlist_id": pl["id"]}
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/playlist/duplicate",
+        vol.Required("playlist_id"): str,
+        vol.Optional("name"): vol.Any(str, None),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_playlist_duplicate(hass, connection, msg):
+    pl = await _lib(hass).duplicate_playlist(msg["playlist_id"], name=msg.get("name"))
+    return {"playlist_id": pl["id"]}
+
+
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/playlist/delete", vol.Required("playlist_id"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -310,6 +353,7 @@ EXTRA_WS = (
     ws_effect_preview,
     ws_thumbnail,
     ws_preview_action,
+    ws_curtain_view_save,
     ws_play_action,
     ws_library,
     ws_library_subscribe,
@@ -319,6 +363,7 @@ EXTRA_WS = (
     ws_library_delete,
     ws_library_import,
     ws_playlist_save,
+    ws_playlist_duplicate,
     ws_playlist_delete,
     ws_schedule_subscribe,
     ws_schedule_save,

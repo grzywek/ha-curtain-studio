@@ -20,8 +20,9 @@ from .clock import REAL_TIME
 from .color import parse_color
 from .const import DEFAULT_PROFILE, DOMAIN, MOVEMENTS, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
 from .render import Frame, blank, render_static
-from .sources import Show, action_source, library
+from .sources import Show, action_source, library, own_place
 from .transport import UploadResult, monotonic, native_music, native_scene, upload_frame
+from .view import FULL, CurtainView, merge_place, to_curtain
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,6 +101,11 @@ class CurtainEngine:
         # What the curtain shows when no job runs: "picture", "scene", "music", "color" or "off".
         self.showing: str | None = None
         self._native_action: dict[str, Any] | None = None
+        # The visible area and mirror (docs/adr/009); every upload goes through view.to_curtain.
+        self.view = self._stored_view()
+        # The last picture as its source drew it (frame, size, place, movement, speed), so a new view can
+        # place it again; last_frame is what the LEDs got.
+        self._content: tuple[list[int], tuple[int, int], dict[str, Any] | None, str, int] | None = None
         link.add_listener(self._link_changed)
 
     @callback
@@ -161,6 +167,41 @@ class CurtainEngine:
             return None
         return {"movement": self._last_movement, "speed": self._last_speed}
 
+    # -------------------------------------------------------------------- view
+    def _entry(self) -> Any:
+        return self.hass.config_entries.async_get_entry(self.entry_id) if self.entry_id else None
+
+    def _stored_view(self) -> CurtainView:
+        entry = self._entry()
+        stored = (entry.options if entry is not None else {}).get("view")
+        try:
+            return CurtainView.from_dict(stored)
+        except ValueError as err:
+            # Left as stored for the owner to fix in the panel; the whole curtain shows meanwhile.
+            _LOGGER.warning("%s shows the whole curtain: its saved visible area does not read (%s)", self.name, err)
+            return CurtainView()
+
+    async def set_view(self, data: Any) -> CurtainView:
+        """Save the curtain's visible area and mirror; the picture on show moves at once."""
+        view = CurtainView.from_dict(data)
+        entry = self._entry()
+        if entry is not None:
+            self.hass.config_entries.async_update_entry(entry, options={**entry.options, "view": view.as_dict()})
+        self.view = view
+        self._changed()
+        if not self.running and self.showing == "picture" and self._content is not None:
+            frame, size, place, movement, speed = self._content
+            await self.send(frame, movement=movement, speed=speed, size=size, place=place, delta=False)
+        return view
+
+    def source(
+        self, action: dict[str, Any], *, repeat: bool = False, place: dict[str, Any] | None = None
+    ) -> AsyncIterator[Show]:
+        """The steps of an action for this curtain: text drawn at the visible area's size, and every step
+        carrying its placement (the action's own, with `place`, a playlist step's, over it)."""
+        merged = merge_place(own_place(self.hass, action), place)
+        return _placed(action_source(self.hass, action, repeat=repeat, canvas=self.view.canvas(merged)), merged)
+
     @property
     def display_name(self) -> str:
         """The name the owner gave the curtain's device, else the config entry's title."""
@@ -179,6 +220,7 @@ class CurtainEngine:
             "showing": self.showing,
             "native": self.native_view(),
             "motion": self.motion(),
+            "view": self.view.as_dict(),
             "status": dict(self.status),
             "frame": list(self.last_frame),
             "link": {
@@ -195,9 +237,21 @@ class CurtainEngine:
 
     # --------------------------------------------------------------- transport
     def upload_plan(
-        self, frame: Frame, *, movement: str = "still", brightness: int | None = None, delta: bool = True
+        self,
+        frame: Frame,
+        *,
+        movement: str = "still",
+        brightness: int | None = None,
+        delta: bool = True,
+        size: tuple[int, int] = FULL,
+        place: dict[str, Any] | None = None,
     ) -> UploadPlan:
         """Whether the next upload of `frame` is a delta, clears first, and how many pixel messages it needs."""
+        frame, movement = to_curtain(frame, movement, self.view, place, size=size)
+        return self._plan(frame, movement, brightness, delta)
+
+    def _plan(self, frame: Frame, movement: str, brightness: int | None, delta: bool) -> UploadPlan:
+        """upload_plan for a frame as the LEDs get it."""
         brightness = self.brightness if brightness is None else brightness
         # A moving picture is no longer where last_frame says.
         moving = self._last_movement != "still" or movement != "still"
@@ -212,9 +266,17 @@ class CurtainEngine:
         clear = moving or self._clear_next
         return UploadPlan(delta, clear, upload_messages(frame, self.last_frame, full=not delta))
 
-    def estimate_upload(self, frame: Frame, *, movement: str = "still", brightness: int | None = None) -> float:
+    def estimate_upload(
+        self,
+        frame: Frame,
+        *,
+        movement: str = "still",
+        brightness: int | None = None,
+        size: tuple[int, int] = FULL,
+        place: dict[str, Any] | None = None,
+    ) -> float:
         """Seconds the next upload of `frame` should take, from the measured uploads so far."""
-        plan = self.upload_plan(frame, movement=movement, brightness=brightness)
+        plan = self.upload_plan(frame, movement=movement, brightness=brightness, size=size, place=place)
         return self.upload_model.estimate(plan.messages, plan.clear, self.profile)
 
     async def send(
@@ -226,10 +288,21 @@ class CurtainEngine:
         delta: bool = True,
         profile: str | None = None,
         brightness: int | None = None,
+        size: tuple[int, int] = FULL,
+        place: dict[str, Any] | None = None,
+        raw: bool = False,
     ) -> UploadResult:
-        """Upload a frame. `brightness` overrides the curtain's own for this upload (shows)."""
+        """Upload a frame. `brightness` overrides the curtain's own for this upload (shows).
+
+        The frame is what the audience should see, `size` wide and high; it is placed for the curtain's
+        visible area and mirror first (view.to_curtain). `raw` sends it to the LEDs as it is: the picture
+        already on them again, or the speed test's check of the whole matrix."""
+        content = None
+        if not raw:
+            content = (list(frame), size, place, movement, speed)
+            frame, movement = to_curtain(frame, movement, self.view, place, size=size)
         brightness = self.brightness if brightness is None else max(1, min(100, int(brightness)))
-        delta, clear, _messages = self.upload_plan(frame, movement=movement, brightness=brightness, delta=delta)
+        delta, clear, _messages = self._plan(frame, movement, brightness, delta)
         profile = profile or self.profile
         for attempt in range(1, UPLOAD_ATTEMPTS + 1):
             try:
@@ -271,6 +344,7 @@ class CurtainEngine:
             avg = result.seconds if avg is None else avg * 0.7 + result.seconds * 0.3
             self.upload_model.observe(result.packets, clear and not result.delta, profile, result.seconds)
         self.last_frame = list(frame)
+        self._content = content
         self._full_next = False
         self._clear_next = False
         self._deltas_in_row = self._deltas_in_row + 1 if result.delta else 0
@@ -365,7 +439,7 @@ class CurtainEngine:
                 if deadline is not None and monotonic() >= deadline:
                     return True
                 t0 = monotonic()
-                await self.send(step.frame, movement=step.movement, speed=step.speed)
+                await self.send(step.frame, movement=step.movement, speed=step.speed, size=step.size, place=step.place)
                 if step.hold is None:
                     # Finished: keep the picture. In a timed slot, keep it until the slot ends.
                     if deadline is None:
@@ -411,7 +485,7 @@ class CurtainEngine:
 
         async def work() -> None:
             deadline = None if duration is None else monotonic() + duration
-            await self.run_source(action_source(self.hass, action, repeat=repeat), deadline)
+            await self.run_source(self.source(action, repeat=repeat), deadline)
 
         return await self.start(job or _job_name(action), work, origin=origin, item=name)
 
@@ -444,7 +518,7 @@ class CurtainEngine:
                             return
                         continue
                     if not await self.run_source(
-                        action_source(self.hass, action, repeat=True), monotonic() + seconds
+                        self.source(action, repeat=True, place=step.get("place")), monotonic() + seconds
                     ):
                         return
                 if not loop:
@@ -540,7 +614,10 @@ class CurtainEngine:
             await self._send_native(self._native_action)
             self._notify()
         elif self.showing == "picture":
-            await self.send(self.last_frame, movement=self._last_movement, delta=False)
+            # The LEDs' own picture again: it is already placed.
+            content = self._content
+            await self.send(self.last_frame, movement=self._last_movement, speed=self._last_speed, delta=False, raw=True)
+            self._content = content
 
     # ------------------------------------------------------------ show helpers
     # A show runs as one job; these change the curtain inside it without ending it.
@@ -678,7 +755,7 @@ class CurtainEngine:
                 # lit if the curtain keeps the lights that were not re-sent.
                 for i in range(20):
                     page[i] = page[380 + i] = page[i * 20] = page[i * 20 + 19] = 255
-                result = await self.send(page, profile=profile, delta=delta and n > 1)
+                result = await self.send(page, profile=profile, delta=delta and n > 1, raw=True)
                 durations.append(result.seconds)
         except Exception as err:
             self._changed(error=f"speed test {profile}: {err}")
@@ -696,6 +773,15 @@ class CurtainEngine:
             "fps": round(1 / avg, 2) if avg else None,
             "check": f"The curtain should have shown 1 to {frames}, each number clearly.",
         }
+
+
+async def _placed(inner: AsyncIterator[Show], place: dict[str, Any] | None) -> AsyncIterator[Show]:
+    """`inner`'s steps, each carrying `place`; closing this closes `inner`."""
+    try:
+        async for step in inner:
+            yield step._replace(place=place)
+    finally:
+        await inner.aclose()
 
 
 def color_look_hs(look: dict[str, Any]) -> tuple[int, int]:

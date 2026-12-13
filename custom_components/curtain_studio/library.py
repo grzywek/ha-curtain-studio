@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, HF_DOMAIN, MOVEMENTS, WIDTH
 from .sources import thumbnail, validate_action
+from .view import validate_place
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -137,7 +138,11 @@ class Library:
             seconds = float(step.get("seconds", 30))
             if not 3 <= seconds <= 86400:
                 raise ValueError("each step plays 3 s to 24 h")
-            clean.append({"item": item["id"], "seconds": seconds})
+            record = {"item": item["id"], "seconds": seconds}
+            # Its own size, position and mirror on the curtain's visible area (docs/adr/009).
+            if place := validate_place(step.get("place")):
+                record["place"] = place
+            clean.append(record)
         existing = None
         if playlist_id:
             existing = next((p for p in self.data["playlists"] if p["id"] == playlist_id), None)
@@ -156,6 +161,25 @@ class Library:
             self.data["playlists"][self.data["playlists"].index(existing)] = record
         else:
             self.data["playlists"].append(record)
+        await self._save()
+        return record
+
+    async def duplicate_playlist(self, playlist_id: str, *, name: Any = None) -> dict[str, Any]:
+        """A copy of a playlist with every step, under `name` or "<name> (copy)"."""
+        source = self.playlist(playlist_id)
+        if len(self.data["playlists"]) >= MAX_PLAYLISTS:
+            raise ValueError(f"at most {MAX_PLAYLISTS} playlists")
+        if name is None or not str(name).strip():
+            taken = {p["name"] for p in self.data["playlists"]}
+            n = 1
+            while True:
+                suffix = " (copy)" if n == 1 else f" (copy {n})"
+                name = source["name"][: 80 - len(suffix)] + suffix
+                if name not in taken:
+                    break
+                n += 1
+        record = copy.deepcopy(source) | {"id": uuid4().hex[:12], "name": _name(name)}
+        self.data["playlists"].append(record)
         await self._save()
         return record
 

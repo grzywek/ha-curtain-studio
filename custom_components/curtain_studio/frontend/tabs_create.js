@@ -3,8 +3,10 @@ const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const {
   Tab, OFF, WHITE, W, H, BLANK, NAMED, LedGrid, thumb, animate, debounce, esc, title, css, chipsHtml, segHtml, wireControls,
-  setSeg, movementSelect, rangeHtml, wireRange, MOVEMENT_LABELS,
+  setSeg, movementSelect, rangeHtml, wireRange, MOVEMENT_LABELS, gridView, audienceFrame,
 } = ui;
+// A drawing stays where it is drawn on a curtain with a visible area (docs/adr/009).
+const AS_DRAWN = { size: "original", x: 0, y: 0 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const { HomeTab } = await import(new URL(`./tabs_home.js${V}`, import.meta.url).href);
@@ -632,6 +634,7 @@ class DrawTab extends Tab {
     this.undo = [];
     this.redo = [];
     this.editing = null; // {id, name} of a library item being edited
+    app.on((what) => (what === "view" || what === "curtain") && this.grid && this._syncView());
   }
   html() {
     return `<div class="editor">
@@ -643,6 +646,7 @@ class DrawTab extends Tab {
           <button class="iconbtn small" id="dr_redo" title="Redo (Ctrl+Y)"><ha-icon icon="mdi:redo"></ha-icon></button></span>
         </div>
         <div class="hint" id="dr_editing"></div>
+        <div class="hint hide" id="dr_area"></div>
       </div>
       <div>
         <div class="row" style="margin-top:0">${segHtml("dr_tool", [["pen", "✎ Pen"], ["line", "╱ Line"], ["rect", "▭ Box"], ["fill", "◧ Fill"], ["pick", "⌖ Pick"]], "pen")}</div>
@@ -707,7 +711,7 @@ class DrawTab extends Tab {
       this.onion = ev.target.checked;
       this._draw();
     });
-    this.$("#dr_play").addEventListener("click", () => this.app.previewFrames(this.frames, this.ms, { label: "Animation" }));
+    this.$("#dr_play").addEventListener("click", () => this.app.previewFrames(this.frames, this.ms, { label: "Animation", place: AS_DRAWN }));
     this.$("#dr_move").addEventListener("change", () => this.changed());
     wireRange(this.pane, "dr_speed", () => {});
     this.$("#dr_undo").addEventListener("click", () => this._undo());
@@ -725,7 +729,17 @@ class DrawTab extends Tab {
     });
     this._setColor(0);
     this._strip();
+    this._syncView();
     this._draw();
+  }
+  /** Dim what the audience of the curtain the stage follows cannot see. */
+  _syncView() {
+    const view = this.app.curtainView;
+    this.grid.setView(gridView(view, { area: true }));
+    const note = this.$("#dr_area");
+    const part = view && (view.width < W || view.height < H);
+    note.textContent = part ? `The dimmed part is outside ${this.app.curtainName(this.app.viewCurtain)}'s visible area. Drawings appear exactly where you draw them.` : "";
+    note.classList.toggle("hide", !part);
   }
   get frame() {
     return this.frames[this.cur];
@@ -843,7 +857,8 @@ class DrawTab extends Tab {
     if (op === "grab") {
       if (!this.app.snapshot) return;
       this._snapshotUndo();
-      this.frames[this.cur] = this.app.snapshot.frame.slice();
+      // The LEDs' picture as the audience sees it, like everything drawn here.
+      this.frames[this.cur] = audienceFrame(this.app.snapshot.frame, this.app.curtainView);
     } else {
       this._snapshotUndo();
       const f = this.frame;
@@ -919,7 +934,12 @@ class DrawTab extends Tab {
     }
     this._busy = true;
     try {
-      await this.app.ws({ type: "curtain_studio/play", curtain: this.app.curtain, frames: [this.frame.slice()], movement: "still" });
+      await this.app.ws({
+        type: "curtain_studio/play_action",
+        curtain: this.app.curtain,
+        action: { type: "picture", frame: this.frame.slice(), place: AS_DRAWN },
+        name: "Drawing (live)",
+      });
     } catch {}
     await new Promise((r) => {
       const t0 = Date.now();
@@ -934,8 +954,8 @@ class DrawTab extends Tab {
   }
   action() {
     if (this.frames.length === 1)
-      return { type: "picture", frame: this.frame.slice(), movement: this.$("#dr_move")?.value || "still", speed: Number(this.$("#dr_speed")?.value || 40) };
-    return { type: "animation", frames: this.frames.map((f) => f.slice()), durations: this.frames.map(() => this.ms), loops: 0 };
+      return { type: "picture", frame: this.frame.slice(), movement: this.$("#dr_move")?.value || "still", speed: Number(this.$("#dr_speed")?.value || 40), place: AS_DRAWN };
+    return { type: "animation", frames: this.frames.map((f) => f.slice()), durations: this.frames.map(() => this.ms), loops: 0, place: AS_DRAWN };
   }
   describe() {
     return this.frames.length > 1 ? `Drawing · ${this.frames.length} frames` : "Drawing";

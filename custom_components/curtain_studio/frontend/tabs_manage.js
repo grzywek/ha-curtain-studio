@@ -2,6 +2,7 @@
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
+const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -163,6 +164,12 @@ class LibraryTab extends Tab {
   }
   _refresh() {
     const items = this.app.library.items;
+    if (this._openWhenListed && this.app.library.playlists.some((p) => p.id === this._openWhenListed)) {
+      const id = this._openWhenListed;
+      this._openWhenListed = null;
+      this.pl = clone(this.app.library.playlists.find((p) => p.id === id));
+      this.plDirty = false;
+    }
     if (this.sel && !this._item(this.sel)) this.sel = null;
     // filters
     const types = [...new Set(items.map((i) => i.action.type))];
@@ -368,11 +375,25 @@ class LibraryTab extends Tab {
             const total = p.steps.reduce((a, s) => a + s.seconds, 0);
             return `<div class="li ${this.pl?.id === p.id ? "on" : ""}" data-id="${p.id}" style="cursor:pointer">
             <ha-icon icon="mdi:playlist-play"></ha-icon><div class="grow"><div class="t">${esc(p.name)}</div>
-            <div class="d">${p.steps.length} step${p.steps.length === 1 ? "" : "s"} · ${fmtSeconds(total)}${p.loop ? " · loops" : ""}${p.shuffle ? " · shuffle" : ""}</div></div></div>`;
+            <div class="d">${p.steps.length} step${p.steps.length === 1 ? "" : "s"} · ${fmtSeconds(total)}${p.loop ? " · loops" : ""}${p.shuffle ? " · shuffle" : ""}</div></div>
+            ${this.app.isAdmin ? `<button class="iconbtn small ghost" data-dup="${p.id}" title="Duplicate this playlist"><ha-icon icon="mdi:content-duplicate"></ha-icon></button>` : ""}</div>`;
           })
           .join("")
       : `<div class="hint">No playlists yet.</div>`;
     list.querySelectorAll(".li").forEach((li) => li.addEventListener("click", () => this._editPlaylist(li.dataset.id)));
+    list.querySelectorAll("[data-dup]").forEach((b) =>
+      b.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const p = this.app.library.playlists.find((x) => x.id === b.dataset.dup);
+        try {
+          const res = await this.app.ws({ type: "curtain_studio/playlist/duplicate", playlist_id: b.dataset.dup });
+          this.app.toast(`Duplicated “${p?.name || "playlist"}”`);
+          // The copy opens once the library update brings it.
+          this._openWhenListed = res.playlist_id;
+          this._refresh();
+        } catch {}
+      }),
+    );
   }
   _editPlaylist(id) {
     const p = id && this.app.library.playlists.find((x) => x.id === id);
@@ -399,8 +420,10 @@ class LibraryTab extends Tab {
           ? pl.steps
               .map((s, i) => {
                 const it = items.find((x) => x.id === s.item);
+                const where = placeText(s.place);
                 return `<div class="li" data-i="${i}"><canvas></canvas><div class="grow"><div class="t">${esc(it?.name || "Missing item")}</div>
-              <div class="d">${it ? TYPE_LABELS[it.action.type] : ""}</div></div>
+              <div class="d">${it ? TYPE_LABELS[it.action.type] : ""}${where ? ` · ${esc(where)}` : ""}</div></div>
+              <button class="iconbtn small ${s.place ? "" : "ghost"}" data-place="${i}" title="Size, position and mirror on the curtain"><ha-icon icon="mdi:crop"></ha-icon></button>
               <input type="number" data-sec="${i}" value="${s.seconds}" min="3" max="86400" title="seconds" style="width:80px"><span class="lbl">s</span>
               <button class="iconbtn small ghost" data-up="${i}" title="Earlier"><ha-icon icon="mdi:chevron-up"></ha-icon></button>
               <button class="iconbtn small ghost" data-dn="${i}" title="Later"><ha-icon icon="mdi:chevron-down"></ha-icon></button>
@@ -442,6 +465,16 @@ class LibraryTab extends Tab {
     box.querySelectorAll("[data-sec]").forEach((inp) =>
       inp.addEventListener("change", () => {
         pl.steps[Number(inp.dataset.sec)].seconds = Math.max(3, Number(inp.value) || 60);
+        dirty();
+      }),
+    );
+    box.querySelectorAll("[data-place]").forEach((b) =>
+      b.addEventListener("click", async () => {
+        const step = pl.steps[Number(b.dataset.place)];
+        const place = await editPlace(this.app, { item: items.find((x) => x.id === step.item), place: step.place });
+        if (place === undefined) return;
+        if (place) step.place = place;
+        else delete step.place;
         dirty();
       }),
     );
