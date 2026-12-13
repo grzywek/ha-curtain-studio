@@ -959,6 +959,7 @@ class SettingsTab extends Tab {
       <p class="hint">Curtain Studio plays a 3-minute click track on the player above: 3 seconds of silence, then 120 clicks a minute, with every fourth click higher. The box flashes only on the high click, once every 2 seconds, and shows 1-2-3-4, one number per click.</p>
       <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
         <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button></div>
+      <div class="row"><span class="lbl">Volume</span><input type="range" id="ca_vol" min="0" max="100" step="1" value="0" style="flex:1;max-width:320px"><span class="lbl" id="ca_volv">–</span></div>
       <div class="clickbox" id="ca_box"><span id="ca_count">–</span></div>
       <p class="hint" id="ca_state"></p>
       <p class="hint" id="ca_sound" style="color:var(--error-color)"></p>
@@ -969,14 +970,14 @@ class SettingsTab extends Tab {
       <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_bminus">−1 beat</button><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button><button class="act" id="ca_bplus">+1 beat</button></div>
       <p class="hint">Check by ear: the box should flash exactly on the high click. If it flashes one click before, press +1 beat. One click after, press −1 beat. Slightly before, press +10 ms. Slightly after, press −10 ms.</p>
       <p><b>2. Each device</b></p>
-      <p class="hint">Pick a device and press Flash with the box. Hold the laptop next to the device and watch both flash, once every 2 seconds. Then say which lit up first. Each answer adjusts the device's timing in smaller steps until both flash together. This takes a few answers, rarely more than 10.</p>
+      <p class="hint">Pick a device and press Flash with the box. This also starts the click track if it is not playing. Hold the laptop next to the device and watch both flash every 2 seconds. Then press Device first, Box first or Together, depending on what you see. Each answer fine-tunes the device's timing, in smaller steps each time, until both flash together. It usually takes a few answers, rarely more than 10.</p>
       <div class="row"><select id="ca_dev"><option value="">Device…</option></select>
         <button class="act" id="ca_dstart"><ha-icon icon="mdi:flash"></ha-icon>Flash with the box</button>
         <button class="act" id="ca_dnext">Next device</button></div>
-      <div class="row hide" id="ca_ask">
-        <button class="act" id="ca_adev" style="flex:1;justify-content:center;padding:16px">Device first</button>
-        <button class="act" id="ca_atog" style="flex:1;justify-content:center;padding:16px">Together</button>
-        <button class="act" id="ca_abox" style="flex:1;justify-content:center;padding:16px">Box first</button></div>
+      <div class="row" id="ca_ask">
+        <button class="act" id="ca_adev" disabled style="flex:1;justify-content:center;padding:16px">Device first</button>
+        <button class="act" id="ca_atog" disabled style="flex:1;justify-content:center;padding:16px">Together</button>
+        <button class="act" id="ca_abox" disabled style="flex:1;justify-content:center;padding:16px">Box first</button></div>
       <p class="hint" id="ca_dstate"></p>
       <div class="row"><span class="lbl">Reacts after</span><button class="act" id="ca_dminus">−10 ms</button><span class="lbl" id="ca_doff">0 ms</span><button class="act" id="ca_dplus">+10 ms</button></div>
       <details id="sy_adv"><summary><b>Advanced</b></summary>
@@ -1037,6 +1038,11 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#au_cap").addEventListener("click", () => this._capture());
     this.$("#ca_start").addEventListener("click", () => this._calStart());
     this.$("#ca_stop").addEventListener("click", () => this._calStop());
+    this.$("#ca_vol").addEventListener("input", (ev) => {
+      this._volSetAt = performance.now();
+      this.$("#ca_volv").textContent = `${ev.target.value} %`;
+    });
+    this.$("#ca_vol").addEventListener("change", (ev) => this._setVolume(Number(ev.target.value)));
     this.$("#ca_minus").addEventListener("click", () => this._calStep(-10));
     this.$("#ca_plus").addEventListener("click", () => this._calStep(10));
     this.$("#ca_bminus").addEventListener("click", () => this._calStep(-this._beatMs()));
@@ -1066,6 +1072,7 @@ data: { scene: 18, speed: 60 }</pre>
   }
   async _showAuto() {
     const player = this._autoPlayer();
+    this._showVolume();
     const cfg = this._show?.auto?.[player] || { enabled: false, draft: true, fixtures: [], fallback: null };
     this.$("#au_on").checked = !!cfg.enabled;
     this.$("#au_draft").checked = cfg.draft !== false;
@@ -1187,19 +1194,27 @@ data: { scene: 18, speed: 60 }</pre>
   /** Play the click track; the box flashes on each click at the moment it should be audible. */
   async _calStart() {
     const player = this._autoPlayer();
-    if (!player) return this.app.toast("Pick a media player first.", true);
+    if (!player) {
+      this.app.toast("Pick a media player first.", true);
+      return false;
+    }
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/click/start", media_player: player });
       this._clkPlayer = player;
+      this._clkUnmuted = r.unmuted;
+      this._unmuteError = r.unmute_error;
       this._clkOffset = await this._clockOffset();
       this._tapArmed = true;
       this._taps = [];
       this._clkStarted = performance.now() / 1000;
-      this.$("#ca_ask").classList.add("hide");  // a new click track stops the device's flashes
+      this._askReady(false);  // a new click track stops the device's flashes
       this.$("#ca_state").textContent = `Playing the click track (about ${Math.round(r.seconds / 60)} minutes).`;
       this._showSound(r);
       this._startClickLoop();
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
   }
   _startClickLoop() {
     clearInterval(this._clkPoll);
@@ -1231,17 +1246,53 @@ data: { scene: 18, speed: 60 }</pre>
       this._clk = null;
     }
   }
-  /** Why nothing may be heard: the player's volume at 0, muted, or not playing a few seconds after Play. */
+  /** Why nothing may be heard: the player's volume at 0, muted, or not playing a few seconds after Play. The click
+   * track unmutes the player itself (owner, 2026-12-13); a player still muted means that failed, or someone muted it. */
   _showSound(r) {
     const box = this.$("#ca_sound");
     const name = this.$("#au_player").selectedOptions[0]?.textContent || this._clkPlayer;
     const waited = performance.now() / 1000 - (this._clkStarted || 0) > 6;
+    this._showVolume(r.volume);
     let text = "";
-    if (r.muted) text = `${name} is muted. Unmute it to hear the clicks.`;
-    else if (r.volume === 0) text = `${name} is at volume 0 %. Turn it up to hear the clicks.`;
+    const reason = this._unmuteError && (/[.!?]$/.test(this._unmuteError) ? this._unmuteError : `${this._unmuteError}.`);
+    if (r.muted && reason) text = `${name} is muted. Curtain Studio could not unmute it: ${reason} Unmute it on the speaker.`;
+    else if (r.muted) text = `${name} is muted. Move the Volume slider to unmute it.`;
+    else if (r.volume === 0) text = `${name} is at volume 0 %. Turn up the Volume slider to hear the clicks.`;
     else if (waited && r.player_state !== "playing") text = `${name} is not playing (it reports “${r.player_state}”). Make sure it is on, or pick another player.`;
     box.textContent = text;
-    if (!text && r.volume != null && r.player_state === "playing") this.$("#ca_state").textContent = `${name} is playing the click track at volume ${r.volume} %.`;
+    if (!text && r.volume != null && r.player_state === "playing") {
+      const who = this._clkUnmuted ? `Curtain Studio unmuted ${name}. It is` : `${name} is`;
+      this.$("#ca_state").textContent = `${who} playing the click track at volume ${r.volume} %.`;
+    }
+  }
+  /** The Volume slider shows the player's volume: from the click track's state, or from Home Assistant's state when
+   * nothing plays. It stays where the owner put it for 3 seconds, until the player reports the new volume. */
+  _showVolume(volume) {
+    const input = this.$("#ca_vol");
+    if (!input) return;
+    const player = this._clkPlayer || this._autoPlayer();
+    if (volume === undefined) {
+      const level = this.app.hass?.states?.[player]?.attributes?.volume_level;
+      volume = typeof level === "number" ? Math.round(level * 100) : null;
+    }
+    input.disabled = !player;
+    if (this._volSetAt && performance.now() - this._volSetAt < 3000) return;
+    if (volume != null) input.value = volume;
+    this.$("#ca_volv").textContent = volume == null ? "–" : `${volume} %`;
+  }
+  async _setVolume(volume) {
+    const player = this._clkPlayer || this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    this._volSetAt = performance.now();
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/click/volume", media_player: player, volume });
+      this._volSetAt = performance.now();
+      this.$("#ca_volv").textContent = `${r.volume} %`;
+      if (r.unmuted) this._clkUnmuted = true;
+    } catch {
+      this._volSetAt = 0;
+      this._showVolume();
+    }
   }
   /** The box: lit for 150 ms when the high click of a bar becomes audible (show clock + speaker delay). */
   _clickFrame() {
@@ -1336,21 +1387,26 @@ data: { scene: 18, speed: 60 }</pre>
     sel.value = keep;
     this._showDevOffset();
   }
+  /** The answer buttons work while the picked device flashes with the box. */
+  _askReady(on) {
+    for (const id of ["#ca_adev", "#ca_atog", "#ca_abox"]) this.$(id).disabled = !on;
+  }
   _showDevOffset() {
-    this.$("#ca_ask").classList.add("hide");  // the questions start again with Flash with the box
+    this._askReady(false);  // the questions start again with Flash with the box
     const id = this.$("#ca_dev").value;
     this.$("#ca_doff").textContent = `${this._show?.fixtures?.[id]?.offset_ms ?? 0} ms`;
   }
   async _calDevice() {
-    const player = this._clkPlayer;
     const id = this.$("#ca_dev").value;
-    if (!player) return this.app.toast("Press Play click track first.", true);
     if (!id) return this.app.toast("Pick a device first.", true);
+    // The device flashes on the click track's high clicks: start the track when it is not playing.
+    if ((!this._clkPlayer || this._clk?.active === false) && !(await this._calStart())) return;
+    const player = this._clkPlayer;
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/click/fixture", media_player: player, fixture: id });
       const name = this._devName();
       this.$("#ca_adev").textContent = `${name} first`;
-      this.$("#ca_ask").classList.remove("hide");
+      this._askReady(true);
       this.$("#ca_dstate").textContent = `${name} and the box flash once every 2 seconds. Watch two flashes, then answer: which lit up first?${r.notes.length ? " " + r.notes.join(" ") : ""}`;
       const own = Object.values(r.offsets || {})[0];
       if (own != null) this._setDevOffset(Object.keys(r.offsets)[0], own);
@@ -1369,7 +1425,7 @@ data: { scene: 18, speed: 60 }</pre>
       this._setDevOffset(r.fixture, r.offset_ms);
       const name = this._devName();
       if (r.done) {
-        this.$("#ca_ask").classList.add("hide");
+        this._askReady(false);
         this.$("#ca_dstate").textContent = `${name} is set and saved: it reacts ${r.offset_ms} ms after a command. Press Next device, or Flash with the box to check it again.`;
       } else {
         this.$("#ca_dstate").textContent = `Timing moved by ${r.step_ms} ms (${r.answers} ${r.answers === 1 ? "answer" : "answers"} so far). Watch two more flashes, then answer again.`;
@@ -1400,7 +1456,7 @@ data: { scene: 18, speed: 60 }</pre>
     const player = this._clkPlayer || this._autoPlayer();
     this._tapArmed = false;
     this._stopClickLoop();
-    this.$("#ca_ask").classList.add("hide");
+    this._askReady(false);
     this.$("#ca_sound").textContent = "";
     if (!player) return;
     try {

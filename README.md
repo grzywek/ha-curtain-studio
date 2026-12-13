@@ -552,7 +552,12 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 
 Press *Play click track*. Curtain Studio plays a 3-minute click track on that player through Music Assistant: 3 seconds of silence, then 120 clicks a minute. The first beat of each bar has a higher, louder click. The big box on the screen flashes only on the high click, once every 2 seconds, at the moment you should hear it. Between flashes it counts 1-2-3-4.
 
-Below the box, the panel shows what the player reports. It tells you if the player is muted, at volume 0 %, or not playing a few seconds after you press Play.
+If the player is muted, *Play click track* unmutes it first. Curtain Studio leaves it unmuted afterwards. To set the player's volume without leaving the page, use the *Volume* slider under the buttons. Moving the slider also unmutes the player.
+
+Below the box, the panel shows what the player reports. While the click track plays, it shows the volume. If you may hear nothing, it tells you why:
+- the player is still muted (for example, because it refused to unmute)
+- the volume is 0 %
+- the player is not playing a few seconds after you press Play.
 
 1. **Speaker.** Tap the big button or press Space as soon as you hear the first click. Then keep tapping on every click for about 10 seconds.
 
@@ -575,7 +580,7 @@ Below the box, the panel shows what the player reports. It tells you if the play
    | on the click after the high one | *−1 beat* |
    | slightly before you hear the high click | *+10 ms* |
    | slightly after you hear the high click | *−10 ms* |
-2. **Each device.** Pick a curtain or a light and press *Flash with the box*. The device and the box flash together once every 2 seconds. Hold the laptop next to the device and answer which lit up first: *Device first*, *Together* or *Box first*.
+2. **Each device.** Pick a curtain or a light and press *Flash with the box*. This also starts the click track if it is not playing. The device and the box flash together once every 2 seconds. Hold the laptop next to the device. Then use the buttons under the device to say which lit up first: *Device first* (named after the device), *Together* or *Box first*. The buttons stay greyed out until the device flashes.
 
    Each answer moves the device's timing and saves it at once:
    - by 160 ms at first
@@ -602,7 +607,8 @@ To set values by hand, open *Advanced* in the same section. It has each light's 
 | `curtain_studio/shows/status` | Lists the running shows, and what the auto shows did for each player and why. |
 | `curtain_studio/shows/draft` (`media_player`, optional `fixtures`, `save`) | Makes a rule-based draft for the playing song. |
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
-| `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. |
+| `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. If the player is muted, `start` unmutes it first. It returns `unmuted`, and `unmute_error`, which is `null` unless the player refused. |
+| `curtain_studio/calibration/click/volume` (`media_player`, `volume` 0–100) | Unmutes the player and sets its volume in per cent. Returns `volume` and `unmuted`. |
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
 | `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
