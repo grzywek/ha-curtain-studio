@@ -18,7 +18,7 @@ from .ble import CurtainLink, CurtainLinkError
 from .budget import NATIVE_LOOKS, UploadModel, upload_messages
 from .clock import REAL_TIME
 from .color import parse_color
-from .const import DEFAULT_PROFILE, DOMAIN, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
+from .const import DEFAULT_PROFILE, DOMAIN, MOVEMENTS, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
 from .render import Frame, blank, render_static
 from .sources import Show, action_source, library
 from .transport import UploadResult, monotonic, native_music, native_scene, upload_frame
@@ -153,6 +153,14 @@ class CurtainEngine:
             return {"type": "music", "label": f"Microphone music, mode {int(action.get('mode', 1))} · the curtain animates it itself"}
         return None
 
+    def motion(self) -> dict[str, Any] | None:
+        """The curtain's own movement of the uploaded picture on show, or None for a still one.
+
+        The page imitates it on its stage; without it a moving picture looked still there."""
+        if self.showing != "picture" or self._last_movement not in MOVEMENTS or self._last_movement == "still":
+            return None
+        return {"movement": self._last_movement, "speed": self._last_speed}
+
     @property
     def display_name(self) -> str:
         """The name the owner gave the curtain's device, else the config entry's title."""
@@ -170,6 +178,7 @@ class CurtainEngine:
             "level": self.level,
             "showing": self.showing,
             "native": self.native_view(),
+            "motion": self.motion(),
             "status": dict(self.status),
             "frame": list(self.last_frame),
             "link": {
