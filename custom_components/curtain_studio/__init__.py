@@ -49,7 +49,7 @@ from .sources import validate_action
 from .transport import NATIVE_SCENES
 
 _LOGGER = logging.getLogger(__name__)
-VERSION = "2.9.0"
+VERSION = "2.9.1"
 PLATFORMS = [
     Platform.BUTTON,
     Platform.LIGHT,
