@@ -4,7 +4,7 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const ui = await load("ui.js");
 const { CREATE_TABS } = await load("tabs_create.js");
 const { MANAGE_TABS } = await load("tabs_manage.js");
-const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, scheduleEnabledFor, scheduleFallbackFor } = ui;
+const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, MOVEMENT_LABELS, scheduleEnabledFor, scheduleFallbackFor } = ui;
 
 const ORIGIN = { page: "from Curtain Studio", manual: "by a service / automation", schedule: "by the schedule", show: "by a music show" };
 const PREF = "curtain_studio.prefs";
@@ -138,6 +138,7 @@ class CurtainStudioPanel extends HTMLElement {
       this[k] = null;
     }
     this._stopAnim?.();
+    this._stopMotion();
     clearInterval(this._showTimer);
     this._showTimer = null;
   }
@@ -215,15 +216,46 @@ class CurtainStudioPanel extends HTMLElement {
   /** The curtain as the page can show it: the uploaded picture, or the native look, dimmed by its brightness. */
   _drawSnapshot(snap) {
     const n = snap.native;
+    const m = !n && snap.motion;
+    if (!m) this._stopMotion();
     if (n?.type === "color") this.stage.set(new Array(400).fill(n.fill));
     else if (n) this.stage.set(new Array(400).fill(254));
+    else if (m) this._showMotion(snap);
     else this.stage.set(snap.frame);
     const note = this.$("stagenote");
-    const label = n && n.type !== "color" ? n.label : "";
+    const label = n && n.type !== "color"
+      ? n.label
+      : m ? `${MOVEMENT_LABELS[m.movement] || m.movement}, speed ${m.speed} · moved by the curtain` : "";
     note.textContent = label;
     note.classList.toggle("hide", !label);
     const level = typeof snap.level === "number" ? snap.level : 100;
     this.$("stage").style.filter = n?.type === "off" ? "" : `brightness(${(0.25 + (0.75 * level) / 100).toFixed(3)})`;
+  }
+
+  /** A picture the curtain moves by itself (Loop left…): the stage plays the same imitation as the preview. */
+  _showMotion(snap) {
+    const m = snap.motion;
+    const key = `${m.movement}|${m.speed}|${snap.frame.join(",")}`;
+    if (key === this._motionKey) return;
+    this._stopMotion();
+    this._motionKey = key;
+    this.stage.set(snap.frame);
+    const action = { type: "picture", frame: snap.frame, movement: m.movement, speed: m.speed };
+    this.ws({ type: "curtain_studio/preview_action", action, frames: 60 }, { quiet: true })
+      .then((res) => {
+        if (this._motionKey !== key) return;
+        if (this.previewing) {
+          this._motionKey = null; // a preview took the stage: start again when it ends
+          return;
+        }
+        if (res?.frames?.length) this._stopMotionAnim = animate(this.stage, res.frames, res.durations, 0);
+      })
+      .catch((e) => console.warn("Curtain Studio: the stage shows the moving picture still:", e));
+  }
+  _stopMotion() {
+    this._stopMotionAnim?.();
+    this._stopMotionAnim = null;
+    this._motionKey = null;
   }
 
   _subscribeShared() {
@@ -524,6 +556,7 @@ class CurtainStudioPanel extends HTMLElement {
       this._showToastAt = Date.now();
       return;
     }
+    this._stopMotion();
     this.previewing = true;
     this.$("stage").style.filter = "";
     this.$("stagenote").classList.add("hide");

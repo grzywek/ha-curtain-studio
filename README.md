@@ -111,6 +111,7 @@ Add each curtain as a separate entry. Each entry gets its own device, named afte
 - Previews from the tabs wait until the show ends.
 - When the curtain shows a colour, that colour fills the stage. When the curtain is off, the stage is dark.
 - A built-in scene or the microphone music mode shows a label instead, for example *Built-in scene 18 · Xmas · the curtain animates it itself*. The page does not imitate these animations.
+- When the curtain moves a picture by itself (Loop left, Slide down and the other movements), the stage shows it moving too. This happens during a show and whenever else the stage shows the curtain, for example while a playlist plays. A label names the movement and the speed sent to the curtain, for example *Loop left, speed 100 · moved by the curtain*. The stage always moves the picture at the same pace, whatever the speed, so the real curtain may run faster or slower.
 
 Under the stage, there is a chip for each light in the show. Each chip gives the light's name, colour and brightness, live from Home Assistant. When no show is running, the chips show the lights chosen for auto shows.
 
