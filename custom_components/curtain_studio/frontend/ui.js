@@ -27,11 +27,34 @@ export const esc = (s) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 export const title = (s) => String(s ?? "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
-/** A 20×20 LED canvas. mini = flat dots, cheap enough for dozens of thumbnails. */
+/** True when a curtain's view (docs/adr/009) shows the whole curtain unmirrored. */
+export const plainView = (v) => !v || (v.x === 0 && v.y === 0 && v.width === W && v.height === H && !v.mirror && !v.flip_vertical);
+
+/**
+ * How a grid shows a curtain's LEDs: as the audience sees them (the mirror undone; `room` keeps the LEDs'
+ * own left and right) with the hidden part dimmed. `area` only: a drawing, already as the audience sees it.
+ * The placing rule itself is on the server (view.py); this only turns the picture around for display.
+ */
+export function gridView(view, { room = false, area = false } = {}) {
+  if (plainView(view)) return null;
+  return { x: view.x, y: view.y, width: view.width, height: view.height, mirror: !area && view.mirror, flip_vertical: !area && view.flip_vertical, room };
+}
+
+/** The LEDs' picture as the audience sees it (Draw's "Copy what the curtain shows"). */
+export function audienceFrame(frame, view) {
+  if (!view) return frame.slice();
+  const out = new Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) out[y * W + x] = frame[(view.flip_vertical ? H - 1 - y : y) * W + (view.mirror ? W - 1 - x : x)];
+  return out;
+}
+
+/** A 20×20 LED canvas. mini = flat dots, cheap enough for dozens of thumbnails. `view`: see gridView. */
 export class LedGrid {
   constructor(canvas, { editable = false, mini = false, onPaint = null, onStrokeEnd = null, onHover = null } = {}) {
     this.canvas = canvas;
     this.frame = BLANK();
+    this.view = null;
     this.mini = mini;
     this.onPaint = onPaint;
     this.onStrokeEnd = onStrokeEnd;
@@ -44,6 +67,36 @@ export class LedGrid {
   set(frame) {
     this.frame = (frame || BLANK()).slice();
     this.draw();
+  }
+  setView(view) {
+    this.view = view;
+    this.draw();
+  }
+  /** The colour at display cell x, y: the view turns the LEDs' picture around. */
+  _at(x, y) {
+    const v = this.view;
+    if (!v) return this.frame[y * W + x];
+    const fx = v.mirror && !v.room;
+    return this.frame[(v.flip_vertical ? H - 1 - y : y) * W + (fx ? W - 1 - x : x)];
+  }
+  /** Dim what the audience cannot see and outline the visible area. */
+  _drawArea(ctx, cell, size) {
+    const v = this.view;
+    if (!v) return;
+    // From the room, the area of a mirrored curtain is on the other side.
+    const ax = v.mirror && v.room ? W - v.x - v.width : v.x;
+    const [x0, y0, x1, y1] = [ax * cell, v.y * cell, (ax + v.width) * cell, (v.y + v.height) * cell];
+    ctx.fillStyle = "rgba(7,8,11,0.72)";
+    ctx.fillRect(0, 0, size, y0);
+    ctx.fillRect(0, y1, size, size - y1);
+    ctx.fillRect(0, y0, x0, y1 - y0);
+    ctx.fillRect(x1, y0, size - x1, y1 - y0);
+    if (this.mini) return;
+    ctx.strokeStyle = "rgba(255,255,255,.45)";
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 0.5, y0 + 0.5, x1 - x0 - 1, y1 - y0 - 1);
+    ctx.setLineDash([]);
   }
   draw() {
     const c = this.canvas;
@@ -60,17 +113,18 @@ export class LedGrid {
     const cell = size / W;
     if (this.mini) {
       for (let i = 0; i < W * H; i++) {
-        const b = this.frame[i];
+        const b = this._at(i % W, Math.floor(i / W));
         if (b === OFF) continue;
         ctx.fillStyle = css(b);
         ctx.fillRect((i % W) * cell + cell * 0.08, Math.floor(i / W) * cell + cell * 0.08, cell * 0.84, cell * 0.84);
       }
+      this._drawArea(ctx, cell, size);
       return;
     }
     const r = cell * 0.34;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const b = this.frame[y * W + x];
+        const b = this._at(x, y);
         const cx = x * cell + cell / 2;
         const cy = y * cell + cell / 2;
         if (b === OFF) {
@@ -96,6 +150,7 @@ export class LedGrid {
         ctx.fill();
       }
     }
+    this._drawArea(ctx, cell, size);
     if (this.cursor) {
       const [x, y] = this.cursor;
       ctx.strokeStyle = "rgba(255,255,255,.55)";
@@ -436,6 +491,14 @@ h3:first-child { margin-top:0; }
 .modal h2 { margin:0 0 12px; font-size:18px; font-weight:500; }
 .modal .btns { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .modal input[type=text] { width:100%; }
+.modal.wide { width:min(620px, 100%); max-height:calc(100vh - 32px); overflow:auto; }
+.vedit { display:grid; grid-template-columns: minmax(180px, 250px) minmax(0, 1fr); gap:16px; align-items:start; margin-top:12px; }
+.vedit input[type=number] { width:64px; }
+@media (max-width: 560px) { .vedit { grid-template-columns: 1fr; } .vedit canvas.grid { max-width:260px; margin:0 auto; } }
+.viewrow { display:flex; align-items:center; gap:8px; font-size:12px; color: var(--secondary-text-color); margin-top:-4px; }
+.viewrow ha-icon { --mdc-icon-size:16px; }
+.viewrow .grow { flex:1; min-width:0; }
+.viewrow .link { font-size:12px; }
 .list { display:flex; flex-direction:column; gap:6px; }
 .li { display:flex; align-items:center; gap:10px; padding:8px; border-radius:var(--fe-box-r); background: var(--secondary-background-color); border:2px solid transparent; }
 .li.on { border-color: var(--primary-color); }
@@ -451,7 +514,10 @@ h3:first-child { margin-top:0; }
 .switch span::before { content:""; position:absolute; width:16px; height:16px; left:3px; top:3px; border-radius:50%; background:#fff; transition:.15s; }
 .switch input:checked + span { background: var(--primary-color); }
 .switch input:checked + span::before { transform: translateX(18px); }
-.plgrid { display:grid; grid-template-columns: minmax(180px, 240px) 1fr; gap:14px; }
+.plgrid { display:grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap:14px; }
+/* A step keeps its name readable: on a narrow card its controls wrap under it. */
+#pl_steps .li { flex-wrap:wrap; }
+#pl_steps .li .grow { min-width:120px; }
 @media (max-width: 700px) { .plgrid { grid-template-columns: 1fr; } }
 .editor { display:grid; grid-template-columns: minmax(220px, 420px) 1fr; gap:16px; }
 @media (max-width: 1100px) { .editor { grid-template-columns: 1fr; } .editor canvas.grid { max-width:420px; } }

@@ -30,6 +30,9 @@ through HACS.
 - `__init__.py` setup, services, `resolve_engines`/`on_each` (which curtains a call reaches), websocket
   commands for frames; `ws.py` the rest of the panel's websocket API.
 - `player.py` `CurtainEngine`: one job at a time per curtain, delta uploads, native modes.
+- `view.py` a curtain's visible area and mirror (docs/adr/009). `CurtainView` is stored in the entry's options.
+  `to_curtain` scales, positions, crops and mirrors a frame onto the LEDs. Actions and playlist steps carry a `place`
+  (size, x, y, mirror).
 - `ble.py` `CurtainLink` (one Bluetooth connection), `protocol.py` wire format, `transport.py` upload pacing.
 - `sources.py` action types and their frame sources; `effects.py`, `gallery.py`, `render.py`, `home.py`.
 - `scheduler.py` weekly rules, per-curtain on/off and fallback; `library.py` items and playlists.
@@ -54,6 +57,9 @@ through HACS.
 - A call without `curtain` reaches every curtain; `speed_test` needs exactly one (docs/adr/004).
 - Schedule on/off is saved by the switches at once; the panel's schedule draft never overwrites it.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
+- Sources draw the picture the audience sees. `CurtainEngine.send` runs every frame through `view.to_curtain`; only a
+  re-send of the LEDs' own picture and the speed test skip it (`raw=True`). The panel asks `preview_action` with its
+  `curtain` argument for placed frames: do not copy the placing rule into the frontend.
 - Shows are planned timelines that follow the media player's position (docs/adr/001); real-time audio
   reaction was rejected there. AI drafts go through `ai_task` and a deterministic compiler (docs/adr/003).
 - Show code reads time only through a `TimeSource` (`engine.time`, `upload_frame(time_source=)`), so tests play
