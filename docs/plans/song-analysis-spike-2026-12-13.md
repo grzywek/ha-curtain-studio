@@ -299,3 +299,39 @@ Non-commercial terms suit the owner's home use, but the README must name them.
 - **madmom's own RNN downbeat tracker:** it was started before the reboot and not rerun. beat_this with madmom's DBN covers the same ground.
 - **A second note transcriber:** none was tried. Transkun, which Wokal uses, handles piano only.
 
+## Addendum, the same evening: allin1 on macOS
+
+The owner asked for allin1 even if it does no better than sections from the lyrics, so it got a third attempt in a separate venv (`venv-allin1`, Python 3.11).
+
+**How it installed:**
+- **torch 2.5.1.** NATTEN 0.17.5 imports `flex_attention`, which needs torch 2.5. torch 2.4.1 is too old, and torch 2.15 needs C++20, which NATTEN 0.17.5's build does not use.
+- **`CXXFLAGS=-Wno-invalid-specialization`.** Apple clang 21 rejects torch 2.5's specialisation of `std::is_arithmetic` in its headers. With this flag, NATTEN 0.17.5 builds from source (about 20 s).
+- **A patch in NATTEN** (`natten/utils/misc.py`): `get_device_cc` asks for a CUDA device at import time, so on a machine without CUDA it now returns 0.
+- **A patch in allin1** (`allin1/models/dinat.py`): NATTEN 0.17 renamed `natten1dqkrpb` and `natten1dav` to `na1d_qk` (with `rpb=`) and `na1d_av`, and the same for 2D. The patch maps the old names to the new ones.
+
+**Sections, clean form against relay form** (see *Relay form* above; allin1 `harmonix-fold0`, CPU):
+
+| Song | Boundaries within 0.5 s | Same label where matched |
+| --- | --- | --- |
+| Niech pomyślą | 12 of 13 | 12 |
+| Niby nic (Live) | 13 of 16 | 12 |
+
+**Against the sections from the lyrics** (*Niech pomyślą*, the song whose form is known):
+- Every start of a lyric section has an allin1 boundary within 0.4 s: lines 1, 5, 10, 14, 19 and 24.
+- allin1 finds the instrumental part (at 123.7 s).
+- allin1 also splits sections into 8-bar phrases: at 28.1, 87.2, 152.6 and 181.1 s.
+- One label differs. Lines 19–23 are a chorus by the lyrics, while allin1 calls them a verse and starts the chorus at 152.6 s.
+- The 8-model ensemble (`harmonix-all`) gives the same boundaries as one model on the clean form. It only names the instrumental part *inst* instead of *break*.
+
+**Time:**
+- The model alone, with one fold, took about 30 s for *Niech pomyślą* (225 s). That run reused stems already separated.
+- A whole run, including allin1's own HTDemucs separation and its spectrograms, took 155–162 s for *Niby nic (Live)* (355 s) while other heavy jobs ran on the Mac.
+- The ensemble runs the model 8 times.
+- NATTEN has no MPS kernels, so allin1 runs on the CPU.
+- Linux was not tried. NATTEN publishes Linux CPU wheels for older torch versions.
+
+**For the worker:**
+- Use allin1 with one fold as the second opinion on sections. It gives the labels, the instrumental parts and the phrase boundaries, which the lyrics cannot give.
+- Run it in its own venv and subprocess, because it needs torch 2.5.1 and the rest of the worker uses torch 2.15.
+- `curtain-worker setup` has to apply the two patches and pin these versions.
+- allin1 accepts stems that were already separated (`demix_dir`), so the worker's HTDemucs stems can save it the separation.

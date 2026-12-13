@@ -1,6 +1,6 @@
 # Automatic shows designed for each song (2026-12-13)
 
-Status: approved by the owner on 2026-12-13. Slice 0 is done (see *Slice 0 result*). Revised the same day after his feedback: the whole process must be automatic, and the owner only corrects. This plan builds on phases 4 and 5 of `docs/plans/music-shows-2026-12-11.md` and replaces their editor and AI draft. Decisions: `docs/adr/008`. ADR 003 still applies, except that the AI now receives the lyrics by default.
+Status: approved by the owner on 2026-12-13. Slices 0–3 are done (2026-12-13); slice 4 is next. The analysis worker lives in `~/Code/curtain-studio-worker` (private, local git only). Revised the same day after his feedback: the whole process must be automatic, and the owner only corrects. This plan builds on phases 4 and 5 of `docs/plans/music-shows-2026-12-11.md` and replaces their editor and AI draft. Decisions: `docs/adr/008`. ADR 003 still applies, except that the AI now receives the lyrics by default.
 
 ## Goal
 
@@ -121,7 +121,8 @@ Home Assistant serves the API and the worker pulls from it. Home Assistant never
 - `POST .../jobs/<job_id>/result` takes the dossier as its body.
   - 200: the dossier was valid and is stored. Home Assistant deletes the audio.
   - 400: the response lists the validation errors. The worker may post a corrected dossier while its lease runs.
-- `POST .../jobs/<job_id>/fail` takes `{"reason"}`. Home Assistant shows the reason in the status and deletes the audio. A song is captured again on its next play. Each capture counts as one attempt, whether it ends in a failure or in a lease that ran out, and a song gets three attempts in all. After the third, the status says Curtain Studio stopped trying, and why.
+- `POST .../jobs/<job_id>/fail` takes `{"reason"}`. Home Assistant shows the reason in the status and deletes the audio. A song is captured again on its next play. Each job that ends without a dossier uses one attempt, whether by a failure or by a lease that ran out. After a lease runs out, the job goes back to the queue while attempts remain. After a failure, the audio is deleted and the song is recorded again on its next play. A song gets three attempts in all. After the third, the status says Curtain Studio stopped trying, and why. The 7-day expiry uses no attempt, because a missing worker is not the song's fault.
+- **Recording only with a worker:** Curtain Studio records songs only while a worker has called the API within the last 7 days, so an installation without a worker writes no audio.
 - **Audio files** live in `.cache/curtain_studio/capture/` in the config folder. Home Assistant deletes each one after a result or a failure, and after 7 days at the latest.
 
 ## Who builds what
@@ -148,7 +149,7 @@ The spike's report is `docs/plans/song-analysis-spike-2026-12-13.md`. The relay'
   - madmom for chords and key
   - basic-pitch for notes, kept as summaries per bar
 
-  Sections come from repeated groups of lines and from gaps in the voice, snapped to downbeats. allin1, a model that labels sections from the audio, did not install on the Mac (its NATTEN dependency fails to build). A later slice may try it on Linux.
+  Sections come from repeated groups of lines and from gaps in the voice, snapped to downbeats. allin1, a model that labels sections from the audio, installs on the Mac with torch 2.5.1 and two patches (the spike report's addendum). It agrees with the lyric sections and adds labels, instrumental parts and phrase boundaries, so the worker gets it as a second opinion in a later step.
 - **Confidence:** every line and word carries its confidence. A live performance can depart from the lyric sheet (*Niby nic (Live)*, its last five lines). The AI designer ties nothing to a line whose first word has a confidence below about 0.05, or whose line confidence is below about 0.2.
 - **Bars** come from beat_this's downbeats. The dossier marks stretches where the number of beats per bar changes.
 - **Host:**
