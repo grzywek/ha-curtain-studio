@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/grzywek/ha-curtain-studio/docs/dossier.schema.json",
+  "title": "Song dossier, version 1",
+  "description": "What the analysis worker learns about one song (docs/plans/custom-shows-2026-12-13.md, Song dossier). Times are seconds on the song's own timeline: 0 is the start of the song. Indexes are 0-based and are what show-plan anchors point at.",
+  "type": "object",
+  "required": ["version", "song", "source", "tempo", "sections", "stems", "hits", "voice", "lyrics", "harmony", "notes", "palette", "missing"],
+  "additionalProperties": false,
+  "$defs": {
+    "t": {"type": "number", "minimum": 0, "maximum": 10800},
+    "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+    "span": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {"start": {"$ref": "#/$defs/t"}, "end": {"$ref": "#/$defs/t"}}
+    },
+    "colour": {"type": "string", "pattern": "^#[0-9a-f]{6}$"},
+    "bar_part": {
+      "type": ["object", "null"],
+      "description": "Notes of one stem in one bar; null when the stem plays no note in it.",
+      "required": ["notes", "median_pitch", "low", "high", "direction"],
+      "additionalProperties": false,
+      "properties": {
+        "notes": {"type": "integer", "minimum": 0},
+        "median_pitch": {"type": "number", "description": "MIDI note number"},
+        "low": {"type": "integer"},
+        "high": {"type": "integer"},
+        "direction": {"enum": ["up", "down", "flat", "mixed"]}
+      }
+    }
+  },
+  "properties": {
+    "version": {"const": 1},
+    "song": {
+      "type": "object",
+      "required": ["title", "artist", "duration", "uris"],
+      "additionalProperties": false,
+      "properties": {
+        "title": {"type": "string", "maxLength": 200},
+        "artist": {"type": "string", "maxLength": 200},
+        "album": {"type": "string", "maxLength": 200},
+        "duration": {"$ref": "#/$defs/t"},
+        "uris": {"type": "array", "items": {"type": "string"}, "maxItems": 10}
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "Where the audio came from and who analysed it.",
+      "required": ["audio", "sample_rate", "start_s", "duration_s", "worker", "created"],
+      "additionalProperties": false,
+      "properties": {
+        "audio": {"enum": ["relay", "file"]},
+        "sample_rate": {"type": "integer", "minimum": 8000, "maximum": 192000},
+        "start_s": {"$ref": "#/$defs/t", "description": "Song position of the first sample analysed."},
+        "duration_s": {"$ref": "#/$defs/t"},
+        "worker": {"type": "string", "description": "Worker name, version and commit, for example curtain-studio-worker 0.1.0+3f2a9c1"},
+        "created": {"type": "string", "description": "ISO 8601 time with offset"},
+        "tools": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Tool name to version, for example beat_this to 1.1.0"}
+      }
+    },
+    "tempo": {
+      "type": "object",
+      "required": ["beats", "bars", "bpm", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "beats": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": ["t", "downbeat"],
+            "additionalProperties": false,
+            "properties": {"t": {"$ref": "#/$defs/t"}, "downbeat": {"type": "boolean"}}
+          }
+        },
+        "bars": {
+          "type": "array",
+          "description": "One entry per bar, from one downbeat to the next. first_beat indexes tempo.beats.",
+          "items": {
+            "type": "object",
+            "required": ["start", "first_beat", "beats"],
+            "additionalProperties": false,
+            "properties": {
+              "start": {"$ref": "#/$defs/t"},
+              "first_beat": {"type": "integer", "minimum": 0},
+              "beats": {"type": "integer", "minimum": 1, "maximum": 16}
+            }
+          }
+        },
+        "bpm": {
+          "type": "array",
+          "description": "Local tempo over the song (median over 8 beats), sampled at each bar.",
+          "items": {
+            "type": "object",
+            "required": ["t", "bpm"],
+            "additionalProperties": false,
+            "properties": {"t": {"$ref": "#/$defs/t"}, "bpm": {"type": "number", "minimum": 20, "maximum": 400}}
+          }
+        },
+        "source": {"type": "string", "description": "For example beat_this"},
+        "relay_agreement": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "F-measure (±70 ms) against the relay's beats, or null without them"}
+      }
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["start", "end", "label", "source", "confidence"],
+        "additionalProperties": false,
+        "properties": {
+          "start": {"$ref": "#/$defs/t"},
+          "end": {"$ref": "#/$defs/t"},
+          "label": {"enum": ["intro", "verse", "chorus", "bridge", "instrumental", "outro", "other"]},
+          "source": {"enum": ["lyrics", "voice", "audio"]},
+          "confidence": {"$ref": "#/$defs/confidence"},
+          "lines": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "Indexes of lyrics.lines sung in this section"}
+        }
+      }
+    },
+    "stems": {
+      "type": "object",
+      "description": "Loudness of each stem in each beat interval, in dBFS, one value per tempo.beats entry.",
+      "required": ["names", "beat_db", "unreliable_beats", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "names": {"type": "array", "items": {"enum": ["vocals", "drums", "bass", "other"]}},
+        "beat_db": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "number", "minimum": -120, "maximum": 6}}},
+        "unreliable_beats": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "Beats where the mix is so quiet that 8-bit noise can leak into the stems"},
+        "source": {"type": "string", "description": "For example htdemucs"}
+      }
+    },
+    "hits": {
+      "type": "array",
+      "description": "The strongest transients, strongest first is not required; sorted by time.",
+      "items": {
+        "type": "object",
+        "required": ["t", "strength", "stem"],
+        "additionalProperties": false,
+        "properties": {
+          "t": {"$ref": "#/$defs/t"},
+          "strength": {"$ref": "#/$defs/confidence"},
+          "stem": {"enum": ["mix", "vocals", "drums", "bass", "other"]}
+        }
+      }
+    },
+    "voice": {
+      "type": "array",
+      "description": "Stretches where the voice sings, from the vocals stem",
+      "items": {"$ref": "#/$defs/span"}
+    },
+    "lyrics": {
+      "type": "object",
+      "required": ["text_source", "language", "lines"],
+      "additionalProperties": false,
+      "properties": {
+        "text_source": {"enum": ["music_assistant_lrc", "music_assistant_plain", "none"]},
+        "language": {"type": ["string", "null"], "description": "ISO 639-1, for example pl"},
+        "lines": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "type": "object",
+            "required": ["start", "end", "text", "confidence", "first_word_confidence", "first_word", "words"],
+            "additionalProperties": false,
+            "properties": {
+              "start": {"$ref": "#/$defs/t"},
+              "end": {"$ref": "#/$defs/t"},
+              "text": {"type": "string", "maxLength": 500},
+              "confidence": {"$ref": "#/$defs/confidence"},
+              "first_word_confidence": {"$ref": "#/$defs/confidence"},
+              "first_word": {"type": "integer", "minimum": 0, "description": "Index of this line's first word in the song-wide word numbering"},
+              "words": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["start", "end", "text", "confidence"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "start": {"$ref": "#/$defs/t"},
+                    "end": {"$ref": "#/$defs/t"},
+                    "text": {"type": "string", "maxLength": 100},
+                    "confidence": {"$ref": "#/$defs/confidence"}
+                  }
+                }
+              }
+            }
+          }
+        },
+        "lrc_check": {
+          "type": ["object", "null"],
+          "description": "Music Assistant's synced lines against the alignment",
+          "required": ["lines", "off_over_1s"],
+          "properties": {"lines": {"type": "integer"}, "off_over_1s": {"type": "array", "items": {"type": "integer"}}}
+        }
+      }
+    },
+    "harmony": {
+      "type": "object",
+      "required": ["key", "key_confidence", "chords", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "key": {"type": ["string", "null"], "description": "For example C minor"},
+        "key_confidence": {"$ref": "#/$defs/confidence"},
+        "chords": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["start", "end", "chord"],
+            "additionalProperties": false,
+            "properties": {
+              "start": {"$ref": "#/$defs/t"},
+              "end": {"$ref": "#/$defs/t"},
+              "chord": {"type": "string", "description": "Harte notation: C:maj, A:min or N for no chord"}
+            }
+          }
+        },
+        "source": {"type": "string", "description": "For example madmom"}
+      }
+    },
+    "notes": {
+      "type": "object",
+      "required": ["bars", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "bars": {
+          "type": "array",
+          "description": "One entry per tempo.bars entry, same order",
+          "items": {
+            "type": "object",
+            "required": ["vocals", "bass", "other"],
+            "additionalProperties": false,
+            "properties": {
+              "vocals": {"$ref": "#/$defs/bar_part"},
+              "bass": {"$ref": "#/$defs/bar_part"},
+              "other": {"$ref": "#/$defs/bar_part"}
+            }
+          }
+        },
+        "source": {"type": "string", "description": "For example basic-pitch"}
+      }
+    },
+    "palette": {
+      "type": "object",
+      "required": ["colours", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "colours": {"type": "array", "items": {"$ref": "#/$defs/colour"}, "maxItems": 12},
+        "source": {"enum": ["relay", "cover", "none"]}
+      }
+    },
+    "missing": {
+      "type": "array",
+      "description": "Every item the worker could not produce, with the reason. An empty list means everything is there.",
+      "items": {
+        "type": "object",
+        "required": ["item", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "item": {"enum": ["tempo", "sections", "stems", "hits", "voice", "lyrics", "harmony", "notes", "palette"]},
+          "reason": {"type": "string", "maxLength": 300}
+        }
+      }
+    }
+  }
+}

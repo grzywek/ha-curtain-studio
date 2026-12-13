@@ -79,13 +79,62 @@ anchor: {"section": n} | {"bar": n} | {"beat": n} | {"line": n} | {"word": n} | 
 | --- | --- | --- |
 | 0 | **Spike on the Mac**, using the owner's Wokal songs already on this Mac (the originals in iCloud Drive/Wokal, their aligned lyrics in `~/Code/wokal/data/lyrics`), each at full quality and in its 8-bit relay form. It measures which tools run on Apple Silicon and on Linux CPU, how long each takes (and, from the Linux numbers, how long on the NAS's 2 cores), and how much 8-bit mono degrades each part of the dossier, especially the word timing. | `docs/plans/song-analysis-spike-<date>.md` records the measurements and the chosen tools. |
 | 1 | **Capture** in Home Assistant: record the relay for a whole song, a job queue, the worker's HTTP API with a token, and storing the dossier with the show | Tests with a fake relay and a fake worker cover a whole song, a seek, a pause and a worker that is offline. |
-| 2 | **Worker:** the dossier from audio with the tools chosen in slice 0, runnable on the Mac | Contract tests on fixtures pass, and the dossier of one Wokal song matches its known lyric times. |
+| 2 | **Worker** (private repository `~/Code/curtain-studio-worker`): the dossier from audio with the tools chosen in slice 0, runnable on the Mac | Contract tests on fixtures pass, and the dossier of one Wokal song matches its known lyric times. |
 | 3 | **Show plan and compiler**, with anchors and transitions. The rule-based draft also produces a plan. | Tests compile plans, check budgets and the report, and play an old show without a plan. |
 | 4 | **AI designer** through AI Task, and the first designed show: *Miasto Szczęścia (Live)* on the owner's curtains and lights | The owner says whether designed shows are worth it. |
 | 5 | **Shows tab** for corrections | Each new panel command has a round trip through `hass_ws_client`, and the tab is checked on the harness. |
 | 6 | **Always-on host** for the worker | It runs there, and a new song gets its show without the Mac. Deployed only on the owner's word. |
 
-Slices 0 and 3 do not depend on each other, so they can run at the same time. Slice 4 needs slices 1–3. Each slice gets its own session, started from this plan.
+Slices 1, 2 and 3 run at the same time (the owner chose that on 2026-12-13). Each one builds against the dossier format and the worker API above. Slice 4 needs all three.
+
+## Song dossier (format version 1)
+
+The contract between Home Assistant, the worker and the show plan:
+- the schema: `docs/dossier.schema.json` (JSON Schema 2020-12)
+- an example with invented data: `tests/fixtures/dossier/example.json`, written by `tests/fixtures/dossier/make_example.py`
+
+Rules that the schema alone does not state:
+- Times are seconds on the song's own timeline: 0 is the start of the song. `source.start_s` says where the analysed audio began.
+- Indexes start at 0, and show-plan anchors point at them:
+  - `{"beat": n}` is `tempo.beats[n]`
+  - `{"bar": n}` is `tempo.bars[n]`
+  - `{"section": n}` is `sections[n]`
+  - `{"line": n}` is `lyrics.lines[n]`
+  - `{"word": n}` counts words across the whole song (`lyrics.lines[i].first_word` is where each line starts)
+  - `{"hit": n}` is `hits[n]`
+- Each list in `stems.beat_db` has one entry per beat, in the order of `tempo.beats`. `notes.bars` has one entry per bar, in the order of `tempo.bars`.
+- Every item the worker could not make is listed in `missing`, with the reason. An item is never filled with a guess.
+- Home Assistant keeps one store per song, `curtain_studio.dossier.<key>`. The key is the first 16 hex digits of the SHA-1 of the song's first URI that does not start with `library://` (or of its first URI, if every URI does). An index store, `curtain_studio.dossiers`, lists each key with its song, its creation time, its worker and its `missing`.
+
+## Worker API (version 1)
+
+Home Assistant serves the API and the worker pulls from it. Home Assistant never calls the worker, because the worker may be asleep or offline.
+
+- **Token:** every request carries `Authorization: Bearer <worker token>`. Curtain Studio makes the token (32 random bytes) and keeps it in its store. The panel shows it, and the owner can renew it. The views do not use Home Assistant's own login (`requires_auth = False`), compare the token in constant time, and accept nothing else. The token can only reach the worker API.
+- **Worker identity:** every request carries `X-Worker: <name> <version>+<commit>`. Home Assistant shows the last worker it saw, and when.
+- `GET /api/curtain_studio/worker/v1/jobs/next`:
+  - 204 when nothing waits
+  - 200 with `{"job_id", "song", "lyrics": {"lrc", "plain", "language"}, "audio": {"format": "wav_u8_mono", "sample_rate", "start_s", "duration_s", "url"}, "relay_beats": [{"t", "downbeat"}], "palette": {"colours", "source"}, "lease_s": 1800}`
+
+  Taking a job leases it. When the lease runs out without a result, the job goes back to the queue.
+- `GET .../jobs/<job_id>/audio` returns `audio/wav`, 8-bit unsigned mono: the samples of Music Assistant's MilkDrop relay (see *What the sources give*), without conversion.
+- `POST .../jobs/<job_id>/result` takes the dossier as its body.
+  - 200: the dossier was valid and is stored. Home Assistant deletes the audio.
+  - 400: the response lists the validation errors. The worker may post a corrected dossier while its lease runs.
+- `POST .../jobs/<job_id>/fail` takes `{"reason"}`. Home Assistant shows the reason in the status and deletes the audio. A song is captured again on its next play. Each capture counts as one attempt, whether it ends in a failure or in a lease that ran out, and a song gets three attempts in all. After the third, the status says Curtain Studio stopped trying, and why.
+- **Audio files** live in `.cache/curtain_studio/capture/` in the config folder. Home Assistant deletes each one after a result or a failure, and after 7 days at the latest.
+
+## Who builds what
+
+The slices run in parallel, so each owns its files:
+
+| Slice | Where | Owns |
+| --- | --- | --- |
+| 1 Capture | ha-curtain-studio, its own worktree | new `capture.py`, `worker_api.py`, `dossier.py`; the relay session in `milkdrop.py`; the hook in `autoshow.py`; registering the views in `__init__.py`; a *Worker* block in *Settings → Auto shows* (`tabs_manage.js`) with the token, the last worker seen and the queue |
+| 2 Worker | a new private repository, `~/Code/curtain-studio-worker` (local git only, no remote until the owner says so) | everything in it |
+| 3 Show plan | ha-curtain-studio, its own worktree | `showmodel.py` (the `plan` field), new `plan.py`, `draft.py`, a `curtain_studio/shows/compile` command in `ws_shows.py` |
+
+The worker gets its own private repository for two reasons. It reuses code from Wokal, which is private. And its models carry non-commercial licences, which do not belong in this public repository.
 
 ## Slice 0 result (2026-12-13)
 

@@ -1,0 +1,721 @@
+{
+ "version": 1,
+ "song": {
+  "title": "Test Song",
+  "artist": "Test Artist",
+  "album": "Test Album",
+  "duration": 18.0,
+  "uris": [
+   "spotify://track/0000000000000000000000",
+   "library://track/1"
+  ]
+ },
+ "source": {
+  "audio": "relay",
+  "sample_rate": 44100,
+  "start_s": 0.0,
+  "duration_s": 18.0,
+  "worker": "curtain-studio-worker 0.1.0+0000000",
+  "created": "2026-12-13T20:00:00+01:00",
+  "tools": {
+   "htdemucs": "4.0.1",
+   "beat_this": "1.1.0",
+   "mms_fa": "torchaudio 2.11.1",
+   "madmom": "0.17.dev0",
+   "basic_pitch": "0.4.0"
+  }
+ },
+ "tempo": {
+  "beats": [
+   {
+    "t": 1.0,
+    "downbeat": true
+   },
+   {
+    "t": 1.5,
+    "downbeat": false
+   },
+   {
+    "t": 2.0,
+    "downbeat": false
+   },
+   {
+    "t": 2.5,
+    "downbeat": false
+   },
+   {
+    "t": 3.0,
+    "downbeat": true
+   },
+   {
+    "t": 3.5,
+    "downbeat": false
+   },
+   {
+    "t": 4.0,
+    "downbeat": false
+   },
+   {
+    "t": 4.5,
+    "downbeat": false
+   },
+   {
+    "t": 5.0,
+    "downbeat": true
+   },
+   {
+    "t": 5.5,
+    "downbeat": false
+   },
+   {
+    "t": 6.0,
+    "downbeat": false
+   },
+   {
+    "t": 6.5,
+    "downbeat": false
+   },
+   {
+    "t": 7.0,
+    "downbeat": true
+   },
+   {
+    "t": 7.5,
+    "downbeat": false
+   },
+   {
+    "t": 8.0,
+    "downbeat": false
+   },
+   {
+    "t": 8.5,
+    "downbeat": false
+   },
+   {
+    "t": 9.0,
+    "downbeat": true
+   },
+   {
+    "t": 9.5,
+    "downbeat": false
+   },
+   {
+    "t": 10.0,
+    "downbeat": false
+   },
+   {
+    "t": 10.5,
+    "downbeat": false
+   },
+   {
+    "t": 11.0,
+    "downbeat": true
+   },
+   {
+    "t": 11.5,
+    "downbeat": false
+   },
+   {
+    "t": 12.0,
+    "downbeat": false
+   },
+   {
+    "t": 12.5,
+    "downbeat": false
+   },
+   {
+    "t": 13.0,
+    "downbeat": true
+   },
+   {
+    "t": 13.5,
+    "downbeat": false
+   },
+   {
+    "t": 14.0,
+    "downbeat": false
+   },
+   {
+    "t": 14.5,
+    "downbeat": false
+   },
+   {
+    "t": 15.0,
+    "downbeat": true
+   },
+   {
+    "t": 15.5,
+    "downbeat": false
+   },
+   {
+    "t": 16.0,
+    "downbeat": false
+   },
+   {
+    "t": 16.5,
+    "downbeat": false
+   }
+  ],
+  "bars": [
+   {
+    "start": 1.0,
+    "first_beat": 0,
+    "beats": 4
+   },
+   {
+    "start": 3.0,
+    "first_beat": 4,
+    "beats": 4
+   },
+   {
+    "start": 5.0,
+    "first_beat": 8,
+    "beats": 4
+   },
+   {
+    "start": 7.0,
+    "first_beat": 12,
+    "beats": 4
+   },
+   {
+    "start": 9.0,
+    "first_beat": 16,
+    "beats": 4
+   },
+   {
+    "start": 11.0,
+    "first_beat": 20,
+    "beats": 4
+   },
+   {
+    "start": 13.0,
+    "first_beat": 24,
+    "beats": 4
+   },
+   {
+    "start": 15.0,
+    "first_beat": 28,
+    "beats": 4
+   }
+  ],
+  "bpm": [
+   {
+    "t": 1.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 3.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 5.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 7.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 9.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 11.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 13.0,
+    "bpm": 120.0
+   },
+   {
+    "t": 15.0,
+    "bpm": 120.0
+   }
+  ],
+  "source": "beat_this",
+  "relay_agreement": 0.99
+ },
+ "sections": [
+  {
+   "start": 0.0,
+   "end": 5.0,
+   "label": "intro",
+   "source": "voice",
+   "confidence": 0.8,
+   "lines": []
+  },
+  {
+   "start": 5.0,
+   "end": 9.0,
+   "label": "verse",
+   "source": "lyrics",
+   "confidence": 0.7,
+   "lines": [
+    0
+   ]
+  },
+  {
+   "start": 9.0,
+   "end": 13.0,
+   "label": "chorus",
+   "source": "lyrics",
+   "confidence": 0.6,
+   "lines": [
+    1
+   ]
+  },
+  {
+   "start": 13.0,
+   "end": 18.0,
+   "label": "outro",
+   "source": "voice",
+   "confidence": 0.8,
+   "lines": []
+  }
+ ],
+ "stems": {
+  "names": [
+   "vocals",
+   "drums",
+   "bass",
+   "other"
+  ],
+  "beat_db": {
+   "vocals": [
+    -60.0,
+    -62.0,
+    -62.0,
+    -62.0,
+    -60.0,
+    -62.0,
+    -62.0,
+    -62.0,
+    -14.0,
+    -16.0,
+    -16.0,
+    -16.0,
+    -14.0,
+    -16.0,
+    -16.0,
+    -16.0,
+    -14.0,
+    -16.0,
+    -16.0,
+    -16.0,
+    -60.0,
+    -62.0,
+    -62.0,
+    -62.0,
+    -60.0,
+    -62.0,
+    -62.0,
+    -62.0,
+    -60.0,
+    -62.0,
+    -62.0,
+    -62.0
+   ],
+   "drums": [
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0,
+    -18.0,
+    -20.0,
+    -20.0,
+    -20.0
+   ],
+   "bass": [
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0,
+    -20.0,
+    -22.0,
+    -22.0,
+    -22.0
+   ],
+   "other": [
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0,
+    -16.0,
+    -18.0,
+    -18.0,
+    -18.0
+   ]
+  },
+  "unreliable_beats": [],
+  "source": "htdemucs"
+ },
+ "hits": [
+  {
+   "t": 9.0,
+   "strength": 1.0,
+   "stem": "drums"
+  },
+  {
+   "t": 13.0,
+   "strength": 0.7,
+   "stem": "other"
+  }
+ ],
+ "voice": [
+  {
+   "start": 5.0,
+   "end": 6.8
+  },
+  {
+   "start": 9.0,
+   "end": 10.9
+  }
+ ],
+ "lyrics": {
+  "text_source": "music_assistant_lrc",
+  "language": "pl",
+  "lines": [
+   {
+    "start": 5.0,
+    "end": 6.8,
+    "text": "alfa beta gamma",
+    "confidence": 0.873,
+    "first_word_confidence": 0.91,
+    "first_word": 0,
+    "words": [
+     {
+      "start": 5.0,
+      "end": 5.4,
+      "text": "alfa",
+      "confidence": 0.91
+     },
+     {
+      "start": 5.5,
+      "end": 5.9,
+      "text": "beta",
+      "confidence": 0.88
+     },
+     {
+      "start": 6.0,
+      "end": 6.8,
+      "text": "gamma",
+      "confidence": 0.83
+     }
+    ]
+   },
+   {
+    "start": 9.0,
+    "end": 10.9,
+    "text": "delta epsilon zeta",
+    "confidence": 0.6,
+    "first_word_confidence": 0.9,
+    "first_word": 3,
+    "words": [
+     {
+      "start": 9.0,
+      "end": 9.4,
+      "text": "delta",
+      "confidence": 0.9
+     },
+     {
+      "start": 9.5,
+      "end": 10.1,
+      "text": "epsilon",
+      "confidence": 0.86
+     },
+     {
+      "start": 10.2,
+      "end": 10.9,
+      "text": "zeta",
+      "confidence": 0.04
+     }
+    ]
+   }
+  ],
+  "lrc_check": {
+   "lines": 2,
+   "off_over_1s": []
+  }
+ },
+ "harmony": {
+  "key": "A minor",
+  "key_confidence": 0.7,
+  "source": "madmom",
+  "chords": [
+   {
+    "start": 1.0,
+    "end": 3.0,
+    "chord": "A:min"
+   },
+   {
+    "start": 3.0,
+    "end": 5.0,
+    "chord": "F:maj"
+   },
+   {
+    "start": 5.0,
+    "end": 7.0,
+    "chord": "C:maj"
+   },
+   {
+    "start": 7.0,
+    "end": 9.0,
+    "chord": "G:maj"
+   },
+   {
+    "start": 9.0,
+    "end": 11.0,
+    "chord": "A:min"
+   },
+   {
+    "start": 11.0,
+    "end": 13.0,
+    "chord": "F:maj"
+   },
+   {
+    "start": 13.0,
+    "end": 15.0,
+    "chord": "C:maj"
+   },
+   {
+    "start": 15.0,
+    "end": 18.0,
+    "chord": "G:maj"
+   }
+  ]
+ },
+ "notes": {
+  "source": "basic-pitch",
+  "bars": [
+   {
+    "vocals": null,
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": null,
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": {
+     "notes": 3,
+     "median_pitch": 64.0,
+     "low": 62,
+     "high": 67,
+     "direction": "up"
+    },
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": null,
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": {
+     "notes": 3,
+     "median_pitch": 64.0,
+     "low": 62,
+     "high": 67,
+     "direction": "up"
+    },
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": null,
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": null,
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   },
+   {
+    "vocals": null,
+    "bass": {
+     "notes": 4,
+     "median_pitch": 45.0,
+     "low": 41,
+     "high": 48,
+     "direction": "flat"
+    },
+    "other": {
+     "notes": 9,
+     "median_pitch": 69.0,
+     "low": 57,
+     "high": 76,
+     "direction": "mixed"
+    }
+   }
+  ]
+ },
+ "palette": {
+  "colours": [
+   "#1d3557",
+   "#e63946",
+   "#f1faee"
+  ],
+  "source": "relay"
+ },
+ "missing": []
+}
