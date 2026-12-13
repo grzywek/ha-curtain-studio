@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
 from custom_components.curtain_studio.clicktrack import (
@@ -31,6 +32,7 @@ from custom_components.curtain_studio.ws_shows import (
     ws_click_start,
     ws_click_state,
     ws_click_stop,
+    ws_click_volume,
 )
 
 from .conftest import HOME
@@ -89,8 +91,8 @@ async def clicks(hass: HomeAssistant, rig, tmp_path):
     async def record(call: ServiceCall) -> None:
         calls.append((call.service, dict(call.data)))
 
-    hass.services.async_register("media_player", "play_media", record)
-    hass.services.async_register("media_player", "media_stop", record)
+    for service in ("play_media", "media_stop", "volume_mute", "volume_set"):
+        hass.services.async_register("media_player", service, record)
     rig.calls = calls
     yield rig
     await run_out(rig.time, rig.manager.shutdown())
@@ -178,3 +180,53 @@ async def test_no_url_for_music_assistant(hass: HomeAssistant, rig, tmp_path) ->
     set_player(hass, rig.time, state="idle", position=None)
     kind, message = await call_ws(hass, rig, ws_click_start, media_player=PLAYER)
     assert kind == "error" and "no URL that Music Assistant can reach" in message
+
+
+async def test_the_click_track_unmutes_a_muted_speaker(hass: HomeAssistant, clicks) -> None:
+    """Owner, 2026-12-13: the page said "A26 is muted. Unmute it to hear the clicks." Curtain Studio unmutes it itself."""
+    rig = clicks
+    set_player(hass, rig.time, state="idle", position=None, volume=0.06, muted=True)
+    kind, result = await call_ws(hass, rig, ws_click_start, media_player=PLAYER)
+    assert kind == "result", result
+    assert rig.calls[0] == ("volume_mute", {"entity_id": PLAYER, "is_volume_muted": False})
+    assert rig.calls[1][0] == "play_media"  # unmuted before the first click
+    assert result["unmuted"] and result["unmute_error"] is None
+
+
+async def test_a_speaker_that_will_not_unmute_still_plays_and_the_page_says_why(hass: HomeAssistant, clicks) -> None:
+    rig = clicks
+
+    async def refuse(call: ServiceCall) -> None:
+        raise HomeAssistantError("Entity does not support this service.")
+
+    hass.services.async_register("media_player", "volume_mute", refuse)
+    set_player(hass, rig.time, state="idle", position=None, muted=True)
+    kind, result = await call_ws(hass, rig, ws_click_start, media_player=PLAYER)
+    assert kind == "result", result
+    assert [c[0] for c in rig.calls] == ["play_media"]
+    assert not result["unmuted"] and result["unmute_error"] == "Entity does not support this service."
+    assert result["muted"]  # the page shows the warning with the reason
+
+
+async def test_the_volume_slider_sets_the_volume_and_unmutes(hass: HomeAssistant, clicks) -> None:
+    """The sync section's Volume slider: the owner sets the speaker's volume without leaving the page."""
+    rig = clicks
+    set_player(hass, rig.time, state="idle", position=None, volume=0.06, muted=True)
+    kind, result = await call_ws(hass, rig, ws_click_volume, media_player=PLAYER, volume=40)
+    assert kind == "result" and result == {"volume": 40, "unmuted": True}
+    assert rig.calls == [
+        ("volume_mute", {"entity_id": PLAYER, "is_volume_muted": False}),
+        ("volume_set", {"entity_id": PLAYER, "volume_level": 0.4}),
+    ]
+    set_player(hass, rig.time, state="idle", position=None, volume=0.4, muted=False)
+    kind, result = await call_ws(hass, rig, ws_click_volume, media_player=PLAYER, volume=25)
+    assert result == {"volume": 25, "unmuted": False} and rig.calls[-1] == ("volume_set", {"entity_id": PLAYER, "volume_level": 0.25})
+
+    async def refuse(call: ServiceCall) -> None:
+        raise HomeAssistantError("Player is unavailable")
+
+    hass.services.async_register("media_player", "volume_set", refuse)
+    kind, message = await call_ws(hass, rig, ws_click_volume, media_player=PLAYER, volume=30)
+    assert kind == "error" and message == f"{PLAYER} did not change its volume: Player is unavailable"
+    kind, message = await call_ws(hass, rig, ws_click_volume, media_player="media_player.nothing", volume=30)
+    assert kind == "error" and "does not exist" in message

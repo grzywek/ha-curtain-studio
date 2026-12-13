@@ -105,3 +105,27 @@ async def test_the_which_came_first_answer_goes_through_the_websocket(hass: Home
     )
     reply = await client.receive_json()
     assert not reply["success"] and reply["error"]["code"] == "invalid_format"
+
+
+async def test_the_volume_slider_goes_through_the_websocket(hass: HomeAssistant, rig, hass_ws_client) -> None:
+    """The sync section's Volume slider: the command's schema, through the real client."""
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    levels: list[float] = []
+
+    async def record(call) -> None:
+        levels.append(call.data["volume_level"])
+
+    hass.services.async_register("media_player", "volume_set", record)
+    set_player(hass, rig.time, state="idle", position=None)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "curtain_studio/calibration/click/volume", "media_player": PLAYER, "volume": 35})
+    reply = await client.receive_json()
+    assert reply["success"] and reply["result"] == {"volume": 35, "unmuted": False} and levels == [0.35]
+    await client.send_json_auto_id({"type": "curtain_studio/calibration/click/volume", "media_player": PLAYER, "volume": 140})
+    reply = await client.receive_json()
+    assert not reply["success"] and reply["error"]["code"] == "invalid_format"

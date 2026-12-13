@@ -29,6 +29,10 @@ The panel lists only Music Assistant's players, which are entities with `mass_pl
 
 `click/start` and `click/state` also return the player's state, volume and mute. On the owner's first try, the click track played at volume 0 and he heard nothing (Home Assistant's history showed `volume_level` 0). The panel now tells the owner when this happens, so he does not have to guess.
 
+The next day, the panel told him "A26 is muted. Unmute it to hear the clicks." He found that absurd: Curtain Studio should unmute the speaker itself and let him set the volume. So `click/start` now unmutes a muted player (`media_player.volume_mute`) before it plays the track. If the player refuses, the track still plays, and the panel shows the reason next to the warning. The *Volume* slider in the sync section calls `click/volume`, which unmutes the player and sets its volume (`media_player.volume_set`).
+
+Curtain Studio does not mute the player again when the click track ends. The track can end in three ways: the owner presses *Stop*, the track plays its last click, or the owner stops it in Music Assistant. Only *Stop* passes through Curtain Studio. If Curtain Studio muted the player again on *Stop* alone, the result would depend on how the track ended. Instead, the status line under the box says that Curtain Studio unmuted the player, so the owner can mute it again.
+
 ### The screen is the reference
 
 The panel syncs its clock to Home Assistant's monotonic clock, using the fastest of five round trips. It flashes a big box at `click time + speaker delay`, so the box should light up exactly when the click is heard. The box flashes only on the high click that starts each bar, once every 2 seconds, and counts 1-2-3-4 in between.

@@ -310,6 +310,15 @@ def _sound(hass, player: str) -> dict:
     }
 
 
+async def _unmute(hass, player: str) -> bool:
+    """Unmute a muted player, so the owner does not have to (owner, 2026-12-13). True when it was muted."""
+    state = hass.states.get(player)
+    if state is None or not state.attributes.get("is_volume_muted"):
+        return False
+    await hass.services.async_call("media_player", "volume_mute", {"entity_id": player, "is_volume_muted": False}, blocking=True)
+    return True
+
+
 def _click(hass, player: str) -> ClickSession:
     session = _manager(hass).clicks.get(player)
     if session is None:
@@ -333,6 +342,11 @@ async def ws_click_start(hass, connection, msg):
     old = manager.clicks.pop(player, None)
     if old is not None:
         old.stop()
+    unmuted, unmute_error = False, None
+    try:
+        unmuted = await _unmute(hass, player)
+    except HomeAssistantError as err:  # the click track still plays; the page shows the reason next to "is muted"
+        unmute_error = str(err) or type(err).__name__
     try:
         await hass.services.async_call(
             "media_player", "play_media",
@@ -343,7 +357,31 @@ async def ws_click_start(hass, connection, msg):
     manager.clicks[player] = ClickSession(hass, player, manager.time)
     beats = manager.clicks[player].beats
     return {"url": url, "bpm": BPM, "beats_per_bar": BEATS_PER_BAR, "first_beat": beats[0], "beats": len(beats), "seconds": SECONDS,
-            **_sound(hass, player)}
+            "unmuted": unmuted, "unmute_error": unmute_error, **_sound(hass, player)}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/calibration/click/volume",
+        vol.Required("media_player"): str,
+        vol.Required("volume"): vol.All(vol.Coerce(int), vol.Range(0, 100)),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_click_volume(hass, connection, msg):
+    """The sync section's Volume slider: unmute the player and set its volume, in per cent."""
+    player = msg["media_player"]
+    if hass.states.get(player) is None:
+        raise ValueError(f"{player} does not exist")
+    try:
+        unmuted = await _unmute(hass, player)
+        await hass.services.async_call(
+            "media_player", "volume_set", {"entity_id": player, "volume_level": msg["volume"] / 100}, blocking=True
+        )
+    except HomeAssistantError as err:
+        raise ValueError(f"{player} did not change its volume: {err}") from err
+    return {"volume": msg["volume"], "unmuted": unmuted}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/click/state", vol.Required("media_player"): str})
@@ -568,6 +606,7 @@ SHOW_WS = (
     ws_calibration_clock,
     ws_calibration_taps,
     ws_click_start,
+    ws_click_volume,
     ws_click_state,
     ws_click_fixture,
     ws_click_answer,
