@@ -38,7 +38,7 @@ The first song is *Miasto Szczęścia (Live)* by Miuosh, Smolik, NOSPR and Natal
    - the fixtures, with their budgets and lead times
    - the palette, as a hint
 
-   Everything in the dossier, the lyrics included, goes to the AI provider the owner sets up in Home Assistant. None is set up yet (2026-12-13). With a local model (Ollama), nothing leaves the home.
+   Everything in the dossier, including the lyrics, goes to the owner's AI provider in Home Assistant: the Anthropic integration (entry "Claude") with the AI Task entity `ai_task.claude_ai_task`. Both were checked in his Home Assistant on 2026-12-13. Ollama is not set up. It would be the option for keeping everything at home.
 
    It returns a **show plan** (ADR 008): scenes for each part of the song and each lane, the transitions between them, and moments tied to a word, a beat, a hit or a section.
 4. **Compile (code).** `plan.py` turns the anchors into times. It moves scene changes onto downbeats, plans each upload's lead time, and enforces the budgets and the strobe cap. The palette is not enforced. A generation report lists every change the compiler made.
@@ -81,7 +81,7 @@ anchor: {"section": n} | {"bar": n} | {"beat": n} | {"line": n} | {"word": n} | 
 | 1 | **Capture** in Home Assistant: record the relay for a whole song, a job queue, the worker's HTTP API with a token, and storing the dossier with the show | Tests with a fake relay and a fake worker cover a whole song, a seek, a pause and a worker that is offline. |
 | 2 | **Worker:** the dossier from audio with the tools chosen in slice 0, runnable on the Mac | Contract tests on fixtures pass, and the dossier of one Wokal song matches its known lyric times. |
 | 3 | **Show plan and compiler**, with anchors and transitions. The rule-based draft also produces a plan. | Tests compile plans, check budgets and the report, and play an old show without a plan. |
-| 4 | **AI designer** through AI Task, and the first designed show: *Miasto Szczęścia (Live)* on the owner's curtains and lights | The owner says whether designed shows are worth it. Needs an AI provider in Home Assistant. |
+| 4 | **AI designer** through AI Task, and the first designed show: *Miasto Szczęścia (Live)* on the owner's curtains and lights | The owner says whether designed shows are worth it. |
 | 5 | **Shows tab** for corrections | Each new panel command has a round trip through `hass_ws_client`, and the tab is checked on the harness. |
 | 6 | **Always-on host** for the worker | It runs there, and a new song gets its show without the Mac. Deployed only on the owner's word. |
 
