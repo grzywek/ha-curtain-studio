@@ -20,9 +20,13 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "music",     "mode": 1..4, "sensitivity": 60, "color": "auto"}  curtain microphone
   {"type": "off"}                                    (scene, music, playlist, off: run by the engine)
 
+Any action may carry "place": {"size", "x", "y", "mirror"}, where it goes on a curtain with a visible
+area or a mirror (view.py, docs/adr/009). A playlist step's own "place" wins over it.
+
 A source is an async generator of Show steps: a frame, how long to keep it
 before the next one (None = keep it; the source is finished), and the curtain's
-native movement for it.
+native movement for it. Frames are what the audience should see; CurtainEngine.send
+places them for the curtain (view.to_curtain).
 """
 
 from __future__ import annotations
@@ -36,8 +40,8 @@ from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
 from .color import RAINBOW, parse_color
-from .const import DOMAIN, MOVEMENTS, OFF
-from .effects import make_effect, preview_frames, simulate_movement
+from .const import DOMAIN, HEIGHT, MOVEMENTS, OFF, WIDTH
+from .effects import make_effect, simulate_movement
 from .home import home_source, preview_home, render_screen, validate_home
 from .render import (
     CLOCK_STYLES,
@@ -50,6 +54,7 @@ from .render import (
     render_static,
     validate_frame,
 )
+from .view import FULL, CurtainView, merge_place, to_curtain, validate_place
 
 if TYPE_CHECKING:
     from .library import Library
@@ -68,6 +73,10 @@ class Show(NamedTuple):
     speed: int = 40
     # Set by the source when it wants to redraw before `hold` ends (e.g. a sensor changed).
     wake: asyncio.Event | None = None
+    # The picture's width and height: 20×20, or the canvas a text was drawn on (docs/adr/009).
+    size: tuple[int, int] = (WIDTH, HEIGHT)
+    # Where it goes on the curtain (view.py); CurtainEngine.source sets it.
+    place: dict[str, Any] | None = None
 
 
 def _color(value: Any, default: int | str) -> int | str:
@@ -100,6 +109,10 @@ def validate_action(hass: HomeAssistant | None, action: Any) -> dict[str, Any]:
     """Check an action enough to fail early with a readable message."""
     if not isinstance(action, dict) or action.get("type") not in ACTION_TYPES:
         raise ValueError(f"action needs a type: one of {', '.join(ACTION_TYPES)}")
+    if "place" in action:
+        # A checked copy: the caller's dict stays as it was.
+        place = validate_place(action["place"])
+        action = {k: v for k, v in action.items() if k != "place"} | ({"place": place} if place else {})
     t = action["type"]
     if t == "picture":
         validate_frame(action.get("frame") or [])
@@ -151,9 +164,13 @@ def validate_action(hass: HomeAssistant | None, action: Any) -> dict[str, Any]:
     return action
 
 
-async def action_source(hass: HomeAssistant, action: dict[str, Any], *, repeat: bool = False) -> AsyncIterator[Show]:
+async def action_source(
+    hass: HomeAssistant, action: dict[str, Any], *, repeat: bool = False, canvas: tuple[int, int] | None = None
+) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
-    (used inside playlists and schedules, where time decides when it ends)."""
+    (used inside playlists and schedules, where time decides when it ends).
+
+    `canvas` is the size text should be drawn at (a curtain's visible area); pictures stay 20×20."""
     t = action.get("type")
     if t == "picture":
         yield Show(validate_frame(action["frame"]), None, _movement(action.get("movement")), _speed(action.get("speed")))
@@ -175,7 +192,7 @@ async def action_source(hass: HomeAssistant, action: dict[str, Any], *, repeat: 
                 return
 
     if t == "text":
-        async for step in _text_source(action, repeat):
+        async for step in _text_source(action, repeat, canvas or FULL):
             yield step
         return
 
@@ -190,7 +207,7 @@ async def action_source(hass: HomeAssistant, action: dict[str, Any], *, repeat: 
         return
 
     if t == "live":
-        async for step in _live_source(hass, action):
+        async for step in _live_source(hass, action, canvas or FULL):
             yield step
         return
 
@@ -217,37 +234,40 @@ async def action_source(hass: HomeAssistant, action: dict[str, Any], *, repeat: 
 
     if t == "item":
         item = library(hass).item(action["id"])
-        async for step in action_source(hass, item["action"], repeat=repeat):
+        async for step in action_source(hass, item["action"], repeat=repeat, canvas=canvas):
             yield step
         return
 
     raise ValueError(f"cannot play an action of type {t!r} here")
 
 
-async def _text_source(a: dict[str, Any], repeat: bool) -> AsyncIterator[Show]:
+async def _text_source(a: dict[str, Any], repeat: bool, canvas: tuple[int, int]) -> AsyncIterator[Show]:
     text = str(a.get("text", ""))
     font = a.get("font", "normal")
     color = _color(a.get("color"), 255)
     bg = _bg(a.get("background"))
     scale = int(a.get("scale", 1) or 1)
-    pages = render_static(text, font=font, color=color, bg=bg, scale=scale)
+    width, height = canvas
+    pages = render_static(text, font=font, color=color, bg=bg, scale=scale, width=width, height=height)
     mode = a.get("mode", "auto")
     if mode == "auto":
         mode = "static" if len(pages) == 1 else "scroll"
     loops = 0 if repeat else int(a.get("loops", 1) or 0)
     if mode == "native":
-        yield Show(pages[0], None, _movement(a.get("movement", "loop_left")), _speed(a.get("speed", 40)))
+        yield Show(pages[0], None, _movement(a.get("movement", "loop_left")), _speed(a.get("speed", 40)), size=canvas)
         return
     if mode == "static":
         if len(pages) == 1:
-            yield Show(pages[0], None)
+            yield Show(pages[0], None, size=canvas)
             return
         hold = float(a.get("hold", 3) or 0)
-        steps = [Show(p, hold) for p in pages]
+        steps = [Show(p, hold, size=canvas) for p in pages]
     else:
         interval = float(a.get("frame_interval", 0) or 0)
-        frames = render_marquee(text, font=font, color=color, bg=bg, scale=scale, step=int(a.get("step", 1) or 1))
-        steps = [Show(f, interval) for f in frames]
+        frames = render_marquee(
+            text, font=font, color=color, bg=bg, scale=scale, step=int(a.get("step", 1) or 1), width=width, height=height
+        )
+        steps = [Show(f, interval, size=canvas) for f in frames]
     cycle = 0
     while True:
         for s in steps:
@@ -334,7 +354,7 @@ async def _clock_source(hass: HomeAssistant, a: dict[str, Any]) -> AsyncIterator
             unsub()
 
 
-async def _live_source(hass: HomeAssistant, a: dict[str, Any]) -> AsyncIterator[Show]:
+async def _live_source(hass: HomeAssistant, a: dict[str, Any], canvas: tuple[int, int]) -> AsyncIterator[Show]:
     tpl = Template(str(a["template"]), hass)
     font = a.get("font", "normal")
     color = _color(a.get("color"), 255)
@@ -342,16 +362,17 @@ async def _live_source(hass: HomeAssistant, a: dict[str, Any]) -> AsyncIterator[
     mode = a.get("mode", "auto")
     interval = max(1.0, float(a.get("interval", 30) or 30))
     step = int(a.get("step", 1) or 1)
+    width, height = canvas
     while True:
         text = str(tpl.async_render(parse_result=False)).strip()
-        pages = render_static(text, font=font, color=color, bg=bg)
+        pages = render_static(text, font=font, color=color, bg=bg, width=width, height=height)
         if mode == "scroll" or (mode == "auto" and len(pages) > 1):
-            frames = render_marquee(text, font=font, color=color, bg=bg, step=step)
+            frames = render_marquee(text, font=font, color=color, bg=bg, step=step, width=width, height=height)
             for i, f in enumerate(frames):
-                yield Show(f, 0.5 if i == len(frames) - 1 else 0)
+                yield Show(f, 0.5 if i == len(frames) - 1 else 0, size=canvas)
             continue
         # Static: the engine skips unchanged frames cheaply (delta with no changes).
-        yield Show(pages[0], interval)
+        yield Show(pages[0], interval, size=canvas)
 
 
 def thumbnail(hass: HomeAssistant | None, action: dict[str, Any]) -> Frame:
@@ -396,21 +417,54 @@ def thumbnail(hass: HomeAssistant | None, action: dict[str, Any]) -> Frame:
 NATIVE_TYPES = ("scene", "music", "playlist", "off")
 
 
-async def preview_action(hass: HomeAssistant, action: dict[str, Any], count: int = 60) -> dict[str, Any]:
+def own_place(hass: HomeAssistant | None, action: dict[str, Any]) -> dict[str, Any] | None:
+    """The placement an action carries; for a library item, the item's own with the reference's over it."""
+    if action.get("type") == "item" and hass is not None:
+        try:
+            inner = library(hass).item(action["id"])["action"]
+        except ValueError:
+            return action.get("place")
+        return merge_place(inner.get("place"), action.get("place"))
+    return action.get("place")
+
+
+async def preview_action(
+    hass: HomeAssistant,
+    action: dict[str, Any],
+    count: int = 60,
+    *,
+    view: CurtainView | None = None,
+    place: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Frames + durations (ms) that show roughly what an action looks like.
 
-    The curtain's own scenes and music cannot be previewed (native: True).
+    With a curtain's `view` the frames are what its LEDs would get (view.to_curtain), with `place`
+    over the action's own placement; without one they are the action's own pictures. The curtain's own
+    scenes and music cannot be previewed (native: True).
     """
     action = validate_action(hass, action)
+    merged = merge_place(own_place(hass, action), validate_place(place))
     t = action["type"]
     if t == "item":
         action = library(hass).item(action["id"])["action"]
         t = action["type"]
+    placed = view is not None
+    canvas = view.canvas(merged) if view is not None else None
+
+    def put(frame: Frame, movement: str = "still", size: tuple[int, int] = FULL) -> tuple[Frame, str]:
+        if view is None:
+            return frame, movement
+        return to_curtain(frame, movement, view, merged, size=size)
+
     if t in NATIVE_TYPES:
-        return {"frames": [], "durations": [], "native": True, "streamed": False, "type": t}
+        return {"frames": [], "durations": [], "native": True, "streamed": False, "type": t, "placed": placed}
     if t == "effect":
         effect = make_effect(action["effect"], action.get("params") or {}, seed=11)
-        frames = preview_frames(effect, count)
+        if effect.kind == "smooth":
+            frame, movement = put(effect.next(), effect.movement)
+            frames = simulate_movement(frame, movement)
+        else:
+            frames = [put(effect.next())[0] for _ in range(count)]
         ms = int(effect.interval * 1000) if effect.kind == "live" else 140
         if effect.kind == "smooth" and effect.movement == "blink":
             ms = 500
@@ -420,34 +474,37 @@ async def preview_action(hass: HomeAssistant, action: dict[str, Any], count: int
             "native": False,
             "streamed": effect.kind == "live",
             "type": t,
+            "placed": placed,
         }
     if t == "home":
-        frames = await preview_home(hass, action)
-        return {"frames": frames, "durations": [2500] * len(frames), "native": False, "streamed": False, "type": t}
+        frames = [put(f)[0] for f in await preview_home(hass, action)]
+        return {"frames": frames, "durations": [2500] * len(frames), "native": False, "streamed": False, "type": t, "placed": placed}
     if t == "clock":
         from datetime import timedelta  # noqa: PLC0415
 
         now = dt_util.now()
         target = parse_target(action.get("target", ""), now) if action.get("style") == "countdown" else None
         if clock_ticks_every_second(action.get("style", "big"), action.get("seconds", "off"), now, target):
-            frames = [clock_now_frame(hass, action, now + timedelta(seconds=k)) for k in range(12)]
-            return {"frames": frames, "durations": [1000] * len(frames), "native": False, "streamed": True, "type": t}
-        return {"frames": [clock_now_frame(hass, action, now)], "durations": [1000], "native": False, "streamed": False, "type": t}
+            frames = [put(clock_now_frame(hass, action, now + timedelta(seconds=k)))[0] for k in range(12)]
+            return {"frames": frames, "durations": [1000] * len(frames), "native": False, "streamed": True, "type": t, "placed": placed}
+        frame = put(clock_now_frame(hass, action, now))[0]
+        return {"frames": [frame], "durations": [1000], "native": False, "streamed": False, "type": t, "placed": placed}
     frames: list[Frame] = []
     durations: list[int] = []
     total = 0.0
     streamed = False
-    async for step in action_source(hass, action, repeat=False):
+    async for step in action_source(hass, action, repeat=False, canvas=canvas):
+        frame, movement = put(step.frame, step.movement, step.size)
         if step.hold is None:
-            moved = simulate_movement(step.frame, step.movement) if step.movement != "still" else [step.frame]
-            ms = 500 if step.movement == "blink" else 160 if step.movement in ("breathe",) else 140
+            moved = simulate_movement(frame, movement) if movement != "still" else [frame]
+            ms = 500 if movement == "blink" else 160 if movement in ("breathe",) else 140
             frames += moved
             durations += [ms if len(moved) > 1 else 1000] * len(moved)
             break
         streamed = True
-        frames.append(step.frame)
+        frames.append(frame)
         durations.append(max(120, int(step.hold * 1000)) if step.hold else 150)
         total += step.hold or 0.15
         if len(frames) >= count or total > 30 or t in ("clock", "live"):
             break
-    return {"frames": frames, "durations": durations, "native": False, "streamed": streamed, "type": t}
+    return {"frames": frames, "durations": durations, "native": False, "streamed": streamed, "type": t, "placed": placed}

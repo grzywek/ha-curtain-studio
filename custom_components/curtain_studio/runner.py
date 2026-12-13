@@ -52,7 +52,7 @@ from .budget import (
 from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, TimeSource, Track
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .showmodel import KIND_LIGHT, ShowStore, fixture_kind, level_at, show_end, track_matches
-from .sources import Show, action_source, library
+from .sources import Show, library
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -579,7 +579,8 @@ class CurtainWorker(LaneWorker):
             if self.prepared[0] == index:
                 return self.prepared[1], self.prepared[2]
             await self._drop_prepared()
-        source = action_source(self.hass, self.cues[index]["look"], repeat=True)
+        # The engine's source: text drawn for the curtain's visible area, steps carrying their placement.
+        source = self.engine.source(self.cues[index]["look"], repeat=True)
         try:
             first = await source.__anext__()
         except StopAsyncIteration:
@@ -610,7 +611,9 @@ class CurtainWorker(LaneWorker):
         if prepared is None:
             return 0.0
         first = prepared[1]
-        seconds = self.engine.estimate_upload(first.frame, movement=first.movement, brightness=self._level(self.cues[index]["t"]))
+        seconds = self.engine.estimate_upload(
+            first.frame, movement=first.movement, brightness=self._level(self.cues[index]["t"]), size=first.size, place=first.place
+        )
         return seconds + margin(seconds)
 
     async def _apply(self, index: int, *, planned: bool) -> None:
@@ -628,7 +631,9 @@ class CurtainWorker(LaneWorker):
             self.prepared = None
             if prepared is not None:
                 source, first = prepared
-                await self.engine.send(first.frame, movement=first.movement, speed=first.speed, brightness=level)
+                await self.engine.send(
+                    first.frame, movement=first.movement, speed=first.speed, brightness=level, size=first.size, place=first.place
+                )
                 self.source = source
                 if first.hold is not None:
                     self.next_due = max(cue["t"], self.now()) + first.hold
@@ -649,14 +654,18 @@ class CurtainWorker(LaneWorker):
         except StopAsyncIteration:
             await self._close_source()
             return
-        seconds = self.engine.estimate_upload(step.frame, movement=step.movement, brightness=self.level)
+        seconds = self.engine.estimate_upload(
+            step.frame, movement=step.movement, brightness=self.level, size=step.size, place=step.place
+        )
         if start_at is not None and self.now() + seconds + margin(seconds) > start_at:
             # No room before the next cue: the look keeps its last picture until then.
             self.runner.counts["frames_skipped"] += 1
             await self._close_source()
             return
         due = self.next_due if self.next_due is not None else self.now()
-        await self.engine.send(step.frame, movement=step.movement, speed=step.speed, brightness=self.level)
+        await self.engine.send(
+            step.frame, movement=step.movement, speed=step.speed, brightness=self.level, size=step.size, place=step.place
+        )
         self.step_wake = step.wake
         self.next_due = None if step.hold is None else max(due + step.hold, self.now())
         if step.hold is None:

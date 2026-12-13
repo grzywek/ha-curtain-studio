@@ -35,16 +35,18 @@ def draw_mask(
     *,
     phase: int = 0,
     src_x: int = 0,
+    width: int = WIDTH,
+    height: int = HEIGHT,
 ) -> None:
-    """Paint lit mask cells onto frame; colour may be 'rainbow'."""
+    """Paint lit mask cells onto a width×height frame; colour may be 'rainbow'."""
     for my, row in enumerate(mask):
         y = y0 + my
-        if not 0 <= y < HEIGHT:
+        if not 0 <= y < height:
             continue
-        for x in range(WIDTH):
+        for x in range(width):
             mx = src_x + x - x0
             if 0 <= mx < len(row) and row[mx]:
-                frame[y * WIDTH + x] = resolve(color, x + src_x, y, phase)
+                frame[y * width + x] = resolve(color, x + src_x, y, phase)
 
 
 def wrap_lines(text: str, font: Font, scale: int = 1, width: int = WIDTH) -> list[str]:
@@ -82,12 +84,14 @@ def render_static(
     bg: int = OFF,
     scale: int = 1,
     line_gap: int = 1,
+    width: int = WIDTH,
+    height: int = HEIGHT,
 ) -> list[Frame]:
-    """Centred, word-wrapped text; returns one or more pages."""
+    """Centred, word-wrapped text on a width×height canvas; returns one or more pages."""
     f = get_font(font)
-    lines = [ln for ln in wrap_lines(text, f, scale)] or [""]
+    lines = [ln for ln in wrap_lines(text, f, scale, width)] or [""]
     line_h = f.height * scale
-    per_page = max(1, (HEIGHT + line_gap) // (line_h + line_gap))
+    per_page = max(1, (height + line_gap) // (line_h + line_gap))
     pages: list[Frame] = []
     for start in range(0, len(lines), per_page):
         chunk = lines[start : start + per_page]
@@ -96,12 +100,12 @@ def render_static(
         top = min(tops) * scale
         last_bottom = (bottoms[-1] + 1) * scale
         total = (len(chunk) - 1) * (line_h + line_gap) + last_bottom - top
-        y = (HEIGHT - total) // 2 - top
-        frame = blank(bg)
+        y = (height - total) // 2 - top
+        frame = [bg] * (width * height)
         for ln in chunk:
             mask = text_mask(ln, f, scale)
             w = len(mask[0]) if mask and mask[0] else 0
-            draw_mask(frame, mask, (WIDTH - w) // 2, y, color)
+            draw_mask(frame, mask, (width - w) // 2, y, color, width=width, height=height)
             y += line_h + line_gap
         pages.append(frame)
     return pages
@@ -116,8 +120,10 @@ def render_marquee(
     scale: int = 1,
     step: int = 1,
     y: int | None = None,
+    width: int = WIDTH,
+    height: int = HEIGHT,
 ) -> list[Frame]:
-    """Frames that scroll one line of text from right to left across the curtain."""
+    """Frames that scroll one line of text from right to left across a width×height canvas."""
     f = get_font(font)
     line = " ".join(text.split())
     mask = text_mask(line, f, scale)
@@ -125,13 +131,13 @@ def render_marquee(
     if y is None:
         top, bottom = used_rows(line or " ", f)
         h = (bottom - top + 1) * scale
-        y = (HEIGHT - h) // 2 - top * scale
+        y = (height - h) // 2 - top * scale
     frames: list[Frame] = []
     step = max(1, int(step))
-    for offset in range(0, w + WIDTH + 1, step):
-        frame = blank(bg)
+    for offset in range(0, w + width + 1, step):
+        frame = [bg] * (width * height)
         # Text starts just off the right edge and leaves past the left edge.
-        draw_mask(frame, mask, WIDTH - offset, y, color, phase=offset)
+        draw_mask(frame, mask, width - offset, y, color, phase=offset, width=width, height=height)
         frames.append(frame)
     return frames
 
