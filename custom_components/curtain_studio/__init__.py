@@ -6,6 +6,7 @@ import asyncio
 import base64
 import logging
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,13 +19,16 @@ from homeassistant.core import CoreState, HomeAssistant, ServiceCall, ServiceRes
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from . import protocol as proto
 from .autoshow import AutoShows
 from .ble import CurtainLink
+from .capture import CaptureManager
 from .clicktrack import ClickTrackView
 from .color import NAMED, RAINBOW, parse_color
+from .dossier import DossierStore
 from .const import (
     CONF_ADDRESS,
     DOMAIN,
@@ -47,6 +51,7 @@ from .home import HOME_SCHEMA, action_from_service as home_action_from_service
 from .render import CLOCK_STYLES, SECONDS_MODES
 from .sources import validate_action
 from .transport import NATIVE_SCENES
+from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
 VERSION = "2.9.1"
@@ -767,14 +772,29 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["shows"] = shows
     show_manager = ShowManager(hass, shows)
     data["show_manager"] = show_manager
-    auto_shows = AutoShows(hass, shows, show_manager)
+    # Song captures for the analysis worker (docs/plans/custom-shows-2026-12-13.md).
+    dossiers = DossierStore(hass)
+    await dossiers.async_load()
+    data["dossiers"] = dossiers
+    worker = WorkerQueue(hass, dossiers)
+    await worker.async_load()
+    data["worker"] = worker
+    capture = CaptureManager(hass, worker)
+    data["capture"] = capture
+    auto_shows = AutoShows(hass, shows, show_manager, capture=capture)
     data["auto_shows"] = auto_shows
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS):
         websocket_api.async_register_command(hass, cmd)
+
+    async def _prune_worker_jobs(_now=None) -> None:
+        # Leases that ran out, jobs older than 7 days and stray audio files (worker_api.py).
+        await worker.prune()
 
     async def _start_scheduler(_event=None) -> None:
         scheduler.start()
+        await _prune_worker_jobs()
+        async_track_time_interval(hass, _prune_worker_jobs, timedelta(hours=1), cancel_on_shutdown=True)
         # Auto shows wait for Home Assistant to start, so Music Assistant and its players are there.
         auto_shows.start()
 
@@ -796,6 +816,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     # The sync click track: Music Assistant fetches it like any stream URL, without a login.
     hass.http.register_view(ClickTrackView())
+    # The analysis worker's API: its own bearer token, not Home Assistant's login (worker_api.py).
+    for view in WORKER_VIEWS:
+        hass.http.register_view(view())
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL,

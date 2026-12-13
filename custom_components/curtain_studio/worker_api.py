@@ -1,0 +1,483 @@
+"""The analysis worker's API, version 1, and its job queue (docs/plans/custom-shows-2026-12-13.md, *Worker API*).
+
+Home Assistant serves the API and the worker pulls from it; Home Assistant never calls the worker, which may
+be asleep or offline.
+
+- Every request carries ``Authorization: Bearer <worker token>`` and ``X-Worker: <name> <version>+<commit>``.
+  The views skip Home Assistant's own login (``requires_auth = False``), compare the token in constant time and
+  accept nothing else, so the token reaches only these views. The token is 32 random bytes in the store
+  ``curtain_studio.worker_jobs``; the panel shows it and can renew it.
+- ``GET jobs/next`` leases the oldest waiting job for LEASE_S (204 when nothing waits). ``GET jobs/<id>/audio``
+  serves the capture as 8-bit unsigned mono WAV. ``POST jobs/<id>/result`` takes the dossier: 200 when it is
+  valid and stored, 400 with the validation errors (the worker may post a corrected one while its lease runs),
+  409 when the lease ran out. ``POST jobs/<id>/fail`` takes ``{"reason"}``.
+- Attempts: a song gets MAX_ATTEMPTS. One is used each time a job of the song ends without a dossier: by a
+  failure, or by a lease that ran out. After a failure the audio is deleted and the song is recorded again on
+  its next play. After a lease that ran out the job goes back to the queue. When the last attempt is used,
+  the audio is deleted and Curtain Studio stops trying, saying why. A job no worker took within KEEP_S is
+  deleted with its audio; that uses no attempt, because a missing worker is not the song's fault.
+- Songs are recorded only while a worker called within WORKER_SEEN_S, judged by the stored last-seen time, so an
+  installation without a worker writes no audio. The first call of a worker turns recording on from the next song.
+- The audio lives in ``.cache/curtain_studio/capture/`` and is deleted after a result, a failure or KEEP_S.
+  Files no job refers to are deleted by prune().
+
+Time is read through the TimeSource (its wall clock, because leases and expiry survive a restart).
+"""
+
+from __future__ import annotations
+
+import hmac
+import logging
+import os
+import secrets
+import uuid
+import wave
+from datetime import datetime, timedelta
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+
+import voluptuous as vol
+from aiohttp import web
+from homeassistant.components import websocket_api
+from homeassistant.components.http import KEY_HASS, HomeAssistantView
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .clock import REAL_TIME, TimeSource
+from .const import DOMAIN
+from .dossier import DossierStore, dossier_key, validate_dossier
+from .ws import _guard
+
+_LOGGER = logging.getLogger(__name__)
+
+API = "/api/curtain_studio/worker/v1"
+STORE_KEY = f"{DOMAIN}.worker_jobs"
+STORE_VERSION = 1
+LEASE_S = 1800
+KEEP_S = 7 * 86400
+MAX_ATTEMPTS = 3
+AUDIO_FORMAT = "wav_u8_mono"
+MAX_REASON = 300
+RECENT = 10
+WORKER_SEEN_S = 7 * 86400  # songs are recorded only while a worker called within this long
+NO_WORKER = "No analysis worker has called in the last 7 days, so songs are not recorded."
+SIGNAL_WORKER = f"{DOMAIN}_worker"
+
+
+def describe(song: dict[str, Any]) -> str:
+    if song.get("title") and song.get("artist"):
+        return f"{song['artist']} – {song['title']}"
+    return song.get("title") or (song.get("uris") or ["a song"])[0]
+
+
+def _write_wav(path: Path, samples: bytes, rate: int) -> None:
+    """8-bit unsigned mono WAV, written to a temporary file and renamed, so a half-written file never shows."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    with wave.open(str(tmp), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(1)  # WAV keeps 8-bit samples unsigned, as the relay sends them
+        wav.setframerate(rate)
+        wav.writeframes(samples)
+    os.replace(tmp, path)
+
+
+def _delete(path: Path) -> None:
+    path.unlink(missing_ok=True)
+
+
+def _sweep(directory: Path, keep: set[str]) -> list[str]:
+    """Delete capture files no job refers to; returns their names."""
+    if not directory.is_dir():
+        return []
+    gone = []
+    for path in directory.iterdir():
+        if path.is_file() and path.name not in keep:
+            path.unlink(missing_ok=True)
+            gone.append(path.name)
+    return gone
+
+
+class WorkerQueue:
+    """Jobs for the worker, the worker token, attempts per song and what the worker last did."""
+
+    def __init__(
+        self, hass: HomeAssistant, dossiers: DossierStore, time_source: TimeSource = REAL_TIME, *, directory: str | None = None
+    ) -> None:
+        self.hass = hass
+        self.dossiers = dossiers
+        self.time = time_source
+        self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
+        self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
+        self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, "worker": None, "last_error": None, "recent": []}
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load()
+        if isinstance(stored, dict):
+            self.data["token"] = str(stored.get("token") or "")
+            self.data["jobs"] = [j for j in stored.get("jobs") or [] if isinstance(j, dict) and j.get("job_id")]
+            self.data["songs"] = {k: v for k, v in (stored.get("songs") or {}).items() if isinstance(v, dict)}
+            self.data["worker"] = stored.get("worker") if isinstance(stored.get("worker"), dict) else None
+            self.data["last_error"] = stored.get("last_error") if isinstance(stored.get("last_error"), dict) else None
+            self.data["recent"] = [r for r in stored.get("recent") or [] if isinstance(r, dict)][-RECENT:]
+        if not self.data["token"]:
+            self.data["token"] = secrets.token_urlsafe(32)
+            await self._save()
+
+    async def _save(self) -> None:
+        await self._store.async_save(self.data)
+        async_dispatcher_send(self.hass, SIGNAL_WORKER)
+
+    # ------------------------------------------------------------------ token
+    @property
+    def token(self) -> str:
+        return self.data["token"]
+
+    def token_ok(self, presented: str) -> bool:
+        return hmac.compare_digest(presented.encode(), self.token.encode())
+
+    async def renew_token(self) -> str:
+        self.data["token"] = secrets.token_urlsafe(32)
+        await self._save()
+        return self.token
+
+    async def seen(self, worker: str) -> None:
+        """Remember the worker and when it called. A worker polls, so this is saved with a delay."""
+        self.data["worker"] = {"name": worker[:200], "seen": self._now().isoformat()}
+        self._store.async_delay_save(lambda: self.data, 60)
+
+    def recording(self) -> bool:
+        """Whether songs are recorded: a worker called within WORKER_SEEN_S."""
+        seen = dt_util.parse_datetime((self.data["worker"] or {}).get("seen") or "")
+        return seen is not None and self._now() - seen < timedelta(seconds=WORKER_SEEN_S)
+
+    # ------------------------------------------------------------------- time
+    def _now(self) -> datetime:
+        return self.time.utcnow()
+
+    def _note(self, song: dict[str, Any], message: str, *, error: bool = False) -> None:
+        entry = {"at": self._now().isoformat(), "song": describe(song), "message": message}
+        self.data["recent"] = [*self.data["recent"], entry][-RECENT:]
+        if error:
+            self.data["last_error"] = entry
+            _LOGGER.warning("Curtain Studio worker: %s: %s", entry["song"], message)
+
+    # ------------------------------------------------------------------- jobs
+    def _job(self, job_id: str) -> dict[str, Any] | None:
+        return next((j for j in self.data["jobs"] if j["job_id"] == job_id), None)
+
+    def _path(self, job: dict[str, Any]) -> Path:
+        return self.dir / job["audio"]["file"]
+
+    def _song(self, key: str, song: dict[str, Any]) -> dict[str, Any]:
+        return self.data["songs"].setdefault(key, {"song": describe(song), "attempts": 0, "stopped": None})
+
+    def blocked(self, key: str | None) -> str | None:
+        """Why the song with this dossier key is not captured, or None when it should be."""
+        if key is None:
+            return "The song has no URI to store its analysis under."
+        if self.dossiers.has(key):
+            return "This song already has a dossier."
+        if any(j["key"] == key for j in self.data["jobs"]):
+            return "This song is already waiting for the worker."
+        stopped = (self.data["songs"].get(key) or {}).get("stopped")
+        return stopped or None
+
+    async def add_job(
+        self,
+        *,
+        song: dict[str, Any],
+        lyrics: dict[str, Any],
+        samples: bytes,
+        sample_rate: int,
+        start_s: float,
+        relay_beats: list[dict[str, Any]],
+        palette: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Write the capture's audio and queue it for the worker."""
+        key = dossier_key(song.get("uris") or [])
+        job_id = uuid.uuid4().hex
+        job = {
+            "job_id": job_id,
+            "key": key,
+            "song": song,
+            "lyrics": lyrics,
+            "audio": {
+                "format": AUDIO_FORMAT,
+                "sample_rate": sample_rate,
+                "start_s": round(start_s, 4),
+                "duration_s": round(len(samples) / sample_rate, 4),
+                "file": f"{job_id}.wav",
+            },
+            "relay_beats": relay_beats,
+            "palette": palette,
+            "created": self._now().isoformat(),
+            "state": "waiting",
+            "lease_until": None,
+            "worker": None,
+        }
+        await self.hass.async_add_executor_job(_write_wav, self._path(job), samples, sample_rate)
+        self.data["jobs"].append(job)
+        self._song(key, song)
+        self._note(song, f"Recorded {job['audio']['duration_s']:.0f} s; waiting for the worker.")
+        await self._save()
+        return job
+
+    async def _remove(self, job: dict[str, Any]) -> None:
+        self.data["jobs"] = [j for j in self.data["jobs"] if j["job_id"] != job["job_id"]]
+        await self.hass.async_add_executor_job(_delete, self._path(job))
+
+    async def _attempt_used(self, job: dict[str, Any], why: str) -> bool:
+        """Count an attempt for the job's song; True when it was the last one (the job and its audio are gone)."""
+        entry = self._song(job["key"], job["song"])
+        entry["attempts"] += 1
+        if entry["attempts"] < MAX_ATTEMPTS:
+            return False
+        entry["stopped"] = f"Curtain Studio stopped trying after {MAX_ATTEMPTS} attempts. The last one: {why}"
+        await self._remove(job)
+        self._note(job["song"], entry["stopped"], error=True)
+        return True
+
+    async def prune(self) -> None:
+        """Return jobs whose lease ran out, delete jobs older than KEEP_S, and delete audio no job refers to."""
+        now = self._now()
+        changed = False
+        for job in list(self.data["jobs"]):
+            created = dt_util.parse_datetime(job["created"]) or now
+            if now - created >= timedelta(seconds=KEEP_S):
+                await self._remove(job)
+                self._note(job["song"], "No worker finished the job within 7 days, so its audio was deleted. "
+                           "The song is recorded again the next time it plays.", error=True)
+                changed = True
+                continue
+            until = dt_util.parse_datetime(job["lease_until"]) if job["lease_until"] else None
+            if job["state"] == "leased" and until is not None and now >= until:
+                why = f"{job['worker'] or 'The worker'} sent no result within {LEASE_S // 60} minutes."
+                if not await self._attempt_used(job, why):
+                    job.update(state="waiting", lease_until=None, worker=None)
+                    self._note(job["song"], f"{why} The job waits again.", error=True)
+                changed = True
+        keep = {j["audio"]["file"] for j in self.data["jobs"]}
+        swept = await self.hass.async_add_executor_job(_sweep, self.dir, keep)
+        if swept:
+            _LOGGER.info("Curtain Studio worker: deleted %d capture files no job refers to", len(swept))
+        if changed:
+            await self._save()
+
+    async def next_job(self, worker: str) -> dict[str, Any] | None:
+        """Lease the oldest waiting job to `worker`; its payload for the worker, or None."""
+        await self.prune()
+        waiting = [j for j in self.data["jobs"] if j["state"] == "waiting"]
+        if not waiting:
+            return None
+        job = min(waiting, key=lambda j: j["created"])
+        job.update(state="leased", worker=worker[:200], lease_until=(self._now() + timedelta(seconds=LEASE_S)).isoformat())
+        self._note(job["song"], f"Leased to {worker}.")
+        await self._save()
+        audio = {k: v for k, v in job["audio"].items() if k != "file"}
+        audio["url"] = f"{API}/jobs/{job['job_id']}/audio"
+        return {
+            "job_id": job["job_id"],
+            "song": job["song"],
+            "lyrics": job["lyrics"],
+            "audio": audio,
+            "relay_beats": job["relay_beats"],
+            "palette": job["palette"],
+            "lease_s": LEASE_S,
+        }
+
+    def audio_path(self, job_id: str) -> Path | None:
+        job = self._job(job_id)
+        return self._path(job) if job is not None else None
+
+    async def result(self, job_id: str, dossier: Any) -> tuple[int, dict[str, Any]]:
+        """(HTTP status, body) for a posted dossier."""
+        await self.prune()
+        job = self._job(job_id)
+        if job is None:
+            return HTTPStatus.NOT_FOUND, {"errors": ["no such job"]}
+        if job["state"] != "leased":
+            return HTTPStatus.CONFLICT, {"errors": ["the lease ran out; take the job again with jobs/next"]}
+        errors = validate_dossier(dossier)
+        if not errors and dossier_key(dossier["song"]["uris"]) != job["key"]:
+            errors = ["song.uris: this dossier is for another song than the job's"]
+        if errors:
+            return HTTPStatus.BAD_REQUEST, {"errors": errors[:200]}
+        await self.dossiers.async_save(job["key"], dossier)
+        await self._remove(job)
+        missing = ", ".join(m["item"] for m in dossier["missing"])
+        self._note(job["song"], f"Dossier stored from {job['worker']}" + (f" (missing: {missing})." if missing else "."))
+        await self._save()
+        return HTTPStatus.OK, {"stored": job["key"]}
+
+    async def fail(self, job_id: str, reason: str) -> bool:
+        await self.prune()
+        job = self._job(job_id)
+        if job is None:
+            return False
+        reason = reason.strip()[:MAX_REASON] or "no reason given"
+        why = f"{job['worker'] or 'The worker'} failed: {reason}"
+        if not await self._attempt_used(job, why):
+            await self._remove(job)
+            self._note(job["song"], f"{why}. The song is recorded again the next time it plays.", error=True)
+        await self._save()
+        return True
+
+    # ----------------------------------------------------------------- status
+    def status(self) -> dict[str, Any]:
+        jobs = self.data["jobs"]
+        recording = self.recording()
+        return {
+            "worker": dict(self.data["worker"]) if self.data["worker"] else None,
+            "recording": recording,
+            "recording_note": None if recording else NO_WORKER,
+            "waiting": sum(1 for j in jobs if j["state"] == "waiting"),
+            "leased": sum(1 for j in jobs if j["state"] == "leased"),
+            "jobs": [
+                {"job_id": j["job_id"], "song": describe(j["song"]), "state": j["state"], "created": j["created"],
+                 "lease_until": j["lease_until"], "worker": j["worker"], "duration_s": j["audio"]["duration_s"],
+                 "attempts": (self.data["songs"].get(j["key"]) or {}).get("attempts", 0)}
+                for j in sorted(jobs, key=lambda j: j["created"])
+            ],
+            "songs": {k: dict(v) for k, v in self.data["songs"].items()},
+            "last_error": dict(self.data["last_error"]) if self.data["last_error"] else None,
+            "recent": list(reversed(self.data["recent"])),
+            "dossiers": len(self.dossiers.index),
+        }
+
+
+# ---------------------------------------------------------------------- views
+class _WorkerView(HomeAssistantView):
+    """Bearer token and X-Worker on every request; Home Assistant's own login is not used."""
+
+    requires_auth = False
+
+    async def _queue(self, request: web.Request) -> WorkerQueue | web.Response:
+        queue: WorkerQueue | None = request.app[KEY_HASS].data.get(DOMAIN, {}).get("worker")
+        if queue is None:
+            return self.json_message("Curtain Studio is not ready", HTTPStatus.SERVICE_UNAVAILABLE)
+        header = request.headers.get("Authorization", "")
+        scheme, _, presented = header.partition(" ")
+        if scheme != "Bearer" or not presented or not queue.token_ok(presented.strip()):
+            return self.json_message("invalid worker token", HTTPStatus.UNAUTHORIZED)
+        worker = request.headers.get("X-Worker", "").strip()
+        if not worker:
+            return self.json_message("X-Worker header missing (name version+commit)", HTTPStatus.BAD_REQUEST)
+        await queue.seen(worker)
+        request["worker"] = worker
+        return queue
+
+
+class JobsNextView(_WorkerView):
+    url = API + "/jobs/next"
+    name = "api:curtain_studio:worker:next"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        job = await queue.next_job(request["worker"])
+        if job is None:
+            return web.Response(status=HTTPStatus.NO_CONTENT)
+        return self.json(job)
+
+
+class JobAudioView(_WorkerView):
+    url = API + "/jobs/{job_id}/audio"
+    name = "api:curtain_studio:worker:audio"
+
+    async def get(self, request: web.Request, job_id: str) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        path = queue.audio_path(job_id)
+        if path is None or not await request.app[KEY_HASS].async_add_executor_job(path.is_file):
+            return self.json_message("no such job", HTTPStatus.NOT_FOUND)
+        return web.FileResponse(path, headers={"Content-Type": "audio/wav", "Cache-Control": "no-store"})
+
+
+class JobResultView(_WorkerView):
+    url = API + "/jobs/{job_id}/result"
+    name = "api:curtain_studio:worker:result"
+
+    async def post(self, request: web.Request, job_id: str) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        if queue.audio_path(job_id) is None:
+            return self.json({"errors": ["no such job"]}, HTTPStatus.NOT_FOUND)
+        try:
+            dossier = await request.json()
+        except ValueError as err:
+            return self.json({"errors": [f"the body is not JSON: {err}"]}, HTTPStatus.BAD_REQUEST)
+        status, body = await queue.result(job_id, dossier)
+        return self.json(body, status)
+
+
+class JobFailView(_WorkerView):
+    url = API + "/jobs/{job_id}/fail"
+    name = "api:curtain_studio:worker:fail"
+
+    async def post(self, request: web.Request, job_id: str) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        if queue.audio_path(job_id) is None:
+            return self.json_message("no such job", HTTPStatus.NOT_FOUND)
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        reason = body.get("reason") if isinstance(body, dict) else None
+        if not isinstance(reason, str):
+            return self.json_message('the body must be {"reason": "..."}', HTTPStatus.BAD_REQUEST)
+        await queue.fail(job_id, reason)
+        return self.json({"failed": job_id})
+
+
+WORKER_VIEWS = (JobsNextView, JobAudioView, JobResultView, JobFailView)
+
+
+# ------------------------------------------------------------------ websocket
+def _worker_queue(hass: HomeAssistant) -> WorkerQueue:
+    queue = hass.data.get(DOMAIN, {}).get("worker")
+    if queue is None:
+        raise ValueError("The worker queue is not loaded.")
+    return queue
+
+
+@callback
+def _captures(hass: HomeAssistant) -> dict[str, Any]:
+    manager = hass.data.get(DOMAIN, {}).get("capture")
+    return manager.snapshot() if manager is not None else {}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/worker/token"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_worker_token(hass, connection, msg):
+    return {"token": _worker_queue(hass).token, "api": API}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/worker/renew_token"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_worker_renew_token(hass, connection, msg):
+    return {"token": await _worker_queue(hass).renew_token(), "api": API}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/worker/status"})
+@websocket_api.async_response
+@_guard
+async def ws_worker_status(hass, connection, msg):
+    queue = _worker_queue(hass)
+    await queue.prune()
+    return {**queue.status(), "captures": _captures(hass)}
+
+
+WORKER_WS = (ws_worker_token, ws_worker_renew_token, ws_worker_status)
