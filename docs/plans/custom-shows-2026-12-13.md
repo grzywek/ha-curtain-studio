@@ -1,6 +1,6 @@
 # Automatic shows designed for each song (2026-12-13)
 
-Status: approved by the owner on 2026-12-13. Work on slice 0 has started. Revised the same day after his feedback: the whole process must be automatic, and the owner only corrects. This plan builds on phases 4 and 5 of `docs/plans/music-shows-2026-12-11.md` and replaces their editor and AI draft. Decisions: `docs/adr/008`. ADR 003 still applies, except that the AI now receives the lyrics by default.
+Status: approved by the owner on 2026-12-13. Slice 0 is done (see *Slice 0 result*). Revised the same day after his feedback: the whole process must be automatic, and the owner only corrects. This plan builds on phases 4 and 5 of `docs/plans/music-shows-2026-12-11.md` and replaces their editor and AI draft. Decisions: `docs/adr/008`. ADR 003 still applies, except that the AI now receives the lyrics by default.
 
 ## Goal
 
@@ -86,6 +86,30 @@ anchor: {"section": n} | {"bar": n} | {"beat": n} | {"line": n} | {"word": n} | 
 | 6 | **Always-on host** for the worker | It runs there, and a new song gets its show without the Mac. Deployed only on the owner's word. |
 
 Slices 0 and 3 do not depend on each other, so they can run at the same time. Slice 4 needs slices 1–3. Each slice gets its own session, started from this plan.
+
+## Slice 0 result (2026-12-13)
+
+The spike's report is `docs/plans/song-analysis-spike-2026-12-13.md`. The relay's 8-bit mono audio is good enough for every dossier item. The 8 bits cost nothing that matters. The mono downmix changes the separated stems (SDR 10–21 dB between stems separated from mono and from the stereo file), but the loudness per beat that the dossier uses differs by a median of only 0.1–1.3 dB. This shapes the next slices:
+
+- **Tools:**
+  - HTDemucs for the stems
+  - for the voice used in word timing: BS-RoFormer on the Mac, or HTDemucs's voice stem on a host without a GPU
+  - Wokal's MMS alignment for lines and words
+  - beat_this without its DBN for beats and downbeats
+  - madmom for chords and key
+  - basic-pitch for notes, kept as summaries per bar
+
+  Sections come from repeated groups of lines and from gaps in the voice, snapped to downbeats. allin1, a model that labels sections from the audio, did not install on the Mac (its NATTEN dependency fails to build). A later slice may try it on Linux.
+- **Confidence:** every line and word carries its confidence. A live performance can depart from the lyric sheet (*Niby nic (Live)*, its last five lines). The AI designer ties nothing to a line whose first word has a confidence below about 0.05, or whose line confidence is below about 0.2.
+- **Bars** come from beat_this's downbeats. The dossier marks stretches where the number of beats per bar changes.
+- **Host:**
+  - The Mac takes 3–7 minutes per song with BS-RoFormer.
+  - The NAS has no GPU and two slow cores. By the spike's FLOP-count estimate, it could run only the HTDemucs path, in 10–20 minutes. BS-RoFormer would take hours there.
+  - The dev VM was not measured. Slice 6 measures it before choosing the always-on host.
+- **Licences:** the MMS models (CC-BY-NC) and madmom's models (CC BY-NC-SA) suit home use. The README must name them.
+- **Still unmeasured:**
+  - the real relay stream: whether it has gaps, whether Music Assistant lowers the volume before its MilkDrop tap, and the sample rate (slice 1 checks them)
+  - a female voice and a live orchestral recording: *Miasto Szczęścia (Live)* has both, and slice 4 is its first test
 
 ## Rules
 

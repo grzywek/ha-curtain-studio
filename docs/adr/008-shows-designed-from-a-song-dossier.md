@@ -31,5 +31,5 @@ Music Assistant's API offers lyrics only line by line, and it exposes neither be
 
 - A song gets its designed show only from its second play.
 - The worker is a second program, with its own machine and updates: the Mac first, then an always-on machine chosen with the owner. Without it, shows fall back to Music Assistant's analysis and the rule-based draft of ADR 006.
-- The relay's audio is 8-bit mono. The spike (slice 0 of the plan) measures how much that costs before anything depends on it.
+- The relay's audio is 8-bit mono. The spike (slice 0 of the plan, `docs/plans/song-analysis-spike-2026-12-13.md`) found it good enough for every item of the dossier.
 - Designing a show costs one call to the owner's AI provider per song. Each new design costs another.
