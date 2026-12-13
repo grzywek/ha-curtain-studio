@@ -11,7 +11,6 @@ Coordinates are as the audience sees the curtain. With `mirror` the audience wat
 
 from __future__ import annotations
 
-import math
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
@@ -28,8 +27,8 @@ PLACE_KEYS = ("size", "x", "y", "mirror")
 # Seen from behind, the curtain's own leftward movement runs rightwards.
 MIRROR_MOVES = {"left": "right", "right": "left", "loop_left": "loop_right", "loop_right": "loop_left"}
 FLIP_MOVES = {"up": "down", "down": "up", "loop_up": "loop_down", "loop_down": "loop_up"}
-# When a picture is shrunk, a dark pixel counts less than a lit one, so single pixels and one-pixel lines of
-# pixel art survive 20→15: a pixel covers at least 0.44 of some new pixel, which needs a weight below 1/3.
+# When a picture is shrunk, a dark pixel counts less than a lit one. Down to half size at most four old pixels
+# fall in a new one, so one lit pixel among three dark ones wins with any weight below 1/3.
 OFF_WEIGHT = 0.3
 
 
@@ -170,40 +169,31 @@ def merge_place(*places: dict[str, Any] | None) -> dict[str, Any] | None:
     return out or None
 
 
-def _spans(source: int, target: int) -> list[list[tuple[int, float]]]:
-    """For each target cell: the source cells it covers and by how much."""
-    step = source / target
-    out = []
-    for t in range(target):
-        lo, hi = t * step, (t + 1) * step
-        cells = []
-        for s in range(math.floor(lo), min(source, math.ceil(hi))):
-            share = min(hi, s + 1) - max(lo, s)
-            if share > 1e-9:
-                cells.append((s, share))
-        out.append(cells)
-    return out
-
-
 def resample(frame: Frame, src_w: int, src_h: int, dst_w: int, dst_h: int) -> Frame:
-    """Scale a picture for LEDs: each new pixel takes the colour that covers most of it.
+    """Scale a picture for LEDs: each new pixel takes the colour of the old pixels whose centres fall in it.
 
-    Colours are never mixed (a colour byte is a hue: the average of two is a third colour), and a dark
-    pixel counts less than a lit one, so single pixels and thin lines of pixel art survive shrinking 20→15."""
+    Every old pixel lands in exactly one new pixel, and a dark one counts less than a lit one, so single
+    pixels and one-pixel lines of pixel art survive down to half size. Colours are never mixed: a colour
+    byte is a hue, and the average of two hues is a third colour."""
     if (src_w, src_h) == (dst_w, dst_h):
         return list(frame)
-    cols = _spans(src_w, dst_w)
-    rows = _spans(src_h, dst_h)
+    to_x = [min(dst_w - 1, int((x + 0.5) * dst_w / src_w)) for x in range(src_w)]
+    to_y = [min(dst_h - 1, int((y + 0.5) * dst_h / src_h)) for y in range(src_h)]
+    votes: list[dict[int, float]] = [{} for _ in range(dst_w * dst_h)]
+    for y in range(src_h):
+        row = to_y[y] * dst_w
+        for x in range(src_w):
+            color = frame[y * src_w + x]
+            cell = votes[row + to_x[x]]
+            cell[color] = cell.get(color, 0.0) + (OFF_WEIGHT if color == OFF else 1.0)
     out: Frame = []
-    for row_cells in rows:
-        for col_cells in cols:
-            votes: dict[int, float] = {}
-            for sy, wy in row_cells:
-                base = sy * src_w
-                for sx, wx in col_cells:
-                    color = frame[base + sx]
-                    votes[color] = votes.get(color, 0.0) + wy * wx
-            out.append(max(votes, key=lambda c: (votes[c] * (OFF_WEIGHT if c == OFF else 1.0), c != OFF)))
+    for index, cell in enumerate(votes):
+        if cell:
+            out.append(max(cell, key=lambda c: (cell[c], c != OFF)))
+        else:
+            # Growing a picture: no old centre falls in this pixel, so it takes the nearest old one.
+            tx, ty = index % dst_w, index // dst_w
+            out.append(frame[int((ty + 0.5) * src_h / dst_h) * src_w + int((tx + 0.5) * src_w / dst_w)])
     return out
 
 

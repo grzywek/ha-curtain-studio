@@ -89,19 +89,28 @@ def test_fit_keeps_a_square_picture_square_in_a_wide_area() -> None:
     assert lit(frame) == {(x, y) for x in range(4, 16) for y in range(4, 16)}
 
 
-@pytest.mark.parametrize("column", range(20))
-def test_shrinking_to_fifteen_keeps_every_one_pixel_line(column: int) -> None:
+@pytest.mark.parametrize("side", range(10, 20))
+def test_shrinking_keeps_every_one_pixel_line(side: int) -> None:
     """Pixel art is drawn with one-pixel lines; plain nearest-neighbour sampling drops every fourth one at 20→15."""
-    vertical = frame_from({(column, y): BLUE for y in range(20)})
-    horizontal = frame_from({(x, column): BLUE for x in range(20)})
-    assert lit(resample(vertical, 20, 20, 15, 15), 15)
-    assert lit(resample(horizontal, 20, 20, 15, 15), 15)
+    for column in range(20):
+        vertical = frame_from({(column, y): BLUE for y in range(20)})
+        horizontal = frame_from({(x, column): BLUE for x in range(20)})
+        assert lit(resample(vertical, 20, 20, side, side), side), column
+        assert lit(resample(horizontal, 20, 20, side, side), side), column
 
 
-def test_shrinking_to_fifteen_keeps_every_single_pixel() -> None:
-    """A snowman's eyes and a star's sparkle are single pixels; none may vanish at 20→15."""
-    lost = [(x, y) for x in range(20) for y in range(20) if not lit(resample(frame_from({(x, y): RED}), 20, 20, 15, 15), 15)]
+@pytest.mark.parametrize("side", range(10, 20))
+def test_shrinking_down_to_half_size_keeps_every_single_pixel(side: int) -> None:
+    """A star's sparkle is a single pixel; none may vanish in any area from 10×10 up. An earlier version split
+    each pixel's weight over the new pixels it overlapped, and lost up to 216 of the 400 at 11×11."""
+    lost = [
+        (x, y) for x in range(20) for y in range(20) if not lit(resample(frame_from({(x, y): RED}), 20, 20, side, side), side)
+    ]
     assert lost == []
+
+
+def test_growing_a_small_picture_leaves_no_holes() -> None:
+    assert resample([RED] * 25, 5, 5, 12, 12) == [RED] * 144
 
 
 def test_shrinking_keeps_the_colours_as_they_are() -> None:
