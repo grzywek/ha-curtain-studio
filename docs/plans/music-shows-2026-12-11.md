@@ -1,6 +1,6 @@
 # Music shows, several curtains and room lights (2026-12-11)
 
-Status: phases 1 and 2 done (2026-12-11). Phase 3 is done in code and tests (2026-12-12). It waits for the owner's hardware check and for captures from the owner's Music Assistant (see *Phase 3 as built*). Phases 4–5 planned. Decisions behind this plan: `docs/adr/001`–`006`.
+Status: phases 1 and 2 done (2026-12-11). Phase 3 is done in code and tests (2026-12-12). It waits for the owner's hardware check and for captures from the owner's Music Assistant (see *Phase 3 as built*). Phases 4–5 planned. Since 2026-12-13, the proposed plan `docs/plans/custom-shows-2026-12-13.md` would replace the phase 4 timeline editor with a section editor (`docs/adr/008`, proposed). Decisions behind this plan: `docs/adr/001`–`006`.
 
 ## Goal
 
@@ -140,6 +140,8 @@ The editor runs the same cost model. It marks in red, with the reason ("needs 1.
 - Playlists: *Prepare playlist* reads a Music Assistant playlist's tracks and drafts shows for the analysed ones. It lists the tracks that need one play first.
 
 ### Editor (panel tab *Shows*)
+
+Once approved, the section editor in the proposed plan `docs/plans/custom-shows-2026-12-13.md` replaces this timeline editor. The original sketch:
 
 - Show list.
 - Timeline with the energy curve, beat and bar grid, sections and lyric lines.
