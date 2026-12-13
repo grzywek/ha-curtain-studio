@@ -129,3 +129,39 @@ async def test_the_volume_slider_goes_through_the_websocket(hass: HomeAssistant,
     await client.send_json_auto_id({"type": "curtain_studio/calibration/click/volume", "media_player": PLAYER, "volume": 140})
     reply = await client.receive_json()
     assert not reply["success"] and reply["error"]["code"] == "invalid_format"
+
+
+async def test_compile_a_plan_and_save_it_through_the_websocket(hass: HomeAssistant, rig, hass_ws_client) -> None:
+    """curtain_studio/shows/compile returns the lanes without saving; shows/save compiles a show that has a plan."""
+    import json
+    from pathlib import Path
+
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    client = await hass_ws_client(hass)
+    dossier = json.loads((Path(__file__).parent / "fixtures" / "dossier" / "example.json").read_text())
+    planned = {
+        "name": "Planned",
+        "song": {**SONG, "duration": 18.0},
+        "lanes": [{"id": "home", "name": "Home", "fixtures": [HOME]}],
+        "plan": {"scenes": [{"at": {"t": 0}, "lanes": {"home": {"look": picture(30)}}},
+                            {"at": {"word": 1}, "lanes": {"home": {"look": picture(90)}}}]},
+    }
+    await client.send_json_auto_id({"type": "curtain_studio/shows/compile", "show": planned, "dossier": dossier})
+    reply = await client.receive_json()
+    assert reply["success"], reply
+    assert [c["t"] for c in reply["result"]["lanes"][0]["cues"]] == [0.0, 5.5]
+    assert reply["result"]["report"] == [] and "issues" in reply["result"]
+    assert rig.store.summary() == []  # nothing saved
+
+    await client.send_json_auto_id({"type": "curtain_studio/shows/save", "show": planned})
+    saved = await client.receive_json()
+    assert saved["success"], saved
+    show = saved["result"]["show"]
+    assert [c["t"] for c in show["lanes"][0]["cues"]] == [0.0]  # no dossier yet: the word anchor is dropped
+    assert [r["kind"] for r in saved["result"]["report"]] == ["dropped"]
+    assert rig.store.show(show["id"])["plan"]["scenes"][1]["at"] == {"word": 1}  # the plan is kept for the next compile

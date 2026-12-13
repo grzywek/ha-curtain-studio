@@ -12,7 +12,8 @@ song, kept in `.storage/curtain_studio.shows`:
    "lanes":    [{"id", "name", "fixtures": [...],
                  "cues":       [{"t", "look"}],
                  "accents":    [{"start", "end", "pattern", "intensity", "rate"}],
-                 "brightness": [{"t", "level", "fade"}]}]}
+                 "brightness": [{"t", "level", "fade"}]}],
+   "plan":     None | {"palette", "scenes", "moments"}}
 
 `origin` says who made the show: "manual", "rules" (the rule-based draft, draft.py),
 "ai" (phase 5), "fallback" or "calibration". Drafts carry a label and notes (what
@@ -23,6 +24,20 @@ kind: curtains (an address, device id or curtain entity) or Home Assistant light
 (`light.*`). A curtain look is any action of sources.py or {"type": "color"}; a
 light look is {"type": "light", ...} or {"type": "off"}. A brightness keyframe
 fades from the level before it to `level` (0-100 %) over `fade` seconds.
+
+`plan` (docs/plans/custom-shows-2026-12-13.md, *Show plan*; docs/adr/008) is the design the
+lanes were compiled from, or None for a show made without one (every show before 2.10):
+
+  {"palette": ["#rrggbb", ...],
+   "scenes":  [{"at": anchor, "label", "by",
+                "lanes": {lane id: {"look", "accent", "intensity", "brightness": [from, to], "transition"}}}],
+   "moments": [{"at": anchor, "lanes": [lane id, ...], "kind", "length", "by"}]}
+  anchor: {"section": n} | {"bar": n} | {"beat": n} | {"line": n} | {"word": n} | {"hit": n} | {"t": seconds}
+
+A lane setting that is None was left out: the lane keeps it from the scene before. `accent` is an
+accent pattern or "none"; `transition` is "cut", "glide", "fade" or "slide:<movement>" ("slide" alone
+means "slide:down"). A moment without lanes reaches every lane; `length` is in seconds. plan.py compiles
+the plan into the lanes; `by` and `palette` are kept and not enforced.
 
 `analysis` comes from Music Assistant (ma.py, analysis.py) or, later, from a local
 file or the owner. It may hold only a BPM, or nothing. Bars start at `bars`, else at
@@ -53,7 +68,7 @@ from homeassistant.util.color import color_name_to_rgb
 
 from .clock import Track
 from .color import RAINBOW, parse_color
-from .const import DOMAIN
+from .const import DOMAIN, MOVEMENTS
 from .sources import validate_action
 
 SIGNAL_SHOWS = f"{DOMAIN}_shows"
@@ -70,12 +85,31 @@ MAX_LYRICS = 2000
 MAX_SONG_S = 3 * 3600
 
 ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
-BEAT_SOURCES = (None, "fitted", "milkdrop", "tap", "click")  # fitted: from BPM and energy; milkdrop: Music Assistant's exact beats; click: the sync click track
+# fitted: from BPM and energy; milkdrop: Music Assistant's exact beats; click: the sync click track;
+# dossier: the song dossier's beats (plan.py)
+BEAT_SOURCES = (None, "fitted", "milkdrop", "tap", "click", "dossier")
 SECTION_LEVELS = ("", "low", "mid", "high")
 ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration")
 MAX_NOTES = 50
 ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe", "pulse")  # pulse: every beat, downbeats strongest
 LIGHT_LOOK_KEYS = ("brightness", "color", "kelvin", "effect", "transition")
+
+# Show plans (plan.py).
+MAX_SCENES = 500
+MAX_MOMENTS = 1000
+MAX_PALETTE = 12
+MAX_ANCHOR_INDEX = 100000
+ANCHOR_KINDS = ("section", "bar", "beat", "line", "word", "hit", "t")
+PLAN_AUTHORS = ("ai", "owner", "rules")  # rules: the rule-based draft (draft.py)
+PLAN_ACCENTS = (*ACCENT_PATTERNS, "none")
+TRANSITIONS = ("cut", "glide", "fade")  # and "slide:<movement>"
+# A slide moves the new picture in, so only the curtain's movements that move it (not still, blink or breathe).
+SLIDE_MOVEMENTS = tuple(m for m in MOVEMENTS if m not in ("still", "blink", "breathe"))
+DEFAULT_SLIDE = "down"
+MOMENT_KINDS = ("flash", "blackout", "strobe")
+# Moment lengths in seconds: (shortest, longest, default). A flash is one flash, so its length is not used.
+# A blackout lasts at least half a second, so a fixture at the default budget can come back from it.
+MOMENT_LENGTHS = {"flash": (0.0, 60.0, 0.0), "blackout": (0.5, 60.0, 1.0), "strobe": (0.5, 30.0, 2.0)}
 
 # Fixture defaults (plan, *Fixtures* and *Constraints*).
 DEFAULT_BUDGET = 4.0  # commands per second
@@ -345,6 +379,117 @@ def _is_address(value: str) -> bool:
     return len(parts) == 6 and all(len(p) == 2 for p in parts)
 
 
+def normalize_anchor(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict) or len(raw) != 1 or next(iter(raw)) not in ANCHOR_KINDS:
+        raise ValueError(f"a scene or moment needs one anchor: {', '.join(ANCHOR_KINDS)}")
+    kind, value = next(iter(raw.items()))
+    if kind == "t":
+        return {"t": _num(value, "anchor time", 0, MAX_SONG_S)}
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value):
+        raise ValueError(f"a {kind} anchor needs a whole number")
+    return {kind: int(_num(value, f"{kind} anchor", 0, MAX_ANCHOR_INDEX))}
+
+
+def _transition(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    if text == "slide":
+        return f"slide:{DEFAULT_SLIDE}"
+    if text in TRANSITIONS or (text.startswith("slide:") and text[6:] in SLIDE_MOVEMENTS):
+        return text
+    raise ValueError(f"transition must be cut, glide, fade, slide or slide:<movement> ({', '.join(SLIDE_MOVEMENTS)})")
+
+
+def _plan_lane(hass: HomeAssistant | None, raw: Any, lane: dict[str, Any]) -> dict[str, Any]:
+    raw = raw if isinstance(raw, dict) else {}
+    name = lane["name"]
+    accent = raw.get("accent")
+    if accent is not None and accent not in PLAN_ACCENTS:
+        raise ValueError(f"{name}: accent must be one of {', '.join(PLAN_ACCENTS)}")
+    brightness = raw.get("brightness")
+    if brightness is not None:
+        if not isinstance(brightness, list | tuple) or len(brightness) != 2:
+            raise ValueError(f"{name}: brightness must be [from, to]")
+        brightness = [_num(b, f"{name}: brightness", 0, 100) for b in brightness]
+    return {
+        "look": None if raw.get("look") is None else normalize_look(hass, raw["look"], lane["kind"]),
+        "accent": accent,
+        "intensity": _opt_num(raw.get("intensity"), f"{name}: accent intensity", 0, 1),
+        "brightness": brightness,
+        "transition": _transition(raw.get("transition")),
+    }
+
+
+def _author(value: Any) -> str:
+    by = value or "owner"
+    if by not in PLAN_AUTHORS:
+        raise ValueError(f"by must be one of {', '.join(PLAN_AUTHORS)}")
+    return by
+
+
+def normalize_plan(hass: HomeAssistant | None, raw: Any, lanes: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A show plan, checked against the show's lanes; None when the show has none."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("a plan must be an object")
+    by_id = {lane["id"]: lane for lane in lanes}
+    palette = raw.get("palette") or []
+    if not isinstance(palette, list) or len(palette) > MAX_PALETTE:
+        raise ValueError(f"a plan's palette takes at most {MAX_PALETTE} colours")
+    colours = []
+    for colour in palette:
+        text = str(colour).strip().lower()
+        if len(text) != 7 or text[0] != "#" or any(c not in "0123456789abcdef" for c in text[1:]):
+            raise ValueError(f"palette colour {colour!r} is not #rrggbb")
+        colours.append(text)
+    scenes_in = raw.get("scenes") or []
+    moments_in = raw.get("moments") or []
+    if not isinstance(scenes_in, list) or len(scenes_in) > MAX_SCENES:
+        raise ValueError(f"a plan takes at most {MAX_SCENES} scenes")
+    if not isinstance(moments_in, list) or len(moments_in) > MAX_MOMENTS:
+        raise ValueError(f"a plan takes at most {MAX_MOMENTS} moments")
+    scenes = []
+    for scene in scenes_in:
+        if not isinstance(scene, dict):
+            raise ValueError("each scene must be an object")
+        lane_settings = scene.get("lanes") or {}
+        if not isinstance(lane_settings, dict):
+            raise ValueError("a scene's lanes must be an object keyed by lane id")
+        unknown = [str(k) for k in lane_settings if k not in by_id]
+        if unknown:
+            raise ValueError(f"the show has no lane {', '.join(unknown)}")
+        scenes.append({
+            "at": normalize_anchor(scene.get("at")),
+            "label": _text(scene.get("label"), "scene label", 80),
+            "by": _author(scene.get("by")),
+            "lanes": {lane_id: _plan_lane(hass, value, by_id[lane_id]) for lane_id, value in lane_settings.items()},
+        })
+    moments = []
+    for moment in moments_in:
+        if not isinstance(moment, dict):
+            raise ValueError("each moment must be an object")
+        kind = moment.get("kind")
+        if kind not in MOMENT_KINDS:
+            raise ValueError(f"a moment's kind must be one of {', '.join(MOMENT_KINDS)}")
+        targets = moment.get("lanes") or []
+        if not isinstance(targets, list):
+            raise ValueError("a moment's lanes must be a list of lane ids")
+        unknown = [str(t) for t in targets if t not in by_id]
+        if unknown:
+            raise ValueError(f"the show has no lane {', '.join(unknown)}")
+        low, high, default = MOMENT_LENGTHS[kind]
+        moments.append({
+            "at": normalize_anchor(moment.get("at")),
+            "lanes": list(dict.fromkeys(targets)),
+            "kind": kind,
+            "length": _num(moment.get("length", default), f"{kind} length", low, high),
+            "by": _author(moment.get("by")),
+        })
+    return {"palette": colours, "scenes": scenes, "moments": moments}
+
+
 def normalize_show(hass: HomeAssistant | None, raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ValueError("a show must be an object")
@@ -363,6 +508,7 @@ def normalize_show(hass: HomeAssistant | None, raw: Any) -> dict[str, Any]:
         "song": normalize_song(raw.get("song")),
         "analysis": normalize_analysis(raw.get("analysis")),
         "lanes": lanes,
+        "plan": normalize_plan(hass, raw.get("plan"), lanes),
     }
 
 

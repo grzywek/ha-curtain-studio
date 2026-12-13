@@ -435,6 +435,19 @@ Shows come from two places today:
 - **Auto shows** draft a show for each song that plays through Music Assistant (below).
 - **Your own shows**, saved with the websocket command `curtain_studio/shows/save`. The format is described in `custom_components/curtain_studio/showmodel.py`. The *Shows* tab for building them comes in a later release.
 
+Instead of exact times, a show can have a **plan**. A plan lists scenes, which set each lane's look, accents and brightness until the next scene, and moments: a flash, a strobe or a blackout. Each scene and moment is tied to a section, bar, beat, lyric line, word, hit or time in seconds.
+
+When you save a show with a plan through `curtain_studio/shows/save`, Curtain Studio compiles the plan into cues, accents and brightness changes. The compiler:
+
+- moves a time given in seconds onto the nearest downbeat, when one is within half a beat
+- changes looks using the transition each scene names: a plain cut, a glide (falling brightness eases down over two bars, at most 4 s; rising brightness jumps), a fade through dark, or a slide that moves a new still picture in
+- keeps every fixture within its command budget and the cap of 3 flashes a second (see *Limits per light* and *Flashing* below)
+- lists every change it made, in the `report` of the reply
+
+The websocket command `curtain_studio/shows/compile` returns the same result without saving the show. The rules are in `custom_components/curtain_studio/plan.py`.
+
+Lyric lines, words and hits need the song's analysis from a separate analysis program (the worker), which comes in a later release. Until then, the compiler leaves out the scenes and moments tied to them and says so in the report.
+
 ```yaml
 # Start the song through Music Assistant and play its show
 action: curtain_studio.play_show
