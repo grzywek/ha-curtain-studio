@@ -1,6 +1,6 @@
 # 008: Shows are designed automatically from a song dossier, and the owner corrects them
 
-Date: 2026-12-13. Status: proposed.
+Date: 2026-12-13. Status: accepted (the owner approved the plan on 2026-12-13).
 Plan: `docs/plans/custom-shows-2026-12-13.md`.
 Terms (look, lane, cue, accent, budget): `docs/plans/music-shows-2026-12-11.md`. Scene, moment, transition and anchor: the plan's *Show plan* section.
 

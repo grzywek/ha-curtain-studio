@@ -17,7 +17,7 @@ OpenAI, Google, Ollama and others).
 - A deterministic compiler checks every id, colour and range against the catalogue. It snaps cues to the
   grid and fits them into each fixture's budget. It lists everything it replaced or dropped in a generation
   report, which the Shows tab of the panel shows.
-- The model receives synced lyrics only if the owner turns that on.
+- The model receives synced lyrics only if the owner turns that on. Changed by ADR 008 (2026-12-13): the lyrics now go to the model by default. A setting in *Settings → Auto shows* turns this off.
 
 ## Rejected options
 

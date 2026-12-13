@@ -1,6 +1,6 @@
 # Music shows, several curtains and room lights (2026-12-11)
 
-Status: phases 1 and 2 done (2026-12-11). Phase 3 is done in code and tests (2026-12-12). It waits for the owner's hardware check and for captures from the owner's Music Assistant (see *Phase 3 as built*). Phases 4–5 planned. Since 2026-12-13, the proposed plan `docs/plans/custom-shows-2026-12-13.md` would replace the editor and the AI drafts of phases 4 and 5 with shows designed automatically from a song dossier (`docs/adr/008`, proposed). Decisions behind this plan: `docs/adr/001`–`006`.
+Status: phases 1 and 2 done (2026-12-11). Phase 3 is done in code and tests (2026-12-12). It waits for the owner's hardware check and for captures from the owner's Music Assistant (see *Phase 3 as built*). Phases 4–5 planned. Since 2026-12-13, `docs/plans/custom-shows-2026-12-13.md` replaces the editor and the AI drafts of phases 4 and 5 with shows designed automatically from a song dossier (`docs/adr/008`). Decisions behind this plan: `docs/adr/001`–`006`.
 
 ## Goal
 
@@ -141,7 +141,7 @@ The editor runs the same cost model. It marks in red, with the reason ("needs 1.
 
 ### Editor (panel tab *Shows*)
 
-Once approved, the proposed plan `docs/plans/custom-shows-2026-12-13.md` replaces this timeline editor with a tab for correcting designed shows. The original sketch:
+Replaced on 2026-12-13: `docs/plans/custom-shows-2026-12-13.md` has a tab for correcting designed shows instead of this timeline editor. The original sketch:
 
 - Show list.
 - Timeline with the energy curve, beat and bar grid, sections and lyric lines.
