@@ -17,6 +17,7 @@ from .clicktrack import BEATS_PER_BAR, BPM, SECONDS, click_analysis, click_url, 
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
 from .ma import analyse_with_beats, capture, fetch_playing
+from .plan import compile_show
 from .showmodel import MAX_OFFSET_MS, normalize_show
 from .ws import _guard
 
@@ -52,8 +53,26 @@ async def ws_show_get(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_show_save(hass, connection, msg):
-    show = await _store(hass).save_show(msg["show"])
-    return {"show": show, "issues": await _manager(hass).check(show)}
+    """Save a show; one with a plan is compiled first (plan.py). The song dossier joins in slice 4."""
+    show = normalize_show(hass, msg["show"])
+    report: list = []
+    if show["plan"]:
+        compiled = await compile_show(hass, _manager(hass), show)
+        show, report = compiled["show"], compiled["report"]
+    saved = await _store(hass).save_show(show)
+    return {"show": saved, "issues": await _manager(hass).check(saved), "report": report}
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/shows/compile", vol.Required("show"): dict, vol.Optional("dossier"): dict}
+)
+@websocket_api.async_response
+@_guard
+async def ws_show_compile(hass, connection, msg):
+    """A show's plan compiled into lanes, against a song dossier when one is given; nothing is saved."""
+    show = normalize_show(hass, msg["show"])
+    compiled = await compile_show(hass, _manager(hass), show, msg.get("dossier"))
+    return {"lanes": compiled["lanes"], "issues": compiled["issues"], "report": compiled["report"]}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/shows/delete", vol.Required("show_id"): str})
@@ -554,6 +573,7 @@ SHOW_WS = (
     ws_shows,
     ws_show_get,
     ws_show_save,
+    ws_show_compile,
     ws_show_delete,
     ws_show_check,
     ws_show_play,

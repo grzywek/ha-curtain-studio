@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import functools
+import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -242,3 +244,35 @@ async def test_a_fast_song_or_an_untested_curtain_pulses_less(hass: HomeAssistan
     lane = untested["show"]["lanes"][0]
     assert lane["accents"] == [] and all(k["level"] == 100.0 for k in lane["brightness"])
     assert any("until its Brightness test passes" in n for n in untested["notes"])
+
+
+# ------------------------------------------------------------------ the plan
+BEFORE_PLAN = Path(__file__).parent / "fixtures" / "draft_before_plan.json"
+
+
+@pytest.mark.parametrize("tested", [False, True])
+async def test_the_draft_compiled_from_its_plan_matches_the_draft_before_plans(hass: HomeAssistant, rig, tested: bool) -> None:
+    """The rule-based draft now goes through a plan and plan.py. For a fixed analysis it gives the same cue times
+    and looks, and the same accents and brightness, as the draft did before plans (2.9.1, recorded in
+    tests/fixtures/draft_before_plan.json)."""
+    rig.lights.add("light.white_spot", ["color_temp"])
+    rig.lights.add("light.plug", ["onoff"])
+    if tested:
+        await rig.store.record_brightness_test(HOME, works=True, flicker=False)
+    raw, _notes = build_draft(dict(SONG), analysis(), await fixtures(rig, HOME, CABINET, "light.white_spot", "light.plug"), hass)
+    before = json.loads(BEFORE_PLAN.read_text())["tested" if tested else "untested"]
+    lanes = [{k: lane[k] for k in ("id", "cues", "accents", "brightness")} for lane in raw["lanes"]]
+    assert [[(c["t"], c["look"]) for c in lane["cues"]] for lane in lanes] == [[(c["t"], c["look"]) for c in lane["cues"]] for lane in before]
+    assert lanes == before
+
+
+async def test_each_look_change_of_the_draft_is_a_scene(hass: HomeAssistant, rig) -> None:
+    raw, _notes = build_draft(dict(SONG), analysis(), await fixtures(rig, HOME), hass)
+    scenes = raw["plan"]["scenes"]
+    cues = plan_cues(analysis(), 200.0)
+    assert len(scenes) == len(cues) == 6  # four sections, and the two long loud ones change look 16 bars in
+    assert scenes[0]["at"] == {"t": 0.0}
+    bars = downbeats(analysis(), 0, 201)
+    assert [round(bars[s["at"]["bar"]], 4) for s in scenes[1:]] == [c["t"] for c in cues[1:]]
+    assert {s["by"] for s in scenes} == {"rules"}
+    assert [s["label"] for s in scenes] == ["Calm", "Lively", "Lively, next look", "Calm", "Lively", "Lively, next look"]

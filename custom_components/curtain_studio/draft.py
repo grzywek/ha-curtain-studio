@@ -25,6 +25,11 @@ Rules, per section of the song (analysis.py splits it where the energy changes):
   (or colour temperature), pulses like the curtain. Relay lights and lights that cannot
   dim only switch: on in high sections, off otherwise.
 
+The rules write a show plan (plan.py, docs/adr/008): one scene per look change (each section's first
+bar, and every 16 bars of a long section), anchored on its bar, with each lane's look, accent and
+brightness. plan.py compiles it into cues, accents and brightness, so the draft and designed shows share
+one compiler; the result is the same as the draft made before plans existed.
+
 Choices that vary between songs (which look, which colour) come from a checksum of the
 song, so a song gets the same draft every time. The draft then goes through the budget
 checker (budget.py); accents it would drop make the lane fall back from beats to bars,
@@ -42,6 +47,7 @@ from homeassistant.core import HomeAssistant
 
 from .budget import FixtureProfile, is_native
 from .color import NAMED
+from .plan import ACCENT_AFTER_CUE_S, GLIDE_BARS, MAX_GLIDE_S, LaneFacts, compile_plan, fit_budgets
 from .showmodel import KIND_CURTAIN, downbeats, normalize_show
 
 if TYPE_CHECKING:
@@ -53,6 +59,7 @@ CALIBRATION_LABEL = "Calibration"
 FALLBACK_LABEL = "Fallback look"
 
 LEVELS = ("low", "mid", "high")
+SCENE_LABELS = {"low": "Calm", "mid": "Moving", "high": "Lively"}
 CURTAIN_LOOKS: dict[str, list[dict[str, Any]]] = {
     "low": [
         {"type": "effect", "effect": "glow", "params": {"color": "warm", "pattern": "gradient", "speed": 25}},
@@ -81,9 +88,8 @@ CURTAIN_LEVEL = {"low": 35.0, "mid": 60.0, "high": 100.0}
 LIGHT_LEVEL = {"low": 25.0, "mid": 60.0, "high": 100.0}
 ACCENT_BASE = {"mid": 50.0, "high": 60.0}  # rest level when the section has accents
 ACCENT_INTENSITY = {"mid": 0.6, "high": 1.0}
-FADE_DOWN_BARS = 2
-MAX_FADE_S = 4.0
-ACCENT_AFTER_CUE_S = 0.05  # accents skip the beat the cue lands on
+FADE_DOWN_BARS = GLIDE_BARS  # a light's look glides down like the compiler's cut does on a brightness track
+MAX_FADE_S = MAX_GLIDE_S
 REFRESH_EVERY_BARS = 16
 REFRESH_MIN_BARS = 24
 CALIBRATION_REST = 15.0
@@ -178,60 +184,59 @@ def _fade(previous: float | None, level: float, bar: float | None, can_fade: boo
 
 def curtain_lane(
     lane_id: str, fixture: CurtainFixture, cues: list[dict[str, Any]], analysis: dict[str, Any], seed: int, hass: HomeAssistant | None
-) -> tuple[dict[str, Any], list[str]]:
+) -> tuple[dict[str, Any], list[dict[str, Any]], LaneFacts, list[str]]:
+    """A curtain's lane (without a timeline yet), its settings for each cue's scene, its facts and notes."""
     profile = fixture.profile()
     flicker = bool(fixture.settings.get("brightness_flicker"))
     pictures_dim = profile.brightness_packet and not flicker
-    bar = bar_seconds(analysis)
     rotation = _Rotation(seed)
     lane: dict[str, Any] = {"id": lane_id, "name": profile.name, "fixtures": [profile.id], "cues": [], "accents": [], "brightness": []}
+    settings: list[dict[str, Any]] = []
     notes: list[str] = []
     skipped = False
-    previous_level: float | None = None
     for cue in cues:
         looks = CURTAIN_LOOKS[cue["level"]]
         look = copy.deepcopy(looks[rotation.next(cue["level"]) % len(looks)])
-        native = is_native(hass, look)
-        can_dim = native or pictures_dim
+        can_dim = is_native(hass, look) or pictures_dim
         pattern = accent_pattern(analysis, profile, cue["level"])
         if pattern and not can_dim:
             skipped, pattern = True, None
         level = ACCENT_BASE[cue["level"]] if pattern else CURTAIN_LEVEL[cue["level"]]
-        lane["cues"].append({"t": cue["t"], "look": look})
-        lane["brightness"].append({"t": cue["t"], "level": level, "fade": _fade(previous_level, level, bar, can_dim)})
-        start, end = cue["t"] + ACCENT_AFTER_CUE_S, cue["end"] - (bar or 0.0)
-        if pattern and end > start:
-            lane["accents"].append({"start": round(start, 4), "end": round(end, 4), "pattern": pattern, "intensity": ACCENT_INTENSITY[cue["level"]]})
-        previous_level = level
+        # A lower level glides down over two bars where the look dims without an upload; a higher one jumps (plan.py, glide).
+        settings.append({"look": look, "accent": pattern or "none", "intensity": ACCENT_INTENSITY[cue["level"]] if pattern else None,
+                         "brightness": [level, level], "transition": "glide"})
     if skipped:
         why = "its Brightness test detected flicker" if profile.brightness_packet else "its Brightness test has not passed"
         notes.append(f"{profile.name}: no accents on pictures, because {why} (Settings → Brightness test). Scenes still pulse.")
-    return lane, notes
+    return lane, settings, LaneFacts(pictures_dim=pictures_dim, strobe_hz=profile.strobe_max_hz), notes
 
 
 def light_lane(
     lane_id: str, fixture: LightFixture, cues: list[dict[str, Any]], analysis: dict[str, Any], seed: int
-) -> tuple[dict[str, Any], list[str]]:
+) -> tuple[dict[str, Any], list[dict[str, Any]], LaneFacts, list[str]]:
+    """A light's lane (without a timeline yet), its settings for each cue's scene, its facts and notes."""
     profile = fixture.profile()
     caps = profile.capabilities
     bar = bar_seconds(analysis)
     rotation = _Rotation(seed ^ zlib.crc32(profile.id.encode()))
     lane: dict[str, Any] = {"id": lane_id, "name": profile.name, "fixtures": [profile.id], "cues": [], "accents": [], "brightness": []}
+    settings: list[dict[str, Any]] = []
     notes: list[str] = []
     dims = "brightness" in caps and not profile.relay
     if not dims:
         notes.append(f"{profile.name}: {'uses a relay' if profile.relay else 'cannot dim'}, so it is on during loud parts and off the rest of the time.")
     previous_level: float | None = None
+    current: dict[str, Any] | None = None
     for cue in cues:
         variant = rotation.next(cue["level"])
         if not dims:
             look = {"type": "light"} if cue["level"] == "high" else {"type": "off"}
-            if not lane["cues"] or lane["cues"][-1]["look"] != look:
-                lane["cues"].append({"t": cue["t"], "look": look})
+            settings.append({"look": None if look == current else look, "accent": "none", "transition": "cut"})  # one cue per change
+            current = look
             continue
         pattern = accent_pattern(analysis, profile, cue["level"])
         level = ACCENT_BASE[cue["level"]] if pattern else LIGHT_LEVEL[cue["level"]]
-        look: dict[str, Any] = {"type": "light", "brightness": level}
+        look = {"type": "light", "brightness": level}
         if "color" in caps:
             colors = LIGHT_COLORS[cue["level"]]
             look["color"] = colors[variant % len(colors)]
@@ -240,18 +245,28 @@ def light_lane(
         fade = _fade(previous_level, level, bar, True)
         if fade:
             look["transition"] = fade
-        lane["cues"].append({"t": cue["t"], "look": look})
-        if pattern:
-            start = round(cue["t"] + ACCENT_AFTER_CUE_S, 4)
-            lane["accents"].append({"start": start, "end": max(start, cue["end"]), "pattern": pattern, "intensity": ACCENT_INTENSITY[cue["level"]]})
+        settings.append({"look": look, "accent": pattern or "none", "intensity": ACCENT_INTENSITY[cue["level"]] if pattern else None,
+                         "transition": "cut"})
         previous_level = level
-    return lane, notes
+    return lane, settings, LaneFacts(strobe_hz=profile.strobe_max_hz), notes
+
+
+def _anchor(index: int, t: float, bars: list[float]) -> dict[str, Any]:
+    """The song's start, else the cue's bar (cues sit on downbeats), else its time."""
+    if index == 0:
+        return {"t": 0.0}
+    for n, bar in enumerate(bars):
+        if abs(round(bar, 4) - t) < 1e-6:
+            return {"bar": n}
+    return {"t": t}
 
 
 def build_draft(
     song: dict[str, Any], analysis: dict[str, Any], fixtures: list[CurtainFixture | LightFixture], hass: HomeAssistant | None = None
 ) -> tuple[dict[str, Any], list[str]]:
-    """The rule-based show (not yet validated) and the notes on what it left out."""
+    """The rule-based show (not yet validated) and the notes on what it left out.
+
+    The rules make a plan, one scene per look change, which plan.py compiles into the lanes."""
     duration = song.get("duration") or analysis.get("duration") or 0.0
     if not duration:
         raise ValueError("a draft needs the song's duration")
@@ -260,15 +275,27 @@ def build_draft(
     seed = song_seed(song)
     cues = plan_cues(analysis, duration)
     notes: list[str] = []
-    lanes = []
+    lanes: list[dict[str, Any]] = []
+    per_lane: dict[str, list[dict[str, Any]]] = {}
+    facts: dict[str, LaneFacts] = {}
     for i, fx in enumerate(fixtures, start=1):
         if fx.kind == KIND_CURTAIN:
-            lane, more = curtain_lane(f"curtain-{i}", fx, cues, analysis, seed, hass)
+            lane, settings, lane_facts, more = curtain_lane(f"curtain-{i}", fx, cues, analysis, seed, hass)
         else:
-            lane, more = light_lane(f"light-{i}", fx, cues, analysis, seed)
-        if lane["cues"]:
-            lanes.append(lane)
+            lane, settings, lane_facts, more = light_lane(f"light-{i}", fx, cues, analysis, seed)
+        lanes.append(lane)
+        per_lane[lane["id"]], facts[lane["id"]] = settings, lane_facts
         notes += more
+    bars = downbeats(analysis, 0.0, duration + 1.0)
+    scenes = [
+        {
+            "at": _anchor(n, cue["t"], bars),
+            "label": SCENE_LABELS[cue["level"]] + (", next look" if cue["refresh"] else ""),
+            "by": "rules",
+            "lanes": {lane_id: settings[n] for lane_id, settings in per_lane.items()},
+        }
+        for n, cue in enumerate(cues)
+    ]
     confidence = analysis.get("confidence")
     if confidence is not None and confidence < 0.2:
         notes.insert(0, f"The beat grid does not match the song's energy curve well (confidence {confidence:.2f}), so accents may miss the beat.")
@@ -282,7 +309,13 @@ def build_draft(
         "song": song,
         "analysis": analysis,
         "lanes": lanes,
+        "plan": {"palette": [], "scenes": scenes, "moments": []},
     }
+    planned = normalize_show(hass, show)
+    compiled, report = compile_plan(planned, None, hass=hass, facts=facts)
+    show["lanes"] = [lane for lane in compiled if lane["cues"]]
+    show["plan"] = planned["plan"]
+    notes += [entry["message"] for entry in report]
     return show, notes
 
 
@@ -309,17 +342,8 @@ async def make_live_draft(
 
 async def _checked(hass: HomeAssistant, manager: ShowManager, raw: dict[str, Any], notes: list[str]) -> dict[str, Any]:
     """Validate a drafted show and fit it into the budgets: crowded lanes pulse on bars instead of beats."""
-    show = normalize_show(hass, raw)
-    issues = await manager.check(show)
-    crowded = {i["lane"] for i in issues if i["kind"] in ("budget", "strobe_cap")}
-    if crowded:
-        for lane in raw["lanes"]:
-            if lane["id"] in crowded:
-                for accent in lane["accents"]:
-                    accent["pattern"] = "bar" if accent["pattern"] in ("beat", "pulse") else accent["pattern"]
-                notes.append(f"{lane['name']}: accents on every bar instead of every beat, to stay within its budget.")
-        show = normalize_show(hass, raw)
-        issues = await manager.check(show)
+    show, issues, changes = await fit_budgets(hass, manager, raw)
+    notes += [message for _lane, message in changes]
     notes += [i["message"] for i in issues]
     show["origin"]["notes"] = [n[:300] for n in notes][:50]
     return {"show": show, "issues": issues, "notes": notes}

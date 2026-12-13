@@ -40,6 +40,10 @@ through HACS.
   checker; `fixtures.py` curtain and light fixtures, light snapshot; `runner.py` `ShowRunner`, lane workers,
   `ShowManager` (`play_show`/`stop_show`, unsaved shows via `start`); `ws_shows.py` websocket API for shows,
   auto shows, captures, calibration and the Brightness test.
+- Show plans (docs/adr/008, `docs/plans/custom-shows-2026-12-13.md`): `showmodel.py` validates a show's `plan`;
+  `plan.py` compiles it (`compile_plan`, pure; `compile_show` with the fixtures' facts and budgets) and reports every
+  change; the rule-based draft builds a plan and compiles it too. `shows/save` compiles a show with a plan,
+  `shows/compile` compiles without saving.
 - Auto shows (docs/adr/006): `ma.py` reads the playing track from Music Assistant (and captures raw responses);
   `milkdrop.py` collects Music Assistant's exact beats from its MilkDrop Visualizer plugin's WebSocket relay;
   `draft.py` the rule-based draft, calibration and fallback shows; `autoshow.py` `AutoShows`, which starts a show
@@ -71,6 +75,8 @@ through HACS.
   token goes as a Bearer header (the add-on's ingress site) and an auth message; never via Music Assistant's
   regular webserver with Home Assistant's system token. Captures become fixtures only through
   `tests/fixtures/sanitize_capture.py`.
+- The compiler drops and reports a plan anchor it cannot place: `line`, `word` and `hit` need a dossier, and nothing is
+  tied to a line under 0.2 confidence or with a first word under 0.05. Only `t` anchors snap (to a downbeat within half a beat).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
 - A websocket command never takes a top-level `id`: Home Assistant uses it as the message id (2.6.0 "Save and play"

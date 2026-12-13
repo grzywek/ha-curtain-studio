@@ -1,0 +1,634 @@
+{
+ "untested": [
+  {
+   "id": "curtain-1",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "effect",
+      "effect": "star_drift",
+      "params": {
+       "color": "ice",
+       "density": 2,
+       "speed": 20
+      }
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "effect",
+      "effect": "bubbles",
+      "params": {
+       "color": "party",
+       "count": 7,
+       "speed": 75
+      }
+     }
+    },
+    {
+     "t": 72.2207,
+     "look": {
+      "type": "scene",
+      "scene": 17,
+      "speed": 70
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "effect",
+      "effect": "star_drift",
+      "params": {
+       "color": "ice",
+       "density": 2,
+       "speed": 20
+      }
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "effect",
+      "effect": "bubbles",
+      "params": {
+       "color": "party",
+       "count": 7,
+       "speed": 75
+      }
+     }
+    },
+    {
+     "t": 172.2207,
+     "look": {
+      "type": "scene",
+      "scene": 17,
+      "speed": 70
+     }
+    }
+   ],
+   "accents": [
+    {
+     "start": 72.2707,
+     "end": 98.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 172.2707,
+     "end": 198.0,
+     "pattern": "beat",
+     "intensity": 1.0
+    }
+   ],
+   "brightness": [
+    {
+     "t": 0.0,
+     "level": 35.0,
+     "fade": 0.0
+    },
+    {
+     "t": 40.2207,
+     "level": 100.0,
+     "fade": 0.0
+    },
+    {
+     "t": 72.2207,
+     "level": 60.0,
+     "fade": 4.0
+    },
+    {
+     "t": 100.2207,
+     "level": 35.0,
+     "fade": 0.0
+    },
+    {
+     "t": 140.2207,
+     "level": 100.0,
+     "fade": 0.0
+    },
+    {
+     "t": 172.2207,
+     "level": 60.0,
+     "fade": 4.0
+    }
+   ]
+  },
+  {
+   "id": "light-2",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "color": "orange"
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "gold"
+     }
+    },
+    {
+     "t": 72.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "magenta"
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "color": "orange",
+      "transition": 4.0
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "gold"
+     }
+    },
+    {
+     "t": 172.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "magenta"
+     }
+    }
+   ],
+   "accents": [
+    {
+     "start": 40.2707,
+     "end": 72.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 72.2707,
+     "end": 100.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 140.2707,
+     "end": 172.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 172.2707,
+     "end": 200.0,
+     "pattern": "beat",
+     "intensity": 1.0
+    }
+   ],
+   "brightness": []
+  },
+  {
+   "id": "light-3",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "kelvin": 2700
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    },
+    {
+     "t": 72.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "kelvin": 2700,
+      "transition": 4.0
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    },
+    {
+     "t": 172.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    }
+   ],
+   "accents": [
+    {
+     "start": 40.2707,
+     "end": 72.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 72.2707,
+     "end": 100.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 140.2707,
+     "end": 172.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 172.2707,
+     "end": 200.0,
+     "pattern": "beat",
+     "intensity": 1.0
+    }
+   ],
+   "brightness": []
+  },
+  {
+   "id": "light-4",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "off"
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "light"
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "off"
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "light"
+     }
+    }
+   ],
+   "accents": [],
+   "brightness": []
+  }
+ ],
+ "tested": [
+  {
+   "id": "curtain-1",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "effect",
+      "effect": "star_drift",
+      "params": {
+       "color": "ice",
+       "density": 2,
+       "speed": 20
+      }
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "effect",
+      "effect": "bubbles",
+      "params": {
+       "color": "party",
+       "count": 7,
+       "speed": 75
+      }
+     }
+    },
+    {
+     "t": 72.2207,
+     "look": {
+      "type": "scene",
+      "scene": 17,
+      "speed": 70
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "effect",
+      "effect": "star_drift",
+      "params": {
+       "color": "ice",
+       "density": 2,
+       "speed": 20
+      }
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "effect",
+      "effect": "bubbles",
+      "params": {
+       "color": "party",
+       "count": 7,
+       "speed": 75
+      }
+     }
+    },
+    {
+     "t": 172.2207,
+     "look": {
+      "type": "scene",
+      "scene": 17,
+      "speed": 70
+     }
+    }
+   ],
+   "accents": [
+    {
+     "start": 40.2707,
+     "end": 70.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 72.2707,
+     "end": 98.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 140.2707,
+     "end": 170.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 172.2707,
+     "end": 198.0,
+     "pattern": "beat",
+     "intensity": 1.0
+    }
+   ],
+   "brightness": [
+    {
+     "t": 0.0,
+     "level": 35.0,
+     "fade": 0.0
+    },
+    {
+     "t": 40.2207,
+     "level": 60.0,
+     "fade": 0.0
+    },
+    {
+     "t": 72.2207,
+     "level": 60.0,
+     "fade": 0.0
+    },
+    {
+     "t": 100.2207,
+     "level": 35.0,
+     "fade": 4.0
+    },
+    {
+     "t": 140.2207,
+     "level": 60.0,
+     "fade": 0.0
+    },
+    {
+     "t": 172.2207,
+     "level": 60.0,
+     "fade": 0.0
+    }
+   ]
+  },
+  {
+   "id": "light-2",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "color": "orange"
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "gold"
+     }
+    },
+    {
+     "t": 72.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "magenta"
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "color": "orange",
+      "transition": 4.0
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "gold"
+     }
+    },
+    {
+     "t": 172.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "color": "magenta"
+     }
+    }
+   ],
+   "accents": [
+    {
+     "start": 40.2707,
+     "end": 72.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 72.2707,
+     "end": 100.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 140.2707,
+     "end": 172.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 172.2707,
+     "end": 200.0,
+     "pattern": "beat",
+     "intensity": 1.0
+    }
+   ],
+   "brightness": []
+  },
+  {
+   "id": "light-3",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "kelvin": 2700
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    },
+    {
+     "t": 72.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "light",
+      "brightness": 25.0,
+      "kelvin": 2700,
+      "transition": 4.0
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    },
+    {
+     "t": 172.2207,
+     "look": {
+      "type": "light",
+      "brightness": 60.0,
+      "kelvin": 5000
+     }
+    }
+   ],
+   "accents": [
+    {
+     "start": 40.2707,
+     "end": 72.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 72.2707,
+     "end": 100.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 140.2707,
+     "end": 172.2207,
+     "pattern": "beat",
+     "intensity": 1.0
+    },
+    {
+     "start": 172.2707,
+     "end": 200.0,
+     "pattern": "beat",
+     "intensity": 1.0
+    }
+   ],
+   "brightness": []
+  },
+  {
+   "id": "light-4",
+   "cues": [
+    {
+     "t": 0.0,
+     "look": {
+      "type": "off"
+     }
+    },
+    {
+     "t": 40.2207,
+     "look": {
+      "type": "light"
+     }
+    },
+    {
+     "t": 100.2207,
+     "look": {
+      "type": "off"
+     }
+    },
+    {
+     "t": 140.2207,
+     "look": {
+      "type": "light"
+     }
+    }
+   ],
+   "accents": [],
+   "brightness": []
+  }
+ ]
+}
