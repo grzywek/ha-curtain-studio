@@ -22,6 +22,8 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
 uv venv --python 3.14 .venv && VIRTUAL_ENV=.venv uv pip install -r requirements_test.txt
 .venv/bin/python -m pytest -q        # tests with Home Assistant's test harness
 node --check custom_components/curtain_studio/frontend/*.js
+PYTHONPATH=. .venv/bin/python tools/panel-harness/make_data.py   # then: python3 -m http.server 8781 --bind 127.0.0.1
+# open http://127.0.0.1:8781/tools/panel-harness/index.html: the real panel against a fake Home Assistant
 ```
 
 CI (`.github/workflows/validate.yml`) runs HACS validation and hassfest. There is no deploy: owners install
