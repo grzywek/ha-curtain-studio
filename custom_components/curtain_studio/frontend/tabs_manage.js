@@ -955,6 +955,14 @@ class SettingsTab extends Tab {
         <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
         <div id="au_res"></div>
       </details>
+      <p><b>Worker</b></p>
+      <p class="hint">The first time a song plays, Curtain Studio records it from the MilkDrop Visualizer relay. The analysis worker, a separate program on your network, signs in with this token, fetches the recording and sends back what it learned about the song. Curtain Studio deletes the recording when the worker is done, or after 7 days.</p>
+      <div class="row"><span class="lbl">Token</span><code id="wk_token" style="word-break:break-all">••••••••</code>
+        <button class="act" id="wk_show"><ha-icon icon="mdi:eye"></ha-icon>Show</button>
+        <button class="act" id="wk_renew"><ha-icon icon="mdi:refresh"></ha-icon>Renew</button></div>
+      <p class="hint" id="wk_seen"></p>
+      <ul class="hint" id="wk_queue"></ul>
+      <p class="hint" id="wk_error" style="color:var(--error-color)"></p>
       <h3>Sync with the music</h3>
       <p class="hint">Curtain Studio plays a 3-minute click track on the player above: 3 seconds of silence, then 120 clicks a minute, with every fourth click higher. The box flashes only on the high click, once every 2 seconds, and shows 1-2-3-4, one number per click.</p>
       <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
@@ -1036,6 +1044,8 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#au_save").addEventListener("click", () => this._saveAuto());
     this.$("#au_try").addEventListener("click", () => this._tryDraft());
     this.$("#au_cap").addEventListener("click", () => this._capture());
+    this.$("#wk_show").addEventListener("click", () => this._workerToken(false));
+    this.$("#wk_renew").addEventListener("click", () => this._workerToken(true));
     this.$("#ca_start").addEventListener("click", () => this._calStart());
     this.$("#ca_stop").addEventListener("click", () => this._calStop());
     this.$("#ca_vol").addEventListener("input", (ev) => {
@@ -1127,12 +1137,47 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#au_det").classList.toggle("hide", !details.length);
   }
   async _pollStatus() {
+    this._pollWorker();
     try {
       this._status = await this.app.ws({ type: "curtain_studio/shows/status" }, { quiet: true });
     } catch {
       return;
     }
     this._renderStatus();
+  }
+  // ------------------------------------------------------------ analysis worker
+  async _pollWorker() {
+    let st;
+    try {
+      st = await this.app.ws({ type: "curtain_studio/worker/status" }, { quiet: true });
+    } catch {
+      return;
+    }
+    const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
+    this.$("#wk_seen").textContent = st.worker
+      ? `Last worker: ${st.worker.name}, seen ${when(st.worker.seen)}. Songs analysed: ${st.dossiers}.`
+      : `No worker has connected yet. Songs analysed: ${st.dossiers}.`;
+    const lines = (st.jobs || []).map((j) =>
+      j.state === "leased" ? `${j.song}: being analysed by ${j.worker} (its turn ends at ${when(j.lease_until)}).` : `${j.song}: waiting for the worker since ${when(j.created)}.`,
+    );
+    for (const c of Object.values(st.captures || {})) {
+      if (c.song && c.line !== st.recording_note && ["recording", "dropped", "skipped"].includes(c.state)) lines.push(`${c.song}: ${c.line}${c.details?.length ? " " + c.details[0] : ""}`);
+    }
+    if (st.recording_note) lines.unshift(st.recording_note);
+    if (!lines.length) lines.push("Nothing is waiting for the worker.");
+    this.$("#wk_queue").innerHTML = lines.map((l) => `<li>${esc(l)}</li>`).join("");
+    const err = st.last_error;
+    this.$("#wk_error").textContent = err ? `Last problem (${when(err.at)}) with ${err.song}: ${err.message}` : "";
+  }
+  async _workerToken(renew) {
+    if (renew && !confirm("Renew the worker token? The worker stops until you give it the new token.")) return;
+    try {
+      let command = "curtain_studio/worker/token";
+      if (renew) command = "curtain_studio/worker/renew_token";
+      const r = await this.app.ws({ type: command });
+      this.$("#wk_token").textContent = r.token;
+      if (renew) this.app.toast("Worker token renewed. Give the new token to the worker.");
+    } catch {}
   }
   async _tryDraft() {
     const player = this._autoPlayer();

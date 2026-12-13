@@ -202,6 +202,54 @@ async def _send(mass: Any, command: str, **args: Any) -> Any:
 
 
 # -------------------------------------------------------------------- fetch
+def _track_uris(uri: str, track: dict[str, Any]) -> list[str]:
+    """The playing URI, the track's own URI, then every provider mapping's, without repeats."""
+    mappings = [m for m in track.get("provider_mappings") or [] if isinstance(m, dict)]
+    uris = [uri, str(track.get("uri") or "")]
+    uris += [f"{m['provider_instance']}://track/{m['item_id']}" for m in mappings if m.get("provider_instance") and m.get("item_id")]
+    return [u for u in dict.fromkeys(uris) if u][:MAX_URIS]
+
+
+async def fetch_song(hass: HomeAssistant, player: str) -> dict[str, Any]:
+    """The playing track's song block (dossier format) and its lyrics as Music Assistant stores them.
+
+    ``{"song": {title, artist, album, duration, uris}, "lyrics": {"lrc", "plain", "language"}}``. The lyrics
+    are the track's ``metadata.lrc_lyrics`` and ``metadata.lyrics``, unchanged, or None; no lyrics provider
+    is asked. Music Assistant stores no language for lyrics, so ``language`` is None. Raises
+    MusicAssistantMissing like fetch_playing()."""
+    state = hass.states.get(player)
+    if state is None:
+        raise MusicAssistantMissing("unknown_player", f"{player} does not exist.")
+    mass = find_client(hass, player)
+    if state.state not in ACTIVE_STATES:
+        raise MusicAssistantMissing("nothing_playing", f"{player} is not playing anything.")
+    uri = str(state.attributes.get("media_content_id") or "")
+    parsed = parse_uri(uri)
+    if parsed is None or parsed[1] != "track":
+        raise MusicAssistantMissing("not_a_track", f"{player} is playing {uri or 'something without an id'}, which is not a Music Assistant track.")
+    provider, _media_type, item_id = parsed
+    track = await _send(mass, "music/tracks/get", item_id=item_id, provider_instance_id_or_domain=provider)
+    if not isinstance(track, dict):
+        raise MusicAssistantMissing("refused", f"Music Assistant returned no track for {uri}.")
+    album = track.get("album")
+    duration = track.get("duration") or state.attributes.get("media_duration")
+    metadata = track.get("metadata") or {}
+
+    def text(value: Any) -> str | None:
+        return value if isinstance(value, str) and value.strip() else None
+
+    return {
+        "song": {
+            "title": str(track.get("name") or state.attributes.get("media_title") or "")[:200],
+            "artist": (_names(track.get("artists")) or str(state.attributes.get("media_artist") or ""))[:200],
+            "album": (str(album.get("name") or "") if isinstance(album, dict) else str(state.attributes.get("media_album_name") or ""))[:200],
+            "duration": float(duration) if duration else None,
+            "uris": _track_uris(uri, track),
+        },
+        "lyrics": {"lrc": text(metadata.get("lrc_lyrics")), "plain": text(metadata.get("lyrics")), "language": None},
+    }
+
+
 async def fetch_playing(
     hass: HomeAssistant, player: str, *, lookup_lyrics: bool = False, raw: dict[str, Any] | None = None
 ) -> PlayingTrack:
@@ -251,9 +299,7 @@ async def fetch_playing(
         duration=float(duration) if duration else None,
     )
     mappings = [m for m in track.get("provider_mappings") or [] if isinstance(m, dict)]
-    uris = [uri, str(track.get("uri") or "")]
-    uris += [f"{m['provider_instance']}://track/{m['item_id']}" for m in mappings if m.get("provider_instance") and m.get("item_id")]
-    playing.uris = [u for u in dict.fromkeys(uris) if u][:MAX_URIS]
+    playing.uris = _track_uris(uri, track)
 
     # The energy curve is stored under the provider-native id: what plays first, then the mappings.
     candidates: list[tuple[str, str]] = []

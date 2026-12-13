@@ -29,7 +29,8 @@ Music Assistant webserver. Read there:
 - Text frames: ``stream/start``, ``stream/clear``, ``stream/end``, ``color`` (the album-art palette),
   ``error`` (``no such player``), and ``server/time`` answering ``client/time``.
 
-This module connects, syncs the clocks, collects the beats for a few seconds and closes. Beats come
+collect_beats() connects, syncs the clocks, collects the beats for a few seconds and closes. RelaySession
+(below) stays connected while a player plays, for the song captures of capture.py. Beats come
 back in Curtain Studio's own monotonic time (the TimeSource's ``now()``), as when they are audible
 according to Music Assistant. The relay's wire format is an experimental contract: an unknown
 binary tag or a frame of the wrong size fails loudly instead of being skipped.
@@ -42,7 +43,7 @@ import json
 import logging
 import struct
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import quote
 
 import aiohttp
@@ -288,3 +289,190 @@ async def _session(
     result.beats = sorted((b.server_us / 1_000_000 - offset, b.downbeat) for b in beats)
     result.message = f"{len(beats)} beats received from the MilkDrop Visualizer relay."
     return result
+
+
+# ------------------------------------------------------------------ long session
+HEARTBEAT_S = 15.0  # WebSocket ping; a connection without a pong for this long counts as dropped
+RESYNC_FRAMES = 1000  # sync the clocks again every this many waveform frames (about 23 s at 44.1 kHz)
+SYNC_KEEP = 8  # clock samples kept; the one with the shortest round trip gives the offset
+RECONNECT_S = (1.0, 2.0, 5.0, 10.0, 30.0)
+FATAL = ("not_ma_player", "no_token", "not_enabled", "auth", "no_player", "protocol")
+
+
+class RelaySink(Protocol):
+    """What a RelaySession reports, in the relay's clock (µs); RelaySession.local() converts."""
+
+    def relay_wave(self, server_us: int, samples: bytes) -> None: ...
+
+    def relay_beat(self, beat: RelayBeat) -> None: ...
+
+    def relay_message(self, kind: str, payload: Any) -> None: ...  # stream/start, stream/clear, stream/end, color
+
+    def relay_state(self, state: str, message: str) -> None: ...  # connected, dropped, or one of FATAL
+
+
+class RelaySession:
+    """One player's relay connection, kept open with a heartbeat and reconnected after a drop.
+
+    A definitive refusal (not a Music Assistant player, no token, the plugin off, the token refused, an unknown
+    player) or a frame the wire format does not have ends the session with that status: retrying would only
+    repeat it. Anything else (network, a closed connection) reconnects after RECONNECT_S. The clock offset
+    survives a reconnect, because the relay's clock is the Music Assistant server's monotonic clock."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        player: str,
+        sink: RelaySink,
+        *,
+        time_source: TimeSource = REAL_TIME,
+        session: aiohttp.ClientSession | None = None,
+        reconnect_s: tuple[float, ...] = RECONNECT_S,
+    ) -> None:
+        self.hass = hass
+        self.player = player
+        self.sink = sink
+        self.time = time_source
+        self._session = session
+        self.reconnect_s = reconnect_s
+        self.offset_s: float | None = None
+        self.rtt_s: float | None = None
+        self.status = "starting"
+        self.message = ""
+        self.connects = 0
+        self._samples: list[tuple[float, float]] = []
+        self._task: asyncio.Task | None = None
+        self._stopping = False
+
+    @property
+    def running(self) -> bool:
+        return self._task is not None and not self._task.done()
+
+    def local(self, server_us: int) -> float | None:
+        """A relay timestamp in Curtain Studio's monotonic seconds, once the clocks are synced."""
+        return None if self.offset_s is None else server_us / 1_000_000 - self.offset_s
+
+    def start(self) -> None:
+        if not self.running:
+            self._stopping = False
+            self._task = self.hass.async_create_background_task(self._run(), name=f"curtain_studio relay {self.player}")
+
+    async def stop(self) -> None:
+        self._stopping = True
+        task, self._task = self._task, None
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    def _set(self, status: str, message: str) -> None:
+        self.status, self.message = status, message
+        self.sink.relay_state(status, message)
+
+    async def _run(self) -> None:
+        failures = 0
+        while not self._stopping:
+            target = relay_target(self.hass, self.player)
+            if isinstance(target, RelayBeats):
+                self._set(target.status, target.message)
+                return
+            url, token, _player_id = target
+            if not token:
+                self._set("no_token", "Home Assistant has no Music Assistant token, so it cannot connect to the MilkDrop Visualizer relay.")
+                return
+            session = self._session or async_get_clientsession(self.hass, verify_ssl=False)
+            try:
+                async with asyncio.timeout(CONNECT_TIMEOUT_S):
+                    ws = await session.ws_connect(url, headers={"Authorization": f"Bearer {token}"}, heartbeat=HEARTBEAT_S)
+            except aiohttp.WSServerHandshakeError as err:
+                if err.status == 404:
+                    self._set("not_enabled", "The MilkDrop Visualizer plugin is off in Music Assistant.")
+                    return
+                status, message = "dropped", f"Music Assistant rejected the connection to the MilkDrop Visualizer relay ({err.status} {err.message})."
+            except (aiohttp.ClientError, TimeoutError, OSError) as err:
+                status, message = "dropped", f"Could not connect to Music Assistant's MilkDrop Visualizer relay: {err or type(err).__name__}."
+            else:
+                self.connects += 1
+                try:
+                    status, message, frames = await self._read(ws, token)
+                finally:
+                    await ws.close()
+                if frames:
+                    failures = 0
+            if status in FATAL:
+                self._set(status, message)
+                return
+            self._set("dropped", message)
+            if self._stopping:
+                return
+            await self.time.sleep(self.reconnect_s[min(failures, len(self.reconnect_s) - 1)])
+            failures += 1
+
+    async def _read(self, ws: aiohttp.ClientWebSocketResponse, token: str) -> tuple[str, str, int]:
+        """Read until the connection ends: (status, message, frames received)."""
+        pings = 0
+        frames = 0
+
+        async def ping() -> None:
+            nonlocal pings
+            pings += 1
+            await ws.send_str(json.dumps({"type": "client/time", "payload": {"client_transmitted": int(self.time.now() * 1_000_000)}}))
+
+        await ws.send_str(json.dumps({"type": "auth", "token": token}))
+        await ping()
+        self._set("connected", "Connected to the MilkDrop Visualizer relay.")
+        while True:
+            msg = await ws.receive()
+            if msg.type == aiohttp.WSMsgType.BINARY:
+                try:
+                    kind, value = parse_frame(msg.data)
+                except MilkdropProtocolError as err:
+                    _LOGGER.warning("Curtain Studio: the MilkDrop Visualizer relay sent an unknown frame: %s", err)
+                    return "protocol", f"The MilkDrop Visualizer relay sent data Curtain Studio does not recognise: {err}.", frames
+                frames += 1
+                if kind == "beat":
+                    self.sink.relay_beat(value)
+                    continue
+                self.sink.relay_wave(value, bytes(msg.data[FRAME_HEADER.size:]))
+                if frames % RESYNC_FRAMES == 0:
+                    pings = 0
+                    await ping()
+                continue
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                try:
+                    data = json.loads(msg.data)
+                    kind = data.get("type")
+                    if kind == "server/time":
+                        payload = data["payload"]
+                        sent = int(payload["client_transmitted"]) / 1_000_000
+                        server = int(payload["server_received"]) / 1_000_000
+                except (ValueError, KeyError, TypeError, AttributeError) as err:
+                    _LOGGER.warning("Curtain Studio: the MilkDrop Visualizer relay sent a malformed message: %s", msg.data[:200])
+                    return "protocol", f"The MilkDrop Visualizer relay sent a message Curtain Studio does not recognise ({type(err).__name__}).", frames
+                if kind == "server/time":
+                    received = self.time.now()
+                    self._samples = [*self._samples, (received - sent, server - (sent + received) / 2)][-SYNC_KEEP:]
+                    self.rtt_s, self.offset_s = min(self._samples)
+                    if pings < SYNC_PINGS:
+                        await ping()
+                elif kind == "error":
+                    message = str(data.get("message") or "error")
+                    if "no such player" in message:
+                        return "no_player", f"The MilkDrop Visualizer relay does not know {self.player}.", frames
+                    return "dropped", f"The MilkDrop Visualizer relay answered: {message}.", frames
+                elif kind in ("stream/start", "stream/clear", "stream/end", "color"):
+                    if kind == "stream/start":
+                        pings = 0
+                        await ping()
+                    self.sink.relay_message(kind, data.get("payload"))
+                elif kind != "auth_ok":
+                    _LOGGER.debug("Curtain Studio: MilkDrop relay message %s ignored", kind)
+                continue
+            if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED):
+                if msg.data == AUTH_REJECTED:
+                    return "auth", f"Music Assistant rejected Home Assistant's token for the MilkDrop Visualizer relay: {msg.extra or 'no reason given'}.", frames
+                return "dropped", "The MilkDrop Visualizer relay closed the connection.", frames
+            if msg.type == aiohttp.WSMsgType.ERROR:
+                return "dropped", f"The connection to the MilkDrop Visualizer relay failed: {ws.exception()}.", frames

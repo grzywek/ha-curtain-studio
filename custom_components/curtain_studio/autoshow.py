@@ -14,6 +14,8 @@ the player starts a song:
    beats alone plays from the current position. The next play gets the full draft.
 5. Otherwise the fallback look shows on the curtains while the song plays, or nothing.
 
+While a song plays, `capture` (capture.py) records it for the analysis worker (docs/plans/custom-shows-2026-12-13.md).
+
 Each player's status is one short line, with one action when the owner can do something
 (for example turn the MilkDrop Visualizer plugin on), and the details behind it.
 
@@ -100,9 +102,15 @@ class AutoShows:
     """Watches the media players that have auto shows on and starts their shows."""
 
     def __init__(
-        self, hass: HomeAssistant, store: ShowStore, manager: ShowManager, relay: Callable[..., Awaitable[RelayBeats]] = collect_beats
+        self,
+        hass: HomeAssistant,
+        store: ShowStore,
+        manager: ShowManager,
+        relay: Callable[..., Awaitable[RelayBeats]] = collect_beats,
+        capture: Any = None,
     ) -> None:
         self.hass = hass
+        self.capture = capture  # capture.CaptureManager: records each song for the analysis worker
         self.store = store
         self.manager = manager
         self.relay = relay
@@ -135,6 +143,8 @@ class AutoShows:
             self.status.pop(gone, None)
         new = set(players) - set(self._players)
         self._players = players
+        if self.capture is not None:
+            self.capture.follow(players)
         if players:
             self._unsub_state = async_track_state_change_event(self.hass, list(players), self._state_event)
         for player in sorted(new):
@@ -147,6 +157,8 @@ class AutoShows:
             if unsub is not None:
                 unsub()
         self._unsub_state = self._unsub_signal = None
+        if self.capture is not None:
+            await self.capture.shutdown()
         tasks = list(self._tasks.values())
         for player in list(self._tasks):
             self._cancel(player)
@@ -190,6 +202,8 @@ class AutoShows:
     @callback
     def _consider(self, player: str, state: State | None) -> None:
         if state is None or state.state not in ACTIVE:
+            if self.capture is not None:
+                self.capture.player_idle(player)
             if self._keys.get(player) is not None:
                 self._keys[player] = None
                 self._cancel(player)
@@ -203,6 +217,8 @@ class AutoShows:
             return
         self._keys[player] = key
         self._cancel(player)
+        if self.capture is not None:
+            self.capture.song_started(player, track)
         self._tasks[player] = self.hass.async_create_background_task(
             self._run(player, track, key), name=f"curtain_studio auto show {player}"
         )

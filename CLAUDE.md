@@ -12,7 +12,9 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
 - Panel: plain ES modules in `frontend/` (no build step). `panel.js` loads `ui.js`, `tabs_create.js` (which
   loads `tabs_home.js`) and `tabs_manage.js`; the module URL carries a hash of the files, so browsers load
   the new copy after an update.
-- Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`).
+- Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
+  `curtain_studio.worker_jobs`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings
+  for the worker: `.cache/curtain_studio/capture/`.
 
 ## Commands
 
@@ -50,6 +52,10 @@ through HACS.
   when a song starts on a player. Tests fake Music Assistant 2.10.16 in `tests/ma_fakes.py`.
 - Sync with the music (docs/adr/007): `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio`
   and serves that one file without a login (`ClickTrackView`); `calibrate.py` tap maths, `OffsetSearch` (a device's reaction time from "which lit up first?" answers) and `ClickSession`. The player lists show only Music Assistant players (`mass_player_type`).
+- Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
+  auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
+  `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
+  `dossier.py` the dossier's validation (a voluptuous mirror of `docs/dossier.schema.json`) and `DossierStore`.
 
 ## Invariants
 
@@ -79,6 +85,10 @@ through HACS.
   tied to a line under 0.2 confidence or with a first word under 0.05. Only `t` anchors snap (to a downbeat within half a beat).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
+- The worker API (`/api/curtain_studio/worker/v1/`) uses `requires_auth = False` and accepts only the worker token,
+  compared in constant time; that token opens nothing else. Recorded audio stays in `.cache/curtain_studio/capture/`
+  and is deleted after a result, a failure or 7 days. `docs/dossier.schema.json` and `dossier.DOSSIER_SCHEMA` change
+  together; `tests/test_dossier.py` checks the example and its mutations. Test lyrics are invented.
 - A websocket command never takes a top-level `id`: Home Assistant uses it as the message id (2.6.0 "Save and play"
   failed with "expected str at 'id'"). Name things `show_id`, `item_id`, `playlist_id`; `tests/test_websocket_api.py`
   checks every command, and new panel calls get a round trip through `hass_ws_client`.
