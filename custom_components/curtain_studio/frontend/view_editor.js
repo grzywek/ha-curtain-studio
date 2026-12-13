@@ -90,8 +90,16 @@ export async function editView(app) {
     grid.view = gridView({ ...v, width: Math.max(1, v.width), height: Math.max(1, v.height) }, { area: true });
     grid.set(picture);
   };
-  const fromInputs = () => {
-    v = { ...v, x: Number($("ve_x").value) - 1, y: Number($("ve_y").value) - 1, width: Number($("ve_w").value), height: Number($("ve_h").value) };
+  // The field typed last wins: a new left or top edge shrinks the area to fit, a new size moves the area. Before this,
+  // typing Left 4 while the width was still 20 snapped Left back to 1.
+  const fromInputs = (ev) => {
+    const x = Number($("ve_x").value) - 1;
+    const y = Number($("ve_y").value) - 1;
+    let width = Number($("ve_w").value);
+    let height = Number($("ve_h").value);
+    if (ev?.target?.id === "ve_x") width = Math.min(width, W - clampInt(x, 0, W - MIN_SIDE, 0));
+    if (ev?.target?.id === "ve_y") height = Math.min(height, H - clampInt(y, 0, H - MIN_SIDE, 0));
+    v = { ...v, x, y, width, height };
     show();
   };
   for (const id of ["ve_x", "ve_y", "ve_w", "ve_h"]) $(id).addEventListener("change", fromInputs);
