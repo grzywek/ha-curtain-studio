@@ -26,6 +26,7 @@ const blank = Array(400).fill(254);
 const curtain = (address, name) => ({
   address, name, profile: "fast", brightness: 80, level: 80, showing: "picture", native: null, motion: null,
   status: { state: "idle", detail: "" }, frame: blank,
+  view: { x: 0, y: 0, width: 20, height: 20, mirror: false, flip_vertical: false, size: "fit" },
   link: { available: true, connected: true, power: true, error: null },
 });
 const info = { version: "harness", curtains: [curtain(HOME, "Home"), curtain(GARAGE, "Garage")], ...data.info_lists };
@@ -57,6 +58,12 @@ const answers = {
   "curtain_studio/worker/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()) }),
   "curtain_studio/thumbnail": () => ({ frame: blank }),
   "curtain_studio/preview_action": () => ({ frames: [blank], durations: [100] }),
+  "curtain_studio/curtain_view/save": (msg) => {
+    const c = info.curtains.find((x) => x.address === msg.curtain) || info.curtains[0];
+    c.view = { ...c.view, ...(msg.view || {}) };
+    window.subs["curtain_studio/subscribe"]?.(c);
+    return { curtain: c.address, view: c.view };
+  },
   "curtain_studio/effect_preview": () => ({ frames: [blank], kind: "stream", movement: "still" }),
   "curtain_studio/schedule/preview": () => ({ rules: [], now_hours: 50 }),
 };
@@ -84,7 +91,7 @@ const hass = {
     },
   },
 };
-await import("../../custom_components/curtain_studio/frontend/panel.js");
+await import(`../../custom_components/curtain_studio/frontend/panel.js?v=${Date.now()}`);  // the panel passes ?v= on to its modules, so no stale copy loads
 const panel = document.querySelector("curtain-studio-panel");
 panel.hass = hass;
 panel.panel = { config: {} };
