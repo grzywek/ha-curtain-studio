@@ -338,4 +338,7 @@ class Scheduler:
         except Exception as err:  # noqa: BLE001 - keep the scheduler alive
             _LOGGER.warning("Schedule: could not start %s: %s", name, err)
             engine._changed(error=f"schedule {name}: {err}")  # noqa: SLF001
+            # Switching off and native modes move the serial before their Bluetooth command fails. Remember the
+            # serial as the failure left it, so the retry in tick() recognises the failure as its own.
+            serial = engine.job_serial
         self._applied[engine.address] = {"key": key, "serial": serial, "at": now}

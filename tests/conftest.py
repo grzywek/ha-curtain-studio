@@ -41,6 +41,9 @@ class FakeEngine:
 
     async def play(self, action, *, duration=None, job=None, origin="manual", name=None) -> int:
         if self.fail is not None:
+            if action.get("type") in ("off", "scene", "music"):
+                # Like CurtainEngine.turn_off/native: the job serial moves before the Bluetooth call fails.
+                self.job_serial += 1
             raise self.fail
         self.job_serial += 1
         self.played.append((action, origin, name, duration))

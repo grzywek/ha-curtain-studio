@@ -6,9 +6,10 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.curtain_studio.const import DOMAIN
-from custom_components.curtain_studio.scheduler import Scheduler, rule_applies
+from custom_components.curtain_studio.scheduler import RETRY_AFTER, Scheduler, rule_applies
 from custom_components.curtain_studio.switch import ScheduleSwitch
 
 from .conftest import GARAGE, HOME
@@ -133,3 +134,40 @@ async def test_bad_per_curtain_settings_are_refused(hass: HomeAssistant, curtain
         await scheduler.save({"curtains": {GARAGE: {"fallback": {"type": "nonsense"}}}})
     with pytest.raises(ValueError):
         await scheduler.save({"curtains": [GARAGE]})
+
+
+@pytest.mark.parametrize("fallback", [OFF, SCENE])
+async def test_a_failed_switch_off_is_tried_again(hass: HomeAssistant, curtains, scheduler, fallback) -> None:
+    """Owner report, 2026-12-19: the schedule did not switch the curtain off; he had to press Off himself.
+    Switching off (and a built-in scene) moves the engine's job serial before the Bluetooth command, so when
+    the curtain was out of reach the scheduler compared the old serial, never saw its own failure and never
+    tried again."""
+    garage = curtains["garage"].engine
+    garage.fail = HomeAssistantError("The curtain did not confirm the command")
+    await scheduler.save({"enabled": True, "rules": [], "fallback": fallback})
+    assert garage.played == []
+    assert "did not confirm" in garage.status["error"]
+
+    # The curtain is back in reach; the next tick within the retry pause leaves it alone...
+    garage.fail = None
+    await scheduler.tick()
+    assert garage.played == []
+
+    # ...and once the pause is over the fallback is applied again.
+    scheduler._applied[GARAGE]["at"] -= RETRY_AFTER  # noqa: SLF001
+    await scheduler.tick()
+    assert last_action(curtains["garage"]) == fallback
+
+
+async def test_no_retry_after_the_owner_took_over(hass: HomeAssistant, curtains, scheduler) -> None:
+    """A failed switch-off is not repeated over something the owner started on the curtain since."""
+    garage = curtains["garage"].engine
+    garage.fail = HomeAssistantError("not connected")
+    await scheduler.save({"enabled": True, "rules": [], "fallback": OFF})
+    garage.fail = None
+    await garage.play(SCENE, origin="manual")
+    garage.status["error"] = None
+
+    scheduler._applied[GARAGE]["at"] -= RETRY_AFTER  # noqa: SLF001
+    await scheduler.tick()
+    assert last_action(curtains["garage"]) == SCENE
