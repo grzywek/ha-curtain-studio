@@ -121,7 +121,7 @@ Good to know:
 | Built-in | The curtain's 106 own scenes and the music mode |
 | Library | Saved items, favourites, playlists |
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
-| Settings | Speed profile, real-speed preview, speed test, brightness test, auto shows from Music Assistant, sync with the music (speaker and light delays), automation examples |
+| Settings | Speed profile, real-speed preview, speed test, brightness test, auto shows from Music Assistant, sync with the music (speaker and light delays), colours from Wokal, automation examples |
 
 **During a music show**, the stage shows what the curtain shows:
 - Pictures and effects appear as the curtain received them, dimmed to its current brightness, so you can see pulses and fades.
@@ -448,9 +448,10 @@ Entities (one device per curtain):
 
 A music show is a timeline for one song. At set moments (cues), each curtain and each Home Assistant light changes to a new look, and accents flash or pulse on the beat. The show follows the position the media player reports, so it stays in time when you pause or skip within the song.
 
-Shows come from two places today:
+Shows come from three places today:
 - **Auto shows** draft a show for each song that plays through Music Assistant (below).
 - **Your own shows**, saved with the websocket command `curtain_studio/shows/save`. The format is described in `custom_components/curtain_studio/showmodel.py`. The *Shows* tab for building them comes in a later release.
+- **Colours from Wokal**: a singing app sends the background it shows on a projector (below).
 
 Instead of exact times, a show can have a **plan**. A plan lists scenes, which set each lane's look, accents and brightness until the next scene, and moments: a flash, a strobe or a blackout. Each scene and moment is tied to a section, bar, beat, lyric line, word, hit or time in seconds.
 
@@ -690,6 +691,25 @@ The token works only for this API. It gives no access to the rest of Home Assist
 - how often a Music Assistant player reports its position, and how far that position (in whole seconds) is from Music Assistant's own elapsed time (the capture measures both)
 - how many brightness packets per second the curtain accepts
 - how quickly each kind of light reacts
+
+### Colours from Wokal
+
+Wokal is a singing app that shows lyrics on a projector over a background in the colours of the song's cover. While a song is open in Wokal, your curtains can show the same colours. They drift slowly. While the song plays, they also pulse lightly.
+
+1. Open *Settings → Wokal* on the Curtain Studio page. It shows the address. Press **Show** to see the key.
+2. In Wokal's settings, enter the address and the key, then choose the curtain.
+3. If you have not run the *Brightness test* for this curtain (*Settings → Brightness test*), run it now. Without it, the colours move but do not pulse.
+
+Good to know:
+- A pulse rises to the curtain's own brightness. If the curtain is too bright behind you, turn it down.
+- If you stop the show or start something else on the curtain during a song, that stays. Wokal's colours return with the next song.
+- When you close the song, the curtain keeps the last picture. If the curtain was off before, it switches off after 20 seconds.
+- If Curtain Studio hears nothing from Wokal for 45 seconds, for example because the device lost the network, it treats the song as closed.
+- The key only lets an app show colours on the curtains. **Renew** creates a new key and turns the old one off.
+
+Other apps can use the same API at `/api/curtain_studio/backdrop/v1`. The requests are described at the top of `backdrop.py`, and the reasons in `docs/adr/010-colours-from-the-singing-app.md`.
+
+This has not been tested on a real curtain yet.
 
 ## How fast is it?
 

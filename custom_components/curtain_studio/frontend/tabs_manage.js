@@ -969,6 +969,14 @@ class SettingsTab extends Tab {
         <div class="row"><label><input type="checkbox" id="st_bt_flicker"> It flickered, or a moving picture started over</label></div>
         <div class="row"><button class="act" id="st_bt_yes">Yes, it changed</button><button class="act" id="st_bt_no">No, it stayed the same</button></div>
       </div>
+      <h3>Wokal</h3>
+      <p class="hint">While you sing with Wokal, your curtains can show the same colours as the background on the projector. The colours drift slowly and pulse lightly with the music. To connect, enter this address and key in Wokal's settings. The key only lets an app show colours on the curtains.</p>
+      <div class="row"><span class="lbl">Address</span><code id="bd_url" style="word-break:break-all;user-select:all"></code></div>
+      <div class="row"><span class="lbl">Key</span><code id="bd_token" style="word-break:break-all;user-select:all">••••••••</code>
+        <button class="act" id="bd_show"><ha-icon icon="mdi:eye"></ha-icon>Show</button>
+        <button class="act" id="bd_renew"><ha-icon icon="mdi:refresh"></ha-icon>Renew</button></div>
+      <p class="hint" id="bd_state"></p>
+      <p class="hint" id="bd_still"></p>
       <h3>Auto shows</h3>
       <div class="row"><select id="au_player"><option value="">Media player…</option></select>
         <label><input type="checkbox" id="au_on"> Auto shows</label></div>
@@ -1077,6 +1085,9 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#au_save").addEventListener("click", () => this._saveAuto());
     this.$("#au_try").addEventListener("click", () => this._tryDraft());
     this.$("#au_cap").addEventListener("click", () => this._capture());
+    this.$("#bd_url").textContent = this.app._hass?.config?.internal_url || location.origin;
+    this.$("#bd_show").addEventListener("click", () => this._backdropKey(false));
+    this.$("#bd_renew").addEventListener("click", () => this._backdropKey(true));
     this.$("#wk_show").addEventListener("click", () => this._workerToken(false));
     this.$("#wk_renew").addEventListener("click", () => this._workerToken(true));
     this.$("#ca_start").addEventListener("click", () => this._calStart());
@@ -1171,12 +1182,44 @@ data: { scene: 18, speed: 60 }</pre>
   }
   async _pollStatus() {
     this._pollWorker();
+    this._pollBackdrop();
     try {
       this._status = await this.app.ws({ type: "curtain_studio/shows/status" }, { quiet: true });
     } catch {
       return;
     }
     this._renderStatus();
+  }
+  // ------------------------------------------------------------ colours from the singing app
+  async _pollBackdrop() {
+    let st;
+    try {
+      st = await this.app.ws({ type: "curtain_studio/backdrop/status" }, { quiet: true });
+    } catch {
+      return;
+    }
+    const s = st.session;
+    const song = s ? [s.artist, s.title].filter(Boolean).join(" – ") : "";
+    const lines = {
+      showing: () => `${song}: on the curtain${s.playing ? "" : ", waiting for the song to play"}.${s.pulses && s.beats === "onsets" ? " The app has no beats for this song, so the curtain pulses on its loud moments." : ""}`,
+      taken: () => `${song}: the show was stopped, or something else was started on the curtain. Wokal's colours return with the next song.`,
+      failed: () => `${song}: the curtain is not responding over Bluetooth. Curtain Studio keeps trying while the song is open.`,
+      no_curtain: () => `${song}: the curtain chosen in Wokal is not set up here. Choose another in Wokal's settings.`,
+    };
+    const seen = st.app ? `${st.app.name || "The app"} last opened a song on ${new Date(st.app.seen).toLocaleString()}.` : "No app has connected since Home Assistant started.";
+    this.$("#bd_state").textContent = (s ? lines[s.state]() + (s.detail && s.state !== "taken" ? ` (${s.detail})` : "") : seen);
+    const still = st.curtains.filter((c) => !c.pulses).map((c) => c.name);
+    this.$("#bd_still").textContent = still.length ? `Only the colours move on ${still.join(", ")}. To add the pulse, run the Brightness test above for ${still.length > 1 ? "each of them" : "it"}.` : "";
+  }
+  async _backdropKey(renew) {
+    if (renew && !confirm("Renew the key? Wokal loses access to the curtains until you enter the new key on each device.")) return;
+    try {
+      let command = "curtain_studio/backdrop/token";
+      if (renew) command = "curtain_studio/backdrop/renew_token";
+      const r = await this.app.ws({ type: command });
+      this.$("#bd_token").textContent = r.token;
+      if (renew) this.app.toast("Key renewed. Enter it in Wokal.");
+    } catch {}
   }
   // ------------------------------------------------------------ analysis worker
   async _pollWorker() {
