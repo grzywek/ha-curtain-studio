@@ -8,7 +8,7 @@ from __future__ import annotations
 import colorsys
 from typing import Any
 
-from .const import MAX_HUE_BYTE, OFF, WHITE
+from .const import MAX_HUE_BYTE, OFF, PIXELS, WHITE, WIDTH
 
 NAMED = {
     "off": OFF,
@@ -99,3 +99,24 @@ def resolve(color: int | str, x: int, y: int, phase: int = 0) -> int:
     if color == RAINBOW:
         return (x * 9 + y * 3 + phase * 6) % (MAX_HUE_BYTE + 1)
     return int(color)
+
+
+# Known colours in the chart's top row: red, orange, yellow, green, cyan, blue, violet, magenta, red, white.
+CHART_KNOWN = (0, 15, 30, 60, 90, 120, 145, 160, 180, WHITE)
+CHART_UNKNOWN = range(MAX_HUE_BYTE + 1, OFF)  # 181 to 253
+
+
+def color_chart() -> list[int]:
+    """Every colour value nobody has described yet, as blocks of 2×2 LEDs, ten in a row.
+
+    The top row holds known colours, to compare with and to see which way round a photo is. After a dark row come
+    181-190, 191-200 and so on; the last row ends with 253 and, in the corner, a white block."""
+    frame = [OFF] * PIXELS
+    blocks = [(i % 10, 0, value) for i, value in enumerate(CHART_KNOWN)]
+    blocks += [(i % 10, 3 + i // 10 * 2, value) for i, value in enumerate(CHART_UNKNOWN)]
+    blocks.append((9, 17, WHITE))
+    for column, top, value in blocks:
+        for y in (top, top + 1):
+            for x in (column * 2, column * 2 + 1):
+                frame[y * WIDTH + x] = value
+    return frame

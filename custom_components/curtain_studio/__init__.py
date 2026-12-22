@@ -486,6 +486,14 @@ async def _register_services(hass: HomeAssistant) -> None:
         except Exception as err:
             raise HomeAssistantError(f"Speed test failed: {err}") from err
 
+    async def color_test(call: ServiceCall) -> None:
+        try:
+            await on_each(hass, call.data.get("curtain"), lambda e: e.color_test())
+        except HomeAssistantError:
+            raise
+        except Exception as err:
+            raise HomeAssistantError(f"Colour test failed: {err}") from err
+
     async def _play(call: ServiceCall, action: dict[str, Any]) -> None:
         try:
             validate_action(hass, action)
@@ -552,6 +560,7 @@ async def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "show_home", show_home, schema=HOME_SCHEMA)
     hass.services.async_register(DOMAIN, "stop", stop, schema=vol.Schema({CURTAIN: CURTAINS}))
     hass.services.async_register(DOMAIN, "settings", settings, schema=SETTINGS_SCHEMA)
+    hass.services.async_register(DOMAIN, "color_test", color_test, schema=vol.Schema({CURTAIN: CURTAINS}))
     hass.services.async_register(
         DOMAIN, "speed_test", speed_test, schema=SPEED_SCHEMA, supports_response=SupportsResponse.ONLY
     )

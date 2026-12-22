@@ -396,6 +396,18 @@ speed_test:
       selector:
         boolean:
 
+color_test:
+  name: Colour test
+  description: Send the colour values 181 to 253 to the curtain. What it does with them is unknown. The top row shows known colours for comparison. Below it, each value fills 2×2 LEDs, ten values per row, starting with 181 under the red block in the top row. The Curtain Studio page cannot show these colours correctly, so take a photo of the curtain.
+  fields:
+    curtain:
+      name: Curtains
+      description: Curtain devices, Bluetooth addresses or entities of the curtains, or "all". Empty = every curtain.
+      selector:
+        device:
+          integration: curtain_studio
+          multiple: true
+
 show_effect:
   name: Show effect
   description: Run an animated effect (fire, plasma, snowfall, fireworks, aurora...) or a smooth one the curtain moves itself.

@@ -17,7 +17,7 @@ from . import protocol as proto
 from .ble import CurtainLink, CurtainLinkError
 from .budget import NATIVE_LOOKS, UploadModel, upload_messages
 from .clock import REAL_TIME
-from .color import parse_color
+from .color import color_chart, parse_color
 from .const import DEFAULT_PROFILE, DOMAIN, MOVEMENTS, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
 from .render import Frame, blank, render_static
 from .sources import Show, action_source, library, own_place
@@ -750,6 +750,19 @@ class CurtainEngine:
         action = {"type": "live", "template": template, **options}
         action["background"] = options.get("bg", options.get("background", 254))
         await self.play(action)
+
+    async def color_test(self) -> None:
+        """Show the colour values 181 to 253, whose meaning is unknown, below known colours (color.color_chart)."""
+        await self.stop()
+        self._full_next = True
+        self._changed(state="playing", job="colour test", origin="manual", item=None)
+        try:
+            await self.send(color_chart(), raw=True)
+        except Exception as err:
+            self._changed(error=f"colour test: {err}")
+            raise
+        finally:
+            self._changed(state="idle", job=None)
 
     async def speed_test(self, *, profile: str, frames: int = 8, delta: bool = False) -> dict[str, Any]:
         """Upload numbered frames back to back and report the timing."""

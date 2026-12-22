@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from custom_components.curtain_studio import _register_services, on_each, resolve_engine, resolve_engines
+from custom_components.curtain_studio.ble import CurtainLinkError
 from custom_components.curtain_studio.const import DOMAIN
 
 from .conftest import GARAGE, HOME
@@ -103,3 +104,21 @@ async def test_invalid_action_is_refused_before_any_curtain_plays(hass: HomeAssi
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "show_effect", {"effect": "no_such_effect"}, blocking=True)
     assert all(not c.engine.played for c in curtains.values())
+
+
+async def test_the_colour_test_reaches_the_named_curtain_and_says_when_it_fails(hass: HomeAssistant, curtains) -> None:
+    hass.data[DOMAIN]["scheduler"] = None
+    await _register_services(hass)
+    shown = []
+
+    async def works() -> None:
+        shown.append("home")
+
+    async def fails() -> None:
+        raise CurtainLinkError("out of reach")
+
+    curtains["home"].engine.color_test, curtains["garage"].engine.color_test = works, fails
+    await hass.services.async_call(DOMAIN, "color_test", {"curtain": curtains["home"].light}, blocking=True)
+    assert shown == ["home"]
+    with pytest.raises(HomeAssistantError, match="Colour test failed: out of reach"):
+        await hass.services.async_call(DOMAIN, "color_test", {"curtain": curtains["garage"].light}, blocking=True)

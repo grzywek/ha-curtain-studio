@@ -430,6 +430,7 @@ Other services:
 - `show_picture`, `show_image` (URL or file path), `show_pixels`
 - `scene` (built-in 1–106), `music`
 - `stop`, `resume_schedule`, `settings`, `speed_test`
+- `color_test` sends the colour values 181 to 253, for which no meaning is known, so you can see what the curtain does with them
 - `play_show`, `stop_show`: see [Music shows](#music-shows)
 
 The full field list is in *Developer tools → Actions*. For several Home screens with different styles,

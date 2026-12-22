@@ -11,6 +11,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.curtain_studio import protocol as proto
 from custom_components.curtain_studio.const import DOMAIN, MOVEMENTS
 from custom_components.curtain_studio.library import Library
 from custom_components.curtain_studio.player import CurtainEngine
@@ -111,6 +112,30 @@ async def test_the_speed_test_uses_the_whole_matrix(hass: HomeAssistant, rig) ->
     await engine.set_view({"x": 5, "y": 5, "width": 10, "height": 10, "mirror": True})
     await run_out(time, engine.speed_test(profile="fast", frames=1))
     assert all(engine.last_frame[i] == 255 for i in range(20))
+
+
+async def test_the_colour_test_shows_every_unknown_value_once(hass: HomeAssistant, rig) -> None:
+    """The LEDs get the values as they are, and the known colours in the top row tell which way round a photo is."""
+    engine, link, time, _library, _entry = rig
+    await engine.set_view({"x": 5, "y": 5, "width": 10, "height": 10, "mirror": True})
+    await run_out(time, engine.color_test())
+    sent = {}
+    for _at, message in link.sent:
+        if message[1] == proto.CMD_PIXELS:
+            triplets = message[4:-1]
+            sent |= {int.from_bytes(triplets[i : i + 2], "big"): triplets[i + 2] for i in range(0, len(triplets), 3)}
+    rows = [[sent[x * 20 + y] for x in range(20)] for y in range(20)]  # the wire counts down the columns
+    assert rows[0] == rows[1] == [v for v in (0, 15, 30, 60, 90, 120, 145, 160, 180, 255) for _ in range(2)]
+    assert set(rows[2]) == set(rows[19]) == {OFF}
+    below = [v for y in range(3, 19, 2) for v in rows[y][::2]]
+    assert below == [*range(181, 254), *[OFF] * 6, 255]
+    assert all(rows[y] == rows[y + 1] and rows[y][::2] == rows[y][1::2] for y in range(3, 19, 2))
+    assert engine.status["state"] == "idle" and engine.status["error"] is None
+
+    before = len(link.sent)
+    await engine.play({"type": "picture", "frame": frame_of(30)})
+    await settle(engine, time)
+    assert set(engine.last_frame) == {30, OFF} and len(link.sent) > before  # the next picture replaces all of it
 
 
 async def test_a_playlist_steps_size_and_position_win_over_the_curtains(hass: HomeAssistant, rig) -> None:
