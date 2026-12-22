@@ -117,15 +117,48 @@ def read_song(path: Path) -> tuple[dict[str, Any], bool]:
     return song, any(s["codec_type"] == "video" for s in info["streams"])
 
 
+def _linear(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _coded(v: float) -> float:
+    return v * 12.92 if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def _light(c: list[float]) -> float:
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def projector_colours(blurred: bytes) -> bytes:
+    """A blurred cover in the colours of Wokal's projector page: its rule, `CoverColours.ground`, number for number."""
+    linear = [_linear(v / 255) for v in range(256)]
+    cells = [[linear[v] for v in blurred[i : i + 3]] for i in range(0, len(blurred), 3)]
+    brightest = max(map(_light, cells))
+    out = bytearray()
+    for cell in cells:
+        own = _light(cell)
+        if own <= 0:
+            out += bytes(3)
+            continue
+        # Stronger, but only until the weakest of the three is out: past that a gold would turn to orange.
+        much = max(1.0, min(1.9, own / max(own - min(cell), 0.0001)))
+        strong = [min(1.0, max(0.0, own + much * (v - own))) for v in cell]
+        scale = 0.052 * (own / max(brightest, 0.02)) ** 0.45 / max(_light(strong), 0.0001)
+        out += bytes(round(255 * _coded(min(1.0, max(0.0, v * scale)))) for v in strong)
+    return bytes(out)
+
+
 def ground(picture: Path | None) -> dict[str, Any]:
-    """The picture's colours, soft and strong; gold and blue without one."""
+    """The background Wokal draws from the picture; gold and blue without one."""
     if picture is None:
         rgb = bytes(
             round(g + (b - g) * (x / (WIDTH - 1) + y / (HEIGHT - 1)) / 2) for y in range(HEIGHT) for x in range(WIDTH) for g, b in zip(GOLD, BLUE, strict=True)
         )
     else:
-        look = f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=area,crop={WIDTH}:{HEIGHT},gblur=sigma=3,eq=saturation=1.9"
-        rgb = _run("ffmpeg", "-v", "error", "-i", str(picture), "-map", "0:v:0", "-frames:v", "1", "-vf", look, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+        look = f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=area,crop={WIDTH}:{HEIGHT},gblur=sigma={WIDTH * 0.05}:steps=3"
+        rgb = projector_colours(
+            _run("ffmpeg", "-v", "error", "-i", str(picture), "-map", "0:v:0", "-frames:v", "1", "-vf", look, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
+        )
     return {"width": WIDTH, "height": HEIGHT, "rgb": base64.b64encode(rgb).decode()}
 
 

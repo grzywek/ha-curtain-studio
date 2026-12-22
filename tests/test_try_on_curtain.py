@@ -5,6 +5,7 @@ It speaks to the real views in Home Assistant's own HTTP server; only the sound 
 from __future__ import annotations
 
 import asyncio
+import colorsys
 import importlib.util
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,18 @@ def test_loud_moments_are_the_rises_that_stand_out() -> None:
 
 def test_a_song_without_a_cover_is_gold_and_blue() -> None:
     SONG_SCHEMA(body(ground=tool.ground(None)))
+
+
+def test_the_colours_are_those_of_the_projector_page() -> None:
+    """As Wokal draws them: a gold stays a gold (its hue turned green in the first try), grey stays grey, all of it dark."""
+    gold, grey, dark = bytes((200, 170, 90)), bytes((90, 90, 90)), bytes((40, 34, 18))
+    out = tool.projector_colours(gold + grey + dark)
+    hues = [colorsys.rgb_to_hsv(*(v / 255 for v in out[i : i + 3])) for i in (0, 3, 6)]
+    assert abs(hues[0][0] - colorsys.rgb_to_hsv(200, 170, 90)[0]) * 360 < 8 and hues[0][1] > 0.55
+    assert hues[1][1] == 0
+    light = [tool._light([tool._linear(v / 255) for v in out[i : i + 3]]) for i in (0, 3, 6)]
+    assert light[0] == max(light) and light[0] == pytest.approx(0.052, abs=0.004)
+    assert 0.2 < light[2] / light[0] < 0.3  # on the cover the dark one gives 4 % of the gold's light: darker, but not black
 
 
 def test_a_curtain_is_chosen_by_its_name() -> None:
