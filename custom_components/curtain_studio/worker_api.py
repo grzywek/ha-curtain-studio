@@ -26,10 +26,8 @@ Time is read through the TimeSource (its wall clock, because leases and expiry s
 
 from __future__ import annotations
 
-import hmac
 import logging
 import os
-import secrets
 import uuid
 import wave
 from datetime import datetime, timedelta
@@ -46,6 +44,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .api_token import bearer_ok, new_token
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN
 from .dossier import DossierStore, dossier_key, validate_dossier
@@ -124,7 +123,7 @@ class WorkerQueue:
             self.data["last_error"] = stored.get("last_error") if isinstance(stored.get("last_error"), dict) else None
             self.data["recent"] = [r for r in stored.get("recent") or [] if isinstance(r, dict)][-RECENT:]
         if not self.data["token"]:
-            self.data["token"] = secrets.token_urlsafe(32)
+            self.data["token"] = new_token()
             await self._save()
 
     async def _save(self) -> None:
@@ -136,11 +135,8 @@ class WorkerQueue:
     def token(self) -> str:
         return self.data["token"]
 
-    def token_ok(self, presented: str) -> bool:
-        return hmac.compare_digest(presented.encode(), self.token.encode())
-
     async def renew_token(self) -> str:
-        self.data["token"] = secrets.token_urlsafe(32)
+        self.data["token"] = new_token()
         await self._save()
         return self.token
 
@@ -359,9 +355,7 @@ class _WorkerView(HomeAssistantView):
         queue: WorkerQueue | None = request.app[KEY_HASS].data.get(DOMAIN, {}).get("worker")
         if queue is None:
             return self.json_message("Curtain Studio is not ready", HTTPStatus.SERVICE_UNAVAILABLE)
-        header = request.headers.get("Authorization", "")
-        scheme, _, presented = header.partition(" ")
-        if scheme != "Bearer" or not presented or not queue.token_ok(presented.strip()):
+        if not bearer_ok(request, queue.token):
             return self.json_message("invalid worker token", HTTPStatus.UNAUTHORIZED)
         worker = request.headers.get("X-Worker", "").strip()
         if not worker:
