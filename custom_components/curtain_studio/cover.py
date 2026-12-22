@@ -23,7 +23,6 @@ COVER_WAIT_S = 3.0  # a show may be ready by then
 MAX_COVER_BYTES = 10_000_000
 SIDE = 32  # cells of the small picture the colours come from
 BLUR = 0.05  # of the side: shapes and letters go, colours stay
-STRENGTH = 1.9  # the blur mixes colours towards grey; as strong as on the singing app's page
 
 
 class CoverMissing(Exception):
@@ -51,14 +50,14 @@ async def player_cover(hass: HomeAssistant, player: str) -> bytes:
 
 def cover_ground(data: bytes) -> Ground:
     """The cover as a small soft picture. Reads an image file: run it in an executor."""
-    from PIL import Image, ImageEnhance, ImageFilter, ImageOps  # noqa: PLC0415
+    from PIL import Image, ImageFilter, ImageOps  # noqa: PLC0415
 
     try:
         with Image.open(io.BytesIO(data)) as img:
             small = ImageOps.fit(img.convert("RGB"), (SIDE, SIDE), method=Image.Resampling.BOX)
     except (OSError, ValueError, Image.DecompressionBombError) as err:
         raise CoverMissing(f"The album cover cannot be read: {err}.") from err
-    soft = ImageEnhance.Color(small.filter(ImageFilter.GaussianBlur(SIDE * BLUR))).enhance(STRENGTH)
+    soft = small.filter(ImageFilter.GaussianBlur(SIDE * BLUR))
     return Ground(SIDE, SIDE, soft.tobytes())
 
 

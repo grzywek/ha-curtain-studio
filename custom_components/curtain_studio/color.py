@@ -45,7 +45,7 @@ def byte_to_rgb(value: int) -> tuple[int, int, int]:
     if value == WHITE:
         return (255, 255, 255)
     if value == WARM_WHITE:
-        return (255, 209, 163)
+        return (255, 240, 205)
     r, g, b = colorsys.hsv_to_rgb((value * 2 % 360) / 360.0, 1.0, 1.0)
     return (round(r * 255), round(g * 255), round(b * 255))
 

@@ -728,7 +728,7 @@ That is why the effects are made to change only part of the picture each frame. 
 - *Real-speed preview* makes the browser preview run at the speed the curtain actually reaches.
 
 Limits of the hardware:
-- No per-pixel brightness. Each LED shows a fully saturated colour, white or warm white, or is off. Album colours and Wokal's colours show beige and other pale colours as a mix of coloured and white LEDs.
+- No per-pixel brightness. Each LED shows a fully saturated colour, white or warm white, or is off. In album colours and Wokal's colours, beige and cream become warm white, and other pale colours become a mix of coloured and white LEDs. The white LEDs do not change during a song, so a cover without strong colours looks still.
 - One brightness for the whole curtain.
 - The curtain doesn't report its pixels back, so the preview shows what Curtain Studio sent.
 

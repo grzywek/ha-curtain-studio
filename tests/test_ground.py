@@ -15,10 +15,12 @@ from custom_components.curtain_studio.ground import (
     HUE_PER_S,
     JUMPS_PER_S,
     LONGEST_S,
-    MOST_WHITE,
     NO_HUE,
     ROUND_S,
+    WARM_LIGHT,
     Ground,
+    _linear,
+    _whites,
 )
 from custom_components.curtain_studio.protocol import PIXELS_PER_MESSAGE
 from custom_components.curtain_studio.sources import preview_action, thumbnail, validate_action
@@ -52,25 +54,39 @@ def test_a_darker_part_has_fewer_leds_lit() -> None:
     assert len(top) > 1.4 * len(bottom) > 0
 
 
-def whites(colour: tuple[int, int, int]) -> tuple[set[int], float]:
-    """Which whites a picture of one colour lights, and their share of the lit LEDs."""
+def mix(*colour: int) -> tuple[float, float, float]:
+    """How the lit LEDs of a picture of one colour share it: warm white, cool white, a hue."""
     frame = lit(Ground.from_dict(ground(lambda x, y: colour)).still())
-    white = [p for p in frame if p in (WHITE, WARM_WHITE)]
-    return set(white), len(white) / len(frame)
+    warm, cool = (frame.count(white) / len(frame) for white in (WARM_WHITE, WHITE))
+    return warm, cool, 1 - warm - cool
 
 
-def test_a_pale_colour_gets_white_leds_among_the_coloured_ones() -> None:
-    """The owner, 2026-12-23: a beige cover came out orange. An LED has no pale colours, but 253 is a warm white."""
-    assert whites((120, 60, 0)) == (set(), 0)  # a full orange stays orange
-    kinds, beige = whites((120, 90, 60))
-    kinds_paler, paler = whites((120, 100, 80))
-    assert kinds == kinds_paler == {WARM_WHITE} and 0.2 < beige <= paler < MOST_WHITE + 0.05
-    assert whites((60, 90, 120))[0] == {WHITE}  # a pale blue mixes with the cool white
+def test_the_owners_covers_get_the_whites_the_owner_named() -> None:
+    """The owner, 2026-12-23: the gold letters of one cover and the cream wall of another are the warm white itself, and
+    a third cover's grey wall is the warm white mixed with the cool one. Before, all three were orange or yellow."""
+    assert mix(230, 217, 185)[0] > 0.97  # the letters
+    warm, cool, hue = mix(227, 206, 152)  # the cream wall
+    assert warm > 0.8 and cool == 0 and 0 < hue < 0.2
+    warm, cool, hue = mix(160, 170, 152)  # the grey one
+    assert warm > 0.15 and cool > 0.5 and hue < 0.05
 
 
-def test_a_tinted_grey_is_warm_and_a_plain_one_cool() -> None:
-    assert whites((70, 65, 62)) == ({WARM_WHITE}, 1)
-    assert whites((62, 65, 70)) == whites((66, 66, 66)) == ({WHITE}, 1)
+def test_the_paler_a_colour_the_more_white_leds_it_gets() -> None:
+    assert mix(120, 60, 0) == mix(0, 40, 160) == (0, 0, 1)  # full colours have none
+    beige, skin, rust = mix(175, 150, 115), mix(175, 128, 101), mix(175, 105, 65)
+    assert beige[0] > skin[0] > rust[0] > 0 and beige[2] < skin[2] < rust[2]
+    for pale in ((120, 155, 200), (222, 130, 145), (130, 200, 150)):  # blue, pink and green mix with the cool white
+        warm, cool, hue = mix(*pale)
+        assert warm == 0 and cool > 0.1 and hue > 0.3
+    assert mix(66, 66, 66) == (0, 1, 0)
+
+
+@pytest.mark.parametrize("colour", [(230, 217, 185), (175, 128, 101), (160, 170, 152), (90, 130, 190), (222, 130, 145), (9, 200, 3)])
+def test_the_mix_adds_up_to_the_colour(colour: tuple[int, int, int]) -> None:
+    light = [_linear(v / 255) for v in colour]
+    warm, cool, rest = _whites(tuple(light))
+    assert warm >= 0 and cool >= 0 and min(rest) == pytest.approx(0, abs=1e-6)
+    assert [warm * w + cool + r for w, r in zip(WARM_LIGHT, rest, strict=True)] == pytest.approx([v / max(light) for v in light])
 
 
 def test_grey_is_white_and_sparse_and_black_stays_dark() -> None:

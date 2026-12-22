@@ -27,7 +27,8 @@ Limits of the curtain:
 
 - **The app sends what it knows, and Curtain Studio decides how the curtain shows it.** The app sends the background
   as a small picture, plus the song's beats and position. It knows nothing about LEDs, uploads or budgets. The
-  background is the same picture the projector shows, so the two always match.
+  background is the picture the projector shows, but in the cover's own colours. The projector's page makes
+  them more saturated (docs/adr/012).
 - **The API has its own key.** The address is `/api/curtain_studio/backdrop/v1`. The key opens this API only. The
   panel shows the key and can renew it, as it does for the token of the song analysis worker (docs/adr/008). The
   module docstring of `backdrop.py` describes the requests.
@@ -37,7 +38,7 @@ Limits of the curtain:
 - **The hue gives the colour, and the number of lit LEDs gives the darkness.** The background is very dark, but its
   hues are clear. A dark area lights about a third of its LEDs, and a bright area lights almost all of them. Grey
   becomes sparse white. This was tested on six covers from the owner's library before it was built. Since 2026-12-23,
-  pale colours also get some white LEDs among the coloured ones (docs/adr/012).
+  pale colours are mixed from two whites and a hue (docs/adr/012).
 - **The colours flow in small steps, as often as the curtain takes them.** The first version changed about 65 LEDs at
   once every 4 seconds, and the owner found that restless. The owner named Plasma as smooth: many LEDs change, but each
   only a little, several times a second. The look `ground` now works the same way. The owner asked for 10 pictures a
@@ -51,7 +52,7 @@ Limits of the curtain:
   brings its hues to the lit LEDs. Slow waves, like those of the Plasma effect, turn every hue by up to 12 degrees, so
   even a single-colour cover moves.
 - **The next song's colours grow out of the last one's.** The look starts from the picture on the curtain. The hues turn
-  towards the new colours. The LEDs that must go on or off switch one after another, at most 40 a second. This takes
+  towards the new colours. The LEDs that must go on or off switch one after another, at most 60 a second. This takes
   about 5 seconds. All hues that have far to go turn in the same direction. When each hue took its own short way round,
   the curtain turned green and pink at once on the way from gold to blue. If the curtain was off, or showed something it
   moves or draws itself, the new colours appear at once, because Curtain Studio does not know that picture.

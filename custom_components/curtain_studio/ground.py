@@ -3,9 +3,10 @@
 An LED shows one pure hue, white or nothing, all at the curtain's one brightness, so a soft dark picture
 cannot be copied as it is:
 
-- a cell's hue comes from the picture, whatever its lightness; a cell without a colour of its own is white;
-- how pale a cell's colour is decides how many of its lit LEDs are white, warm white among warm colours: from a few
-  steps away they mix into beige or cream, which no single LED can show;
+- a cell's hue comes from the picture, whatever its lightness;
+- a pale colour is mixed from two whites and a pure hue, as light mixes, and the lit LEDs around are shared out like
+  that. Cream is the warm white itself, a full orange has no white in it, and a tinted grey has both whites
+  (docs/adr/012);
 - how light a cell is decides how many of the LEDs around it are lit (an even scatter), because one LED
   cannot be darker than the next.
 
@@ -36,7 +37,7 @@ from .protocol import PIXELS_PER_MESSAGE
 
 Frame = list[int]
 
-NO_HUE = (OFF, WHITE, WARM_WHITE)
+NO_HUE = (OFF, WHITE, WARM_WHITE)  # these cannot turn with the others
 
 MIN_SIDE = 2
 MAX_SIDE = 64
@@ -50,16 +51,17 @@ FRAME_S = 0.1  # a new picture this often, if the curtain takes them that fast (
 HUE_PER_S = 30.0  # hue bytes an LED may move in a second: the next song's colours arrive in about 5 seconds
 FAR = 60  # hue bytes; between two songs, an LED with further to go turns the way the whole curtain turns
 CHANGE_S = 6.0  # that long after a new song's start, its colours are there
-JUMPS_PER_S = 40.0  # LEDs that may go on, off, white or coloured in a second when the picture changes to another
+JUMPS_PER_S = 60.0  # LEDs that may go on, off, white or coloured in a second when the picture changes to another
 LONGEST_S = 1.5  # after a pause the picture catches up at this pace, too
-GREY = 0.16  # a cell less saturated than this has no colour of its own
 DARKEST = 0.3  # the share of LEDs lit in the darkest part of a picture
 LIGHTEST = 0.93  # and in the lightest
 WHITES = 0.55  # white LEDs shine brighter than coloured ones, so fewer of them are lit
-FULL = 0.95  # a colour this saturated has no white LEDs among the coloured ones; the paler it is, the more
-MOST_WHITE = 0.33  # but never more than this share: gold letters have to stay gold
-TINT = 0.04  # a grey less saturated than this has no tint, so its white is the cool one
-WARM = (330.0, 75.0)  # degrees: from pink over red and orange to yellow
+# The warm white in light, red to blue. The owner matched it with two covers on 2026-12-23: the gold letters of one
+# (230, 217, 185) and the cream wall of the other look like it.
+WARM_LIGHT = (1.0, 0.88, 0.615)
+FULL = 0.85  # with this share of its pure hue in the mix, a colour has no white LEDs
+NEAR_WARM = 0.25  # with less than this next to the warm white, it is the warm white: that cream wall has up to 0.35
+NEAR_COOL = 0.1  # and the same next to the cool white
 FINE = 4  # colours are looked up at this many points along a cell's side
 
 
@@ -70,7 +72,7 @@ class Ground:
         self.width = width
         self.height = height
         self._rgb = rgb
-        self._seen: dict[tuple[int, int], tuple[float, int, float, int]] = {}
+        self._seen: dict[tuple[int, int], tuple[float, int, float, float]] = {}
         self._still: Frame | None = None
         self._cells = [
             tuple(_linear(rgb[i + c] / 255.0) for c in range(3)) for i in range(0, width * height * 3, 3)
@@ -123,10 +125,14 @@ class Ground:
             for y in range(HEIGHT):
                 for x in range(WIDTH):
                     at_x, at_y = left + (x + 0.5) * side / WIDTH, top + (y + 0.5) * side / HEIGHT
-                    lit, colour, pale, white = self._led(at_x, at_y)
-                    if colour != white and pale > _scatter_whites(x, y):
-                        colour = white
-                    self._still.append(colour if lit > _scatter(x, y) else OFF)
+                    lit, hue, coloured, warm = self._led(at_x, at_y)
+                    kind = _scatter_kinds(x, y)
+                    if lit <= _scatter(x, y):
+                        self._still.append(OFF)
+                    elif kind < coloured:
+                        self._still.append(hue)
+                    else:
+                        self._still.append(WARM_WHITE if kind < coloured + (1 - coloured) * warm else WHITE)
         return self._still
 
     def frame(self, at: float) -> Frame:
@@ -143,12 +149,12 @@ class Ground:
             if own in NO_HUE:
                 continue
             y, x = divmod(i, WIDTH)
-            _lit, hue, _pale, _white = self._led(
+            _lit, hue, coloured, _warm = self._led(
                 left + side * ((x + 0.5) / WIDTH + SWAY * math.sin(across + y * 0.24 + x * 0.11)),
                 top + side * ((y + 0.5) / HEIGHT + SWAY * math.sin(down + x * 0.21)),
             )
             wave = (math.sin(wave_x + x * 0.3) + math.sin(wave_y - y * 0.27) + math.sin(wave_z + (x + y) * 0.19)) / 3
-            out[i] = round((own if hue in NO_HUE else hue) + WAVE * wave) % 180
+            out[i] = round((hue if coloured else own) + WAVE * wave) % 180
         return out
 
     def turn(self, shown: Frame, at: float) -> int:
@@ -194,26 +200,50 @@ class Ground:
             out[i] = (shown[i] + max(-glide, min(glide, way))) % 180
         return out
 
-    def _led(self, x: float, y: float) -> tuple[float, int, float, int]:
-        """At a point of the picture: the share of LEDs lit, their colour, the share of those that is white, which white."""
+    def _led(self, x: float, y: float) -> tuple[float, int, float, float]:
+        """At a point of the picture: the share of LEDs lit, its hue, the share of the lit ones that show it, and the
+        share of warm white among the others."""
         key = (round(min(max(x, 0.0), self.width) * FINE), round(min(max(y, 0.0), self.height) * FINE))
         found = self._seen.get(key)
         if found is None:
             found = self._seen[key] = self._mix(self._at(key[0] / FINE, key[1] / FINE))
         return found
 
-    def _mix(self, colour: tuple[float, float, float]) -> tuple[float, int, float, int]:
+    def _mix(self, colour: tuple[float, float, float]) -> tuple[float, int, float, float]:
         light = _light(colour)
         if self._lightest <= 0 or light <= 0:
-            return 0.0, WHITE, 1.0, WHITE
+            return 0.0, 0, 0.0, 0.0
         # The eye's own scale, so half as light looks half lit.
         lit = DARKEST + (LIGHTEST - DARKEST) * (light / self._lightest) ** (1 / 2.2)
-        hue, saturation, _value = colorsys.rgb_to_hsv(*(_coded(c) for c in colour))
-        warm = saturation >= TINT and not WARM[1] < hue * 360.0 < WARM[0]
-        white = WARM_WHITE if warm else WHITE
-        if saturation < GREY:
-            return lit * WHITES, white, 1.0, white
-        return lit, hue_to_byte(hue * 360.0), min(MOST_WHITE, max(0.0, 1 - saturation / FULL)), white
+        warm, cool, rest = _whites(colour)
+        whites = (warm + cool) / (warm + cool + max(rest))
+        warm = warm / (warm + cool) if whites else 0.0
+        coloured = _share(1 - whites, NEAR_COOL + (NEAR_WARM - NEAR_COOL) * warm, FULL)
+        # The coloured LEDs show what the white ones leave. Where no LED is white, that is the whole colour.
+        shown = min(1.0, (1 - coloured) / whites) if whites else 0.0
+        top = max(colour)
+        left = (_coded(top * r + (c - top * r) * (1 - shown)) for c, r in zip(colour, rest, strict=True))
+        hue = colorsys.rgb_to_hsv(*left)[0] * 360.0
+        return lit * (WHITES + (1 - WHITES) * coloured), hue_to_byte(hue), coloured, warm
+
+
+def _whites(colour: tuple[float, float, float]) -> tuple[float, float, tuple[float, float, float]]:
+    """A colour (in light) as a mix: so much warm white, so much cool white, and the pure hue that is left.
+
+    Of all the mixes it is the one with the least left over. That is always one in which a colour's red, green or
+    blue is used up twice, or once with a single white, so there are only five to look at."""
+    top = max(colour)
+    c = [v / top for v in colour]
+    mixes = [(0.0, min(c)), (min(v / w for v, w in zip(c, WARM_LIGHT, strict=True)), 0.0)]
+    for i, j in ((0, 1), (0, 2), (1, 2)):
+        warm = (c[i] - c[j]) / (WARM_LIGHT[i] - WARM_LIGHT[j])
+        mixes.append((warm, c[i] - warm * WARM_LIGHT[i]))
+    best, least = (0.0, 0.0), c
+    for warm, cool in mixes:
+        rest = [v - warm * w - cool for v, w in zip(c, WARM_LIGHT, strict=True)]
+        if warm >= 0 and cool >= 0 and min(rest) > -1e-9 and sum(rest) < sum(least):
+            best, least = (warm, cool), rest
+    return *best, tuple(max(0.0, v) for v in least)  # type: ignore[return-value]
 
 
 def _scatter(x: int, y: int) -> float:
@@ -221,7 +251,12 @@ def _scatter(x: int, y: int) -> float:
     return (0.7548776662466927 * x + 0.5698402909980532 * y) % 1.0
 
 
-def _scatter_whites(x: int, y: int) -> float:
+def _share(v: float, none: float, all_: float) -> float:
+    """How far `v` is on the way from `none` to `all_`, from 0 to 1."""
+    return min(1.0, max(0.0, (v - none) / (all_ - none)))
+
+
+def _scatter_kinds(x: int, y: int) -> float:
     """Another even scatter, so that white LEDs lie among the lit ones and not in lines with the dark ones."""
     return (0.5545497 * x + 0.308517 * y + 0.37) % 1.0
 

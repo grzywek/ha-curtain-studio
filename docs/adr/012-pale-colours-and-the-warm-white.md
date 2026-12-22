@@ -1,4 +1,4 @@
-# 012: Pale colours are a mix of coloured and white LEDs
+# 012: Pale colours are a mix of two whites and a pure hue
 
 Date: 2026-12-23. Status: accepted.
 
@@ -19,13 +19,20 @@ comparison, and the owner took a photo:
 | 254 | off |
 | 255 | a cool white |
 
+The owner then matched the warm white with covers. The gold letters of one cover and the cream wall of another look like
+it, and the grey wall of a third should be a mix of the two whites. The first rule, at most a third of white LEDs among
+the coloured ones, had left all three yellow or orange.
+
 ## Decision
 
-- **The paler a colour, the more of its lit LEDs are white.** From a few steps away, the white LEDs should blend with the
-  coloured ones. A full colour gets no white LEDs. In the coloured parts of a picture, about a third of the lit LEDs are
-  white at most. In a trial with up to 60 %, the gold letters on a cover turned white.
-- **Warm colours mix with the warm white, and other colours with the cool white.** Grey with a warm tint also becomes
-  warm white.
+- **A colour is mixed from light, the way the LEDs mix it.** Curtain Studio works out how much warm white and cool white
+  the colour contains, and which pure hue remains. The lit LEDs are divided in that proportion.
+- **The warm white counts as the colour of those gold letters:** red 230, green 217, blue 185.
+- **A small leftover hue is dropped.** Next to the warm white, a hue that makes up less than a quarter of the mix gets no
+  LEDs. The cream wall has a little more than that, and the owner sees it as the warm white itself. Next to the cool
+  white, the limit is a tenth.
+- **The mix starts from the cover's own colours.** Wokal's projector page makes them up to 1.9 times more saturated, and
+  the album colours used to do the same. That turned the cream wall into full orange before the curtain received it.
 - **The white LEDs stay in place for the whole song,** like the dark ones (docs/adr/010). Nothing blinks.
 - **This applies to the look `ground`,** which covers Wokal's colours and the album colours. Images and GIFs keep their
   own conversion, with settings the owner chooses.
@@ -34,11 +41,22 @@ comparison, and the owner took a photo:
 
 | Option | Why rejected |
 |---|---|
-| Move the hues apart, so that a cover of one hue shows several | The curtain would show colours the cover lacks. |
-| Show a pale colour with the curtain's solid-colour command | It knows pale colours, but only one for all LEDs. |
+| At most a third of white LEDs | It kept the gold letters gold, but the owner sees them as the warm white. |
+| Decide by hue: a pale, warm colour becomes the warm white | A cover with pink, yellow and mint turned all white. |
+| Spread the hues apart, so a cover of one hue shows several | The curtain would show colours the cover lacks. |
+| Show a pale colour with the curtain's solid-colour command | It can show pale colours, but only one for all LEDs. |
+
+## Consequences
+
+- A cover without strong colours looks still. During a song only the coloured LEDs change, and a beige or grey cover has
+  none. White LEDs could shift slowly between warm and cool, but an LED jumps from one to the other, and the owner
+  dislikes single LEDs that jump.
+- Wokal must send the cover's own colours. Its branch `curtain-colours` still sends the more saturated ones, so the
+  cream wall stays orange there until that changes. `tools/try_on_curtain.py` sends the cover's own colours.
 
 ## Open
 
-- So far, the mix has only been seen in a drawn preview. White LEDs are brighter than coloured ones, so the share of
-  white may be too high on the real curtain.
-- The test ran on one curtain. The other one may handle 253 differently. The colour test shows it there, too.
+- So far, the mix has only been seen in a drawn preview. White LEDs may be brighter than coloured ones, so the real
+  curtain may show too much white.
+- The colour test ran on only one curtain, and the other one may handle 253 differently. Running the colour test on it
+  will show this.

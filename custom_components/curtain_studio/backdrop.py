@@ -2,7 +2,8 @@
 
 The app (Wokal, which shows a song's lyrics on a projector) plays the song itself and shows a soft picture
 behind the lyrics. It sends that picture, the song's beats and the moment it is at; the curtain shows the
-same colours, which flow slowly.
+same colours, which flow slowly. The picture has to keep the cover's own colours: how pale they are decides
+how many LEDs are white (docs/adr/012), and a cream made stronger arrives as an orange.
 
 API v1, under ``/api/curtain_studio/backdrop/v1``. Every request carries ``Authorization: Bearer <key>``; the
 key is made here, shown in the panel and opens only these views (api_token.py).

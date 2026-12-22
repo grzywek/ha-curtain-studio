@@ -99,8 +99,11 @@ def _light(c: list[float]) -> float:
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 
 
-def projector_colours(blurred: bytes) -> bytes:
-    """A blurred cover in the colours of Wokal's projector page: its rule, `CoverColours.ground`, number for number."""
+def cover_colours(blurred: bytes) -> bytes:
+    """A blurred cover as dark as on Wokal's projector page (`CoverColours.ground`), but in its own colours.
+
+    The projector's page makes them up to 1.9 times more saturated. On the curtain that turned a cream wall into a full orange
+    (docs/adr/012), so here they stay as pale as they are."""
     linear = [_linear(v / 255) for v in range(256)]
     cells = [[linear[v] for v in blurred[i : i + 3]] for i in range(0, len(blurred), 3)]
     brightest = max(map(_light, cells))
@@ -110,23 +113,20 @@ def projector_colours(blurred: bytes) -> bytes:
         if own <= 0:
             out += bytes(3)
             continue
-        # Stronger, but only until the weakest of the three is out: past that a gold would turn to orange.
-        much = max(1.0, min(1.9, own / max(own - min(cell), 0.0001)))
-        strong = [min(1.0, max(0.0, own + much * (v - own))) for v in cell]
-        scale = 0.052 * (own / max(brightest, 0.02)) ** 0.45 / max(_light(strong), 0.0001)
-        out += bytes(round(255 * _coded(min(1.0, max(0.0, v * scale)))) for v in strong)
+        scale = 0.052 * (own / max(brightest, 0.02)) ** 0.45 / max(own, 0.0001)
+        out += bytes(round(255 * _coded(min(1.0, v * scale))) for v in cell)
     return bytes(out)
 
 
 def ground(picture: Path | None) -> dict[str, Any]:
-    """The background Wokal draws from the picture; gold and blue without one."""
+    """The background made from the picture; gold and blue without one."""
     if picture is None:
         rgb = bytes(
             round(g + (b - g) * (x / (WIDTH - 1) + y / (HEIGHT - 1)) / 2) for y in range(HEIGHT) for x in range(WIDTH) for g, b in zip(GOLD, BLUE, strict=True)
         )
     else:
         look = f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase:flags=area,crop={WIDTH}:{HEIGHT},gblur=sigma={WIDTH * 0.05}:steps=3"
-        rgb = projector_colours(
+        rgb = cover_colours(
             _run("ffmpeg", "-v", "error", "-i", str(picture), "-map", "0:v:0", "-frames:v", "1", "-vf", look, "-f", "rawvideo", "-pix_fmt", "rgb24", "-")
         )
     return {"width": WIDTH, "height": HEIGHT, "rgb": base64.b64encode(rgb).decode()}

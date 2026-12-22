@@ -20,7 +20,7 @@ There are two causes:
 ## Decisions
 
 - **The album cover's colours come first.** Home Assistant has the cover as soon as the song starts. Curtain Studio
-  blurs it, strengthens its colours and lets them flow, like the background of the singing app (docs/adr/010). The
+  blurs it and lets its colours flow, like the background of the singing app (docs/adr/010). The
   show replaces them when it is ready. If there is no show, they stay until the song ends.
 - **The colours do not pulse.** There are no beats yet, and Curtain Studio does not guess them. The
   singing app's colours do not pulse either (docs/adr/010).
