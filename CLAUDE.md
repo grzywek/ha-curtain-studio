@@ -13,8 +13,8 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   loads `tabs_home.js`) and `tabs_manage.js`; the module URL carries a hash of the files, so browsers load
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
-  `curtain_studio.worker_jobs`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings
-  for the worker: `.cache/curtain_studio/capture/`.
+  `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.dossiers` and one
+  `curtain_studio.dossier.<key>` per song). Song recordings for the worker: `.cache/curtain_studio/capture/`.
 
 ## Commands
 
@@ -61,6 +61,10 @@ through HACS.
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
   `dossier.py` the dossier's validation (a voluptuous mirror of `docs/dossier.schema.json`) and `DossierStore`.
+- Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
+  song) and the show it builds; `ground.py` turns the app's small picture into drifting LED frames (pure Python, run in
+  an executor); `clock.PushedClock` follows the position the app reports; `ShowManager.start_pushed` runs the show;
+  `api_token.py` the bearer keys of both HTTP APIs.
 
 ## Invariants
 
@@ -97,6 +101,9 @@ through HACS.
   compared in constant time; that token opens nothing else. Recorded audio stays in `.cache/curtain_studio/capture/`
   and is deleted after a result, a failure or 7 days. `docs/dossier.schema.json` and `dossier.DOSSIER_SCHEMA` change
   together; `tests/test_dossier.py` checks the example and its mutations. Test lyrics are invented.
+- The backdrop API (`/api/curtain_studio/backdrop/v1`) has its own key under the same rules as the worker's token. Its
+  show is timed in wall-clock seconds (position / rate). A curtain that something else took during a song stays with
+  it until the next song; a curtain that was off when the app took it is switched off at the end.
 - A websocket command never takes a top-level `id`: Home Assistant uses it as the message id (2.6.0 "Save and play"
   failed with "expected str at 'id'"). Name things `show_id`, `item_id`, `playlist_id`; `tests/test_websocket_api.py`
   checks every command, and new panel calls get a round trip through `hass_ws_client`.

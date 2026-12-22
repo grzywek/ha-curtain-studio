@@ -24,6 +24,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import protocol as proto
 from .autoshow import AutoShows
+from .backdrop import BACKDROP_VIEWS, BACKDROP_WS, BackdropManager
 from .ble import CurtainLink
 from .capture import CaptureManager
 from .clicktrack import ClickTrackView
@@ -783,8 +784,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["capture"] = capture
     auto_shows = AutoShows(hass, shows, show_manager, capture=capture)
     data["auto_shows"] = auto_shows
+    # Another app's colours while it plays a song (docs/adr/010).
+    backdrop = BackdropManager(hass, show_manager)
+    await backdrop.async_load()
+    data["backdrop"] = backdrop
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:
@@ -806,6 +811,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
+        await backdrop.shutdown()
         await auto_shows.shutdown()
         await show_manager.shutdown()
 
@@ -816,8 +822,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     # The sync click track: Music Assistant fetches it like any stream URL, without a login.
     hass.http.register_view(ClickTrackView())
-    # The analysis worker's API: its own bearer token, not Home Assistant's login (worker_api.py).
-    for view in WORKER_VIEWS:
+    # The analysis worker's API and the singing app's: their own keys, not Home Assistant's login (api_token.py).
+    for view in (*WORKER_VIEWS, *BACKDROP_VIEWS):
         hass.http.register_view(view())
     await panel_custom.async_register_panel(
         hass,
