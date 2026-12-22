@@ -194,8 +194,32 @@ async def test_the_next_song_brings_its_own_colours(hass: HomeAssistant, stage) 
     show_cover(hass, picture((20, 160, 40), (20, 160, 40)))
     await play(hass, stage, analysed=False, **OTHER)
     await until(stage, lambda s: s.get("state") == "waiting_beats" and OTHER["name"] in (s.get("song") or ""))
-    await stage.time.advance(4)
+    await stage.time.advance(12)  # they grow out of the last album's
     assert {b for b in stage.engine.last_frame if b != OFF} and all(near(b, 63) for b in stage.engine.last_frame if b != OFF)
+
+
+async def test_the_next_albums_colours_grow_out_of_the_last_songs_show(hass: HomeAssistant, stage, monkeypatch) -> None:
+    """The owner, 2026-12-22: the next song has to be a smooth change of colours, not a cut."""
+    stage.engine.profile = "max"
+    stage.answer.set_result(RelayBeats("no_beats", "No beats came."))
+    await play(hass, stage, analysed=True)
+    await until(stage, lambda s: s.get("state") == "draft")
+    await stage.time.advance(6)
+    assert stage.engine.showing == "picture"
+    pictures, send = [], stage.engine.send
+
+    async def seen(frame: list[int], **kwargs: Any) -> None:
+        pictures.append((labels(stage), list(frame)))
+        await send(frame, **kwargs)
+
+    monkeypatch.setattr(stage.engine, "send", seen)
+    show_cover(hass, picture((20, 160, 40), (20, 160, 40)))
+    await play(hass, stage, analysed=False, **OTHER)
+    await until(stage, lambda s: OTHER["name"] in (s.get("song") or "") and labels(stage) == [COVER_LABEL])
+    before = pictures[-1][1] if pictures else list(stage.engine.last_frame)
+    await stage.time.advance(1)
+    first = next(frame for label, frame in pictures if label == [COVER_LABEL])
+    assert sum((a == OFF) != (b == OFF) for a, b in zip(before, first, strict=True)) <= 30
 
 
 @pytest.mark.parametrize(("choice", "label"), [({"cover": False}, None), ({"fallback": {"type": "scene", "scene": 54}}, FALLBACK_LABEL)])

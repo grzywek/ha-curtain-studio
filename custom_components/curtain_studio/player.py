@@ -200,7 +200,19 @@ class CurtainEngine:
         """The steps of an action for this curtain: text drawn at the visible area's size, and every step
         carrying its placement (the action's own, with `place`, a playlist step's, over it)."""
         merged = merge_place(own_place(self.hass, action), place)
-        return _placed(action_source(self.hass, action, repeat=repeat, canvas=self.view.canvas(merged), time_source=self.time), merged)
+        return _placed(
+            action_source(
+                self.hass, action, repeat=repeat, canvas=self.view.canvas(merged), time_source=self.time, shown=self._shown(merged)
+            ),
+            merged,
+        )
+
+    def _shown(self, place: dict[str, Any] | None) -> Frame | None:
+        """The still picture on the curtain as the audience sees it, if a look at `place` can grow out of it."""
+        if self.showing != "picture" or self._content is None:
+            return None
+        frame, size, there, movement, _speed = self._content
+        return list(frame) if size == FULL and there == place and movement == "still" else None
 
     @property
     def display_name(self) -> str:

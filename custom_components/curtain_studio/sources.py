@@ -44,7 +44,7 @@ from .color import RAINBOW, parse_color
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN, HEIGHT, MOVEMENTS, OFF, WIDTH
 from .effects import make_effect, simulate_movement
-from .ground import FRAME_S, Ground
+from .ground import CHANGE_S, FRAME_S, Ground
 from .home import home_source, preview_home, render_screen, validate_home
 from .render import (
     CLOCK_STYLES,
@@ -176,11 +176,13 @@ async def action_source(
     repeat: bool = False,
     canvas: tuple[int, int] | None = None,
     time_source: TimeSource = REAL_TIME,
+    shown: Frame | None = None,
 ) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
     (used inside playlists and schedules, where time decides when it ends).
 
-    `canvas` is the size text should be drawn at (a curtain's visible area); pictures stay 20×20."""
+    `canvas` is the size text should be drawn at (a curtain's visible area); pictures stay 20×20. `shown` is the
+    picture on the curtain now, for a look that grows out of it."""
     t = action.get("type")
     if t == "picture":
         yield Show(validate_frame(action["frame"]), None, _movement(action.get("movement")), _speed(action.get("speed")))
@@ -233,11 +235,12 @@ async def action_source(
         # Drawn for the moment it is shown, so the colours flow equally fast on a slow connection.
         ground = Ground.from_dict(action)
         at = time_source.now()
-        frame = ground.frame(at)
+        begun, turn = at, 0 if shown is None else ground.turn(shown, at)
+        frame = ground.frame(at) if shown is None else ground.follow(shown, at, FRAME_S, turn)
         while True:
             yield Show(frame, FRAME_S)
             before, at = at, time_source.now()
-            frame = ground.follow(frame, at, at - before)
+            frame = ground.follow(frame, at, at - before, turn if at - begun < CHANGE_S else 0)
 
     if t == "gallery":
         from .gallery import get_entry  # noqa: PLC0415
@@ -254,7 +257,7 @@ async def action_source(
 
     if t == "item":
         item = library(hass).item(action["id"])
-        async for step in action_source(hass, item["action"], repeat=repeat, canvas=canvas, time_source=time_source):
+        async for step in action_source(hass, item["action"], repeat=repeat, canvas=canvas, time_source=time_source, shown=shown):
             yield step
         return
 

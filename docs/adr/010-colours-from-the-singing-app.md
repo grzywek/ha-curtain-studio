@@ -43,11 +43,17 @@ Limits of the curtain:
   second, which *max* can do when each picture fits one message. So a picture changes at most 79 LEDs, starting with the
   hues that are furthest from where they should be. A slower profile shows fewer pictures, and the colours still flow at
   the same speed.
-- **Two movements are layered.** A square window moves slowly across the wide background and back in two minutes. The
-  lightness inside it decides which LEDs are lit. Within the window, the hues sway in slow waves.
-- **LEDs go on or off a few at a time.** The eye notices these changes before it notices a hue that moves a little. So at
-  most 12 LEDs a second go on, go off, or switch between white and a colour. A section gets lighter one LED at a time. A
-  single LED cannot get brighter.
+- **During a song only the hues move.** The middle of the background decides which LEDs are lit and which of those are
+  white. That stays the same for the whole song. In 2.12.0, a few LEDs kept going on and off to follow the lightness. A
+  single LED cannot fade, so the owner saw blinking. The owner wants LEDs to blink only in time with the music.
+- **Two movements are layered.** A square window sways and moves across the wide background and back in one minute. It
+  brings its hues to the lit LEDs. Slow waves, like those of the Plasma effect, turn every hue by up to 12 degrees, so
+  even a single-colour cover moves.
+- **The next song's colours grow out of the last one's.** The look starts from the picture on the curtain. The hues turn
+  towards the new colours. The LEDs that must go on or off switch one after another, at most 20 a second. This takes
+  about 5 seconds. All hues that have far to go turn in the same direction. When each hue took its own short way round,
+  the curtain turned green and pink at once on the way from gold to blue. If the curtain was off, or showed something it
+  moves or draws itself, the new colours appear at once, because Curtain Studio does not know that picture.
 - **The brightness stays as the owner set it.** The first version pulsed. The whole curtain went from 62 % to 100 % on the
   beats, or, in a song without beats, on the loud moments the app found. To the owner it looked random, as if something
   was breaking. In a measurement of 26 recordings, only about six in ten loud moments fell on a beat. The owner has

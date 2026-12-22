@@ -51,6 +51,7 @@ from .budget import (
 )
 from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
+from .ground import FRAME_S
 from .showmodel import KIND_LIGHT, ShowStore, fixture_kind, level_at, show_end, track_matches
 from .sources import Show, library
 
@@ -527,7 +528,7 @@ class CurtainWorker(LaneWorker):
                     if self.cues[0]["t"] <= await self._lead(0):
                         await self._apply(0, planned=False)
                     continue
-                await self.sleep_until(None)
+                await self._wait_for_the_song()
                 continue
             if state != "playing" or not self.runner.clock.playing:
                 await self.sleep_until(None)
@@ -552,6 +553,18 @@ class CurtainWorker(LaneWorker):
                 await self._apply(active, planned=True)
                 continue
             await self._step(pos)
+
+    async def _wait_for_the_song(self) -> None:
+        """Sleep until the song starts. Flowing colours go on meanwhile: they grow out of the last song's, and
+        standing still they would never get to their own."""
+        if self.source is None or self.shown is None or self.cues[self.shown]["look"].get("type") != "ground":
+            await self.sleep_until(None)
+            return
+        time = self.runner.time
+        due = time.now() + FRAME_S
+        await self._next_frame(None)
+        await time.wait([self.wake, *self.stop_events()], due - time.now())
+        self.wake.clear()
 
     async def _step(self, pos: float) -> None:
         """Do the next due thing, or sleep until it is due."""

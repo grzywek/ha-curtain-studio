@@ -6,6 +6,7 @@ HTTP server."""
 from __future__ import annotations
 
 import asyncio
+import itertools
 from types import SimpleNamespace
 from typing import Any
 
@@ -25,7 +26,8 @@ from custom_components.curtain_studio.backdrop import (
     UnknownSession,
 )
 from custom_components.curtain_studio.ble import CurtainLinkError
-from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.const import DOMAIN, OFF
+from custom_components.curtain_studio.ground import JUMPS_PER_S
 from custom_components.curtain_studio.player import CurtainEngine
 from custom_components.curtain_studio.runner import ShowManager
 from custom_components.curtain_studio.showmodel import ShowStore
@@ -107,9 +109,11 @@ async def test_the_colours_are_up_before_the_song_starts(rig) -> None:
     report = await rig.open()
     await rig.time.advance(3)
     assert report["state"] == "showing"
-    assert len(uploads(rig.link)) == 1 and uploads(rig.link, "packet") == []  # still, until he sings
+    assert len(uploads(rig.link)) > 2 and uploads(rig.link, "packet") == []  # they flow already
     assert rig.engine.status["origin"] == "show"  # the schedule keeps its hands off
-    assert {p for p in rig.engine.last_frame if p != 254} >= {0, 120}
+    hues = {p for p in rig.engine.last_frame if p != OFF}
+    assert hues & {*range(8), *range(172, 181)} and hues & {*range(112, 128)}  # red and blue
+    assert not hues & {*range(20, 100)}  # and purple between them
     assert rig.garage_link.sent == []  # only the curtain he chose
 
 
@@ -128,7 +132,7 @@ async def test_the_curtain_never_blinks(rig) -> None:
 @pytest.mark.parametrize(("profile", "least"), [("max", 7.0), ("fast", 1.3), ("safe", 0.5)])
 async def test_the_colours_flow_as_fast_as_the_curtain_takes_them(rig, profile: str, least: float) -> None:
     rig.engine.profile = profile
-    await rig.open()
+    await rig.open(ground=ground(lambda x, y: (120, 3 * x, 0)))  # from red to gold, as soft as a blurred cover
     await rig.time.advance(5)
     t0 = rig.time.now()
     await rig.sing(40)
@@ -157,6 +161,51 @@ async def test_the_same_song_again_goes_on_without_a_cut(rig) -> None:
     await rig.open(rate=0.9, position=10.0, playing=True)
     after = rig.engine.last_frame
     assert sum(1 for a, b in zip(before, after, strict=True) if (a == 254) != (b == 254)) < 40
+
+
+def far_from(frame: list[int], other: list[int]) -> tuple[int, int]:
+    """How many LEDs are lit in only one of two pictures, and how many of the others are far from the other's hue."""
+    pairs = list(zip(frame, other, strict=True))
+    return (
+        sum((a == OFF) != (b == OFF) for a, b in pairs),
+        sum(abs((a - b + 90) % 180 - 90) > 12 for a, b in pairs if OFF not in (a, b)),
+    )
+
+
+@pytest.mark.parametrize("playing", [True, False])
+async def test_the_next_songs_colours_grow_out_of_the_last_ones(rig, monkeypatch, playing: bool) -> None:
+    """The owner, 2026-12-22: the next song has to be a smooth change of colours, not a cut."""
+    rig.engine.profile = "max"
+    await rig.open()
+    await rig.sing(10)
+    before = list(rig.engine.last_frame)
+    pictures, send = [before], rig.engine.send
+
+    async def seen(frame: list[int], **kwargs: Any) -> None:
+        pictures.append(list(frame))
+        await send(frame, **kwargs)
+
+    monkeypatch.setattr(rig.engine, "send", seen)
+    green = {"ground": ground(lambda x, y: (0, 90, 10) if y < 9 else (0, 40, 5))}
+    await rig.open(session="two", playing=playing, **green)
+    await rig.time.advance(12)  # also while the song has not started
+    assert len(pictures) > 40
+    for a, b in itertools.pairwise(pictures):
+        on_off, turned = far_from(a, b)
+        assert on_off <= JUMPS_PER_S * 0.4 and turned == 0  # small steps, from the last song's picture on
+    assert all(50 <= p <= 75 for p in rig.engine.last_frame if p != OFF)  # green has arrived
+
+
+async def test_a_long_wait_for_the_song_does_not_freeze_its_colours(rig) -> None:
+    rig.engine.profile = "max"
+    await rig.open(playing=False)
+    for _ in range(2):
+        await rig.time.advance(20)
+        await rig.at(0, playing=False)
+    await rig.at(0)
+    before = len(uploads(rig.link))
+    await rig.time.advance(3)
+    assert len(uploads(rig.link)) > before + 10
 
 
 async def test_a_pause_stops_the_colours_and_a_jump_goes_on_from_there(rig) -> None:
