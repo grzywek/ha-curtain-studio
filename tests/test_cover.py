@@ -13,8 +13,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from homeassistant.components.media_player.const import DATA_COMPONENT
+from homeassistant.components.media_player import MediaPlayerEntity
+from homeassistant.components.media_player.const import DOMAIN as MEDIA_PLAYER
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 from PIL import Image
 
 from custom_components.curtain_studio.autoshow import AutoShows
@@ -79,6 +81,21 @@ async def test_a_slow_or_missing_cover_is_given_up(hass: HomeAssistant, monkeypa
         await player_cover(hass, MA_PLAYER)
 
 
+async def test_the_cover_comes_from_home_assistants_own_media_player(hass: HomeAssistant) -> None:
+    """The other tests fake the component. This one finds a real entity in the real one."""
+
+    class Speaker(MediaPlayerEntity):
+        _attr_should_poll = False
+        entity_id = MA_PLAYER
+
+        async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
+            return COVER, "image/jpeg"
+
+    assert await async_setup_component(hass, MEDIA_PLAYER, {})
+    await hass.data[MEDIA_PLAYER].async_add_entities([Speaker()])
+    assert await player_cover(hass, MA_PLAYER) == COVER
+
+
 # ------------------------------------------------------------------ auto shows
 def show_cover(hass: HomeAssistant, data: bytes | None, delay: float = 0.0) -> None:
     async def image() -> tuple[bytes | None, str | None]:
@@ -86,7 +103,7 @@ def show_cover(hass: HomeAssistant, data: bytes | None, delay: float = 0.0) -> N
         return data, "image/jpeg"
 
     entity = SimpleNamespace(async_get_media_image=image)
-    hass.data[DATA_COMPONENT] = SimpleNamespace(get_entity=lambda entity_id: entity if entity_id == MA_PLAYER else None)
+    hass.data[MEDIA_PLAYER] = SimpleNamespace(get_entity=lambda entity_id: entity if entity_id == MA_PLAYER else None)
 
 
 @pytest.fixture
@@ -106,7 +123,7 @@ async def stage(hass: HomeAssistant, rig):
     yield rig
     await rig.auto.shutdown()
     await run_out(rig.time, rig.manager.shutdown())
-    hass.data.pop(DATA_COMPONENT, None)
+    hass.data.pop(MEDIA_PLAYER, None)
     unload_music_assistant(hass, entry)
 
 

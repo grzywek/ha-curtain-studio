@@ -11,7 +11,7 @@ import asyncio
 import io
 from typing import Any
 
-from homeassistant.components.media_player.const import DATA_COMPONENT
+from homeassistant.components.media_player.const import DOMAIN as MEDIA_PLAYER
 from homeassistant.core import HomeAssistant
 
 from .backdrop import lane, step_for, step_times
@@ -34,7 +34,8 @@ class CoverMissing(Exception):
 
 async def player_cover(hass: HomeAssistant, player: str) -> bytes:
     """The picture of what `player` plays, as its integration hands it out."""
-    component = hass.data.get(DATA_COMPONENT)
+    # By its plain name: the constant for this key moved between modules after Home Assistant 2025.1.
+    component = hass.data.get(MEDIA_PLAYER)
     entity = component.get_entity(player) if component is not None else None
     if entity is None:
         raise CoverMissing(f"{player} has no album cover to show.")
