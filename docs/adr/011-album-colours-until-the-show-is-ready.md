@@ -12,8 +12,7 @@ There are two causes:
 - **Every play was a first play.** The owner runs Music Assistant 2.10.16. Its Spotify stream breaks off at the end of
   a song, and Music Assistant saves an analysis only after a clean end (music-assistant/support#7341). As a result,
   his Spotify songs never get an analysis, however often they play. Music Assistant 2.11.0 (2026-12-16) contains fixes
-  for this stream. The owner's server runs 2.11.1
-  since that day.
+  for this stream. The owner's server has run 2.11.1 since that day.
 - **Curtain Studio showed nothing new while it waited.** On a first play, it waits up to 45 s for the beats from the
   MilkDrop Visualizer plugin. For an analysed song, it waits up to 4 s for the plugin's exact beats. By default, the
   curtain kept its old picture the whole time.
@@ -40,6 +39,7 @@ There are two causes:
 
 ## Open
 
-- Nobody has seen the album's colours on the real curtain yet.
+- On 2026-12-22 the owner confirmed that his curtain changes its colours as soon as a song starts, with Music Assistant
+  2.11.1. He has not yet reported whether a Spotify song gets its full show on the second play.
 - The Music Assistant commands and plugin messages that Curtain Studio uses are the same in the source code of 2.10.16
-  and 2.11.0. This was checked by comparing the code on 2026-12-22. Nobody has tested it with a running 2.11.0.
+  and 2.11.0. This was checked by comparing the code on 2026-12-22.
