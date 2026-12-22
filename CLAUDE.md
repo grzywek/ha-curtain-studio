@@ -24,6 +24,7 @@ uv venv --python 3.14 .venv && VIRTUAL_ENV=.venv uv pip install -r requirements_
 node --check custom_components/curtain_studio/frontend/*.js
 PYTHONPATH=. .venv/bin/python tools/panel-harness/make_data.py   # then: python3 -m http.server 8781 --bind 127.0.0.1
 # open http://127.0.0.1:8781/tools/panel-harness/index.html: the real panel against a fake Home Assistant
+python3 tools/try_on_curtain.py --home <Home Assistant's address> <song file>   # colours of a song on the real curtain
 ```
 
 CI (`.github/workflows/validate.yml`) runs HACS validation and hassfest. There is no deploy: owners install
