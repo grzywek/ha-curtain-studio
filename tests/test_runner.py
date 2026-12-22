@@ -160,6 +160,18 @@ async def test_a_seek_puts_up_the_look_at_the_new_position(hass: HomeAssistant, 
     assert runner.late == []  # a seek is not a late cue
 
 
+async def test_a_jump_back_does_not_freeze_a_moving_look(hass: HomeAssistant, rig) -> None:
+    """The next picture was due at 30 s of the song. After a jump back to 5 s, the look stood still for 25 seconds."""
+    show = await save(rig, {"name": "Home", "fixtures": [HOME], "cues": [{"t": 0, "look": {"type": "effect", "effect": "plasma"}}]})
+    await follow(hass, rig, show)
+    await rig.time.advance(30)
+    set_player(hass, rig.time, position=5.0)
+    await rig.time.advance(1)
+    before = len(uploads(rig))
+    await rig.time.advance(8)
+    assert len(uploads(rig)) > before + 2
+
+
 async def test_pause_holds_the_show_and_resume_continues(hass: HomeAssistant, rig) -> None:
     show = await save(rig, {"name": "Cabinet", "fixtures": [CABINET], "cues": [{"t": 5, "look": {"type": "light", "brightness": 80}}]})
     await follow(hass, rig, show)

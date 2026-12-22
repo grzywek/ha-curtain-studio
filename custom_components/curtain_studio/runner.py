@@ -543,6 +543,9 @@ class CurtainWorker(LaneWorker):
                         self.shown = None
                     else:
                         await self._apply(active, planned=False)
+                elif self.next_due is not None:
+                    # The same look goes on. Its next picture was due at a moment of the song it may have jumped away from.
+                    self.next_due = self.now()
                 continue
             if active is not None and (self.shown is None or active > self.shown):
                 # The cue's moment passed before its upload could start: put it up now, late.
