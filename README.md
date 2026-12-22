@@ -547,15 +547,17 @@ When a song starts on that player, Curtain Studio checks these cases in order:
 
 1. **A show already follows the song** (one you started with `play_show`): it keeps playing.
 2. **You saved a show for the song**: that show plays. A show belongs to a song when its `match` patterns, its URIs or its title and artist match what the player reports.
-3. **Otherwise**: Curtain Studio drafts a show from Music Assistant's analysis of the song and plays it. The panel labels it a **rule-based draft**. Drafts are not saved. To view one and save it, use *Draft for the playing song*.
-4. **The song plays for the first time**: Music Assistant analyses a song while it plays, so on the first play there is no analysis yet. The curtains show the look you chose under *Song without a show* (for example *Music (microphone)*). If the MilkDrop Visualizer plugin is on (see *Exact beats* below), the beats arrive about 5–10 s into the song. Curtain Studio then builds a show from the beats alone and starts it at the song's current position. The status says *Playing a show from live beats*. The next time the song plays, it gets the full rule-based draft.
-5. **No beats either**: the look under *Song without a show* stays. If you chose *Keep whatever is showing*, nothing changes.
+3. **Otherwise**: the curtains take the album cover's colours at once, and the colours drift slowly. Meanwhile, Curtain Studio drafts a show from Music Assistant's analysis of the song and plays it when it is ready. The panel labels it a **rule-based draft**. Drafts are not saved. To view and save one, use *Draft for the playing song*.
+4. **The song plays for the first time**: Music Assistant analyses a song while it plays, so the first play has no analysis yet. The curtains show the album's colours, or the look you chose under *Song without a show* (for example *Music (microphone)*). If the MilkDrop Visualizer plugin is on (see *Exact beats* below), beats arrive about 5–10 s into the song. Curtain Studio then builds a show from the beats alone and starts it at the song's current position. The status says *Playing a show from live beats*. On the next play, the song gets the full rule-based draft.
+5. **No beats either**: the album's colours or the look under *Song without a show* stay until the song ends. With *Keep whatever is showing*, nothing changes.
 
 The status under the player is one line, such as *Waiting for beats (first play)…*. If you can do something about it, a second line tells you what, for example *Turn on the MilkDrop Visualizer plugin in Music Assistant*. *Details* shows the reasons. The drafts and the capture are under *Advanced*.
 
 The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. Pausing the song pauses the show. Settings you change during a song apply from the next song.
 
-**What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. Both come from its *Smart Fades* analysis, which is optional in 2.10. To turn it on, go to *Settings → Providers → Smart Fades* in Music Assistant. If it is off, no song gets analysed, and the status tells you so.
+**What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. Both come from its *Smart Fades* analysis, which is optional in 2.10. To turn it on in Music Assistant, go to *Settings → Providers → Smart Fades*. While it is off, no song gets analysed, and the status tells you so.
+
+If you play from Spotify, update Music Assistant to 2.11.0 or later. In 2.10.16, the Spotify stream could break off at the end of a song. Music Assistant then saved no analysis, so every play of the song counted as its first.
 
 Music Assistant analyses a song during its first play, so Curtain Studio can make a draft for a new song from its second play onwards. It splits the song into quiet and loud parts where the energy changes. If Music Assistant has synced lyrics, Curtain Studio stores them with the draft. The rule-based draft doesn't use them yet.
 

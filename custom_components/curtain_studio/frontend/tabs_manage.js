@@ -986,6 +986,7 @@ class SettingsTab extends Tab {
       <p class="hint">When a song starts on the player, its saved show plays. If it has none, a rule-based draft plays, based on Music Assistant's analysis. Pick the speaker's entity from the Music Assistant integration.</p>
       <div class="field"><label>Curtains and lights</label><div id="au_fx" class="row" style="flex-wrap:wrap"></div></div>
       <div class="field"><label>Song without a show</label><div id="au_fb"></div></div>
+      <p class="hint">With <b>Album colours</b>, the curtains show the album cover's colours from the start of the song until its show is ready. Without a show, the colours stay until the song ends.</p>
       <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       <details id="au_adv"><summary><b>Advanced</b></summary>
         <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
@@ -1138,9 +1139,16 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#au_fx").innerHTML =
       curtains.map(([id, name]) => `<label><input type="checkbox" data-fx="${esc(id)}" ${on(id, true) ? "checked" : ""}> ${esc(name)}</label>`).join("") +
       lights.map(([id, name]) => `<label><input type="checkbox" data-fx="${esc(id)}" ${on(id, false) ? "checked" : ""}> ${esc(name)}</label>`).join("");
-    this.$("#au_fb").innerHTML = await pickerHtml(this.app, "au_fbsel", cfg.fallback ?? null, { allowNone: true });
+    this.$("#au_fb").innerHTML = await pickerHtml(this.app, "au_fbsel", cfg.fallback ?? null, {
+      allowNone: true,
+      inherit: { label: "Album colours", on: !cfg.fallback && cfg.cover !== false },
+    });
     this._autoFallback = cfg.fallback ?? null;
-    this.$("#au_fbsel").addEventListener("change", (ev) => (this._autoFallback = actionFromKey(ev.target.value, this._autoFallback)));
+    this._autoCover = cfg.cover !== false;
+    this.$("#au_fbsel").addEventListener("change", (ev) => {
+      this._autoCover = ev.target.value === "inherit";
+      this._autoFallback = this._autoCover ? null : actionFromKey(ev.target.value, this._autoFallback);
+    });
     this.$("#ca_off").textContent = `${this._show?.players?.[player]?.offset_ms ?? 0} ms`;
     this._renderStatus();
   }
@@ -1155,7 +1163,7 @@ data: { scene: 18, speed: 60 }</pre>
     try {
       const saved = await this.app.ws({
         type: "curtain_studio/shows/settings/save",
-        auto: { [player]: { enabled: this.$("#au_on").checked, draft: this.$("#au_draft").checked, fixtures, fallback: this._autoFallback } },
+        auto: { [player]: { enabled: this.$("#au_on").checked, draft: this.$("#au_draft").checked, fixtures, fallback: this._autoFallback, cover: this._autoCover } },
       });
       this._show = { ...this._show, ...saved };
       this.app.toast(this.$("#au_on").checked ? "Auto shows on" : "Auto shows off");
