@@ -33,13 +33,14 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, State, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, apply_exact_beats
 from .clock import Track
+from .cover import COVER_LABEL, CoverMissing, cover_show
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
@@ -60,6 +61,7 @@ LINES = {
     "waiting_beats": "Waiting for beats (first play)…",
     "live": "Playing a show from live beats.",
     "fallback": "Showing the fallback look.",
+    "cover": "Showing the album's colours.",
     "nothing": "No show for this song.",
     "error": "Could not start a show.",
 }
@@ -299,6 +301,10 @@ class AutoShows:
                       label=(saved.get("origin") or {}).get("label", ""))
             return
 
+        # A show takes seconds to prepare, or never comes: the curtains show the album's colours meanwhile.
+        cover, cover_note = await self._start_cover(player, track, key, cfg)
+        if not self._still(player, key):
+            return
         why, action = "Drafts are off for this player.", None
         if cfg["draft"]:
             try:
@@ -306,18 +312,18 @@ class AutoShows:
                 if not self._still(player, key):
                     return
                 if playing.energy is None or not playing.bpm:
-                    await self._first_play(player, track, key, cfg, song, playing)
+                    await self._first_play(player, track, key, cfg, song, playing, cover, cover_note)
                 else:
                     await self._draft(player, key, cfg, song, playing)
                 return
             except MusicAssistantMissing as err:
                 why, action = str(err), ACTIONS.get(err.reason)
                 _LOGGER.info("Curtain Studio: no draft for %s on %s: %s", song, player, why)
-        name = await self._start_fallback(player, track, cfg, why)
-        state = "fallback" if name else "nothing"
-        details = [why] if name or cfg["fallback"] is None else [why, "The fallback look shows on curtains, and none of the auto-show fixtures is a curtain."]
-        self._set(player, state, song, action=action, details=details, message=" ".join(details),
-                  **({"show": name, "label": FALLBACK_LABEL} if name else {}))
+        state, shown = await self._stand_in(player, track, cfg, why, cover)
+        details = [why]
+        if not shown and cfg["fallback"] is not None:
+            details.append("The fallback look shows on curtains, and none of the auto-show fixtures is a curtain.")
+        self._set(player, state, song, action=action, details=[*details, cover_note], message=" ".join(details), **shown)
 
     async def _fixtures(self, cfg: dict[str, Any]) -> tuple[list[Any], list[str]]:
         found, missing = self.manager.resolve_fixtures(cfg["fixtures"])
@@ -338,8 +344,9 @@ class AutoShows:
                   notes=(missing + draft["notes"])[:10], bpm=analysis["bpm"], confidence=analysis["confidence"],
                   beats=beats["source"], beats_message=beats["message"])
 
-    async def _first_play(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str, playing: PlayingTrack) -> None:
-        """No analysis in the API yet: show the fallback, wait for the relay's beats, then a live-beats draft.
+    async def _first_play(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str, playing: PlayingTrack,
+                          cover: str | None, cover_note: str) -> None:
+        """No analysis in the API yet: show the album's colours or the fallback look, wait for the relay's beats, then a live-beats draft.
 
         Without Smart Fades nothing is analysed and the relay has no beats either, so there is nothing to wait
         for. A song Curtain Studio already saw play to the end without getting analysed is not a first play:
@@ -349,15 +356,13 @@ class AutoShows:
             why, reason = "", ""
         except MusicAssistantMissing as err:
             why, reason = str(err), err.reason
-        name = await self._start_fallback(player, track, cfg, why)
-        shown = {"show": name, "label": FALLBACK_LABEL} if name else {}
-        state = "fallback" if name else "nothing"
+        state, shown = await self._stand_in(player, track, cfg, why, cover)
         if reason == "no_smart_fades":
-            self._set(player, state, song, line=NOT_ANALYSING, action=ACTIONS["no_smart_fades"], details=[why], message=why, **shown)
+            self._set(player, state, song, line=NOT_ANALYSING, action=ACTIONS["no_smart_fades"], details=[why, cover_note], message=why, **shown)
             return
         played = self._played_through.get(key)
         played_note = f"Curtain Studio saw this song play to the end at {played[:16].replace('T', ' ')} UTC." if played else ""
-        self._set(player, "waiting_beats", song, line=None if not played else "Waiting for beats…", details=[why, played_note], **shown)
+        self._set(player, "waiting_beats", song, line=None if not played else "Waiting for beats…", details=[why, played_note, cover_note], **shown)
         found = await self.relay(self.hass, player, time_source=self.manager.time, wait_s=LIVE_WAIT_S)
         if not self._still(player, key):
             return
@@ -367,7 +372,7 @@ class AutoShows:
             else:
                 line = NO_BEATS_YET if found.status == "no_beats" else None
                 action = ACTION_PLUGIN_FIRST_PLAY if found.status == "not_enabled" else None
-            self._set(player, state, song, line=line, action=action, details=[found.message, why, played_note], message=found.message,
+            self._set(player, state, song, line=line, action=action, details=[found.message, why, played_note, cover_note], message=found.message,
                       beats_message=found.message, **shown)
             return
         # The full analysis may have landed while the relay was waited for.
@@ -380,8 +385,7 @@ class AutoShows:
             analysis = apply_exact_beats(base, None, relay_song_beats(self.hass, player, found, self.manager.time))
         except AnalysisError as err:
             message = f"The beats from the MilkDrop Visualizer relay cannot be used: {err}."
-            self._set(player, "fallback" if name else "nothing", song, details=[message, why], message=message,
-                      **({"show": name, "label": FALLBACK_LABEL} if name else {}))
+            self._set(player, state, song, details=[message, why], message=message, **shown)
             return
         found_fixtures, missing = await self._fixtures(cfg)
         draft = await make_live_draft(self.hass, self.manager, playing.song(), analysis, found_fixtures, found.colors)
@@ -391,6 +395,34 @@ class AutoShows:
         self._set(player, "live", song, details=[found.message, *missing, *draft["notes"]], show=draft["show"]["name"],
                   label=LIVE_LABEL, notes=(missing + draft["notes"])[:10], bpm=analysis["bpm"], beats="milkdrop",
                   beats_message=found.message)
+
+    async def _start_cover(self, player: str, track: Track, key: str, cfg: dict[str, Any]) -> tuple[str | None, str]:
+        """Put the album's colours on the auto-show curtains: the show's name or None, and why there is none.
+
+        Only when no fallback look is chosen. A cover that is missing never holds up the show that follows."""
+        if cfg["fallback"] is not None or not cfg["cover"]:
+            return None, ""
+        curtains = [fx for fx in self.manager.resolve_fixtures(cfg["fixtures"])[0] if fx.kind == KIND_CURTAIN]
+        if not curtains:
+            return None, ""
+        try:
+            show = await cover_show(self.hass, player, song_of(track), curtains)
+            if not self._still(player, key):
+                return None, ""
+            await self.manager.start(show, player, start="follow", trigger="auto")
+        except CoverMissing as err:
+            return None, str(err)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Curtain Studio could not show the album's colours for %s: %s", track.describe(), err)
+            return None, f"The album's colours could not be shown: {err}"
+        return show["name"], ""
+
+    async def _stand_in(self, player: str, track: Track, cfg: dict[str, Any], why: str, cover: str | None) -> tuple[str, dict[str, Any]]:
+        """What the curtains show without a show for the song: its state, and the name and label for the status."""
+        if cover is not None:
+            return "cover", {"show": cover, "label": COVER_LABEL}
+        name = await self._start_fallback(player, track, cfg, why)
+        return ("fallback", {"show": name, "label": FALLBACK_LABEL}) if name else ("nothing", {})
 
     async def _start_fallback(self, player: str, track: Track, cfg: dict[str, Any], why: str) -> str | None:
         """Put the fallback look on the auto-show curtains while the song plays; its show's name, or None."""

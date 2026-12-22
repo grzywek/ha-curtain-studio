@@ -613,7 +613,9 @@ def normalize_auto_settings(hass: HomeAssistant | None, raw: Any) -> dict[str, A
               fallback; empty means every curtain. A saved show keeps its own lanes, limited
               to these fixtures when some are given.
     draft:    draft a show from Music Assistant's analysis when no saved show matches
-    fallback: a curtain look while a song without a show plays, or None (nothing)
+    fallback: a curtain look while a song without a show plays, or None (see cover)
+    cover:    with no fallback look: the album cover's colours until a show is ready, and for songs without one;
+              False keeps whatever is showing
     """
     raw = raw if isinstance(raw, dict) else {}
     fixtures = raw.get("fixtures") or []
@@ -629,6 +631,7 @@ def normalize_auto_settings(hass: HomeAssistant | None, raw: Any) -> dict[str, A
         "fixtures": list(dict.fromkeys(fixtures)),
         "draft": bool(raw.get("draft", True)),
         "fallback": None if not fallback else normalize_look(hass, fallback, KIND_CURTAIN),
+        "cover": bool(raw.get("cover", True)),
     }
 
 

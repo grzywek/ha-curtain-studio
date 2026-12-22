@@ -214,7 +214,8 @@ def _guard_time(fixture: CurtainFixture) -> float:
     return upload + margin(upload) + PULSE_ROOM_S
 
 
-def _step(fixture: CurtainFixture, length: float) -> float:
+def step_for(fixture: CurtainFixture, length: float) -> float:
+    """How often a curtain gets the next picture of the drift, for a song of `length` seconds."""
     return max(STEP_S, _upload_s(fixture) * STEP_UPLOADS, length / (MAX_ACCENTS - 10))
 
 
@@ -338,7 +339,7 @@ class BackdropManager:
         session.was_off = (before.was_off & held if before else set()) | (off - held)
         length = session.data["song"]["duration"] / session.rate
         times, _strong = pulses(session.data["beats"], session.rate)
-        cues = {fx.id: step_times(length, _step(fx, length), times) for fx in fixtures}
+        cues = {fx.id: step_times(length, step_for(fx, length), times) for fx in fixtures}
         longest = max(len(c) for c in cues.values())
         pictures = await self.hass.async_add_executor_job(drift, session.data["ground"], longest)
         frames = {key: pictures[: len(c)] for key, c in cues.items()}

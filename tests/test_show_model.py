@@ -172,7 +172,7 @@ async def test_auto_show_settings(hass: HomeAssistant, hass_storage) -> None:
                                                              "fallback": {"type": "music", "mode": 1}}}})
     auto = store.auto_settings()["media_player.a26"]
     assert auto == {"enabled": True, "fixtures": [HOME, "light.cabinet"], "draft": True,
-                    "fallback": {"type": "music", "mode": 1}}
+                    "fallback": {"type": "music", "mode": 1}, "cover": True}
     await store.save_settings({"auto": {"media_player.a26": {"draft": False}}})  # merged into what is stored
     assert store.auto_settings()["media_player.a26"]["fixtures"] == [HOME, "light.cabinet"]
     assert store.auto_settings()["media_player.a26"]["draft"] is False

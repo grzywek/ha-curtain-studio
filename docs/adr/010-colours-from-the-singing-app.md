@@ -68,4 +68,4 @@ Limits of the curtain:
 - The look has been checked in a simulation and over a fake Bluetooth link. Nobody has seen it on the real curtain
   yet.
 - Wokal does not know its songs' beats yet. Its change `song-metronome` adds them. Until then, it sends `onsets`.
-- The same pictures made from the album cover could fill the wait at the start of an auto show from Music Assistant.
+- The same pictures made from the album cover now fill the wait at the start of an auto show (docs/adr/011).

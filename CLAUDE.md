@@ -61,6 +61,8 @@ through HACS.
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
   `dossier.py` the dossier's validation (a voluptuous mirror of `docs/dossier.schema.json`) and `DossierStore`.
+- `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
+  chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
   song) and the show it builds; `ground.py` turns the app's small picture into drifting LED frames (pure Python, run in
   an executor); `clock.PushedClock` follows the position the app reports; `ShowManager.start_pushed` runs the show;
@@ -89,7 +91,8 @@ through HACS.
   Analysis is looked up under provider-native ids (a `library` id has none). Missing analysis raises
   `MusicAssistantMissing` with the reason; no grid is ever guessed. Beat sources, in order: the MilkDrop relay's
   beats, then the fitted grid; the show stores `beat_source`. Unknown relay frames fail loudly. A first play (no
-  analysis in the API yet) shows the fallback, waits for the relay's beats and plays a live-beats draft. The relay
+  analysis in the API yet) shows the album's colours or the fallback look, waits for the relay's beats and plays a
+  live-beats draft. The relay
   token goes as a Bearer header (the add-on's ingress site) and an auth message; never via Music Assistant's
   regular webserver with Home Assistant's system token. Captures become fixtures only through
   `tests/fixtures/sanitize_capture.py`.
