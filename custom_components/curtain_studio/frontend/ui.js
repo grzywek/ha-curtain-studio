@@ -291,11 +291,12 @@ export const movementSelect = (id, movements, value = "still") =>
 export const TYPE_LABELS = {
   picture: "Picture", animation: "Animation", text: "Text", clock: "Clock", live: "Live text", effect: "Effect",
   gallery: "Gallery", scene: "Scene", music: "Music", item: "Library item", playlist: "Playlist", off: "Off", home: "Home screen",
+  ground: "Flowing colours",
 };
 export const TYPE_ICONS = {
   picture: "mdi:image", animation: "mdi:filmstrip", text: "mdi:format-text", clock: "mdi:clock-digital", live: "mdi:code-braces",
   effect: "mdi:creation", gallery: "mdi:image-multiple", scene: "mdi:palette", music: "mdi:music", item: "mdi:bookshelf",
-  playlist: "mdi:playlist-play", off: "mdi:power", home: "mdi:home-analytics",
+  playlist: "mdi:playlist-play", off: "mdi:power", home: "mdi:home-analytics", ground: "mdi:palette",
 };
 
 /** Mirrors Scheduler.enabled_for / fallback_for in scheduler.py. */

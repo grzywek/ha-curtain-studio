@@ -51,8 +51,8 @@ def near(byte: int, hue: int) -> bool:
 # ----------------------------------------------------------------- the picture
 def test_the_cover_keeps_its_colours_where_they_are() -> None:
     frame = cover_ground(COVER).frame(0)
-    left = Counter(frame[y * WIDTH + x] for y in range(HEIGHT) for x in range(6))
-    right = Counter(frame[y * WIDTH + x] for y in range(HEIGHT) for x in range(14, WIDTH))
+    left = Counter(frame[y * WIDTH + x] for y in range(HEIGHT) for x in range(4))
+    right = Counter(frame[y * WIDTH + x] for y in range(HEIGHT) for x in range(16, WIDTH))
     assert all(near(b, RED) for b in left if b != OFF) and len(left) > 1
     assert all(near(b, BLUE) for b in right if b != OFF) and len(right) > 1
 
@@ -135,13 +135,14 @@ async def play(hass: HomeAssistant, stage, *, analysed: bool, **more: Any) -> No
 
 
 async def until(stage, check) -> dict[str, Any]:
-    """Wait in real time (pictures and analysis run in an executor) until the status passes `check`."""
+    """Wait until the status passes `check`: in real time, because the analysis runs in an executor, and a little in
+    virtual time, because a show that ends first finishes the picture it is sending."""
     for _ in range(600):
         status = stage.auto.status.get(MA_PLAYER, {})
         if check(status):
             return status
         await asyncio.sleep(0.01)
-        await stage.time.settle()
+        await stage.time.advance(0.02)
     raise AssertionError(stage.auto.status)
 
 
@@ -162,7 +163,7 @@ async def test_a_first_play_shows_the_album_while_it_waits_for_beats(hass: HomeA
     assert uploads(stage)[0]["start"] - started < 0.5  # at once, while the relay has not answered
     assert any(near(b, RED) for b in stage.engine.last_frame) and any(near(b, BLUE) for b in stage.engine.last_frame)
     await stage.time.advance(10)
-    assert len(uploads(stage)) >= 3  # and they drift
+    assert len(uploads(stage)) >= 3  # and they flow
 
 
 async def test_without_beats_the_album_stays_for_the_song(hass: HomeAssistant, stage) -> None:

@@ -1,8 +1,7 @@
 """The colours of the playing song's album cover, for the time until its show is ready (docs/adr/011).
 
 A show needs beats, and those take seconds to arrive or never come. The cover is there as soon as the song is,
-so auto shows put its colours on the curtains first. They drift like the singing app's background (ground.py),
-without pulses.
+so auto shows put its colours on the curtains first. They flow like the singing app's background (ground.py).
 """
 
 from __future__ import annotations
@@ -14,18 +13,17 @@ from typing import Any
 from homeassistant.components.media_player.const import DOMAIN as MEDIA_PLAYER
 from homeassistant.core import HomeAssistant
 
-from .backdrop import lane, step_for, step_times
+from .backdrop import lane
 from .fixtures import CurtainFixture
-from .ground import Ground, drift
+from .ground import Ground
 from .showmodel import normalize_show
 
 COVER_LABEL = "Album colours"
 COVER_WAIT_S = 3.0  # a show may be ready by then
 MAX_COVER_BYTES = 10_000_000
-SIDE = 32  # cells of the small picture the drift is made from
+SIDE = 32  # cells of the small picture the colours come from
 BLUR = 0.05  # of the side: shapes and letters go, colours stay
 STRENGTH = 1.9  # the blur mixes colours towards grey; as strong as on the singing app's page
-NO_LENGTH_S = 900.0  # a song without a length keeps its colours this long
 
 
 class CoverMissing(Exception):
@@ -67,10 +65,7 @@ def cover_ground(data: bytes) -> Ground:
 async def cover_show(hass: HomeAssistant, player: str, song: dict[str, Any], curtains: list[CurtainFixture]) -> dict[str, Any]:
     """A show of the playing song's cover colours on `curtains`. Raises CoverMissing."""
     data = await player_cover(hass, player)
-    length = song.get("duration") or NO_LENGTH_S
-    cues = {fx.id: step_times(length, step_for(fx, length), []) for fx in curtains}
-    longest = max(len(c) for c in cues.values())
-    pictures = await hass.async_add_executor_job(lambda: drift(cover_ground(data), longest))
+    ground = await hass.async_add_executor_job(cover_ground, data)
     return normalize_show(
         hass,
         {
@@ -78,6 +73,6 @@ async def cover_show(hass: HomeAssistant, player: str, song: dict[str, Any], cur
             "origin": {"kind": "fallback", "label": COVER_LABEL},
             "song": song,
             "analysis": {},
-            "lanes": [lane(fx, pictures[: len(cues[fx.id])], cues[fx.id], length, pulse=False, guard=0.0) for fx in curtains],
+            "lanes": [lane(fx, ground) for fx in curtains],
         },
     )

@@ -14,6 +14,7 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "live",      "template": "{{ ... }}", "mode": "auto", "interval": 30, ...}
   {"type": "effect",    "effect": "fire", "params": {...}}
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
+  {"type": "ground",    "width": 64, "height": 36, "rgb": "<base64>"}   a small picture's colours, flowing (ground.py)
   {"type": "item",      "id": "<library item id>"}
   {"type": "playlist",  "id": "<playlist id>"}      (handled by the engine)
   {"type": "scene",     "scene": 1..106, "speed": 50}  the curtain's own built-in scenes
@@ -40,8 +41,10 @@ from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
 from .color import RAINBOW, parse_color
+from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN, HEIGHT, MOVEMENTS, OFF, WIDTH
 from .effects import make_effect, simulate_movement
+from .ground import FRAME_S, Ground
 from .home import home_source, preview_home, render_screen, validate_home
 from .render import (
     CLOCK_STYLES,
@@ -61,7 +64,7 @@ if TYPE_CHECKING:
 
 ACTION_TYPES = (
     "picture", "animation", "text", "clock", "live", "effect", "gallery",
-    "scene", "music", "item", "playlist", "off", "home",
+    "scene", "music", "item", "playlist", "off", "home", "ground",
 )
 MAX_ANIMATION_FRAMES = 300
 
@@ -149,6 +152,8 @@ def validate_action(hass: HomeAssistant | None, action: Any) -> dict[str, Any]:
         from .gallery import get_entry  # noqa: PLC0415
 
         get_entry(action.get("id", ""))
+    elif t == "ground":
+        Ground.from_dict(action)
     elif t == "scene":
         if not 1 <= int(action.get("scene", 0)) <= 106:
             raise ValueError("scene must be 1-106")
@@ -165,7 +170,12 @@ def validate_action(hass: HomeAssistant | None, action: Any) -> dict[str, Any]:
 
 
 async def action_source(
-    hass: HomeAssistant, action: dict[str, Any], *, repeat: bool = False, canvas: tuple[int, int] | None = None
+    hass: HomeAssistant,
+    action: dict[str, Any],
+    *,
+    repeat: bool = False,
+    canvas: tuple[int, int] | None = None,
+    time_source: TimeSource = REAL_TIME,
 ) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
     (used inside playlists and schedules, where time decides when it ends).
@@ -219,6 +229,16 @@ async def action_source(
         while True:
             yield Show(effect.next(), effect.interval)
 
+    if t == "ground":
+        # Drawn for the moment it is shown, so the colours flow equally fast on a slow connection.
+        ground = Ground.from_dict(action)
+        at = time_source.now()
+        frame = ground.frame(at)
+        while True:
+            yield Show(frame, FRAME_S)
+            before, at = at, time_source.now()
+            frame = ground.follow(frame, at, at - before)
+
     if t == "gallery":
         from .gallery import get_entry  # noqa: PLC0415
 
@@ -234,7 +254,7 @@ async def action_source(
 
     if t == "item":
         item = library(hass).item(action["id"])
-        async for step in action_source(hass, item["action"], repeat=repeat, canvas=canvas):
+        async for step in action_source(hass, item["action"], repeat=repeat, canvas=canvas, time_source=time_source):
             yield step
         return
 
@@ -401,6 +421,8 @@ def thumbnail(hass: HomeAssistant | None, action: dict[str, Any]) -> Frame:
             for _ in range(8 if effect.kind == "live" else 0):
                 frame = effect.next()
             return frame
+        if t == "ground":
+            return Ground.from_dict(action).frame(0)
         if t == "gallery":
             from .gallery import get_entry  # noqa: PLC0415
 
@@ -476,6 +498,10 @@ async def preview_action(
             "type": t,
             "placed": placed,
         }
+    if t == "ground":
+        ground = Ground.from_dict(action)
+        frames = [put(ground.frame(k * FRAME_S))[0] for k in range(count)]
+        return {"frames": frames, "durations": [int(FRAME_S * 1000)] * count, "native": False, "streamed": True, "type": t, "placed": placed}
     if t == "home":
         frames = [put(f)[0] for f in await preview_home(hass, action)]
         return {"frames": frames, "durations": [2500] * len(frames), "native": False, "streamed": False, "type": t, "placed": placed}

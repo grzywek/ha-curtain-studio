@@ -18,14 +18,11 @@ from custom_components.curtain_studio.backdrop import (
     BACKDROP_VIEWS,
     BACKDROP_WS,
     LINGER_S,
-    PULSE_GAP_S,
     RETRY_S,
     SONG_SCHEMA,
     STALE_S,
     BackdropManager,
     UnknownSession,
-    pulses,
-    step_times,
 )
 from custom_components.curtain_studio.ble import CurtainLinkError
 from custom_components.curtain_studio.const import DOMAIN
@@ -56,7 +53,7 @@ async def run_out(time: FakeTime, coro: Any) -> Any:
     """Await `coro` while virtual time moves on."""
     task = asyncio.ensure_future(coro)
     while not task.done():
-        await asyncio.sleep(0.001)  # the drift is drawn in an executor
+        await asyncio.sleep(0.001)  # Home Assistant's storage writes in an executor
         await time.advance(0.05)
     return task.result()
 
@@ -105,32 +102,6 @@ def uploads(link: FakeLink, kind: str = "upload") -> list[dict[str, Any]]:
     return [u for u in link.uploads() if u["kind"] == kind]
 
 
-# ------------------------------------------------------------------- pulses
-def test_fast_beats_pulse_every_second_one_from_the_bar() -> None:
-    times, strong = pulses({"source": "beats", "times": BEATS, "strong": BEATS[1::4]})
-    assert times == BEATS[1::2]  # every second beat, on the side the strong ones are on
-    assert strong == BEATS[1::4]
-
-
-def test_slow_beats_all_pulse_and_a_faster_tempo_thins_them() -> None:
-    slow = {"source": "beats", "times": [float(k) for k in range(20)], "strong": []}
-    times, strong = pulses(slow)
-    assert times == slow["times"] and strong == times  # nobody said which are strong: they are all alike
-    faster, _ = pulses(slow, rate=2.0)
-    assert faster == [float(k) for k in range(10)]  # 0.5 s apart on the wall: every second one
-
-
-def test_onsets_keep_their_distance_and_the_strong_ones_come_first() -> None:
-    times, strong = pulses({"source": "onsets", "times": [0.0, 0.3, 0.5, 1.4, 1.6], "strong": [0.5]})
-    assert times == [0.5, 1.4] and strong == [0.5]
-    assert all(b - a >= PULSE_GAP_S for a, b in zip(times, times[1:], strict=False))
-
-
-def test_pictures_change_on_a_pulse_when_there_is_one() -> None:
-    assert step_times(13.0, 4.0, [3.6, 7.9]) == [0.0, 3.6, 7.9, 11.9]
-    assert step_times(9.0, 4.0, []) == [0.0, 4.0, 8.0]
-
-
 # ----------------------------------------------------------------- sessions
 async def test_the_colours_are_up_before_the_song_starts(rig) -> None:
     report = await rig.open()
@@ -142,48 +113,53 @@ async def test_the_colours_are_up_before_the_song_starts(rig) -> None:
     assert rig.garage_link.sent == []  # only the curtain he chose
 
 
-async def test_the_picture_drifts_and_pulses_with_the_beats(rig) -> None:
-    await rig.open()
-    await rig.time.advance(3)
-    t0 = rig.time.now()
-    await rig.sing(20)
-    pictures = [u for u in uploads(rig.link) if u["start"] >= t0]
-    assert len(pictures) >= 4 and all(u["messages"] == 1 for u in pictures)  # the shortest upload there is
-    peaks = [p for p in uploads(rig.link, "packet") if p["start"] >= t0 and p["brightness"] > 62]
-    assert len(peaks) >= 10
-    for p in peaks:  # each on a beat, never between two
-        since = (p["start"] - t0) % 1.0
-        assert min(since, 1.0 - since) < 0.1
-    assert {u["brightness"] for u in pictures} == {62}  # a picture lands at rest, so its upload stays a small one
-    assert max(p["brightness"] for p in peaks) == 100
+async def test_the_curtain_never_blinks(rig) -> None:
+    """On 2026-12-22 the whole curtain pulsed with Wokal's loud moments, and to the owner it looked broken.
 
-
-async def test_pulses_stay_under_the_flash_cap_at_every_tempo(rig) -> None:
-    await rig.open(rate=1.5, beats={"source": "beats", "times": [round(0.35 * k, 3) for k in range(170)], "strong": []})
-    await rig.at(0)
-    t0 = rig.time.now()
-    await rig.time.advance(20)
-    peaks = [p["start"] for p in uploads(rig.link, "packet") if p["start"] >= t0 and p["brightness"] > 62]
-    assert peaks and all(b - a >= 1 / 3 for a, b in zip(peaks, peaks[1:], strict=False))
-
-
-async def test_the_owners_brightness_is_the_top_of_a_pulse(rig) -> None:
+    This curtain passed its Brightness test and the song has beats: its brightness still stays as he set it."""
     rig.engine.brightness = 40
-    await rig.open()
-    await rig.sing(8)
-    assert max(u["brightness"] for u in rig.link.uploads()) == 40
-
-
-async def test_without_the_brightness_test_the_picture_only_drifts(rig) -> None:
-    report = await rig.open(curtains=[GARAGE])
-    await rig.sing(12)
+    report = await rig.open()
+    await rig.sing(30)
+    assert uploads(rig.link, "packet") == []
+    assert {u["brightness"] for u in rig.link.uploads()} == {40}
     assert report["pulses"] is False
-    assert uploads(rig.garage_link, "packet") == []
-    assert {u["brightness"] for u in uploads(rig.garage_link)} == {100}
-    assert len(uploads(rig.garage_link)) >= 3
 
 
-async def test_a_pause_stops_the_pulse_and_a_jump_goes_on_from_there(rig) -> None:
+@pytest.mark.parametrize(("profile", "least"), [("max", 7.0), ("fast", 1.3), ("safe", 0.5)])
+async def test_the_colours_flow_as_fast_as_the_curtain_takes_them(rig, profile: str, least: float) -> None:
+    rig.engine.profile = profile
+    await rig.open()
+    await rig.time.advance(5)
+    t0 = rig.time.now()
+    await rig.sing(40)
+    pictures = [u for u in uploads(rig.link) if u["start"] >= t0]
+    assert len(pictures) / (rig.time.now() - t0) >= least  # pictures a second
+    assert sum(1 for u in pictures if u["messages"] > 1) <= len(pictures) / 20  # only the engine's repaints take longer
+    assert rig.manager.session.runner.late_count == 0
+
+
+async def test_a_loop_back_does_not_freeze_the_colours(rig) -> None:
+    """He practises a passage in a loop: the next picture must not wait for the moment the song jumped away from."""
+    await rig.open()
+    await rig.sing(8, start=40)
+    await rig.at(5)
+    before = len(uploads(rig.link))
+    await rig.time.advance(5)
+    assert len(uploads(rig.link)) > before + 2
+
+
+async def test_the_same_song_again_goes_on_without_a_cut(rig) -> None:
+    """Another tempo builds the show again; the colours go on from where they are."""
+    rig.engine.profile = "max"
+    await rig.open()
+    await rig.sing(10)
+    before = list(rig.engine.last_frame)
+    await rig.open(rate=0.9, position=10.0, playing=True)
+    after = rig.engine.last_frame
+    assert sum(1 for a, b in zip(before, after, strict=True) if (a == 254) != (b == 254)) < 40
+
+
+async def test_a_pause_stops_the_colours_and_a_jump_goes_on_from_there(rig) -> None:
     await rig.open()
     await rig.sing(6)
     await rig.at(6, playing=False)
@@ -370,7 +346,7 @@ async def test_the_api_lists_the_curtains(hass: HomeAssistant, api) -> None:
     answer = await (await api.client.get(API, headers=api.headers)).json()
     assert answer["home"] == hass.config.location_name
     assert answer["curtains"] == [
-        {"id": HOME, "name": "Home", "available": True, "pulses": True},
+        {"id": HOME, "name": "Home", "available": True, "pulses": False},
         {"id": GARAGE, "name": "Garage", "available": True, "pulses": False},
     ]
 
@@ -383,7 +359,7 @@ async def test_a_song_through_the_api(rig, api) -> None:
     unknown = await call("post", "position", {"session": "one", "position": 0, "playing": True})
     assert unknown[0] == 409
     status, report = await call("put", "song", song())
-    assert (status, report["state"], report["pulses"]) == (200, "showing", True)
+    assert (status, report["state"], report["pulses"]) == (200, "showing", False)
     status, report = await call("post", "position", {"session": "one", "position": 1.5, "playing": True})
     assert (status, report["state"]) == (200, "showing")
     assert (await call("post", "end", {"session": "one"}))[0] == 200

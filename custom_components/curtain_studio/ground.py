@@ -1,4 +1,4 @@
-"""The colours behind another app's lyrics, as curtain pictures that drift slowly (docs/adr/010).
+"""The colours behind another app's lyrics, or of an album cover, flowing over the curtain (docs/adr/010).
 
 An LED shows one pure hue, white or nothing, all at the curtain's one brightness, so a soft dark picture
 cannot be copied as it is:
@@ -7,9 +7,11 @@ cannot be copied as it is:
 - how light a cell is decides how many of the LEDs around it are lit (an even scatter), because one LED
   cannot be darker than the next.
 
-`Ground.frame` draws the picture for one step of the drift: a square window that wanders over the wider
-picture and back. `drift` turns the steps into frames that each change at most as many LEDs as one pixel
-message carries, so a step costs the shortest upload there is.
+What makes it smooth is many small changes: up to ten pictures a second, in which a hue moves a few degrees. Each
+picture changes no more LEDs than one Bluetooth message carries, because that is the fastest upload there is. Two
+movements lie on top of each other. The window the curtain shows wanders slowly over the wider picture, which
+also decides which LEDs are lit. Inside it the hues sway like the Plasma effect's. An LED cannot fade in, so only
+a few go on or off in one picture, and a lighter part grows LED by LED.
 """
 
 from __future__ import annotations
@@ -29,13 +31,18 @@ Frame = list[int]
 MIN_SIDE = 2
 MAX_SIDE = 64
 WINDOW = 0.86  # the window's side, as a share of the picture's shorter side
-STEPS = 24  # steps of the drift until it is back where it started
-SHIMMER = 0.02  # how far the scatter moves each step: a few LEDs swap places
+ROUND_S = 120.0  # the window is back where it started after this long
+SWAY = 0.2  # how far the hues sway, as a share of the window's side
+SWAY_S = (13.0, 17.0)  # one sway across and one up and down; together they repeat only after minutes
+FRAME_S = 0.1  # a new picture this often, if the curtain takes them that fast (on the *max* profile)
+HUE_PER_S = 30.0  # hue bytes an LED may move in a second (180 are the whole circle)
+JUMPS_PER_S = 12.0  # LEDs that may go on, off, white or coloured in a second: the eye catches these first
+LONGEST_S = 1.5  # after a pause the picture catches up at this pace, too
 GREY = 0.16  # a cell less saturated than this has no colour of its own
 DARKEST = 0.3  # the share of LEDs lit in the darkest part of a picture
-LIGHTEST = 0.93  # and in the lightest: with a few dark LEDs left to move, an even colour still shimmers
+LIGHTEST = 0.93  # and in the lightest
 WHITES = 0.55  # white LEDs shine brighter than coloured ones, so fewer of them are lit
-HUE_STEP = 4  # hue bytes; smaller changes are not worth an LED's turn in an upload
+FINE = 4  # colours are looked up at this many points along a cell's side
 
 
 class Ground:
@@ -44,6 +51,8 @@ class Ground:
     def __init__(self, width: int, height: int, rgb: bytes) -> None:
         self.width = width
         self.height = height
+        self._rgb = rgb
+        self._seen: dict[tuple[int, int], tuple[float, int]] = {}
         self._cells = [
             tuple(_linear(rgb[i + c] / 255.0) for c in range(3)) for i in range(0, width * height * 3, 3)
         ]
@@ -69,6 +78,10 @@ class Ground:
             raise ValueError(f"the ground's rgb has {len(raw)} bytes, {width}×{height} needs {width * height * 3}")
         return cls(width, height, raw)
 
+    def look(self) -> dict[str, Any]:
+        """The action that shows this ground (sources.py)."""
+        return {"type": "ground", "width": self.width, "height": self.height, "rgb": base64.b64encode(self._rgb).decode()}
+
     def _at(self, x: float, y: float) -> tuple[float, float, float]:
         """The colour at a point of the picture (cells' centres at .5), between the cells around it."""
         x = min(max(x - 0.5, 0.0), self.width - 1.0)
@@ -82,66 +95,81 @@ class Ground:
             (a[i] * (1 - fx) + b[i] * fx) * (1 - fy) + (c[i] * (1 - fx) + d[i] * fx) * fy for i in range(3)
         )  # type: ignore[return-value]
 
-    def frame(self, step: int) -> Frame:
-        """The 20×20 picture at one step of the drift."""
+    def frame(self, at: float) -> Frame:
+        """The 20×20 picture at the moment `at`, in seconds."""
         side = min(self.width, self.height) * WINDOW
-        turn = 2 * math.pi * step / STEPS
+        turn = 2 * math.pi * at / ROUND_S
         # Across the whole picture once a round, up and down twice: the path does not run back over itself.
         left = (self.width - side) * (0.5 + 0.5 * math.sin(turn))
         top = (self.height - side) * (0.5 + 0.5 * math.sin(2 * turn))
+        across, down = (2 * math.pi * at / seconds for seconds in SWAY_S)
         out: Frame = []
         for y in range(HEIGHT):
             for x in range(WIDTH):
-                colour = self._at(left + (x + 0.5) * side / WIDTH, top + (y + 0.5) * side / HEIGHT)
-                out.append(self._led(colour, _scatter(x, y, step)))
+                px, py = left + (x + 0.5) * side / WIDTH, top + (y + 0.5) * side / HEIGHT
+                lit, colour = self._led(px, py)
+                if lit <= _scatter(x, y):
+                    out.append(OFF)
+                    continue
+                if colour != WHITE:
+                    _lit, swayed = self._led(
+                        px + SWAY * side * math.sin(across + y * 0.24 + x * 0.11), py + SWAY * side * math.sin(down + x * 0.21)
+                    )
+                    colour = colour if swayed == WHITE else swayed
+                out.append(colour)
         return out
 
-    def _led(self, colour: tuple[float, float, float], threshold: float) -> int:
+    def follow(self, shown: Frame, at: float, gone: float) -> Frame:
+        """The picture after `shown`, `gone` seconds later: as near to `frame(at)` as small changes get."""
+        gone = min(gone, LONGEST_S)
+        glide = max(1, round(HUE_PER_S * gone))
+        jumps = max(1, int(JUMPS_PER_S * at) - int(JUMPS_PER_S * (at - gone)))  # exact over many short steps
+        out, target = list(shown), self.frame(at)
+        left, moves = PIXELS_PER_MESSAGE, []
+        for i in _TURNS:
+            now, then = shown[i], target[i]
+            if now == then:
+                continue
+            if now in (OFF, WHITE) or then in (OFF, WHITE):
+                if jumps:
+                    out[i] = then
+                    jumps -= 1
+                    left -= 1
+                continue
+            moves.append(((then - now + 90) % 180 - 90, i))  # the short way round the circle
+        # The hues furthest behind go first; the others have their turn in one of the next pictures.
+        moves.sort(key=lambda move: -abs(move[0]))
+        for way, i in moves[: max(0, left)]:
+            out[i] = target[i] if abs(way) <= glide else (shown[i] + (glide if way > 0 else -glide)) % 180
+        return out
+
+    def _led(self, x: float, y: float) -> tuple[float, int]:
+        """The share of LEDs lit at a point of the picture, and their colour."""
+        key = (round(min(max(x, 0.0), self.width) * FINE), round(min(max(y, 0.0), self.height) * FINE))
+        found = self._seen.get(key)
+        if found is None:
+            found = self._seen[key] = self._mix(self._at(key[0] / FINE, key[1] / FINE))
+        return found
+
+    def _mix(self, colour: tuple[float, float, float]) -> tuple[float, int]:
         light = _light(colour)
         if self._lightest <= 0 or light <= 0:
-            return OFF
+            return 0.0, WHITE
         # The eye's own scale, so half as light looks half lit.
         lit = DARKEST + (LIGHTEST - DARKEST) * (light / self._lightest) ** (1 / 2.2)
         hue, saturation, _value = colorsys.rgb_to_hsv(*(_coded(c) for c in colour))
-        grey = saturation < GREY
-        if lit * (WHITES if grey else 1.0) <= threshold:
-            return OFF
-        return WHITE if grey else hue_to_byte(hue * 360.0)
+        if saturation < GREY:
+            return lit * WHITES, WHITE
+        return lit, hue_to_byte(hue * 360.0)
 
 
-def drift(ground: Ground, count: int, *, budget: int = PIXELS_PER_MESSAGE) -> list[Frame]:
-    """`count` pictures of the drift. Each differs from the one before in at most `budget` LEDs: the ones
-    furthest from where the drift has got to, so an LED left behind has its turn in a later picture."""
-    if count <= 0:
-        return []
-    frames = [ground.frame(0)]
-    for step in range(1, count):
-        now, target = list(frames[-1]), ground.frame(step)
-        changes = sorted(
-            ((_distance(now[i], target[i]), -i) for i in range(PIXELS) if _distance(now[i], target[i]) >= HUE_STEP),
-            reverse=True,
-        )
-        for _far, i in changes[:budget]:
-            now[-i] = target[-i]
-        frames.append(now)
-    return frames
+def _scatter(x: int, y: int) -> float:
+    """An even scatter of thresholds from 0 to 1 over the LEDs (the R2 sequence)."""
+    return (0.7548776662466927 * x + 0.5698402909980532 * y) % 1.0
 
 
-def _distance(a: int, b: int) -> int:
-    """How different two LEDs look: hues by the way round the circle (at most 90), lit against dark the most."""
-    if a == b:
-        return 0
-    if OFF in (a, b):
-        return 100
-    if WHITE in (a, b):
-        return 95
-    apart = abs(a - b) % 180
-    return min(apart, 180 - apart)
-
-
-def _scatter(x: int, y: int, step: int) -> float:
-    """An even scatter of thresholds from 0 to 1 over the LEDs (the R2 sequence), moving a little each step."""
-    return (0.7548776662466927 * x + 0.5698402909980532 * y + SHIMMER * step) % 1.0
+# The order LEDs get their turn in to go on or off: spread over the curtain, not from its top.
+_TURNS = [i * 163 % PIXELS for i in range(PIXELS)]
 
 
 def _linear(v: float) -> float:

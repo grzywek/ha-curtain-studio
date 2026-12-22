@@ -20,9 +20,10 @@ There are two causes:
 ## Decisions
 
 - **The album cover's colours come first.** Home Assistant has the cover as soon as the song starts. Curtain Studio
-  blurs it, strengthens its colours and lets them drift, like the background of the singing app (docs/adr/010). The
+  blurs it, strengthens its colours and lets them flow, like the background of the singing app (docs/adr/010). The
   show replaces them when it is ready. If there is no show, they stay until the song ends.
-- **The colours do not pulse.** There are no beats yet, and Curtain Studio does not guess them.
+- **The colours do not pulse.** There are no beats yet, and Curtain Studio does not guess them. The
+  singing app's colours do not pulse either (docs/adr/010).
 - **This is the new default under *Song without a show*.** A look the owner has chosen there still takes priority.
   *Keep whatever is showing* is still available, but the owner must choose it again. Until now it was the default, so
   the stored settings do not show whether he had chosen it himself.

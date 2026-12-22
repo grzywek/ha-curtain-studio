@@ -1,6 +1,7 @@
 # 010: The curtain takes its colours from the app that plays the song
 
-Date: 2026-12-22. Status: accepted.
+Date: 2026-12-22. Status: accepted. Changed the same day, after the owner saw the first version on the curtain: the pulse
+is gone, and the colours flow instead of jumping.
 
 ## Context
 
@@ -15,8 +16,11 @@ these, so Home Assistant cannot see what it plays.
 Limits of the curtain:
 
 - Each LED shows one pure hue, white or nothing. All LEDs share one brightness.
-- A full picture takes 1 to 3 seconds to upload, depending on the speed profile.
-- One Bluetooth message carries up to 79 changed LEDs. It takes about 0.7 s on the *fast* profile and 1.7 s on *safe*.
+- An LED cannot fade. It jumps from one colour to the next.
+- Uploading a full picture takes 3.2 s on the *safe* speed profile, 1.3 s on *fast* and about 0.2 s on *max*. The owner's
+  curtain runs on *max*. There Plasma and Rainbow, which change almost every LED, reach 5 to 6 pictures a second.
+- One Bluetooth message carries up to 79 changed LEDs. A picture that needs only one message takes about 0.1 s on *max*,
+  0.7 s on *fast* and 1.7 s on *safe*.
 - One short packet changes the brightness of the whole picture (docs/adr/005).
 
 ## Decisions
@@ -33,15 +37,21 @@ Limits of the curtain:
 - **The hue gives the colour, and the number of lit LEDs gives the darkness.** The background is very dark, but its
   hues are clear. A dark area lights about a third of its LEDs, and a bright area lights almost all of them. Grey
   becomes sparse white. This was tested on six covers from the owner's library before it was built.
-- **The picture drifts in small steps.** A square window moves slowly across the wide background and back. Each step
-  changes at most 79 LEDs, so it is the shortest upload possible. Steps are at least 4 seconds apart. When the song
-  has beats, a step moves onto the beat nearest to it.
-- **The pulse is slow and light.** The brightness rises from 62 % to 100 % of the curtain's own brightness. Pulses are
-  at least 0.6 s apart. With faster beats, only every second or fourth beat pulses, counting from the first beat of a
-  bar. As in every show, a curtain pulses only after it passed the Brightness test in the panel's settings
-  (docs/adr/005).
-- **Without beats, the pulse follows the loud moments that the app finds.** The app sends them as `onsets`, and the
-  panel says that the song has no beats. Curtain Studio does not guess a beat grid.
+- **The colours flow in small steps, as often as the curtain takes them.** The first version changed about 65 LEDs at
+  once every 4 seconds, and the owner found that restless. The owner named Plasma as smooth: many LEDs change, but each
+  only a little, several times a second. The look `ground` now works the same way. The owner asked for 10 pictures a
+  second, which *max* can do when each picture fits one message. So a picture changes at most 79 LEDs, starting with the
+  hues that are furthest from where they should be. A slower profile shows fewer pictures, and the colours still flow at
+  the same speed.
+- **Two movements are layered.** A square window moves slowly across the wide background and back in two minutes. The
+  lightness inside it decides which LEDs are lit. Within the window, the hues sway in slow waves.
+- **LEDs go on or off a few at a time.** The eye notices these changes before it notices a hue that moves a little. So at
+  most 12 LEDs a second go on, go off, or switch between white and a colour. A section gets lighter one LED at a time. A
+  single LED cannot get brighter.
+- **The brightness stays as the owner set it.** The first version pulsed. The whole curtain went from 62 % to 100 % on the
+  beats, or, in a song without beats, on the loud moments the app found. To the owner it looked random, as if something
+  was breaking. In a measurement of 26 recordings, only about six in ten loud moments fell on a beat. The owner has
+  dropped brightness changes for now. Wokal still sends `beats`. Curtain Studio accepts them but does not use them.
 - **The show is timed in wall-clock seconds.** The owner practises at slower tempos. Dividing every time by the tempo
   keeps the uploads, budgets and flash cap correct without changing the runner. A different tempo rebuilds the show.
 - **The curtain belongs to whoever took it last.** If something else starts on the curtain during a song, the app's
@@ -56,17 +66,20 @@ Limits of the curtain:
 | Option | Why rejected |
 |---|---|
 | Send the finished 20×20 pictures from the app | The app would need to know the curtain's colours, upload times and visible area. Every change here would need a new app version on three devices. |
-| Stream the projector's picture | The curtain can take one picture per second at best, and the projector's page also contains the lyrics. |
+| Stream the projector's picture | The projector's page also shows the lyrics, and the app would need to know how many pictures the curtain takes. |
 | A long-lived Home Assistant token in the app | It opens the whole house. |
 | Home Assistant actions (`curtain_studio.show_image` and others) | They need such a token, and they cannot follow the song's position. |
-| The curtain's own movements (`breathe`, `loop_left`) | They do not keep to the beat. It is also unknown whether a brightness packet restarts a movement. |
+| The curtain's own movements (`breathe`, `loop_left`) | They do not keep to the beat. Without a pulse, that no longer matters; see *Open*. |
 | The curtain's microphone mode | It replaces the picture with the curtain's own animation. |
 | Restore what the curtain showed before the song | Nothing records it (docs/adr/005). Off is the only known state. |
 
 ## Open
 
 - On 2026-12-22 the owner played a song on his living-room curtain with `tools/try_on_curtain.py`. He compared it with
-  a preview drawn by the code of `ground.py`, and the curtain matched the preview. Wokal itself does not send its
-  colours yet.
+  a preview drawn by the code of `ground.py`, and the curtain matched the preview. Later that day, Wokal's
+  preview on the Mac also sent its colours to the curtain. Both tries showed the first version. The flowing colours have
+  not been on the real curtain yet.
+- The owner wants more striking animations later, and named *Rainbow river* as smooth. There the curtain moves one
+  uploaded picture by itself. A picture in the cover's colours could move the same way.
 - Wokal does not know its songs' beats yet. Its change `song-metronome` adds them. Until then, it sends `onsets`.
 - The same pictures made from the album cover now fill the wait at the start of an auto show (docs/adr/011).

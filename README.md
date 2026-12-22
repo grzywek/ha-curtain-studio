@@ -696,22 +696,22 @@ The token works only for this API. It gives no access to the rest of Home Assist
 
 ### Colours from Wokal
 
-Wokal is a singing app that shows lyrics on a projector over a background in the colours of the song's cover. While a song is open in Wokal, your curtains can show the same colours. They drift slowly. While the song plays, they also pulse lightly.
+Wokal is a singing app. It projects lyrics over a background in the colours of the song's cover. While a song is open in Wokal, your curtains can show the same colours, flowing slowly across them.
 
-1. Open *Settings → Wokal* on the Curtain Studio page. It shows the address. Press **Show** to see the key.
+1. On the Curtain Studio page, open *Settings → Wokal*. It shows the address for Wokal. Press **Show** to see the key.
 2. In Wokal's settings, enter the address and the key, then choose the curtain.
-3. If you have not run the *Brightness test* for this curtain (*Settings → Brightness test*), run it now. Without it, the colours move but do not pulse.
 
 Good to know:
-- A pulse rises to the curtain's own brightness. If the curtain is too bright behind you, turn it down.
-- If you stop the show or start something else on the curtain during a song, that stays. Wokal's colours return with the next song.
-- When you close the song, the curtain keeps the last picture. If the curtain was off before, it switches off after 20 seconds.
-- If Curtain Studio hears nothing from Wokal for 45 seconds, for example because the device lost the network, it treats the song as closed.
-- The key only lets an app show colours on the curtains. **Renew** creates a new key and turns the old one off.
+- **Brightness:** the curtain keeps the brightness you set. If it is too bright behind you, turn it down.
+- **Smoothness:** the faster the *Speed profile* in *Settings*, the smoother the colours flow. *Max* reaches up to 10 pictures per second, *Fast* only 1 or 2.
+- **During a song:** if you stop the show or start something else on the curtain, the curtain keeps doing that. Wokal's colours return with the next song.
+- **After a song:** the curtain keeps the last picture. If the curtain was off before, it switches off 20 seconds after you close the song.
+- **Lost connection:** if Curtain Studio hears nothing from Wokal for 45 seconds, for example because the device running Wokal lost the network, it treats the song as closed.
+- **The key:** it only lets an app show colours on the curtains. **Renew** creates a new key and turns the old one off.
 
 Other apps can use the same API at `/api/curtain_studio/backdrop/v1`. The requests are described at the top of `backdrop.py`, and the reasons in `docs/adr/010-colours-from-the-singing-app.md`.
 
-A test script has shown the colours on a real curtain, and they looked right. Wokal itself does not send its colours yet.
+The colours have reached a real curtain from a test script and from a preview version of Wokal. The way they flow now has only been tested with a simulated curtain.
 
 ## How fast is it?
 

@@ -56,8 +56,8 @@ const answers = {
   }),
   "curtain_studio/backdrop/status": () => ({
     app: { name: "Wokal 0.15.0 (iPad)", seen: now() },
-    curtains: [{ id: "AA", name: "Home curtain", available: true, pulses: true }, { id: "BB", name: "Garage curtain", available: true, pulses: false }],
-    session: { session: "x", state: "showing", detail: "", pulses: true, title: "Test Song", artist: "Test Artist", playing: true, beats: "onsets" },
+    curtains: [{ id: "AA", name: "Home curtain", available: true, pulses: false }, { id: "BB", name: "Garage curtain", available: true, pulses: false }],
+    session: { session: "x", state: "showing", detail: "", pulses: false, title: "Test Song", artist: "Test Artist", playing: true },
   }),
   "curtain_studio/backdrop/token": () => ({ token: fakeToken, api: "/api/curtain_studio/backdrop/v1" }),
   "curtain_studio/backdrop/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()), api: "" }),

@@ -25,17 +25,7 @@ _spec.loader.exec_module(tool)
 
 def body(**more: Any) -> dict[str, Any]:
     return {"session": "try", "app": "try_on_curtain", "song": {"title": "Test Song", "artist": "", "duration": 60.0}, "ground": ground(halves),
-            "beats": None, "curtains": [HOME], "position": 0.0, "playing": False, **more}
-
-
-def test_loud_moments_are_the_rises_that_stand_out() -> None:
-    level = [100.0] * 200
-    for k, rise in ((40, 500.0), (45, 20.0), (90, 200.0), (140, 300.0)):
-        level[k] += rise
-    found = tool.loud_moments(level)
-    assert found == {"source": "onsets", "times": [4.0, 9.0, 14.0], "strong": [4.0]}  # the small one next to 4.0 does not
-    assert tool.loud_moments([100.0] * 200) is None  # silence and drones have none
-    SONG_SCHEMA(body(beats=found))
+            "curtains": [HOME], "position": 0.0, "playing": False, **more}
 
 
 def test_a_song_without_a_cover_is_gold_and_blue() -> None:

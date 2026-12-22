@@ -5,8 +5,7 @@
 
 Home Assistant needs Curtain Studio 2.11.0 or later. The script asks for the key from Curtain Studio's
 Settings → Wokal and stores it nowhere. The song plays through `afplay`; Ctrl-C ends it early. The colours come
-from the cover inside the file, from `--picture`, or are gold and blue without either. Pulses follow the loud
-moments, by the rule Wokal will use (its change curtain-colours, decision 6).
+from the cover inside the file, from `--picture`, or are gold and blue without either.
 
 Needs ffmpeg and ffprobe; everything else is Python's own.
 """
@@ -18,14 +17,11 @@ import base64
 import getpass
 import json
 import os
-import statistics
 import subprocess
-import sys
 import time
 import urllib.error
 import urllib.request
 import uuid
-from array import array
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -33,10 +29,6 @@ from typing import Any
 API = "/api/curtain_studio/backdrop/v1"
 WIDTH, HEIGHT = 64, 36  # the picture Wokal will send
 GOLD, BLUE = (196, 146, 54), (38, 62, 140)
-RATE = 8000  # samples a second are plenty for loudness
-STEP_S = 0.1
-AROUND = 15  # steps on each side of a rise that it is compared with: 1.5 s
-STRONG = 0.3  # the share of the loud moments marked as strong
 REPORT_S = 5.0
 STATES = {
     "showing": "The colours are on the curtain.",
@@ -78,20 +70,6 @@ class Studio:
             raise Trouble(f"No answer from {self.home}: {getattr(err, 'reason', err)}. Check the address.") from err
 
 
-def loud_moments(loudness: list[float]) -> dict[str, Any] | None:
-    """The rises in loudness (one value per STEP_S) that stand out from the three seconds around them."""
-    rises = [0.0, *(max(0.0, b - a) for a, b in zip(loudness, loudness[1:], strict=False))]
-    found = []
-    for i, rise in enumerate(rises):
-        near = rises[max(0, i - AROUND) : i + AROUND + 1]
-        if rise > 0 and rise >= max(rises[max(0, i - 1) : i + 2]) and rise > statistics.median(near) + statistics.pstdev(near):
-            found.append((round(i * STEP_S, 2), rise))
-    if not found:
-        return None
-    least = sorted(rise for _t, rise in found)[int(len(found) * (1 - STRONG))]
-    return {"source": "onsets", "times": [t for t, _rise in found], "strong": [t for t, rise in found if rise >= least]}
-
-
 def _run(*command: str) -> bytes:
     try:
         return subprocess.run(command, capture_output=True, check=True).stdout
@@ -99,14 +77,6 @@ def _run(*command: str) -> bytes:
         raise Trouble(f"{command[0]} is missing. Install it with: brew install ffmpeg") from err
     except subprocess.CalledProcessError as err:
         raise Trouble(f"{command[0]} cannot read the file: {err.stderr.decode(errors='replace').strip()[-300:]}") from err
-
-
-def loudness(path: Path) -> list[float]:
-    samples = array("h", _run("ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"))
-    if sys.byteorder == "big":
-        samples.byteswap()
-    size = int(RATE * STEP_S)
-    return [(sum(v * v for v in samples[i : i + size]) / size) ** 0.5 for i in range(0, len(samples) - size + 1, size)]
 
 
 def read_song(path: Path) -> tuple[dict[str, Any], bool]:
@@ -210,16 +180,12 @@ def main() -> int:
         print("Reading the song…")
         info, has_cover = read_song(args.song)
         picture = args.picture or (args.song if has_cover else None)
-        moments = loud_moments(loudness(args.song))
-        body = {"song": info, "ground": ground(picture), "beats": moments}
+        body = {"song": info, "ground": ground(picture)}
         studio = Studio(args.home, os.environ.get("CURTAIN_STUDIO_KEY") or getpass.getpass("Paste the key from Settings → Wokal → Show: ").strip())
         home = studio.call("GET")
         chosen = choose(home["curtains"], args.curtain)
         print(f"Connected to {home['home']} (Curtain Studio {home['version']}). Curtains: {', '.join(c['name'] for c in chosen)}.")
-        for curtain in chosen:
-            if not curtain["pulses"]:
-                print(f"{curtain['name']} won't pulse. Run its Brightness test in Curtain Studio's Settings.")
-        print(f"{info['title']}: colours from {picture.name if picture else 'the default gold and blue'}, {len(moments['times']) if moments else 0} loud moments.")
+        print(f"{info['title']}: colours from {picture.name if picture else 'the default gold and blue'}.")
         body.update(session=uuid.uuid4().hex, app="try_on_curtain", curtains=[c["id"] for c in chosen], position=0.0, playing=False)
 
         def play() -> Callable[[], bool]:

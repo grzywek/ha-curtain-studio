@@ -65,8 +65,8 @@ through HACS.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
-  song) and the show it builds; `ground.py` turns the app's small picture into drifting LED frames (pure Python, run in
-  an executor); `clock.PushedClock` follows the position the app reports; `ShowManager.start_pushed` runs the show;
+  song) and the show it builds; `ground.py` turns a small picture into colours that flow over the curtain (the action
+  type `ground`); `clock.PushedClock` follows the position the app reports; `ShowManager.start_pushed` runs the show;
   `api_token.py` the bearer keys of both HTTP APIs.
 
 ## Invariants

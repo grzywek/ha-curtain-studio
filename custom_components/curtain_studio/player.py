@@ -200,7 +200,7 @@ class CurtainEngine:
         """The steps of an action for this curtain: text drawn at the visible area's size, and every step
         carrying its placement (the action's own, with `place`, a playlist step's, over it)."""
         merged = merge_place(own_place(self.hass, action), place)
-        return _placed(action_source(self.hass, action, repeat=repeat, canvas=self.view.canvas(merged)), merged)
+        return _placed(action_source(self.hass, action, repeat=repeat, canvas=self.view.canvas(merged), time_source=self.time), merged)
 
     @property
     def display_name(self) -> str:

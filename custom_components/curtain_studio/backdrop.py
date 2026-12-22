@@ -2,7 +2,7 @@
 
 The app (Wokal, which shows a song's lyrics on a projector) plays the song itself and shows a soft picture
 behind the lyrics. It sends that picture, the song's beats and the moment it is at; the curtain shows the
-same colours, which drift slowly and pulse lightly with the music.
+same colours, which flow slowly.
 
 API v1, under ``/api/curtain_studio/backdrop/v1``. Every request carries ``Authorization: Bearer <key>``; the
 key is made here, shown in the panel and opens only these views (api_token.py).
@@ -17,10 +17,14 @@ key is made here, shown in the panel and opens only these views (api_token.py).
 - ``POST end``       ``{"session"}``: the song was closed.
 
 Times are seconds of the song. `rate` is how many of them pass in a second; the show is built in seconds of
-the clock on the wall (`position / rate`), so uploads, budgets and the flash cap hold at every tempo.
+the clock on the wall (`position / rate`), as the runner needs it.
 
-A session is a show like any other (runner.py): one lane per curtain, a picture every few seconds and `pulse`
-accents. It ends LINGER_S after the app closes the song, so that the next one takes over without a gap, or
+The curtain keeps one brightness. It used to pulse with `beats`, and the owner found that the whole curtain
+blinking looked broken (docs/adr/010), so `beats` is accepted and not used, and every `pulses` in an answer is
+false. Both stay in v1 because Wokal sends the one and reads the other.
+
+A session is a show like any other (runner.py): one lane per curtain with one look, `ground` (sources.py).
+It ends LINGER_S after the app closes the song, so that the next one takes over without a gap, or
 STALE_S after the app's last word. A curtain that was off when the session began is switched off again.
 """
 
@@ -40,13 +44,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
 from .api_token import bearer_ok, new_token
-from .budget import margin
 from .clock import REAL_TIME, PushedClock, TimeSource, Track
 from .const import DOMAIN
 from .fixtures import CurtainFixture
-from .ground import Frame, Ground, drift
+from .ground import Ground
 from .runner import NO_FIXTURE_LEFT, CurtainWorker, ShowManager, ShowRunner
-from .showmodel import MAX_ACCENTS, MAX_BEATS, MAX_SONG_S, normalize_show
+from .showmodel import MAX_BEATS, MAX_SONG_S, normalize_show
 from .ws import _guard
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,12 +62,6 @@ SOURCE = "app"  # stands where a show names its media player
 STALE_S = 45.0  # the app says where it is every few seconds; this long without a word and it is gone
 LINGER_S = 20.0  # between two songs the curtain keeps its picture
 RETRY_S = 10.0  # after Bluetooth failed
-
-STEP_S = 4.0  # a new picture this often, or
-STEP_UPLOADS = 5.0  # this many times what its upload takes, so pulses have most of the time
-PULSE_GAP_S = 0.6  # pulses are at least this far apart: slower than most beats, a breath and not a flicker
-REST_SHARE = 0.62  # between pulses the curtain rests at this share of its brightness
-PULSE_ROOM_S = 0.3  # a pulse has fallen back before an upload starts
 
 
 def _number(low: float, high: float):
@@ -120,103 +117,31 @@ class UnknownSession(HomeAssistantError):
 
 
 # ----------------------------------------------------------------- the show
-def pulses(beats: dict[str, Any] | None, rate: float = 1.0) -> tuple[list[float], list[float]]:
-    """When the curtain pulses, and which of those are the strong ones, in seconds on the wall.
-
-    Beats closer than PULSE_GAP_S are taken every second one, or every fourth, counted from the first strong
-    beat, so the pulse keeps to the bar. Onsets have no bar: the strong ones are placed first, the rest where
-    there is room."""
-    if not beats or not beats["times"]:
-        return [], []
-    times = sorted({round(t / rate, 3) for t in beats["times"]})
-    marked = {round(t / rate, 3) for t in beats["strong"]}
-    if beats["source"] == "onsets":
-        kept: list[float] = []
-        for t in sorted(times, key=lambda t: (t not in marked, t)):
-            if all(abs(t - k) >= PULSE_GAP_S for k in kept):
-                kept.append(t)
-        chosen = sorted(kept)
-    else:
-        gaps = sorted(b - a for a, b in zip(times, times[1:], strict=False))
-        middle = gaps[len(gaps) // 2] if gaps else PULSE_GAP_S
-        every = 1
-        while middle * every < PULSE_GAP_S and every < 8:
-            every *= 2
-        first = next((i for i, t in enumerate(times) if t in marked), 0)
-        chosen = [t for i, t in enumerate(times) if (i - first) % every == 0]
-    strong = [t for t in chosen if t in marked]
-    # Without a word about the strong ones they are all alike: no bar is made up.
-    return chosen, strong or chosen
-
-
-def step_times(length: float, step: float, beats: list[float]) -> list[float]:
-    """When the pictures change: every `step` seconds, moved onto the pulse nearest to it."""
-    out = [0.0]
-    while (due := out[-1] + step) < length:
-        near = [b for b in beats if abs(b - due) <= step / 3]
-        out.append(min(near, key=lambda b: abs(b - due)) if near else round(due, 3))
-    return out
-
-
-def lane(fixture: CurtainFixture, frames: list[Frame], cues: list[float], length: float, *, pulse: bool, guard: float) -> dict[str, Any]:
-    """One curtain's lane: the drifting pictures, and between their uploads the pulses."""
-    out: dict[str, Any] = {
+def lane(fixture: CurtainFixture, ground: Ground) -> dict[str, Any]:
+    """One curtain's lane: the flowing colours from start to end, at the curtain's own brightness."""
+    return {
         "name": fixture.name,
         "fixtures": [fixture.id],
-        "cues": [{"t": t, "look": {"type": "picture", "frame": frame}} for t, frame in zip(cues, frames, strict=True)],
+        "cues": [{"t": 0, "look": ground.look()}],
         "accents": [],
         "brightness": [],
     }
-    top = fixture.engine.brightness
-    rest = max(1, round(top * REST_SHARE))
-    if pulse and rest < top:
-        out["brightness"] = [{"t": 0, "level": rest, "fade": 0}]
-        for start, following in zip(cues, [*cues[1:], length + guard], strict=True):
-            # An upload that starts at a pulse's height has to send the whole picture, and a pulse that falls
-            # into an upload is lost: the last moment before each picture stays quiet.
-            if following - guard > start:
-                out["accents"].append(
-                    {"start": start, "end": following - guard, "pattern": "pulse", "intensity": (top - rest) / (100 - rest)}
-                )
-    return out
 
 
-def build_show(
-    hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture], frames: dict[str, list[Frame]], cues: dict[str, list[float]]
-) -> dict[str, Any]:
+def build_show(hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture]) -> dict[str, Any]:
     """The session's show, validated like a saved one."""
     rate, song = data["rate"], data["song"]
     length = song["duration"] / rate
-    times, strong = pulses(data["beats"], rate)
-    lanes = [
-        lane(fx, frames[fx.id], cues[fx.id], length, pulse=bool(times) and fx.brightness_packet, guard=_guard_time(fx))
-        for fx in fixtures
-    ]
     return normalize_show(
         hass,
         {
             "name": song["title"],
             "song": {"title": song["title"], "artist": song["artist"], "duration": length},
             "origin": {"kind": "backdrop", "label": data["app"][:80]},
-            "analysis": {"beat_source": "app" if times else None, "beats": times, "bars": strong, "duration": length},
-            "lanes": lanes,
+            "analysis": {"duration": length},
+            "lanes": [lane(fx, data["ground"]) for fx in fixtures],
         },
     )
-
-
-def _upload_s(fixture: CurtainFixture) -> float:
-    """What a step of the drift takes to upload: one pixel message."""
-    return fixture.engine.upload_model.estimate(1, False, fixture.engine.profile)
-
-
-def _guard_time(fixture: CurtainFixture) -> float:
-    upload = _upload_s(fixture)
-    return upload + margin(upload) + PULSE_ROOM_S
-
-
-def step_for(fixture: CurtainFixture, length: float) -> float:
-    """How often a curtain gets the next picture of the drift, for a song of `length` seconds."""
-    return max(STEP_S, _upload_s(fixture) * STEP_UPLOADS, length / (MAX_ACCENTS - 10))
 
 
 # ------------------------------------------------------------------ sessions
@@ -270,7 +195,7 @@ class BackdropManager:
     def curtains(self) -> list[dict[str, Any]]:
         fixtures, _missing = self.shows.resolve_fixtures(None)
         return [
-            {"id": fx.id, "name": fx.name, "available": fx.engine.link.available, "pulses": fx.brightness_packet}
+            {"id": fx.id, "name": fx.name, "available": fx.engine.link.available, "pulses": False}
             for fx in fixtures
             if isinstance(fx, CurtainFixture)
         ]
@@ -337,13 +262,7 @@ class BackdropManager:
         held = {w.fixture.id for w in self._workers(before) if w.engine.job_serial == w.serial} if before else set()
         off = {fx.id for fx in fixtures if fx.engine.showing == "off" or fx.engine.link.state.get("power") is False}
         session.was_off = (before.was_off & held if before else set()) | (off - held)
-        length = session.data["song"]["duration"] / session.rate
-        times, _strong = pulses(session.data["beats"], session.rate)
-        cues = {fx.id: step_times(length, step_for(fx, length), times) for fx in fixtures}
-        longest = max(len(c) for c in cues.values())
-        pictures = await self.hass.async_add_executor_job(drift, session.data["ground"], longest)
-        frames = {key: pictures[: len(c)] for key, c in cues.items()}
-        show = build_show(self.hass, session.data, fixtures, frames, cues)
+        show = build_show(self.hass, session.data, fixtures)
         by_id = {fx.id: fx for fx in fixtures}
         lanes: list[Any] = [(ln, by_id[ln["fixtures"][0]]) for ln in show["lanes"]]
         session.runner = await self.shows.start_pushed(show, SOURCE, session.clock, lanes)
@@ -423,10 +342,7 @@ class BackdropManager:
             state, detail = "failed", "; ".join(runner.errors[-2:])
         else:
             state, detail = "taken", runner.reason or ""
-        return {"session": session.id, "state": state, "detail": detail, "pulses": self._pulsing(session)}
-
-    def _pulsing(self, session: Session) -> bool:
-        return any(w.packets for w in self._workers(session))
+        return {"session": session.id, "state": state, "detail": detail, "pulses": False}
 
     def status(self) -> dict[str, Any]:
         session = self.session
@@ -436,7 +352,7 @@ class BackdropManager:
             "session": None
             if session is None
             else {**self.report(session), "title": session.data["song"]["title"], "artist": session.data["song"]["artist"],
-                  "playing": session.clock.playing, "beats": (session.data["beats"] or {}).get("source")},
+                  "playing": session.clock.playing},
         }
 
 
