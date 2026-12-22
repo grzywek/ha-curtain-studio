@@ -1,6 +1,7 @@
 // Curtain Studio – shared bits: LED canvases, colours, small UI helpers and styles.
 export const OFF = 254;
 export const WHITE = 255;
+export const WARM_WHITE = 253;
 export const W = 20;
 export const H = 20;
 export const BLANK = () => new Array(W * H).fill(OFF);
@@ -13,6 +14,7 @@ export const NAMED = {
 export function byteToRgb(b) {
   if (b === OFF || b === undefined || b === null) return [0, 0, 0];
   if (b === WHITE) return [255, 255, 255];
+  if (b === WARM_WHITE) return [255, 209, 163];
   const h = ((b * 2) % 360) / 60;
   const x = 1 - Math.abs((h % 2) - 1);
   const t = [[1, x, 0], [x, 1, 0], [0, 1, x], [0, x, 1], [x, 0, 1], [1, 0, x]][Math.floor(h) % 6];

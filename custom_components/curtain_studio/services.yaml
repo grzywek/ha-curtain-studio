@@ -30,7 +30,7 @@ show_text:
           options: [normal, small]
     color:
       name: Colour
-      description: Name (red, orange, yellow, green, cyan, blue, purple, pink, white, rainbow), #rrggbb, hNNN (hue degrees) or a raw byte 0-180/255.
+      description: Name (red, orange, yellow, green, cyan, blue, purple, pink, white, rainbow), #rrggbb, hNNN (hue degrees) or a raw byte: 0-180 for hues, 253 for warm white, 255 for white.
       default: white
       selector:
         text:
@@ -398,7 +398,7 @@ speed_test:
 
 color_test:
   name: Colour test
-  description: Send the colour values 181 to 253 to the curtain. What it does with them is unknown. The top row shows known colours for comparison. Below it, each value fills 2×2 LEDs, ten values per row, starting with 181 under the red block in the top row. The Curtain Studio page cannot show these colours correctly, so take a photo of the curtain.
+  description: Check what a curtain does with the colour values 181 to 253. The top row shows the usual colours. Below it, each value fills a 2×2 block of LEDs, ten values per row. The blocks should run from red to cyan, and the last value, 253, should be warm white.
   fields:
     curtain:
       name: Curtains

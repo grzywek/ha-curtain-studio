@@ -115,7 +115,7 @@ async def test_the_speed_test_uses_the_whole_matrix(hass: HomeAssistant, rig) ->
 
 
 async def test_the_colour_test_shows_every_unknown_value_once(hass: HomeAssistant, rig) -> None:
-    """The LEDs get the values as they are, and the known colours in the top row tell which way round a photo is."""
+    """The LEDs get the values as they are, and the well-known colours in the top row tell which way round a photo is."""
     engine, link, time, _library, _entry = rig
     await engine.set_view({"x": 5, "y": 5, "width": 10, "height": 10, "mirror": True})
     await run_out(time, engine.color_test())

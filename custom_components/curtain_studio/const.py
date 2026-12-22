@@ -6,6 +6,7 @@ HF_DOMAIN = "hello_fairy_ble"
 WIDTH = 20
 HEIGHT = 20
 PIXELS = WIDTH * HEIGHT
+WARM_WHITE = 253  # found with the colour test on 2026-12-23: a warm white next to 255's cool one
 OFF = 254
 WHITE = 255
 MAX_HUE_BYTE = 180

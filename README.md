@@ -430,7 +430,7 @@ Other services:
 - `show_picture`, `show_image` (URL or file path), `show_pixels`
 - `scene` (built-in 1–106), `music`
 - `stop`, `resume_schedule`, `settings`, `speed_test`
-- `color_test` sends the colour values 181 to 253, for which no meaning is known, so you can see what the curtain does with them
+- `color_test` shows what a curtain does with the colour values 181 to 253. Album colours use 253 as warm white.
 - `play_show`, `stop_show`: see [Music shows](#music-shows)
 
 The full field list is in *Developer tools → Actions*. For several Home screens with different styles,
@@ -728,7 +728,7 @@ That is why the effects are made to change only part of the picture each frame. 
 - *Real-speed preview* makes the browser preview run at the speed the curtain actually reaches.
 
 Limits of the hardware:
-- No per-pixel brightness. Every LED is either a colour at full saturation, white, or off.
+- No per-pixel brightness. Each LED shows a fully saturated colour, white or warm white, or is off. Album colours and Wokal's colours show beige and other pale colours as a mix of coloured and white LEDs.
 - One brightness for the whole curtain.
 - The curtain doesn't report its pixels back, so the preview shows what Curtain Studio sent.
 

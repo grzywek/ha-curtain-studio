@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from .color import RAINBOW, resolve, rgb_to_byte
-from .const import HEIGHT, OFF, PIXELS, WHITE, WIDTH
+from .const import HEIGHT, OFF, PIXELS, WARM_WHITE, WHITE, WIDTH
 from .font import FONTS, Font, text_mask, text_width, used_rows
 
 Frame = list[int]
@@ -546,7 +546,7 @@ def validate_frame(pixels: Sequence[int]) -> Frame:
         raise ValueError(f"a frame needs exactly {PIXELS} pixels, got {len(pixels)}")
     out: Frame = []
     for p in pixels:
-        if isinstance(p, bool) or not isinstance(p, int) or not (0 <= p <= 180 or p in (254, 255)):
+        if isinstance(p, bool) or not isinstance(p, int) or not (0 <= p <= 180 or p in (WARM_WHITE, OFF, WHITE)):
             raise ValueError(f"invalid pixel value {p!r}")
         out.append(p)
     return out

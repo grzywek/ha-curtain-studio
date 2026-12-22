@@ -1,6 +1,7 @@
 """Colour handling for the curtain's one-byte LED colours.
 
-Each LED shows a fully saturated hue (byte 0..180 = hue/2 degrees), white (255) or off (254).
+Each LED shows a fully saturated hue (byte 0..180 = hue/2 degrees), white (255), warm white (253) or off (254).
+The values 181..252 repeat the hues 1..72 (seen on a real curtain, docs/adr/012).
 """
 
 from __future__ import annotations
@@ -8,7 +9,7 @@ from __future__ import annotations
 import colorsys
 from typing import Any
 
-from .const import MAX_HUE_BYTE, OFF, PIXELS, WHITE, WIDTH
+from .const import MAX_HUE_BYTE, OFF, PIXELS, WARM_WHITE, WHITE, WIDTH
 
 NAMED = {
     "off": OFF,
@@ -43,6 +44,8 @@ def byte_to_rgb(value: int) -> tuple[int, int, int]:
         return (0, 0, 0)
     if value == WHITE:
         return (255, 255, 255)
+    if value == WARM_WHITE:
+        return (255, 209, 163)
     r, g, b = colorsys.hsv_to_rgb((value * 2 % 360) / 360.0, 1.0, 1.0)
     return (round(r * 255), round(g * 255), round(b * 255))
 
@@ -74,7 +77,7 @@ def parse_color(value: Any, default: int | str = WHITE) -> int | str:
     if isinstance(value, bool):
         raise ValueError("invalid colour")
     if isinstance(value, int):
-        if 0 <= value <= MAX_HUE_BYTE or value in (OFF, WHITE):
+        if 0 <= value <= MAX_HUE_BYTE or value in (OFF, WHITE, WARM_WHITE):
             return value
         raise ValueError(f"colour byte {value} out of range")
     if isinstance(value, (list, tuple)) and len(value) == 3:
@@ -107,7 +110,7 @@ CHART_UNKNOWN = range(MAX_HUE_BYTE + 1, OFF)  # 181 to 253
 
 
 def color_chart() -> list[int]:
-    """Every colour value nobody has described yet, as blocks of 2×2 LEDs, ten in a row.
+    """The colour values past the hues, as blocks of 2×2 LEDs, ten in a row: what each does was seen on one curtain only.
 
     The top row holds known colours, to compare with and to see which way round a photo is. After a dark row come
     181-190, 191-200 and so on; the last row ends with 253 and, in the corner, a white block."""

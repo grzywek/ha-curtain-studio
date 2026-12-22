@@ -76,6 +76,7 @@ through HACS.
 - A call without `curtain` reaches every curtain; `speed_test` needs exactly one (docs/adr/004).
 - Schedule on/off is saved by the switches at once; the panel's schedule draft never overwrites it.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
+- An LED's colour is one byte: 0-180 hues, 253 warm white, 254 off, 255 white; there is no pale or dark colour (docs/adr/012).
 - Sources draw the picture the audience sees. `CurtainEngine.send` runs every frame through `view.to_curtain`; only a
   re-send of the LEDs' own picture and the speed test skip it (`raw=True`). The panel asks `preview_action` with its
   `curtain` argument for placed frames: do not copy the placing rule into the frontend.

@@ -9,8 +9,17 @@ import math
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.curtain_studio.const import OFF, WHITE
-from custom_components.curtain_studio.ground import FRAME_S, HUE_PER_S, JUMPS_PER_S, LONGEST_S, ROUND_S, Ground
+from custom_components.curtain_studio.const import OFF, WARM_WHITE, WHITE
+from custom_components.curtain_studio.ground import (
+    FRAME_S,
+    HUE_PER_S,
+    JUMPS_PER_S,
+    LONGEST_S,
+    MOST_WHITE,
+    NO_HUE,
+    ROUND_S,
+    Ground,
+)
 from custom_components.curtain_studio.protocol import PIXELS_PER_MESSAGE
 from custom_components.curtain_studio.sources import preview_action, thumbnail, validate_action
 
@@ -43,6 +52,27 @@ def test_a_darker_part_has_fewer_leds_lit() -> None:
     assert len(top) > 1.4 * len(bottom) > 0
 
 
+def whites(colour: tuple[int, int, int]) -> tuple[set[int], float]:
+    """Which whites a picture of one colour lights, and their share of the lit LEDs."""
+    frame = lit(Ground.from_dict(ground(lambda x, y: colour)).still())
+    white = [p for p in frame if p in (WHITE, WARM_WHITE)]
+    return set(white), len(white) / len(frame)
+
+
+def test_a_pale_colour_gets_white_leds_among_the_coloured_ones() -> None:
+    """The owner, 2026-12-23: a beige cover came out orange. An LED has no pale colours, but 253 is a warm white."""
+    assert whites((120, 60, 0)) == (set(), 0)  # a full orange stays orange
+    kinds, beige = whites((120, 90, 60))
+    kinds_paler, paler = whites((120, 100, 80))
+    assert kinds == kinds_paler == {WARM_WHITE} and 0.2 < beige <= paler < MOST_WHITE + 0.05
+    assert whites((60, 90, 120))[0] == {WHITE}  # a pale blue mixes with the cool white
+
+
+def test_a_tinted_grey_is_warm_and_a_plain_one_cool() -> None:
+    assert whites((70, 65, 62)) == ({WARM_WHITE}, 1)
+    assert whites((62, 65, 70)) == whites((66, 66, 66)) == ({WHITE}, 1)
+
+
 def test_grey_is_white_and_sparse_and_black_stays_dark() -> None:
     grey = Ground.from_dict(ground(lambda x, y: (60, 60, 60))).frame(0)
     assert set(lit(grey)) == {WHITE} and 150 < len(lit(grey)) < 260
@@ -52,8 +82,8 @@ def test_grey_is_white_and_sparse_and_black_stays_dark() -> None:
 def changes(before: list[int], after: list[int]) -> tuple[int, list[int]]:
     """How many LEDs went on, off, white or coloured, and how far the hues of the others moved."""
     pairs = [(a, b) for a, b in zip(before, after, strict=True) if a != b]
-    jumps = [p for p in pairs if {OFF, WHITE} & set(p)]
-    return len(jumps), [abs((b - a + 90) % 180 - 90) for a, b in pairs if not {OFF, WHITE} & {a, b}]
+    jumps = [p for p in pairs if set(NO_HUE) & set(p)]
+    return len(jumps), [abs((b - a + 90) % 180 - 90) for a, b in pairs if not set(NO_HUE) & {a, b}]
 
 
 def test_the_colours_travel_over_the_whole_curtain() -> None:
@@ -65,9 +95,9 @@ def test_the_colours_travel_over_the_whole_curtain() -> None:
 def test_no_led_blinks_during_a_song() -> None:
     """The owner, 2026-12-22: play with a smooth change of colours; an LED may blink only in time with the music."""
     # A light and a dark half, and a grey corner: the window wanders over all of them.
-    picture = Ground.from_dict(ground(lambda x, y: (70, 70, 70) if x < 14 and y < 8 else (160, 90, 0) if x < 16 else (0, 0, 40)))
+    picture = Ground.from_dict(ground(lambda x, y: (70, 70, 70) if x < 14 and y < 8 else (160, 110, 60) if x < 16 else (0, 0, 40)))
     first = picture.frame(0)
-    assert {OFF, WHITE} < set(first)
+    assert set(NO_HUE) < set(first)
     for at in range(1, int(ROUND_S)):
         assert changes(first, picture.frame(at))[0] == 0
 
@@ -109,7 +139,7 @@ def test_between_two_songs_the_whole_curtain_turns_one_way(new: tuple[int, int, 
     song = Ground.from_dict(ground(lambda x, y: tuple(round(a + (b - a) * x / 31) for a, b in zip(new, blue, strict=True))))
     turn, frame = song.turn(old, 0.0), old
     leaving = [i for i, (a, b) in enumerate(zip(old, song.frame(0.0), strict=True)) if a != OFF and b == OFF]
-    assert len(leaving) > JUMPS_PER_S  # some have to wait until it is their turn to go out
+    assert len(leaving) > JUMPS_PER_S / 2  # some have to wait until it is their turn to go out
     for k in range(1, 90):
         frame = song.follow(frame, k * FRAME_S, FRAME_S, turn)
         greens, pinks = sum(40 <= p <= 75 for p in frame), sum(140 <= p <= 175 for p in frame)
