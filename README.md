@@ -711,7 +711,7 @@ Good to know:
 
 Other apps can use the same API at `/api/curtain_studio/backdrop/v1`. The requests are described at the top of `backdrop.py`, and the reasons in `docs/adr/010-colours-from-the-singing-app.md`.
 
-This has not been tested on a real curtain yet.
+A test script has shown the colours on a real curtain, and they looked right. Wokal itself does not send its colours yet.
 
 ## How fast is it?
 

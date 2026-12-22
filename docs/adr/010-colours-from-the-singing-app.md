@@ -65,7 +65,8 @@ Limits of the curtain:
 
 ## Open
 
-- The look has been checked in a simulation and over a fake Bluetooth link. Nobody has seen it on the real curtain
-  yet.
+- On 2026-12-22 the owner played a song on his living-room curtain with `tools/try_on_curtain.py`. He compared it with
+  a preview drawn by the code of `ground.py`, and the curtain matched the preview. Wokal itself does not send its
+  colours yet.
 - Wokal does not know its songs' beats yet. Its change `song-metronome` adds them. Until then, it sends `onsets`.
 - The same pictures made from the album cover now fill the wait at the start of an auto show (docs/adr/011).
