@@ -55,7 +55,7 @@ from .transport import NATIVE_SCENES
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
-VERSION = "2.10.1"
+VERSION = "2.11.0"
 PLATFORMS = [
     Platform.BUTTON,
     Platform.LIGHT,
