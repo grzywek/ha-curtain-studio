@@ -1,4 +1,7 @@
-"""Time for shows: a replaceable time source and the media clock that follows a player.
+"""Time for shows: a replaceable time source and the clocks that say where the song is.
+
+`MediaClock` follows a media player; `PushedClock` is told the position by the app that plays the song
+(docs/adr/010). Both run and glide the same way (`SongClock`).
 
 The media clock (docs/adr/001) turns a media player's reported position into a
 position that moves smoothly between updates:
@@ -120,8 +123,8 @@ def _as_datetime(value: Any) -> datetime | None:
     return None
 
 
-class MediaClock:
-    """The playback position of one media player, smooth between its updates.
+class SongClock:
+    """The position in a song, smooth between the updates that anchor it.
 
     Listeners get one word for every change:
       "glide"  re-anchored, within GLIDE_LIMIT (nothing to redo)
@@ -132,9 +135,7 @@ class MediaClock:
       "gone"   the player stopped, went idle or off, or disappeared
     """
 
-    def __init__(self, hass: HomeAssistant, entity_id: str, time_source: TimeSource = REAL_TIME) -> None:
-        self.hass = hass
-        self.entity_id = entity_id
+    def __init__(self, time_source: TimeSource = REAL_TIME) -> None:
         self.time = time_source
         self.track: Track | None = None
         self.playing = False
@@ -146,20 +147,14 @@ class MediaClock:
         self._glide_start = 0.0
         self._glide_len = 0.0
         self._listeners: set[Callable[[str], None]] = set()
-        self._unsub: CALLBACK_TYPE | None = None
 
     # ----------------------------------------------------------------- set-up
     @callback
     def start(self) -> None:
-        if self._unsub is None:
-            self._unsub = async_track_state_change_event(self.hass, [self.entity_id], self._state_event)
-        self.update(self.hass.states.get(self.entity_id))
+        """Begin to follow the song."""
 
     @callback
     def stop(self) -> None:
-        if self._unsub is not None:
-            self._unsub()
-            self._unsub = None
         self._listeners.clear()
 
     @callback
@@ -168,8 +163,11 @@ class MediaClock:
         return lambda: self._listeners.discard(cb)
 
     @callback
-    def _state_event(self, event: Event[EventStateChangedData]) -> None:
-        self.update(event.data["new_state"])
+    def _tell(self, kind: str | None) -> str | None:
+        if kind is not None:
+            for cb in list(self._listeners):
+                cb(kind)
+        return kind
 
     # ---------------------------------------------------------------- reading
     def position(self, now: float | None = None) -> float:
@@ -198,15 +196,51 @@ class MediaClock:
         e, s, length = self._glide_err, self._glide_start, self._glide_len
         return (position - self._anchor_pos + self._anchor_mono - e - e * s / length) / (1 - e / length)
 
+    def _anchor_at(self, target: float, now: float, current: float, *, jump: bool) -> bool:
+        """Anchor at `target`; returns True when the clock jumped there instead of gliding."""
+        diff = target - current
+        self._anchor_pos, self._anchor_mono = target, now
+        if jump or abs(diff) >= GLIDE_LIMIT:
+            self._glide_err = 0.0
+            return True
+        # Keep showing `current` and close the gap slowly.
+        self._glide_err = -diff
+        self._glide_start = now
+        self._glide_len = abs(diff) / GLIDE_RATE
+        return False
+
+
+class MediaClock(SongClock):
+    """The playback position of one Home Assistant media player."""
+
+    def __init__(self, hass: HomeAssistant, entity_id: str, time_source: TimeSource = REAL_TIME) -> None:
+        super().__init__(time_source)
+        self.hass = hass
+        self.entity_id = entity_id
+        self._unsub: CALLBACK_TYPE | None = None
+
+    @callback
+    def start(self) -> None:
+        if self._unsub is None:
+            self._unsub = async_track_state_change_event(self.hass, [self.entity_id], self._state_event)
+        self.update(self.hass.states.get(self.entity_id))
+
+    @callback
+    def stop(self) -> None:
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+        super().stop()
+
+    @callback
+    def _state_event(self, event: Event[EventStateChangedData]) -> None:
+        self.update(event.data["new_state"])
+
     # --------------------------------------------------------------- updates
     @callback
     def update(self, state: State | None) -> str | None:
-        """Re-anchor from a player state. Returns the change (see the class) or None."""
-        kind = self._apply(state)
-        if kind is not None:
-            for cb in list(self._listeners):
-                cb(kind)
-        return kind
+        """Re-anchor from a player state. Returns the change (see SongClock) or None."""
+        return self._tell(self._apply(state))
 
     def _apply(self, state: State | None) -> str | None:
         now = self.time.now()
@@ -258,13 +292,33 @@ class MediaClock:
         if target is None:
             # The player gives no position: keep counting from where we were.
             target = current
-        diff = target - current
-        self._anchor_pos, self._anchor_mono = target, now
-        if jump or abs(diff) >= GLIDE_LIMIT:
-            self._glide_err = 0.0
-            return True
-        # Keep showing `current` and close the gap slowly.
-        self._glide_err = -diff
-        self._glide_start = now
-        self._glide_len = abs(diff) / GLIDE_RATE
-        return False
+        return self._anchor_at(target, now, current, jump=jump)
+
+
+class PushedClock(SongClock):
+    """The position an app that plays the song itself reports (docs/adr/010).
+
+    A report counts from the moment it arrives: on a home network it is a few hundredths of a second old,
+    and small differences between reports are glided away like a media player's."""
+
+    def __init__(self, track: Track, time_source: TimeSource = REAL_TIME) -> None:
+        super().__init__(time_source)
+        self.track = track
+        self.has_position = True
+
+    @callback
+    def push(self, position: float, playing: bool) -> str | None:
+        """The app is at `position` and plays or waits there. Returns the change (see SongClock) or None."""
+        now = self.time.now()
+        current = self.position(now)
+        was_playing, was_active = self.playing, self.active
+        if not playing:
+            self.playing = False
+            self._anchor_pos, self._anchor_mono, self._glide_err = position, now, 0.0
+            self.active = True
+            return self._tell("pause" if was_playing or not was_active else None)
+        jumped = self._anchor_at(position, now, current, jump=not was_playing)
+        self.playing = self.active = True
+        if not was_playing:
+            return self._tell("resume")
+        return self._tell("seek" if jumped else "glide")

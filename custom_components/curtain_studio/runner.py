@@ -49,7 +49,7 @@ from .budget import (
     light_plan,
     margin,
 )
-from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, TimeSource, Track
+from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .showmodel import KIND_LIGHT, ShowStore, fixture_kind, level_at, show_end, track_matches
 from .sources import Show, library
@@ -67,6 +67,7 @@ EPS = 1e-3
 PULSE_FALL_S = 0.2
 
 ACTIVE = ("playing", "paused")
+NO_FIXTURE_LEFT = "no fixture is left in the show"
 
 
 def native_look(hass: HomeAssistant, look: dict[str, Any]) -> dict[str, Any] | None:
@@ -107,7 +108,10 @@ class Command(NamedTuple):
 
 # =============================================================================== runner
 class ShowRunner:
-    """One show on its fixtures, following one media player."""
+    """One show on its fixtures, following one media player, or the clock an app pushes (`clock`).
+
+    With a pushed clock, `player` is the app's name for itself, not an entity, and the show does not end
+    with the song: the app's session decides when it is over (backdrop.py)."""
 
     def __init__(
         self,
@@ -120,15 +124,17 @@ class ShowRunner:
         store: ShowStore,
         time_source: TimeSource,
         trigger: str = "service",
+        clock: SongClock | None = None,
     ) -> None:
         self.hass = hass
         self.manager = manager
         self.show = show
         self.player = player
         self.time = time_source
-        self.trigger = trigger  # "service" (play_show), "auto" (auto shows) or "calibration"
+        self.trigger = trigger  # "service" (play_show), "auto" (auto shows), "calibration" or "backdrop"
         self.id = uuid4().hex[:10]
-        self.clock = MediaClock(hass, player, time_source)
+        self.pushed = clock is not None
+        self.clock: SongClock = clock or MediaClock(hass, player, time_source)
         self.player_offset = store.player_offset(player)
         self.state = "preparing"  # preparing, waiting, playing, paused, stopping, ended
         self.mode = "follow"
@@ -187,8 +193,14 @@ class ShowRunner:
             self._unsub_clock = self.clock.add_listener(self._clock_changed)
             for worker in self.workers:
                 await worker.start()
-            self._tasks.append(self._background(self._conduct(), "conductor"))
-            if mode == "play":
+            if not self.pushed:
+                self._tasks.append(self._background(self._conduct(), "conductor"))
+            if mode == "wait":
+                # The app has the song open and has not started it: the opening look goes up meanwhile.
+                self.state = "waiting"
+                for worker in self.workers:
+                    worker.wake.set()
+            elif mode == "play":
                 self.state = "waiting"
                 self._tasks.append(self._background(self._wait_for_track(), "wait for song"))
                 await self._start_song()
@@ -343,7 +355,7 @@ class ShowRunner:
         self.counts["fixtures_left"] += 1
         self.errors.append(f"{worker.fixture.name} left the show: {why}")
         if all(w.finished for w in self.workers):
-            self._request_stop("no fixture is left in the show")
+            self._request_stop(NO_FIXTURE_LEFT)
 
     def card(self, position: float | None) -> dict[str, Any]:
         """What the page's show card needs: the song, the part of it now, the beat source, the next cue."""
@@ -1019,20 +1031,8 @@ class ShowManager:
             if not self.hass.services.has_service("music_assistant", "play_media"):
                 raise ServiceValidationError("Music Assistant is not set up; start the song yourself and use start: follow")
         ids = {fx.id for _lane, fx in lanes}
-        for other in list(self.runners.values()):
-            if other.player == player or ids & {w.fixture.id for w in other.workers}:
-                await other.stop(f"{show['name']} started")
         issues = await self.check(show)
-        runner = ShowRunner(self.hass, self, show, player, lanes, store=self.store, time_source=self.time, trigger=trigger)
-        self.runners[runner.id] = runner
-        try:
-            await runner.start(mode)
-        except HomeAssistantError:
-            self.runners.pop(runner.id, None)
-            raise
-        except Exception as err:
-            self.runners.pop(runner.id, None)
-            raise HomeAssistantError(f"Could not start {show['name']}: {err}") from err
+        runner = await self._launch(show, player, lanes, mode, trigger)
         return {
             "run": runner.id,
             "show": show["id"],
@@ -1043,6 +1043,40 @@ class ShowManager:
             "missing": missing,
             "issues": issues,
         }
+
+    async def start_pushed(
+        self, show: dict[str, Any], source: str, clock: SongClock, lanes: list[tuple[dict[str, Any], CurtainFixture | LightFixture]]
+    ) -> ShowRunner:
+        """Play a show that follows the clock an app pushes; `source` names the app (docs/adr/010)."""
+        return await self._launch(show, source, lanes, "follow" if clock.playing else "wait", "backdrop", clock)
+
+    async def _launch(
+        self,
+        show: dict[str, Any],
+        player: str,
+        lanes: list[tuple[dict[str, Any], CurtainFixture | LightFixture]],
+        mode: str,
+        trigger: str,
+        clock: SongClock | None = None,
+    ) -> ShowRunner:
+        """End what runs on the same player or fixtures and start the show."""
+        ids = {fx.id for _lane, fx in lanes}
+        for other in list(self.runners.values()):
+            if other.player == player or ids & {w.fixture.id for w in other.workers}:
+                await other.stop(f"{show['name']} started")
+        runner = ShowRunner(
+            self.hass, self, show, player, lanes, store=self.store, time_source=self.time, trigger=trigger, clock=clock
+        )
+        self.runners[runner.id] = runner
+        try:
+            await runner.start(mode)
+        except HomeAssistantError:
+            self.runners.pop(runner.id, None)
+            raise
+        except Exception as err:
+            self.runners.pop(runner.id, None)
+            raise HomeAssistantError(f"Could not start {show['name']}: {err}") from err
+        return runner
 
     async def stop(self, *, player: str | None = None, show: str | None = None) -> int:
         show_id = None

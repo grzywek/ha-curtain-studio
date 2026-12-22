@@ -16,7 +16,7 @@ song, kept in `.storage/curtain_studio.shows`:
    "plan":     None | {"palette", "scenes", "moments"}}
 
 `origin` says who made the show: "manual", "rules" (the rule-based draft, draft.py),
-"ai" (phase 5), "fallback" or "calibration". Drafts carry a label and notes (what
+"ai" (phase 5), "fallback", "calibration" or "backdrop" (another app's colours, backdrop.py). Drafts carry a label and notes (what
 the draft left out and why).
 
 Times are seconds into the song. A lane drives one fixture or several of the same
@@ -86,10 +86,10 @@ MAX_SONG_S = 3 * 3600
 
 ANALYSIS_SOURCES = (None, "music_assistant", "file", "tap")
 # fitted: from BPM and energy; milkdrop: Music Assistant's exact beats; click: the sync click track;
-# dossier: the song dossier's beats (plan.py)
-BEAT_SOURCES = (None, "fitted", "milkdrop", "tap", "click", "dossier")
+# dossier: the song dossier's beats (plan.py); app: sent by the app that plays the song (backdrop.py)
+BEAT_SOURCES = (None, "fitted", "milkdrop", "tap", "click", "dossier", "app")
 SECTION_LEVELS = ("", "low", "mid", "high")
-ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration")
+ORIGIN_KINDS = ("manual", "rules", "ai", "fallback", "calibration", "backdrop")
 MAX_NOTES = 50
 ACCENT_PATTERNS = ("beat", "half", "bar", "offbeat", "strobe", "pulse")  # pulse: every beat, downbeats strongest
 LIGHT_LOOK_KEYS = ("brightness", "color", "kelvin", "effect", "transition")
