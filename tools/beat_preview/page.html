@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruch w rytm piosenki</title>
+<style>
+  :root { --bg: #0b0c10; --card: #15171d; --line: #2a2d36; --text: #eceae4; --soft: #a3a29c; --gold: #e9b04f; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, sans-serif; }
+  main { max-width: 1040px; margin: 0 auto; padding: 20px 16px 32px; }
+  h1 { font-size: 21px; font-weight: 650; margin: 0 0 14px; }
+  button { font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  #songs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+  #songs button { display: flex; align-items: center; gap: 10px; padding: 7px; text-align: left; min-width: 0; }
+  #songs img { width: 44px; height: 44px; border-radius: 6px; flex: none; }
+  #songs span { min-width: 0; font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #songs small { display: block; color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  [aria-pressed="true"] { border-color: var(--gold); background: #221d12; }
+  #stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+  canvas { width: 100%; aspect-ratio: 1; display: block; background: #050506; border-radius: 14px; }
+  #styles { display: grid; gap: 8px; }
+  #styles button { padding: 11px 14px; text-align: left; }
+  #styles b { display: block; font-weight: 650; }
+  #styles small { color: var(--soft); font-size: 14px; }
+  #beat { display: flex; gap: 8px; margin: 18px 0 6px; min-height: 16px; }
+  #beat i { width: 16px; height: 16px; border-radius: 50%; background: var(--line); }
+  #beat i.on { background: var(--text); }
+  #beat i.on:first-child { background: var(--gold); }
+  p { color: var(--soft); font-size: 14px; margin: 10px 0 0; }
+  #player { display: flex; align-items: center; gap: 14px; margin-top: 14px; }
+  #play { min-width: 104px; padding: 11px 16px; background: var(--gold); border-color: var(--gold); color: #17130a; font-weight: 650; }
+  #seek { flex: 1; accent-color: var(--gold); min-width: 0; }
+  #time { color: var(--soft); font-variant-numeric: tabular-nums; font-size: 14px; }
+  @media (max-width: 780px) {
+    #songs { grid-template-columns: 1fr 1fr; }
+    #stage { grid-template-columns: 1fr; }
+    #styles { grid-template-columns: 1fr 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Ruch w rytm piosenki</h1>
+  <div id="songs" role="group" aria-label="Piosenka"></div>
+  <div id="stage">
+    <div>
+      <canvas id="curtain" width="1000" height="1000" role="img" aria-label="Symulowana kurtyna"></canvas>
+      <div id="player">
+        <button id="play">Graj</button>
+        <input id="seek" type="range" min="0" step="0.1" value="0" aria-label="Miejsce w piosence">
+        <span id="time"></span>
+      </div>
+    </div>
+    <div>
+      <div id="styles" role="group" aria-label="Styl ruchu"></div>
+      <div id="beat" aria-hidden="true"></div>
+      <p id="count"></p>
+      <p>Styl możesz zmienić w trakcie piosenki, także klawiszami 1–4. Spacja włącza i zatrzymuje muzykę.</p>
+      <p>W szybkich piosenkach Krok i Iskry działają co drugie uderzenie, a Fala co drugi takt. Gdzie nie słychać rytmu, kolory płyną jak teraz.</p>
+      <p>Symulacja uwzględnia limit Bluetootha: około 10 obrazów na sekundę, w każdym do 79 zmienionych diod.</p>
+    </div>
+  </div>
+  <audio id="sound" preload="auto"></audio>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const STYLES = [
+  ["today", "Jak teraz", "Kolory płyną powoli, niezależnie od muzyki."],
+  ["steps", "Krok", "Kolory przesuwają się z uderzeniem i na chwilę stają."],
+  ["waves", "Fala", "Co takt cienka fala biegnie ze środka do brzegów."],
+  ["sparks", "Iskry", "Z uderzeniem błyskają pojedyncze diody, a na „raz” dwa razy więcej."],
+];
+const $ = (id) => document.getElementById(id);
+const sound = $("sound"), canvas = $("curtain"), ctx = canvas.getContext("2d");
+let song = 0, style = "steps", drawn = null;
+
+const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+async function unpack(b64) {
+  const stream = new Blob([bytes(b64)]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+const urls = new Map();
+function url(dataUrl) {  // a blob, because a long data: address cannot be sought in every browser
+  if (!urls.has(dataUrl)) urls.set(dataUrl, URL.createObjectURL(new Blob([bytes(dataUrl.split(",")[1])], { type: "audio/mp4" })));
+  return urls.get(dataUrl);
+}
+
+/** The last entry of `times` that is not after `t`. */
+function last(times, t) {
+  let low = 0, high = times.length - 1;
+  while (low < high) { const mid = (low + high + 1) >> 1; if (times[mid] <= t) low = mid; else high = mid - 1; }
+  return low;
+}
+
+function draw(frame) {
+  const cell = canvas.width / 20;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#050506";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = "#1b1c21";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < 20; x++) { ctx.beginPath(); ctx.moveTo((x + 0.5) * cell, 0); ctx.lineTo((x + 0.5) * cell, canvas.height); ctx.stroke(); }
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 400; i++) {
+    if (frame[i] === DATA.off) continue;
+    const [r, g, b] = DATA.palette[frame[i]], x = ((i % 20) + 0.5) * cell, y = (Math.floor(i / 20) + 0.5) * cell;
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, cell * 0.95);
+    glow.addColorStop(0, `rgba(${r},${g},${b},.55)`);
+    glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - cell, y - cell, cell * 2, cell * 2);
+  }
+  // The LEDs themselves over the glow, in their own colour: added to it, both whites came out the same.
+  ctx.globalCompositeOperation = "source-over";
+  for (let i = 0; i < 400; i++) {
+    if (frame[i] === DATA.off) continue;
+    ctx.fillStyle = `rgb(${DATA.palette[frame[i]].join(",")})`;
+    ctx.beginPath(); ctx.arc(((i % 20) + 0.5) * cell, (Math.floor(i / 20) + 0.5) * cell, cell * 0.17, 0, 7); ctx.fill();
+  }
+}
+
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+function show() {
+  const s = DATA.songs[song], t = sound.currentTime, take = s.styles[style];
+  if (take.pictures) {
+    const k = last(take.times, t), key = `${song} ${style} ${k}`;
+    if (key !== drawn) { draw(take.pictures.subarray(k * 400, k * 400 + 400)); drawn = key; }
+  }
+  if (document.activeElement !== $("seek") || !sound.paused) $("seek").value = t;
+  $("time").textContent = `${clock(t)} / ${clock(s.seconds)}`;
+  // Where in the bar the song is: a run of beats without bars has no "one" to count from.
+  let i = last(s.beats.map((b) => b[0]), t), one = i, next = i + 1;
+  while (one > 0 && !s.beats[one][1]) one--;
+  while (next < s.beats.length && !s.beats[next][1]) next++;
+  const known = s.beats.length && s.beats[one][1] && t >= s.beats[0][0] && t - s.beats[i][0] < 2 && next - one < 8;
+  const size = known ? (next < s.beats.length ? next - one : Math.max(4, i - one + 1)) : 0;
+  if ($("beat").childElementCount !== size) $("beat").replaceChildren(...Array.from({ length: size }, () => document.createElement("i")));
+  [...$("beat").children].forEach((dot, k) => dot.classList.toggle("on", k === i - one));
+  $("count").textContent = known ? "Kropki liczą uderzenia w takcie. Złota to „raz”, czyli pierwsze uderzenie." : "Tu nie ma pewnego taktu, więc Fala czeka.";
+  requestAnimationFrame(show);
+}
+
+function pressed(box, k) { [...box.children].forEach((b, i) => b.setAttribute("aria-pressed", i === k)); }
+async function pickSong(k, start) {
+  song = k;
+  pressed($("songs"), k);
+  const s = DATA.songs[k];
+  sound.src = url(s.sound);
+  $("seek").max = s.seconds;
+  for (const [name] of STYLES) if (!s.styles[name].pictures) s.styles[name].pictures = await unpack(s.styles[name].frames);
+  if (start && song === k) sound.play();
+}
+function pickStyle(k) { style = STYLES[k][0]; pressed($("styles"), k); }
+const toggle = () => (sound.paused ? sound.play() : sound.pause());
+
+DATA.songs.forEach((s, k) => {
+  const b = document.createElement("button"), img = new Image(), text = document.createElement("span"), who = document.createElement("small");
+  img.src = s.cover; img.alt = "";
+  who.textContent = s.artist;
+  text.append(s.title, who);
+  b.append(img, text);
+  b.onclick = () => pickSong(k, !sound.paused);
+  $("songs").append(b);
+});
+STYLES.forEach(([, name, about], k) => {
+  const b = document.createElement("button"), head = document.createElement("b"), text = document.createElement("small");
+  head.textContent = `${k + 1}. ${name}`;
+  text.textContent = about;
+  b.append(head, text);
+  b.onclick = () => pickStyle(k);
+  $("styles").append(b);
+});
+$("play").onclick = toggle;
+$("seek").oninput = () => { sound.currentTime = Number($("seek").value); };
+sound.onplay = () => { $("play").textContent = "Pauza"; };
+sound.onpause = () => { $("play").textContent = "Graj"; };
+document.onkeydown = (e) => {
+  if (e.key >= "1" && e.key <= "4") pickStyle(Number(e.key) - 1);
+  else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); toggle(); }
+};
+pickStyle(1);
+pickSong(0, false);
+show();
+</script>
+</body>
+</html>

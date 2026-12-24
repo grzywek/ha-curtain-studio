@@ -5,3 +5,4 @@ Thumbs.db
 .venv/
 .pytest_cache/
 tools/panel-harness/data.json
+tools/beat_preview/local/
