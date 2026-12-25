@@ -10,9 +10,27 @@ It works only with curtains that have **two** wires between the controller and t
 - **A LOLIN board with an ESP32-S3:**
   - S3 or S3 Pro: image `lolin_s3.bin`
   - S3 Mini or S3 Mini Pro: image `lolin_s3_mini.bin`
-- **A MOSFET that a 3.3 V pin can switch:** a module with AOD4184A transistors, or a single IRLZ44N or AO3400. Others have driven this curtain with them, and it takes less than 1 A here. Avoid modules with an optocoupler (too slow) and the IRFZ44N (needs more than 3.3 V).
+- **A MOSFET that a 3.3 V pin can switch:** others have driven this curtain with these, and it takes less than 1 A here.
+  - Use: a module with AOD4184A transistors, or a single IRLZ44N or AO3400 (a tiny part for surface mounting).
+  - Avoid: modules with an optocoupler (too slow), and the IRF520 and IRFZ44N (they need about 10 V to switch fully).
 - **Resistors of 100 Ω and 10 kΩ**, only for a single MOSFET. The module has them.
 - **A two-pole connector**, so you can reconnect the curtain to its own controller.
+
+### The common red "MOS Module"
+
+It has an IRF520, so it does not work as it is. To adapt it, with nothing connected:
+
+1. Replace the IRF520 with an IRLZ44N, which has the same pin order.
+2. Measure the resistance between SIG and the transistor's gate. Above about 220 Ω, the transistor switches too slowly, so swap that resistor for a 100 Ω one.
+3. Measure between the gate and GND. Without a resistor there, add 10 kΩ.
+4. When you wire the curtain, use these terminals:
+
+| Module | Connect to |
+|---|---|
+| V− | the curtain's side of the L1− wire |
+| GND | the controller's GND and the LOLIN's GND |
+| SIG | GPIO 4 |
+| VCC, VIN, V+ | leave empty (the curtain's L+ stays on the controller) |
 
 ## Build
 
