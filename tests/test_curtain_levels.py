@@ -23,8 +23,8 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return program
 
 
-def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400, brightness: float = 1) -> list[list[int]]:
-    lines = "\n".join(" ".join(map(str, (*c, lit))) for c in colours)
+def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400, brightness: float = 1, first: int = 0) -> list[list[int]]:
+    lines = "\n".join(" ".join(map(str, (*c, first, first + lit - 1))) for c in colours)
     out = subprocess.run([str(probe), str(max_current), str(boost), str(brightness)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
     return [[int(v) for v in line.split()[:1200]] for line in out.splitlines()]
 
@@ -122,9 +122,19 @@ def test_the_brightness_works_from_the_top_to_the_bottom(probe: Path, colour: tu
 
 def test_the_strand_of_the_light(probe: Path) -> None:
     def strand(lit: int, colour: str = "255 255 255") -> float:
-        out = subprocess.run([str(probe), "750", "1", "1"], input=f"{colour} {lit}", capture_output=True, text=True, check=True, timeout=30).stdout
+        out = subprocess.run([str(probe), "750", "1", "1"], input=f"{colour} 0 {lit - 1}", capture_output=True, text=True, check=True, timeout=30).stdout
         return int(out.split()[1200]) / 100
 
     assert strand(20) == 0
     assert strand(100) == 2
     assert strand(400) == strand(400, "0 0 0") == 9.5
+
+
+@pytest.mark.parametrize(("strands", "least", "most"), [((1, 20), 740, 755), ((2, 6), 740, 755), ((9, 13), 740, 755), ((16, 20), 390, 410)])
+def test_strands_far_from_the_cable_get_the_current_that_keeps_the_first_leds_lit(
+    probe: Path, strands: tuple[int, int], least: int, most: int
+) -> None:
+    """2026-12-25: with only strands 16 to 20 white at 750 mA, the first 7 LEDs were dark; from 400 mA down, all were lit."""
+    first, last = strands
+    [levels] = run(probe, 750, [(255, 255, 255)], boost=1.5, lit=(last - first + 1) * 20, first=(first - 1) * 20)
+    assert least <= current(levels) <= most

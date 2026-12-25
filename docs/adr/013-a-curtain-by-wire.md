@@ -44,6 +44,20 @@ owner counted two wires between the controller and the curtain, as on those curt
   - **Choice:** no single value suits both, so the component sets the breaks of the 1s for each picture. The farther from the
     cable the light is on average, the longer they are, on a straight line through the two results. Pictures between and
     beyond these two have not been tried.
+- **Strands far from the cable get less current.** Even with the diodes, the first LEDs went dark when only the far strands
+  were bright. On 2026-12-25, the owner tested five white strands at a time, with the first strand dim. The last row is from
+  the earlier test with the whole curtain:
+
+  | White strands | Highest limit with all LEDs lit |
+  |---|---|
+  | 2 to 6 | 1000 mA, the end of the slider |
+  | 9 to 13 | 750 mA; not tried above |
+  | 16 to 20 | 400 mA; at 750 mA, 7 LEDs were dark |
+  | all 20 | 750 mA; at 800 mA, one LED was dark |
+
+  The component weights each strand by its position squared. This is the simplest rule that fits all four results, but we cannot
+  explain why it is a square. Our wire calculation is wrong here: it predicts no dark LEDs with the diodes. In three
+  songs, the rule takes at most 12 % of the light of a picture, and at most 2 % on average (calculated).
 - **The brightness slider sets a share of the current.** At first, it changed the colours before the current was limited. White
   needs the most current, so it stayed equally bright from 100 % down to about 16 %. Now a curtain at 50 % brightness may take half
   of the current for its LEDs, and every colour gets darker over the whole slider.
@@ -92,12 +106,6 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- **Why do the first LEDs go dark when only the far strands are bright?** We don't know yet. Our wire calculation predicts no dark
-  LEDs with the diodes, so it is wrong here. Tests on 2026-12-25, at 750 mA with the four 1N4148:
-  - With the 5 farthest strands white, the first 7 LEDs of strand 1 were dark, or 4 with `curtain_led_boost` at 1, which
-    makes this picture take only about 615 mA.
-  - All LEDs worked with the curtain all white, with half white and half red, and with 40 scattered white LEDs.
-  - Breaks from 0.5 to 1.5 µs in a 0 made no difference, and the 7 LEDs were still dark with 6.7 µs in a 1.
 - How much current can the curtain's controller supply? At least the 750 mA of the setting; nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
   makes the 5 V (marked CACBE, unknown) looks like a 2 to 3 A type.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

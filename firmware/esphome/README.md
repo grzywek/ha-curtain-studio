@@ -211,7 +211,8 @@ Raise it by 50 mA at a time. After each step, light the whole curtain white at 1
 
 If a check fails, go back one step. Only one curtain has been tried so far (adapter 12 V, 9 W). Everything was right up to
 400 mA without the diode and up to 750 mA with four 1N4148. With them, one LED went dark at 800 mA and two at 1000 mA. These results are for an all-white
-curtain. When only the farthest strands were bright, the first LEDs still went dark at 750 mA ([ADR 013](../../docs/adr/013-a-curtain-by-wire.md)).
+curtain. Bright strands far from the cable make the
+first LEDs go dark sooner, so the board gives a picture less current when most of its light is there ([ADR 013](../../docs/adr/013-a-curtain-by-wire.md)).
 
 `curtain_led_boost` (1 to 3, default 1.5) sets how bright a single LED may get when the rest of the curtain is dim. The
 current limit stays the same.

@@ -35,9 +35,9 @@ timing.
   darker, but does not change the maximum sum.
 - Design for the scale from 0 to 255 and leave the conversion to the device. 255 becomes level 104 with the living-room
   curtain's 750 mA, so one level is about 2.5 steps of your value.
-- Do not light only the strands far from the cable. When only the 5 farthest strands were white, the first LEDs of the strand
-  next to the cable went dark. Spread the light, or keep a one-sided shape below half of the maximum sum. That half is an
-  estimate and has not been tried.
+- **Light far from the cable counts more.** The device dims a picture whose light is mostly in the far strands. Otherwise the
+  first LEDs of the strand next to the cable go dark. When only the 5 farthest strands are lit, they get less than half of the
+  current that the whole curtain would get. `fits()` below takes this into account.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
 - Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
   there, and below about 5 only some of the LEDs light up.
@@ -111,7 +111,9 @@ Helper functions:
         return round(255 * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4))
 
     def fits(picture: bytes) -> bool:  # with the default boost of 1.5
-        return sum(picture) <= 68_000
+        strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]  # the first is next to the cable
+        far = sum(light * (n + 1) ** 2 for n, light in enumerate(strands)) / 143.5  # the mean of 1 to 20 squared
+        return max(sum(strands), far) <= 68_000
 
 ## Curtains on Bluetooth
 
