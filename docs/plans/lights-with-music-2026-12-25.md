@@ -1,6 +1,6 @@
 # Lights with music: one plan for Curtain Studio, the worker and Wokal (2026-12-25)
 
-Status: draft for the owner. It answers the 11 points of his message of 2026-12-25 and sets the build order. The table of slices says which point each slice serves.
+Status: in progress; *State on 2026-12-25* below says what is done. It answers the 11 points of his message of 2026-12-25 and sets the build order. The table of slices says which point each slice serves.
 
 Three of his points have no slice of their own:
 
@@ -91,6 +91,16 @@ The owner then films the start and the end of one long song. The two films show 
 | 6 | **The worker designs choreographies**, first with four models on one song | 7, 8 | The owner has chosen a model from previews without seeing the names. |
 | 7 | **The playlist**: a song on the owner's playlist gets its choreography automatically | 6 | A song added to the playlist has a choreography the next day. It plays without his approval once the check passes. In the panel he can reject it, which brings back the ready animation, or ask for another one. |
 | 8 | **Wokal**: its songs get choreographies the same way and play them with Wokal's own clock | 9, 10 | A song sung in Wokal plays its choreography on the curtain. |
+
+### State on 2026-12-25
+
+| Slice | Done | Still missing |
+|---|---|---|
+| **1** | On `main`, but it has run only against a fake board. | Install it in the owner's Home Assistant, move the living-room curtain over with *Reconfigure*, and try every kind of action on the curtain. |
+| **2** | Started: the twelve animations play from the start of a song and pick up its beats. | Full red, green and blue, and the colours of the album cover. The animations still use the 180 hues of a curtain on Bluetooth. |
+| **3** | `tools/sync_from_film.py` measures the delay between sound and light. It was tested with made-up films. | Curtain Studio cannot yet flash the curtain at the times of the program's clicks. |
+| **5** | All four choreographies are in the worker's repository. The owner has them as films with sound. | He has not seen them on the curtain. |
+| **4, 6, 7, 8** | Not started. | Everything. |
 
 Slice 5 needs nothing from Home Assistant and can run alongside slices 1 to 3. The garage curtain gets its own ESP32 later. Then only the kind of connection in its settings has to change.
 
