@@ -5,6 +5,7 @@
 
 - **Its light in Home Assistant.** The board takes pictures only while that light runs the effect "Curtain Studio", so the link
   switches it on before the first picture. If somebody switches the light off or picks another effect, the link lets go of it.
+  After a restart of the board its light is off, although nobody switched it off: then the link switches it on again.
 - **Its UDP port.** One packet of WLED's DRGB kind holds a whole picture. The board keeps the last one until the next arrives, also
   while Home Assistant restarts. Packets can get lost, so the last picture goes out again once a second.
 
@@ -45,11 +46,14 @@ PICTURE_S = 1 / 15  # no picture leaves sooner after the last one: the curtain n
 REPEAT_S = 1.0
 ANSWER_S = 10.0  # how long the light may take to do what Home Assistant asked
 SETTLE_S = 0.2  # the board opens its port a moment after its light reports the effect
+RESTART_S = 60.0  # a second restart sooner than this after the first: the light itself may be what restarts the board
 
 RIGHT, LEFT = "right", "left"
 ROW = WIDTH * 3
 
 OFFLINE = "The curtain's board is not connected to Home Assistant. Check its power and Wi-Fi."
+RESTARTED = "The curtain's board has just restarted."
+RESTARTS = "The curtain's board restarted twice within a minute, so its light stays off. Check its power supply and the curtain's current limit."
 GONE = "The curtain's light no longer exists in Home Assistant. Pick it again in Settings → Devices & services → Curtain Studio → Reconfigure."
 REFUSED = f'The curtain\'s board does not accept pictures. Check that its light uses the effect "{EFFECT}".'
 
@@ -241,8 +245,8 @@ class WiredLink:
         self.available = False
         self.last_error: str | None = OFFLINE
         self.packets = 0
-        # Called when somebody else takes the light: the running job ends.
-        self.on_taken: Callable[[], None] | None = None
+        # Called when the light is no longer ours: the running job ends. With the reason if it was not somebody's choice.
+        self.on_taken: Callable[[str | None], None] | None = None
         self._connect = connect
         self._sender: Sender | None = None
         self._host: str | None = None
@@ -252,6 +256,8 @@ class WiredLink:
         self._online = False
         self._ready = False  # the light is on with our effect
         self._ours = False  # and we switched it on; until somebody else changes it
+        self._returning = False  # the board restarted, and its light has to be switched on again
+        self._restarted_at = -1e9
         self._takeovers = 0
         self._answered = asyncio.Event()
         self._look: Look | None = None
@@ -330,23 +336,33 @@ class WiredLink:
     @callback
     def _read(self, state: State | None) -> None:
         """What the light says now: whether the board is there, whether it takes pictures, whether somebody else took it."""
+        was_online = self._online
         self._online = state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
         self._ready = self._online and state.state == STATE_ON and state.attributes.get("effect") == EFFECT
-        taken = False
+        taken, why = False, None
         if self._online:
             self.state["power"] = state.state != STATE_OFF
             if not self._ready:
                 self._refused_at = None  # the board refuses pictures for a good reason
                 self.state.update(mode=None, picture=False)
                 if self._ours:
-                    taken = True
-                    self._let_go()
-                    self._takeovers += 1
+                    restarted = not was_online and state.state == STATE_OFF  # nobody can switch off a board that is away
+                    now = self.time.now()
+                    if restarted and now - self._restarted_at >= RESTART_S:
+                        self._ours, self._returning, self._sent = False, True, None
+                    else:
+                        taken, why = True, RESTARTS if restarted else None
+                        self._let_go()
+                        self._takeovers += 1
+                    if restarted:
+                        self._restarted_at = now
         self._judge()
         self._answered.set()
         self._new.set()
+        if why is not None:
+            _LOGGER.warning("%s: %s", self.name, why)
         if taken and self.on_taken is not None:
-            self.on_taken()
+            self.on_taken(why)
         self._notify()
 
     @callback
@@ -363,7 +379,7 @@ class WiredLink:
 
     @callback
     def _let_go(self) -> None:
-        self._ours = False
+        self._ours = self._returning = False
         self._before = self._look or self._before
         self._look = None
 
@@ -391,7 +407,7 @@ class WiredLink:
             await self.time.sleep(SETTLE_S)
             if not self._ready:
                 raise TakenOver(f"{self.entity_id} was switched off or given another effect")
-        self._ours = True
+        self._ours, self._returning = True, False
 
     # ------------------------------------------------------------ the board's port
     def _address(self) -> str:
@@ -421,8 +437,8 @@ class WiredLink:
     @callback
     def _not_sent(self, err: Exception) -> None:
         """A packet did not arrive. The repeats go on, so the link notices when the board takes pictures again."""
-        if not self._ours:
-            return
+        if not self._ours or not self._online:
+            return  # a board that is away has its own reason
         news = self._refused_at is None
         self._refused_at = self.time.now()
         if isinstance(err, ConnectionRefusedError):
@@ -440,6 +456,8 @@ class WiredLink:
         wait = self._sent_at + PICTURE_S - self.time.now()
         if wait > 0:
             await self.time.sleep(wait)
+        if self._returning:
+            raise CurtainLinkError(RESTARTED)
         if not self._ours or self._sender is None:
             raise TakenOver(f"{self.entity_id} was switched off or given another effect")
         now = self.time.now()
@@ -466,8 +484,8 @@ class WiredLink:
             self._new.clear()
             look, now = self._look, self.time.now()
             wait = None
-            if look is not None:
-                moving = look.movement != "still" and self._refused_at is None
+            if look is not None and self._online:
+                moving = look.movement != "still" and self._refused_at is None and not self._returning
                 wait = (max(self._sent_at, self._looked_at) + PICTURE_S if moving else self._sent_at + REPEAT_S) - now
             if await self.time.wait([self._new], wait):
                 continue
@@ -476,6 +494,8 @@ class WiredLink:
                     await self._again(look)
 
     async def _again(self, look: Look) -> None:
+        if self._returning and not await self._return(look):
+            return
         now = self._looked_at = self.time.now()
         if self._refused_at is not None and self._refused_at < self._sent_at:
             # Nobody refused the last packet: the board takes pictures again.
@@ -494,6 +514,25 @@ class WiredLink:
             # The board has a new address that does not work, for example. Try again in a second, like after a refusal.
             self._sent_at = self.time.now()
             self._not_sent(err)
+
+    async def _return(self, look: Look) -> bool:
+        """Switch the light on again after a restart of the board. Caller holds the lock."""
+        try:
+            await self._take()
+        except TakenOver:
+            self._let_go()
+            return False
+        except CurtainLinkError as err:
+            if self.last_error != str(err):
+                _LOGGER.warning("%s: the picture is not back after a restart of the board: %s", self.name, err)
+                self.available, self.last_error = False, str(err)
+                self._notify()
+            self._sent_at = self.time.now()  # try again in a second
+            return False
+        self.state.update(power=True, **look.about)
+        self._judge()
+        self._notify()
+        return True
 
     # ---------------------------------------------------------- public API
     async def _exclusive(self, work: Callable[[], Awaitable[None]]) -> None:
@@ -536,9 +575,9 @@ class WiredLink:
                 await self._put(self._before)
 
         async def switch_off() -> None:
+            self._let_go()  # first: a board that is away must not light up again when it comes back
             if not self._online:
                 raise CurtainLinkError(self.last_error or OFFLINE)
-            self._let_go()
             self._refused_at = None
             await self._ask("turn_off", {}, lambda: self.state.get("power") is False, "switch off")
 

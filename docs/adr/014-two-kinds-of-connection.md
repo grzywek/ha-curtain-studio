@@ -30,6 +30,10 @@ The two connections differ in more than how a picture travels:
   because the board accepts pictures only while that effect runs.
 - **Whoever changes the light wins.** If somebody switches it off or picks another effect, the running job ends without
   an error. Curtain Studio takes over again only when somebody starts something new.
+- **A restart of the board is not a choice.** After a power cut, the board's light is off, although nobody switched it off.
+  Curtain Studio can tell because the light was unavailable before. It switches the light on again and sends the last
+  picture. After a second restart within a minute, it leaves the light off: a curtain that draws too much current
+  restarts its board each time it lights up.
 - **The board keeps a picture for good** (255 as the number of seconds in WLED's packet), even while Home Assistant
   restarts. Packets can get lost, so Curtain Studio resends the last picture once a second.
 - **At most 15 pictures a second, enforced where pictures are sent.** Effects and scrolling text ask for the next
@@ -81,5 +85,5 @@ The two connections differ in more than how a picture travels:
 ## Open
 
 - Curtain Studio has not sent a picture to a real curtain by wire yet. White and warm white have not been tuned by eye.
-- The side of the first strand is a setting because nobody has checked it yet. The letter F in `tools/try_by_wire.py
-  --check` shows which side is right.
+- The side of the first strand is a setting, because it depends on how the curtain hangs. On the living-room curtain, it
+  is the left side. If the letter F in `tools/try_by_wire.py --check` appears mirrored, the other side is right.

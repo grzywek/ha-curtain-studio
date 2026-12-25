@@ -275,6 +275,37 @@ async def test_a_job_survives_a_short_refusal(hass: HomeAssistant, rig) -> None:
     assert rig.engine.running and rig.engine.status["error"] is None
 
 
+async def test_the_schedule_goes_on_after_a_power_cut(hass: HomeAssistant, rig, monkeypatch) -> None:
+    """The effect ends when its board is away for longer than it tries. The schedule starts it again, as on Bluetooth."""
+    scheduler = Scheduler(hass)
+    await scheduler.async_load()
+    rule = {"name": "Evening", "action": {"type": "effect", "effect": "plasma"}, "days": list(range(7)), "start": "00:00", "end": "24:00"}
+    await scheduler.save({"enabled": True, "rules": [rule]})
+    await first_picture(rig)
+    rig.board.report("unavailable")
+    await finish(rig)
+    assert "not connected" in rig.engine.status["error"]
+    rig.board.report("off")
+    await rig.time.advance(2)
+    assert rig.board.takes_pictures  # the last picture is back at once
+    later = dt_util.now() + timedelta(minutes=10)
+    monkeypatch.setattr(scheduler_module.dt_util, "now", lambda: later)
+    if later.date() == (later - timedelta(minutes=10)).date():
+        await scheduler.tick()
+        assert rig.engine.running and rig.engine.status["error"] is None
+
+
+async def test_a_board_that_keeps_restarting_is_reported(hass: HomeAssistant, rig) -> None:
+    await rig.engine.play(picture(0))
+    await finish(rig)
+    for _ in range(2):
+        rig.board.report("unavailable")
+        await rig.time.advance(5)
+        rig.board.report("off")
+        await rig.time.advance(2)
+    assert "restarted twice" in rig.engine.status["error"] and rig.engine.showing == "off"
+
+
 # ------------------------------------------------------------------ what only Bluetooth has
 async def test_the_page_learns_what_each_kind_of_curtain_can_do(hass: HomeAssistant, rig) -> None:
     wired = rig.engine.snapshot()["capabilities"]

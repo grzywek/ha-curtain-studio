@@ -92,6 +92,7 @@ Good to know:
 - **Effects:** they run as fast as on Bluetooth. The movements of a single picture (Loop left, Slide down and the others) are drawn by Home Assistant, and their speed can differ from Bluetooth.
 - **Not available by wire:** the built-in scenes and microphone music need the Bluetooth controller. The page hides them for this curtain. Playlists, the schedule and shows skip them, and the message under the preview or the show's status says so.
 - **Using the light yourself:** if you switch the ESP32's light off or give it another effect, Curtain Studio stops playing. It uses the light again when you start something.
+- **After a power cut:** the ESP32 starts with its light off. Curtain Studio switches it on again and puts the last picture back. If an effect stopped, the schedule restarts it after about two minutes. An effect you started yourself has to be started again. If the ESP32 restarts twice within a minute, the light stays off, because the curtain may be drawing too much current. The page then shows the reason. Check the power supply and `curtain_max_current`, then start something again.
 - **Restarting Home Assistant:** the curtain keeps its picture, but anything moving freezes until you start it again.
 - **Going back to Bluetooth:** connect the curtain to its own controller and choose **Reconfigure** → *Go back to Bluetooth*. If you first added the curtain by wire, delete it and add it again on Bluetooth. Its settings are lost.
 

@@ -91,7 +91,8 @@ through HACS.
 - A curtain by wire gets at most 15 pictures a second, and `WiredLink` does the waiting inside `send`: effects ask for the
   next picture without a pause and `wait(0)` does not yield, so without it a job stops Home Assistant (docs/adr/014).
 - Whoever switches the board's light off or changes its effect ends the running job. Nothing but a new command takes the
-  light again; a retry or a picture that was waiting must not (`TakenOver`).
+  light again; a retry or a waiting picture must not (`TakenOver`). A board restart is the exception: the light is off, but
+  it was unavailable before, so Curtain Studio sends the last picture again (at most once a minute).
 - Schedule on/off is saved by the switches at once; the panel's schedule draft never overwrites it.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
 - An LED's colour is one byte: 0-180 hues, 253 warm white, 254 off, 255 white; there is no pale or dark colour (docs/adr/012).

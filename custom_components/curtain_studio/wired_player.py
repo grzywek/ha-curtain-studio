@@ -57,14 +57,14 @@ class WiredEngine(CurtainEngine):
 
     # ------------------------------------------------------------ somebody else takes the light
     @callback
-    def _taken(self) -> None:
+    def _taken(self, why: str | None = None) -> None:
         self._was_taken = True
         if self.running:
             self._stop.set()
         self.job_serial += 1  # like a job of somebody else: whoever started the last one leaves the curtain alone
         off = self.link.state.get("power") is False
         self.showing = "off" if off else None
-        self._changed(origin="manual", item="off" if off else "another effect")
+        self._changed(origin="manual", item="off" if off else "another effect", error=why)
 
     def _still_wanted(self) -> None:
         """A job that ended because of that must not switch the light on again with the picture it was working on."""

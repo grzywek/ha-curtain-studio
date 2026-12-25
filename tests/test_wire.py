@@ -6,6 +6,7 @@ import asyncio
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.curtain_studio.ble import CurtainLinkError
@@ -260,13 +261,13 @@ async def test_dimming_keeps_a_movement_going(hass: HomeAssistant, rig) -> None:
 async def test_the_link_lets_go_when_somebody_takes_the_light(hass: HomeAssistant, rig, state: str, effect: str | None, power: bool) -> None:
     link, board, time = rig
     taken = []
-    link.on_taken = lambda: taken.append(link.state["power"])
+    link.on_taken = lambda why: taken.append((link.state["power"], why))
     await run_out(time, link.show(rgb(9, 8, 7)))
     board.report(state, effect, 200)
     await time.settle()
     sent = len(board.packets)
     await time.advance(5)
-    assert taken == [power]
+    assert taken == [(power, None)]
     assert len(board.packets) == sent and len(board.calls) == 1  # nothing is sent, and the light stays as they left it
     assert link.available and link.last_error is None
 
@@ -317,6 +318,79 @@ async def test_a_board_that_is_offline(hass: HomeAssistant, rig) -> None:
     sent = len(board.packets)
     await time.advance(1.1)
     assert link.available and len(board.packets) > sent
+
+
+async def restarts(board: FakeBoard, time: FakeTime) -> None:
+    """The board loses its power for a moment. Its light is off when it comes back (restore_mode in curtain.yaml)."""
+    board.report("unavailable")
+    await time.advance(8)
+    board.report("off")
+    await time.settle()
+
+
+async def test_a_board_that_restarts_gets_its_picture_back(hass: HomeAssistant, rig) -> None:
+    """Nobody switched the light off, so a short power cut must not leave the curtain dark."""
+    link, board, time = rig
+    taken = []
+    link.on_taken = lambda why: taken.append(why)
+    await run_out(time, link.show(rgb(9, 8, 7)))
+    sent = len(board.packets)
+    await restarts(board, time)
+    await time.advance(1.5)
+    assert taken == [] and link.showing and link.available
+    assert board.takes_pictures and len(board.packets) > sent
+    assert board.packets[-1][1][2:5] == bytes((9, 8, 7))
+    assert link.state["power"] is True and link.state["picture"] is True
+    await time.advance(90)
+    await restarts(board, time)  # another power cut later is no different
+    await time.advance(1.5)
+    assert taken == [] and board.takes_pictures
+
+
+async def test_a_board_that_keeps_restarting_is_left_alone(hass: HomeAssistant, rig) -> None:
+    """A curtain that takes too much current restarts its board whenever it lights up. That must not go round in circles."""
+    link, board, time = rig
+    taken = []
+    link.on_taken = lambda why: taken.append(why)
+    await run_out(time, link.show(rgb(9, 8, 7)))
+    await restarts(board, time)
+    await time.advance(3)
+    calls = len(board.calls)
+    await restarts(board, time)
+    await time.advance(30)
+    assert len(board.calls) == calls and not board.takes_pictures
+    assert len(taken) == 1 and "restarted twice" in taken[0]
+    assert not link.showing
+
+
+async def test_a_light_that_does_not_come_back_is_reported_and_tried_again(hass: HomeAssistant, rig) -> None:
+    link, board, time = rig
+    await run_out(time, link.show(rgb(9, 8, 7), movement="left", speed=100))
+    tries = []
+
+    async def fails(call) -> None:
+        tries.append(time.now())
+        raise HomeAssistantError("the board did not answer")
+
+    hass.services.async_register("light", "turn_on", fails)
+    await restarts(board, time)
+    await time.advance(5)
+    assert 4 <= len(tries) <= 7  # once a second, also for a picture that moves
+    assert not link.available and "the board did not answer" in link.last_error
+    board.listen()
+    await time.advance(2)
+    assert board.takes_pictures and link.available and link.last_error is None
+
+
+async def test_a_curtain_switched_off_while_its_board_is_away_stays_off(hass: HomeAssistant, rig) -> None:
+    link, board, time = rig
+    await run_out(time, link.show(rgb(9, 8, 7)))
+    board.report("unavailable")
+    with pytest.raises(CurtainLinkError, match="not connected"):
+        await run_out(time, link.set_power(False))
+    board.report("off")
+    await time.advance(5)
+    assert len(board.calls) == 1 and not board.takes_pictures
 
 
 async def test_an_offline_board_gives_a_reason_instead_of_a_picture(hass: HomeAssistant, rig) -> None:
