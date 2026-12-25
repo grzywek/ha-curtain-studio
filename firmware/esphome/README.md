@@ -154,6 +154,14 @@ Then play a song from the list the preview page uses. This one needs the test en
 
     PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
 
+## After an update
+
+Leave the board's power on for two minutes after every update, and the curtain dark. If the board restarts or loses power in
+the first minute, it goes back to the previous version. New settings or sliders are then missing.
+
+To check, open *Logs* in ESPHome Device Builder. `OTA rollback detected!` means that the board went back. If the board gets its
+power from L+, use USB for the update (see [Power the board](#power-the-board)), then install again.
+
 ## Tuning
 
 Two sliders in Home Assistant change the signal's pause and the current limit while the curtain is lit. To get them, add the

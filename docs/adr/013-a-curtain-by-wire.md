@@ -79,7 +79,8 @@ owner counted two wires between the controller and the curtain, as on those curt
   at 7 %. The first two had worked with the curtain's own controller.
   - **Probable cause:** when a new picture starts, all LEDs light up together and the 5 V drops for a moment. The first
     LEDs receive their data at that same moment.
-  - **Tried without success:** in each 1 bit for the first 12 LEDs, 12 µs of power instead of 6.5 µs. This was removed.
+  - **Never tested:** in each 1 bit for the first 12 LEDs, 12 µs of power instead of 6.5 µs. It was removed because it seemed
+    not to help, but the board had already gone back to the version without it. Try it again if the pause does not help.
   - **Change, not yet tried on the curtain:** the pause before each picture is now 1 ms instead of 50 µs. The slider
     in `firmware/esphome/tuning.yaml` changes it while the curtain is lit.
   - **If that does not help:** try a capacitor of 470 to 1000 µF between L+ and GND.
