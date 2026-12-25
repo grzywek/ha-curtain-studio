@@ -14,6 +14,9 @@ substitutions:
   curtain_name: Curtain
   curtain_pin: GPIO4  # to the MOSFET's gate
 
+esphome:
+  min_version: 2026.12.0  # before it, the receiver for pictures (wled) worked only with the Arduino framework
+
 external_components:
   - source:
       type: git
