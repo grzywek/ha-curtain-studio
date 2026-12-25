@@ -1,0 +1,175 @@
+"""The same ways to move in time with a song, for a curtain an ESP32 drives over its own two wires, without Bluetooth.
+
+What others measured on this curtain (https://github.com/wled/WLED/issues/6012,
+https://github.com/Sp0Q1/action-smart-led-curtain-2wire): every picture holds all 400 LEDs in red, green and blue, one
+bit after the other, and a 1 takes longer than a 0. So an LED can be pale, dark or fade, and how long a picture takes
+depends on what is in it. Nobody has measured the owner's curtain yet.
+
+`play` keeps to that: the levels of red, green and blue are those the curtain's own controller uses, which is today's
+brightness, and a picture starts when the one before has gone out.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterator
+
+from moves import BAND, EASE_S, EDGE, MIDDLE, SPARKS, SPARKS_ON_ONE, Moment, Rhythm, moments
+
+from custom_components.curtain_studio.const import HEIGHT, PIXELS, WIDTH
+from custom_components.curtain_studio.ground import ROUND_S, SWAY, SWAY_S, WAVE_S, WINDOW, Ground, _scatter, _scatter_kinds
+
+Colour = tuple[float, float, float]  # light, 0 to 1
+Levels = bytes  # red, green and blue of every LED, 0 to TOP
+
+TOP = 30  # the highest level the curtain's own controller sends; the LEDs take up to 255
+ZERO_S, ONE_S = 4.0e-6, 9.5e-6  # one bit, in the timing the WLED branch for this curtain uses
+FRAME_BITS = 16 + PIXELS * 24 + 8  # a header, the LEDs and a few bits to end with
+PAUSE_S = 40e-6
+SPARE_S = 0.004  # what Wi-Fi and the ESP32 may take on top; an assumption, not measured
+
+BASE = 0.66  # the lightest part of the cover shines this bright, which leaves room for what the beat does
+DARK = 0.09  # and the darkest part this much of that
+SOFT = 0.75  # below 1, the parts in between come nearer to the lightest
+GLOW = 0.16  # how much the slow waves lift and lower the light
+TINT = 0.16  # and how much they turn a colour to the warm and the cool side
+FINE = 8  # colours are looked up at this many points along a cell's side
+
+BANDS = 0.5  # how much the bands of `steps` lift and lower the light
+BANDS_TINT = 0.22
+RING = 0.9  # a wave's width in front, in LEDs
+TAIL = 2.2  # and behind it
+PALE = 0.4  # a spark shows the LED's own colour with so much white in it
+RING_PALE = 0.12  # and a wave with so much
+SPARK_FADE_S = 0.35  # a spark has a third of its light left after this long
+
+
+def seconds(levels: Levels) -> float:
+    """How long the curtain takes this picture in."""
+    ones = sum(_ONES[v] for v in levels)
+    return (FRAME_BITS - ones) * ZERO_S + ones * ONE_S + PAUSE_S
+
+
+class Wired:
+    """The styles, each the light of all LEDs at a second of the song."""
+
+    def __init__(self, ground: Ground, rhythm: Rhythm) -> None:
+        self.ground = ground
+        self.rhythm = rhythm
+        self._seen: dict[tuple[int, int], Colour] = {}
+        self._top = max((max(c) for c in ground._cells), default=0.0) or 1.0
+
+    def _colour(self, x: float, y: float) -> Colour:
+        """The cover at a point: its own colour, with the dark parts lifted off black."""
+        g = self.ground
+        key = (round(min(max(x, 0.0), g.width) * FINE), round(min(max(y, 0.0), g.height) * FINE))
+        found = self._seen.get(key)
+        if found is None:
+            c = g._at(key[0] / FINE, key[1] / FINE)
+            most = max(c)
+            light = BASE * (DARK + (1 - DARK) * (most / self._top) ** SOFT)
+            found = self._seen[key] = tuple(v / most * light for v in c) if most else (0.0, 0.0, 0.0)  # type: ignore[assignment]
+        return found
+
+    def flow(self, t: float) -> list[Colour]:
+        """The cover's colours on the path `Ground.frame` takes, with slow waves of light and warmth."""
+        g = self.ground
+        side = min(g.width, g.height) * WINDOW
+        turn = 2 * math.pi * t / ROUND_S
+        left = (g.width - side) * (0.5 + 0.5 * math.sin(turn))
+        top = (g.height - side) * (0.5 + 0.5 * math.sin(2 * turn))
+        across, down = (2 * math.pi * t / s for s in SWAY_S)
+        wave_x, wave_y, wave_z = (2 * math.pi * t / s for s in WAVE_S)
+        out = []
+        for y in range(HEIGHT):
+            for x in range(WIDTH):
+                colour = self._colour(
+                    left + side * ((x + 0.5) / WIDTH + SWAY * math.sin(across + y * 0.24 + x * 0.11)),
+                    top + side * ((y + 0.5) / HEIGHT + SWAY * math.sin(down + x * 0.21)),
+                )
+                light = (math.sin(wave_x + x * 0.3) + math.sin(wave_y - y * 0.27) + math.sin(wave_z + (x + y) * 0.19)) / 3
+                warm = (math.sin(wave_y + x * 0.22 + y * 0.13) + math.sin(wave_z - y * 0.31)) / 2
+                out.append(_turned(colour, 1 + GLOW * light, TINT * warm))
+        return out
+
+    def steps(self, t: float) -> list[Colour]:
+        """Soft bands of light move on with every beat and rest in between."""
+        out = self.flow(t)
+        now = self.rhythm.step(t)
+        if now is None:
+            return out
+        moved = now.count + 1 - (1 - min(1.0, now.gone / EASE_S)) ** 3
+        for i, colour in enumerate(out):
+            y, x = divmod(i, WIDTH)
+            band = math.sin(BAND[0] * x + BAND[1] * y - moved * math.pi / 2)
+            out[i] = _turned(colour, 1 + BANDS * band, BANDS_TINT * band)
+        return out
+
+    def waves(self, t: float) -> list[Colour]:
+        """A soft ring of light runs from the middle to the edges, one a bar, and leaves a tail."""
+        out = self.flow(t)
+        now = self.rhythm.wave(t)
+        if now is None:
+            return out
+        reach = (EDGE + TAIL) * now.gone / now.length
+        for i, colour in enumerate(out):
+            y, x = divmod(i, WIDTH)
+            ahead = math.dist((x, y), MIDDLE) - reach
+            lift = math.exp(-((ahead / (RING if ahead > 0 else TAIL)) ** 2))
+            if lift > 0.02:
+                out[i] = _lit(colour, lift * (0.95 - 0.35 * now.gone / now.length), RING_PALE)
+        return out
+
+    def sparks(self, t: float) -> list[Colour]:
+        """Single LEDs light up on every beat and fade out, twice as many on the first beat of a bar."""
+        out = self.flow(t)
+        for beat in self._beats(t):
+            left = math.exp(-beat.gone / SPARK_FADE_S)
+            share = SPARKS_ON_ONE if beat.first else SPARKS
+            for i, colour in enumerate(out):
+                y, x = divmod(i, WIDTH)
+                if (_scatter(x, y) * 7 + 0.618034 * beat.count + 0.37 * _scatter_kinds(x, y)) % 1.0 < share:
+                    out[i] = _lit(colour, left, PALE)
+        return out
+
+    def _beats(self, t: float) -> list[Moment]:
+        """The last beats whose sparks have not faded, the oldest first."""
+        found: list[Moment] = []
+        at = t
+        while (beat := self.rhythm.step(at)) is not None and t - at + beat.gone < 4 * SPARK_FADE_S:
+            gone = t - at + beat.gone
+            found.append(Moment(beat.count, gone, beat.length, beat.first))
+            at = t - gone - 1e-6
+        return found[::-1]
+
+
+def levels(light: list[Colour]) -> Levels:
+    """What is sent. Neighbours round differently, so that few levels still make a smooth run from dark to light."""
+    out = bytearray()
+    for i, colour in enumerate(light):
+        y, x = divmod(i, WIDTH)
+        # Red, green and blue round apart, too: together they would make some LEDs darker instead of a little redder.
+        out += bytes(min(TOP, int(v * TOP + (_scatter(x, y) + c / 3) % 1.0)) for c, v in enumerate(colour))
+    return bytes(out)
+
+
+def play(style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float) -> Iterator[tuple[float, Levels]]:
+    """The pictures from `start` to `end`, each with the second it is complete on the curtain. One is on every beat."""
+    longest = max(seconds(levels(style(start + (end - start) * k / 60))) for k in range(60))
+    # Some headroom for a picture lighter than those looked at.
+    for t in moments(rhythm, start, end, longest * 1.05 + SPARE_S):
+        yield t, levels(style(t))
+
+
+def _turned(colour: Colour, light: float, warm: float) -> Colour:
+    r, g, b = colour
+    return r * light * (1 + warm), g * light, b * light * (1 - warm)
+
+
+def _lit(colour: Colour, share: float, pale: float) -> Colour:
+    """`share` of the way from an LED's colour to its lightest, paler form."""
+    most = max(colour) or 1.0
+    return tuple(v + ((1 - pale) * v / most + pale - v) * share for v in colour)  # type: ignore[return-value]
+
+
+_ONES = [v.bit_count() for v in range(256)]

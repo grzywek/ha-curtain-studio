@@ -185,11 +185,11 @@ def _lighter(hue: int) -> int:
     return max(((hue + way) % 180 for way in (RING_HUE, -RING_HUE)), key=lambda b: _light(tuple(_linear(v / 255) for v in byte_to_rgb(b))))
 
 
-def moments(rhythm: Rhythm, start: float, end: float) -> Iterator[float]:
-    """When the pictures land: on every beat, and evenly in between, never closer than FRAME_S."""
+def moments(rhythm: Rhythm, start: float, end: float, gap: float = FRAME_S) -> Iterator[float]:
+    """When the pictures land: on every beat, and evenly in between, at least `gap` seconds apart."""
     marks = sorted({start, end, *(t for t in rhythm.beats if start < t < end)})
     for a, b in zip(marks, marks[1:], strict=False):
-        parts = max(1, int((b - a) / FRAME_S + 1e-6))
+        parts = max(1, int((b - a) / gap + 1e-6))
         yield from (a + (b - a) * k / parts for k in range(parts))
 
 

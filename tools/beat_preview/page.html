@@ -17,6 +17,10 @@
   #songs img { width: 44px; height: 44px; border-radius: 6px; flex: none; }
   #songs span { min-width: 0; font-size: 14px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #songs small { display: block; color: var(--soft); font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+  #ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+  #ways button { padding: 9px 14px; text-align: left; }
+  #ways b { display: block; font-weight: 650; }
+  #ways small { color: var(--soft); font-size: 14px; }
   [aria-pressed="true"] { border-color: var(--gold); background: #221d12; }
   #stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
   canvas { width: 100%; aspect-ratio: 1; display: block; background: #050506; border-radius: 14px; }
@@ -44,6 +48,7 @@
 <main>
   <h1>Ruch w rytm piosenki</h1>
   <div id="songs" role="group" aria-label="Piosenka"></div>
+  <div id="ways" role="group" aria-label="Sposób sterowania kurtyną"></div>
   <div id="stage">
     <div>
       <canvas id="curtain" width="1000" height="1000" role="img" aria-label="Symulowana kurtyna"></canvas>
@@ -57,9 +62,9 @@
       <div id="styles" role="group" aria-label="Styl ruchu"></div>
       <div id="beat" aria-hidden="true"></div>
       <p id="count"></p>
-      <p>Styl możesz zmienić w trakcie piosenki, także klawiszami 1–4. Spacja włącza i zatrzymuje muzykę.</p>
-      <p>W szybkich piosenkach Krok i Iskry działają co drugie uderzenie, a Fala co drugi takt. Gdzie nie słychać rytmu, kolory płyną jak teraz.</p>
-      <p>Symulacja uwzględnia limit Bluetootha: około 10 obrazów na sekundę, w każdym do 79 zmienionych diod.</p>
+      <p>Wszystko możesz przełączać w trakcie piosenki. Klawisze 1–4 zmieniają styl, K sposób sterowania, a spacja włącza i zatrzymuje muzykę.</p>
+      <p>W szybkich piosenkach Krok i Iskry reagują na co drugie uderzenie, a Fala na co drugi takt, żeby ruch był spokojniejszy. Gdy nie słychać rytmu, każdy styl działa jak „Bez rytmu”.</p>
+      <p id="limit"></p>
     </div>
   </div>
   <audio id="sound" preload="auto"></audio>
@@ -67,19 +72,27 @@
 <script>
 const DATA = /*DATA*/null;
 const STYLES = [
-  ["today", "Jak teraz", "Kolory płyną powoli, niezależnie od muzyki."],
+  ["today", "Bez rytmu", "Kolory płyną powoli, niezależnie od muzyki."],
   ["steps", "Krok", "Kolory przesuwają się z uderzeniem i na chwilę stają."],
   ["waves", "Fala", "Co takt cienka fala biegnie ze środka do brzegów."],
   ["sparks", "Iskry", "Z uderzeniem błyskają pojedyncze diody, a na „raz” dwa razy więcej."],
 ];
+const WAYS = [
+  ["bluetooth", "Bluetooth", "Tak kurtyna działa dziś."],
+  ["wire", "Po kablu z ESP32", "Pełne kolory i osobna jasność każdej diody."],
+];
 const $ = (id) => document.getElementById(id);
 const sound = $("sound"), canvas = $("curtain"), ctx = canvas.getContext("2d");
-let song = 0, style = "steps", drawn = null;
+let song = 0, style = "waves", way = "wire", drawn = null;
 
 const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-async function unpack(b64) {
-  const stream = new Blob([bytes(b64)]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+/** The pictures of one style: each is packed as its difference from the one before. */
+async function unpack(take) {
+  const stream = new Blob([bytes(take.frames)]).stream().pipeThrough(new DecompressionStream("gzip"));
+  const all = new Uint8Array(await new Response(stream).arrayBuffer());
+  take.size = all.length / take.times.length;
+  for (let i = take.size; i < all.length; i++) all[i] += all[i - take.size];
+  take.pictures = all;
 }
 const urls = new Map();
 function url(dataUrl) {  // a blob, because a long data: address cannot be sought in every browser
@@ -94,6 +107,13 @@ function last(times, t) {
   return low;
 }
 
+/** What an LED looks like: a byte of the curtain's palette, or its levels of red, green and blue. */
+function colour(frame, i) {
+  if (frame.length === 400) return frame[i] === DATA.off ? null : DATA.palette[frame[i]];
+  const levels = frame.subarray(i * 3, i * 3 + 3);
+  return levels.some((v) => v) ? Array.from(levels, (v) => Math.round(255 * (v / DATA.top) ** (1 / 2.2))) : null;
+}
+
 function draw(frame) {
   const cell = canvas.width / 20;
   ctx.globalCompositeOperation = "source-over";
@@ -104,8 +124,9 @@ function draw(frame) {
   for (let x = 0; x < 20; x++) { ctx.beginPath(); ctx.moveTo((x + 0.5) * cell, 0); ctx.lineTo((x + 0.5) * cell, canvas.height); ctx.stroke(); }
   ctx.globalCompositeOperation = "lighter";
   for (let i = 0; i < 400; i++) {
-    if (frame[i] === DATA.off) continue;
-    const [r, g, b] = DATA.palette[frame[i]], x = ((i % 20) + 0.5) * cell, y = (Math.floor(i / 20) + 0.5) * cell;
+    const led = colour(frame, i);
+    if (!led) continue;
+    const [r, g, b] = led, x = ((i % 20) + 0.5) * cell, y = (Math.floor(i / 20) + 0.5) * cell;
     const glow = ctx.createRadialGradient(x, y, 0, x, y, cell * 0.95);
     glow.addColorStop(0, `rgba(${r},${g},${b},.55)`);
     glow.addColorStop(1, `rgba(${r},${g},${b},0)`);
@@ -115,19 +136,24 @@ function draw(frame) {
   // The LEDs themselves over the glow, in their own colour: added to it, both whites came out the same.
   ctx.globalCompositeOperation = "source-over";
   for (let i = 0; i < 400; i++) {
-    if (frame[i] === DATA.off) continue;
-    ctx.fillStyle = `rgb(${DATA.palette[frame[i]].join(",")})`;
+    const led = colour(frame, i);
+    if (!led) continue;
+    ctx.fillStyle = `rgb(${led.join(",")})`;
     ctx.beginPath(); ctx.arc(((i % 20) + 0.5) * cell, (Math.floor(i / 20) + 0.5) * cell, cell * 0.17, 0, 7); ctx.fill();
   }
 }
 
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 function show() {
-  const s = DATA.songs[song], t = sound.currentTime, take = s.styles[style];
+  const s = DATA.songs[song], t = sound.currentTime, take = s.ways[way][style];
   if (take.pictures) {
-    const k = last(take.times, t), key = `${song} ${style} ${k}`;
-    if (key !== drawn) { draw(take.pictures.subarray(k * 400, k * 400 + 400)); drawn = key; }
+    const k = last(take.times, t), key = `${song} ${way} ${style} ${k}`;
+    if (key !== drawn) { draw(take.pictures.subarray(k * take.size, (k + 1) * take.size)); drawn = key; }
   }
+  const pace = Math.round(take.times.length / s.seconds);
+  $("limit").textContent = way === "wire"
+    ? `Po kablu: w tym stylu ${pace} obrazów na sekundę, każdy na wszystkich 400 diodach. Tempo wyliczyłem dla dzisiejszej jasności z pomiarów kurtyny tego samego typu.`
+    : `Bluetooth: w tym stylu ${pace} obrazów na sekundę, w każdym zmienia się najwyżej 79 diod.`;
   if (document.activeElement !== $("seek") || !sound.paused) $("seek").value = t;
   $("time").textContent = `${clock(t)} / ${clock(s.seconds)}`;
   // Where in the bar the song is: a run of beats without bars has no "one" to count from.
@@ -149,9 +175,10 @@ async function pickSong(k, start) {
   const s = DATA.songs[k];
   sound.src = url(s.sound);
   $("seek").max = s.seconds;
-  for (const [name] of STYLES) if (!s.styles[name].pictures) s.styles[name].pictures = await unpack(s.styles[name].frames);
+  for (const takes of Object.values(s.ways)) for (const take of Object.values(takes)) if (!take.pictures) await unpack(take);
   if (start && song === k) sound.play();
 }
+function pickWay(k) { way = WAYS[k][0]; pressed($("ways"), k); }
 function pickStyle(k) { style = STYLES[k][0]; pressed($("styles"), k); }
 const toggle = () => (sound.paused ? sound.play() : sound.pause());
 
@@ -164,23 +191,29 @@ DATA.songs.forEach((s, k) => {
   b.onclick = () => pickSong(k, !sound.paused);
   $("songs").append(b);
 });
-STYLES.forEach(([, name, about], k) => {
-  const b = document.createElement("button"), head = document.createElement("b"), text = document.createElement("small");
-  head.textContent = `${k + 1}. ${name}`;
-  text.textContent = about;
-  b.append(head, text);
-  b.onclick = () => pickStyle(k);
-  $("styles").append(b);
-});
+function choices(box, list, pick, label) {
+  list.forEach(([, name, about], k) => {
+    const b = document.createElement("button"), head = document.createElement("b"), text = document.createElement("small");
+    head.textContent = label(name, k);
+    text.textContent = about;
+    b.append(head, text);
+    b.onclick = () => pick(k);
+    box.append(b);
+  });
+}
+choices($("styles"), STYLES, pickStyle, (name, k) => `${k + 1}. ${name}`);
+choices($("ways"), WAYS, pickWay, (name) => name);
 $("play").onclick = toggle;
 $("seek").oninput = () => { sound.currentTime = Number($("seek").value); };
 sound.onplay = () => { $("play").textContent = "Pauza"; };
 sound.onpause = () => { $("play").textContent = "Graj"; };
 document.onkeydown = (e) => {
   if (e.key >= "1" && e.key <= "4") pickStyle(Number(e.key) - 1);
+  else if (e.key.toLowerCase() === "k") pickWay(way === "wire" ? 0 : 1);
   else if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); toggle(); }
 };
-pickStyle(1);
+pickStyle(2);
+pickWay(1);
 pickSong(0, false);
 show();
 </script>
