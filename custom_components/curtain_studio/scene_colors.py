@@ -54,6 +54,7 @@ PALETTES = {
 WHITE_LIGHT: Light = (0.375, 0.25, 0.375)  # what the curtain's own controller mixes a white from
 
 DRAWN = 330.0  # a line of a scene is about this bright (prelude_rgb.py); a colour stops at 255
+OLIVE = (50, 105)  # degrees of hue that a colour of the cover may not be turned to
 APART = 0.075  # two colours closer than this (in OKLab, as an LED shows them) look like one where their shapes cross
 
 
@@ -177,10 +178,17 @@ def _apart(color: Light, taken: list[Light]) -> Light:
         if best_gap >= APART:
             break
         for candidate in (mix(color, WHITE_LIGHT, 0.09 * step), _turned(color, 9 * step), _turned(color, -9 * step)):
+            if _olive(candidate) and not _olive(color):
+                continue
             gap = _gap(candidate, taken)
             if gap > best_gap:
                 best, best_gap = candidate, gap
     return best
+
+
+def _olive(color: Light) -> bool:
+    """A hue between yellow and green. Dimmed next to black it looks olive, which an orange or red cover does not have."""
+    return OLIVE[0] <= colorsys.rgb_to_hsv(*(_coded(v) for v in color))[0] * 360 <= OLIVE[1]
 
 
 def _gap(color: Light, taken: list[Light]) -> float:

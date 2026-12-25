@@ -25,7 +25,7 @@ The same day he compared two versions of the twelve scenes on the curtain and ch
 ### Colours from the cover
 
 - **Cover colours replace scene colours.** A scene has five colours, and the strength (`scene_colours`) decides which of them come from the cover. An action carries the result as `palette`, five `#rrggbb`.
-- **Two colours of a scene differ by at least 0.075 in OKLab.** If a cover colour is too close to another one, it is made paler or its hue is changed, in small steps. The closest pair in the scenes' own palettes differs by 0.082.
+- **Two colours of a scene differ by at least 0.075 in OKLab.** If a cover colour is too close to another one, it is made paler or its hue is changed, in small steps. It is not turned to a hue between 50 and 105 degrees (HSV) unless the cover's colour is already there: a pale yellow on an orange cover looked olive when dimmed. The closest pair in the scenes' own palettes differs by 0.082.
 - **The scene starts without the cover.** When the cover arrives, the running scene changes to its colours in 0.8 s. The show does not restart.
 - **On Bluetooth, each colour byte is matched to the nearest of the scene's own five colours.** It then moves to the palette colour that replaces that one, and keeps its distance in hue. A colour that is mostly white becomes one of the two whites (docs/adr/012).
 

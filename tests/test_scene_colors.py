@@ -61,6 +61,17 @@ def test_without_colours_a_scene_keeps_its_own() -> None:
     assert scene_palette("prism", cover_palette(ORANGE), "own") is None
 
 
+def test_a_warm_cover_brings_no_olive() -> None:
+    """Keeping colours apart turned the background of an orange cover to a pale yellow, which looks olive when it is dim."""
+    brown = bytes((110, 70, 40)) * 70 + bytes((200, 160, 110)) * 30
+    for cover, style, strength in itertools.product((ORANGE, brown), STYLES, ("cover_light", "cover_medium", "cover_strong")):
+        palette = scene_palette(style, cover_palette(cover), strength)
+        for role in STRENGTHS[strength]:
+            red, green, blue = bytes.fromhex(palette[role][1:])
+            hue = colorsys.rgb_to_hsv(red, green, blue)[0] * 360
+            assert not 50 <= hue <= 105, (style, strength, ROLES[role], palette[role])
+
+
 def test_crossing_shapes_stay_two_shapes_with_any_cover() -> None:
     """A cover with one colour, or with five that look alike, still gives five colours that can be told apart."""
     dice = random.Random(7)
