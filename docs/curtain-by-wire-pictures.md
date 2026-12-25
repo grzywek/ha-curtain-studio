@@ -1,0 +1,106 @@
+# Pictures and movement for a curtain by wire
+
+For anyone designing animations or choreographies for a curtain that an ESP32 drives by wire (`firmware/esphome/`,
+[ADR 013](adr/013-a-curtain-by-wire.md)). Curtains on Bluetooth can do much less; see the end.
+
+Status on 2026-12-25: plain colours from Home Assistant work on the real curtain. Pictures over the network, the direction of
+the strands and the sync with sound have not been tried on it yet. All times and rates below are calculated from the signal's
+timing.
+
+## In short
+
+| | |
+|---|---|
+| Size | 20 × 20 LEDs, each with its own red, green and blue |
+| Values | 0 to 255 for each colour, as **linear light** (not sRGB) |
+| Rate | plan for **15 pictures a second**; 16 to 20 are possible |
+| Total light | the sum of all 1200 values is **at most 102,000**; aim for 50,000 to 70,000 |
+| Background | brightest colour of an LED from 25 to 90 |
+| Accents | up to 255 on a few LEDs |
+| Flashes | at most 3 a second, and not the whole curtain |
+
+## Colour
+
+- Any mix works: pale, dark, and white next to a saturated colour.
+- Convert sRGB colours (covers, CSS) to linear light first. Otherwise dark and medium tones look too bright and pale.
+- Calculate fades on the perceived scale: `value = 255 * p ** 2.2`. The eye sees 22 % of the light as about half as bright.
+- White is mixed from the three colours and has not been tuned on this curtain. Start with 15 parts of red, 10 of green and
+  15 of blue in linear light, as the original controller does. For warm white, lower blue and tune it by eye.
+
+## Brightness
+
+- **Keep the sum within 102,000.** Above that, the device dims the whole picture: an accent darkens the background and the
+  curtain seems to pump. All LEDs in one pure colour just fit at 255; all white fits up to 85. Changing
+  `curtain_max_current` makes the curtain brighter or darker, but this limit stays the same.
+- Always use the full 0 to 255. The device converts it to LED levels: 255 becomes level 52 with 600 mA (one level is about 5
+  steps of your value) and level 97 with 1000 mA.
+- Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
+- Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
+  there, and below about 5 only some of the LEDs light up.
+- Keep the curtain's light in Home Assistant at 100 %. The slider scales everything you send.
+
+## Time
+
+- A picture takes 39 ms (dark) to about 60 ms (bright) to reach the curtain. The movements in `tools/beat_preview` reach 16
+  to 20 pictures a second.
+- Send each picture about 60 ms before its beat, so that it is complete in time. The exact lead has to be tuned with sound.
+- Give every accent at least two pictures, about 130 ms. If you send faster than the curtain can keep up, it shows only the
+  newest picture, and a short flash can get lost.
+- Write a movement as a function that takes the song's time and returns 400 colours, not as a list of frames. Pictures can
+  then fall exactly on the beats, and the rate can change. See `Wired` in `tools/beat_preview/wired.py`; its light of 1.0 is
+  sent as 150, which leaves room for accents.
+
+## Movement that looks smooth
+
+These are starting values to check on the curtain:
+
+- Move by at most one LED a picture, so 15 LEDs a second. The middle is 14 LEDs from a corner, so give a wave at least one
+  second.
+- Fade every edge over two or more LEDs. A hard edge jumps from strand to strand.
+- On a beat, brighten within one picture and fade out over 300 to 500 ms.
+- Keep slow changes running all the time and let the beat add to them. A curtain that stops between beats looks broken.
+
+## What the owner wants
+
+- The album cover decides the colours. The beat and the parts of the song decide the movement.
+- The effect is smooth and stays in the background, like Plasma and Rainbow. Flowing colours are better than blinking LEDs.
+- LEDs may blink only in time with the music.
+- The whole curtain must not pulse. He rejected that on 2026-12-22 because it looked like a fault.
+- One song's colours blend into the next song's without a cut.
+- He has not yet chosen between the movements `steps`, `waves` and `sparks`. All three build on `flow`, the slow movement of
+  the cover's colours without a beat.
+
+## Sending
+
+Turn on the ESP32's light with the effect *Curtain Studio*. Then send one UDP packet for each picture to its port 21324:
+
+    bytes([2, 2]) + 1200 bytes
+
+| Part | Meaning |
+|---|---|
+| First byte | the packet type (WLED's DRGB) |
+| Second byte | how many seconds the last picture stays if nothing follows; then the curtain goes dark |
+| 1200 bytes | red, green and blue of each LED, strand by strand, each from the top: `index = strand * 20 + row` |
+
+Seen from the front, strand 0 should be on the right. The test picture with the F will confirm this.
+
+Tools:
+
+- `packet()` in `tools/try_by_wire.py` takes a picture in rows from the top left and returns the whole packet.
+- `tools/beat_preview/build.py` makes a page that plays movements with the song's sound.
+- `tools/try_by_wire.py --songs` plays them on the curtain.
+
+Helper functions:
+
+    def linear(c: int) -> int:  # an sRGB value, 0 to 255
+        v = c / 255
+        return round(255 * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4))
+
+    def fits(picture: bytes) -> bool:
+        return sum(picture) <= 102_000
+
+## Curtains on Bluetooth
+
+They take one byte for each LED: 180 saturated hues, warm white, white or off. Single LEDs cannot be dimmed. When few LEDs
+change, they reach at most about 10 pictures a second. If a choreography has to run there too, show its movement through
+changes in hue, not in brightness.

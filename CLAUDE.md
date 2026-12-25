@@ -74,6 +74,7 @@ through HACS.
 - A curtain by wire (docs/adr/013, in progress: `docs/plans/curtain-by-wire-2026-12-25.md`): `firmware/esphome/` has the ESPHome
   component and settings for its ESP32 (devices fetch them from the fork's `main`); `tools/try_by_wire.py` sends
   pictures to it without Curtain Studio. The integration knows only Bluetooth so far.
+  Limits and advice for animations on it (values, rate, total light, timing): `docs/curtain-by-wire-pictures.md`.
 
 ## Invariants
 
