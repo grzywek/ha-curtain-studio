@@ -29,7 +29,8 @@ static_assert(ZERO.cut * ONE.power == ONE.cut * ZERO.power, "both bits must be o
 static constexpr uint32_t PAUSE_US = 50;
 static constexpr uint32_t MIN_PAUSE_US = 40;
 static constexpr uint32_t MAX_PAUSE_US = 6000;
-// A break in a 0 may last up to 14 us, and the one in a 1 is 2.6 times as long.
+// The curtain sees a break from 0.35 us. In a 0 it may last up to 14 us, and the one in a 1 is 2.6 times as long.
+static constexpr uint16_t MIN_BREAK = 5;
 static constexpr uint16_t MAX_BREAK = 80;
 
 /// Sends the picture again and again, without a gap. A curtain at rest takes more than twice the current of one that is
@@ -59,11 +60,12 @@ template<typename Symbol> class Stream {
   }
   uint32_t pause() const { return this->pause_us_; }
   /// How long the power is off in a 0, in steps of 0.1 us. A 1 keeps the same share of its time with power. Longer breaks give
-  /// a diode across the curtain's wires time to take their current (README.md), but fewer pictures fit into a second.
+  /// a diode across the curtain's wires time to take their current (README.md). With shorter ones, more pictures fit into a
+  /// second and there is more light.
   void set_break(uint16_t steps) {
-    this->break_ = steps < ZERO.cut ? ZERO.cut : steps > MAX_BREAK ? MAX_BREAK : steps;
+    this->break_ = steps < MIN_BREAK ? MIN_BREAK : steps > MAX_BREAK ? MAX_BREAK : steps;
     this->bits_[0] = symbol_(1, this->break_, ZERO.power);
-    this->bits_[1] = symbol_(1, this->break_ * ONE.power / ZERO.power, ONE.power);
+    this->bits_[1] = symbol_(1, (this->break_ * ONE.power + ZERO.power / 2) / ZERO.power, ONE.power);
   }
   uint16_t get_break() const { return this->break_; }
   /// How many times a picture was sent.

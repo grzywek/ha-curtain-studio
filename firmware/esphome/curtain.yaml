@@ -14,6 +14,7 @@ substitutions:
   curtain_name: Curtain
   curtain_pin: GPIO4  # to the MOSFET's gate
   curtain_max_current: 600mA  # what the curtain may take; more is brighter, if the supply can give it (README.md)
+  curtain_led_boost: "1.5"  # 1 to 3; more makes single LEDs brighter while the rest is dim (README.md)
   curtain_breaks: 1.5us  # longer if the diode at the MOSFET leads to random colours (README.md)
 
 esphome:
@@ -40,6 +41,7 @@ light:
     name: ${curtain_name}
     pin: ${curtain_pin}
     max_current: ${curtain_max_current}
+    led_boost: ${curtain_led_boost}
     breaks: ${curtain_breaks}
     gamma_correct: 1.0  # the pictures already hold the light each LED should give
     restore_mode: ALWAYS_OFF

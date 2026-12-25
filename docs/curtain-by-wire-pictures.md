@@ -14,7 +14,7 @@ timing.
 | Size | 20 × 20 LEDs, each with its own red, green and blue |
 | Values | 0 to 255 for each colour, as **linear light** (not sRGB) |
 | Rate | plan for **15 pictures a second**; 16 to 20 are possible |
-| Total light | the sum of all 1200 values is **at most 102,000**; aim for 50,000 to 70,000 |
+| Total light | the sum of all 1200 values is **at most 68,000**; aim for 35,000 to 55,000 |
 | Background | brightest colour of an LED from 25 to 90 |
 | Accents | up to 255 on a few LEDs |
 | Flashes of large areas | at most 3 a second, for safety (see below) |
@@ -29,11 +29,12 @@ timing.
 
 ## Brightness
 
-- **Keep the sum within 102,000.** Above that, the device dims the whole picture: an accent darkens the background and the
-  curtain seems to pump. All LEDs in one pure colour just fit at 255; all white fits up to 85. Changing
-  `curtain_max_current` makes the curtain brighter or darker, but this limit stays the same.
-- Always use the full 0 to 255. The device converts it to LED levels: 255 becomes level 69 with the living-room
-  curtain's 750 mA, so one level is about 4 steps of your value.
+- **Keep the sum within 68,000.** Above that, the device dims the whole picture: an accent darkens the background and the
+  curtain seems to pump. With all LEDs lit, a pure colour fits up to 170 and white up to 56. The maximum sum is 102,000
+  divided by `curtain_led_boost`, which is 1.5 by default. Changing `curtain_max_current` makes the curtain brighter or
+  darker, but does not change the maximum sum.
+- Design for the scale from 0 to 255 and leave the conversion to the device. 255 becomes level 104 with the living-room
+  curtain's 750 mA, so one level is about 2.5 steps of your value.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
 - Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
   there, and below about 5 only some of the LEDs light up.
@@ -106,8 +107,8 @@ Helper functions:
         v = c / 255
         return round(255 * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4))
 
-    def fits(picture: bytes) -> bool:
-        return sum(picture) <= 102_000
+    def fits(picture: bytes) -> bool:  # with the default boost of 1.5
+        return sum(picture) <= 68_000
 
 ## Curtains on Bluetooth
 

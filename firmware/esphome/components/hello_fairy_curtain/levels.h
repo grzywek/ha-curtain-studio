@@ -17,8 +17,9 @@ static constexpr uint32_t DARK_MA = 130;
 
 /// Turns the light's colours into the levels the curtain gets, within the current it may take.
 ///
-/// A colour of 255 becomes the level at which all LEDs in pure red, green or blue take the whole current. A picture that
-/// needs more is dimmed as a whole. What is left over between two levels decides how many LEDs get the higher one. They
+/// Without a boost, a colour of 255 becomes the level at which all LEDs in pure red, green or blue take the whole current.
+/// Most pictures need less, so the boost makes every LED that many times as bright. A picture that needs more than the whole
+/// current is dimmed as a whole. What is left over between two levels decides how many LEDs get the higher one. They
 /// are spread over the curtain and always the same, so a slow change passes from LED to LED, and a still picture is still.
 class Levels {
  public:
@@ -26,9 +27,14 @@ class Levels {
     this->max_current_ = ma;
     // The levels of all LEDs together that this current is enough for
     this->most_ = uint64_t(ma > DARK_MA ? ma - DARK_MA : 0) * 1000 * 255 / COLOR_UA;
-    this->full_ = this->scale_(LEDS * 255);
+    this->update_();
   }
   uint32_t max_current() const { return this->max_current_; }
+  void set_boost(float boost) {
+    this->boost_ = boost;
+    this->update_();
+  }
+  float boost() const { return this->boost_; }
   /// The level a colour of 255 gets when the picture is not dimmed.
   uint8_t top() const { return (255 * this->full_) >> 16; }
 
@@ -42,6 +48,7 @@ class Levels {
   }
 
  protected:
+  void update_() { this->full_ = std::min<float>(65536, this->scale_(LEDS * 255) * this->boost_); }
   /// How much of a level one step of a colour is, in 1/65536, so that a picture with this sum takes the whole current.
   uint32_t scale_(uint32_t sum) const {
     return sum == 0 ? 65536 : uint32_t(std::min<uint64_t>(65536, this->most_ * 65536 / sum));
@@ -50,6 +57,7 @@ class Levels {
   static uint8_t threshold_(size_t led, size_t color) { return (led / 20) * 193 + (led % 20) * 146 + color * 85; }
 
   uint32_t max_current_{0};
+  float boost_{1};
   uint64_t most_{0};
   uint32_t full_{0};
 };

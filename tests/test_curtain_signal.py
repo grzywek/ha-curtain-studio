@@ -93,9 +93,10 @@ def test_a_picture_on_its_way_is_never_cut_or_mixed(probe: Path) -> None:
     assert all(len(p) == FRAME for p in seen[:4])
 
 
-@pytest.mark.parametrize("steps", [15, 25, 50])
-def test_longer_breaks_keep_the_picture_and_the_equal_share(probe: Path, steps: int) -> None:
+@pytest.mark.parametrize("steps", [5, 7, 10, 12, 15, 25, 50])
+def test_other_breaks_keep_the_picture_and_the_equal_share(probe: Path, steps: int) -> None:
     symbols = run(probe, f"break {steps}", "show 300", "run 40000")
     assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
-    shares = {round(power / (cut + power), 2) for cut, power in symbols if cut}
-    assert shares == {round(25 / (25 + steps), 2)}
+    for cut, power in symbols:
+        if cut:
+            assert power / (cut + power) == pytest.approx(25 / (25 + steps), abs=0.005)

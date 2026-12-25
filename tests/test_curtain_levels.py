@@ -23,9 +23,9 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return program
 
 
-def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]]) -> list[list[int]]:
-    lines = "\n".join(" ".join(map(str, c)) for c in colours)
-    out = subprocess.run([str(probe), str(max_current)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
+def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400) -> list[list[int]]:
+    lines = "\n".join(" ".join(map(str, (*c, lit))) for c in colours)
+    out = subprocess.run([str(probe), str(max_current), str(boost)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
     return [[int(v) for v in line.split()] for line in out.splitlines()]
 
 
@@ -53,11 +53,14 @@ def test_the_leds_that_go_first_are_spread_over_the_curtain(probe: Path) -> None
         assert 13 <= higher <= 19
 
 
+@pytest.mark.parametrize("boost", [1, 1.5, 3])
 @pytest.mark.parametrize("max_current", [300, 600, 1000, 2000])
-def test_the_curtain_never_takes_more_than_it_may(probe: Path, max_current: int) -> None:
+def test_the_curtain_never_takes_more_than_it_may(probe: Path, max_current: int, boost: float) -> None:
     colours = [(r, g, b) for r in (0, 90, 255) for g in (0, 90, 255) for b in (0, 90, 255)]
-    pictures = run(probe, max_current, colours)
+    pictures = run(probe, max_current, colours, boost)
     assert max(current(p) for p in pictures) <= max_current * 1.01
+    for lit in (20, 100, 200):
+        assert max(current(p) for p in run(probe, max_current, colours, boost, lit)) <= max_current * 1.01
     for c, picture in zip(colours, pictures, strict=True):
         if max(c) == 255:  # at full brightness, every colour uses what there is
             assert current(picture) >= max_current * 0.98
@@ -88,3 +91,20 @@ def test_a_dim_change_of_colour_never_goes_dark(probe: Path) -> None:
     for levels in run(probe, 600, [(8 - v, v, 0) for v in range(9)]):
         assert sum(r + g > 0 for r, g in zip(levels[0::3], levels[1::3], strict=True)) > 0.8 * 400
         assert sum(levels) / 400 == pytest.approx(8 * 52.57 / 255, abs=0.05)
+
+
+def test_the_boost_makes_leds_brighter_while_the_rest_is_dark(probe: Path) -> None:
+    """2026-12-25: an LED got level 69 of 255 at most, even with only a few of them lit and most of the current unused."""
+    [plain], [boosted] = (run(probe, 750, [(255, 0, 0)], boost, lit=100) for boost in (1, 1.5))
+    assert sum(boosted) / sum(plain) == pytest.approx(1.5, abs=0.02)
+
+
+@pytest.mark.parametrize("colour", [(255, 0, 0), (120, 60, 0), (40, 40, 40), (90, 90, 90)])
+def test_the_boost_never_makes_a_picture_darker(probe: Path, colour: tuple[int, int, int]) -> None:
+    light = [sum(run(probe, 750, [colour], boost)[0]) for boost in (1, 1.5, 2, 3)]
+    assert light == sorted(light)
+
+
+def test_the_boost_ends_at_the_leds_full_level(probe: Path) -> None:
+    [levels] = run(probe, 7000, [(255, 255, 255)], boost=3, lit=20)
+    assert max(levels) == 255

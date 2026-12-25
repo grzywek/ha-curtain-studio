@@ -45,6 +45,11 @@ owner counted two wires between the controller and the curtain, as on those curt
   - **Result:** with four 1N4148, all LEDs worked up to 750 mA. One went dark at 800 mA and two at 1000 mA. Breaks of 1.5 µs and
     of 2.5 µs worked equally well at 750 mA, so the shorter ones stay: they give more pictures and more light.
   - **What did not help:** a longer pause between pictures, and longer breaks at the start of a picture only.
+- **A single LED may be brighter than when the whole curtain is lit** (`curtain_led_boost`, 1.5 by default). At first, each LED
+  was limited to the level at which the whole curtain in one colour uses all the available current. The brightness of an LED
+  then hardly depended on the others, but three songs used on average only 310 to 560 mA of 750 mA (calculated). With a boost
+  of 1.5, a picture that needs too much current is still dimmed as a whole, but this is rare in these songs. With higher
+  values, the background dips when a large shape lights up.
 - **Pictures travel over Wi-Fi** as WLED's DRGB packets, which ESPHome's effect `wled` receives. One packet holds all 400
   LEDs.
 - **Curtain Studio gets a second kind of connection** next to Bluetooth. Curtains that are not rebuilt work as before.
@@ -65,7 +70,7 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 - A rebuilt curtain no longer responds to the Hello Fairy app or its remote, and it loses its built-in effects. Curtain
   Studio's own effects stay, and ESPHome adds a few.
-- At the default current, red, green and blue have only about 50 levels each. To make fades smooth, the component rounds
+- At the default 600 mA and boost, red, green and blue have only about 80 levels each. To make fades smooth, the component rounds
   neighbouring LEDs differently, so they change at different moments. The first version rounded all LEDs alike: fades had a
   fine flicker, a dimmed pink turned red, and the curtain went out at 2 % brightness. The downside is that neighbouring
   LEDs can differ in colour in a very dim picture.

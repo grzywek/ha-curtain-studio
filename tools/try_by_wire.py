@@ -28,8 +28,8 @@ SIDE = 20
 PORT = 21324  # where ESPHome's effect `wled` listens
 API_PORT = 6053  # ESPHome's connection for Home Assistant
 DRGB, DARK_AFTER_S = 2, 2  # the packet's kind, and how long the last picture stays
-TOP = 150  # full light. The device lets 255 in one colour take the whole current, and a song shows more than one colour
-STEP = 5  # with 600 mA, the device turns this much of a byte into one level of the LED
+TOP = 150  # full light. The device lets 170 in one colour take the whole current, and a song shows more than one colour
+STEP = 3  # with 600 to 750 mA and a boost of 1.5, the device turns about this much of a byte into one level of the LED
 STYLES = ("flow", "steps", "waves", "sparks")
 
 F = ("####", "#...", "###.", "#...", "#...")

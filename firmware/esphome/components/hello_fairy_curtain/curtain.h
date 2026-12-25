@@ -38,6 +38,12 @@ class HelloFairyCurtain final : public light::AddressableLight {
       this->schedule_show();
   }
   uint32_t get_max_current() const { return this->levels_.max_current(); }
+  void set_boost(float boost) {
+    this->levels_.set_boost(boost);
+    if (this->state_parent_ != nullptr)
+      this->schedule_show();
+  }
+  float get_boost() const { return this->levels_.boost(); }
   void set_pause(uint32_t us) { this->stream_.set_pause(us); }
   uint32_t get_pause() const { return this->stream_.pause(); }
   void set_break(float us) { this->stream_.set_break(us * (STEPS_PER_SECOND / 1000000) + 0.5f); }

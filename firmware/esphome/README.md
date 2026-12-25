@@ -173,24 +173,27 @@ power from L+, use USB for the update (see [Power the board](#power-the-board)),
 
 ## Tuning
 
-Two sliders in Home Assistant let you adjust the signal and the current limit while the curtain is lit. To get them, add
+Three sliders in Home Assistant let you adjust the signal, the current limit and the brightness of single LEDs while the curtain is lit. To get them, add
 `tuning.yaml` to the package in your device's file:
 
     files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
 
 | Slider | What it does |
 |---|---|
-| breaks | Sets how long the power is off in each bit. Start with 1.5 µs. Longer breaks help against random colours with the diode, but mean fewer pictures a second and less light. |
+| breaks | Sets how long the power is off in each bit. Start with 1.5 µs. Shorter breaks give more pictures a second and more light, but if they are too short, the curtain shows random colours. The curtain needs at least 0.35 µs, and the diode uses up part of every break. How much has not been measured, so try it out. |
 | current limit | Does the same as `curtain_max_current`. |
+| LED boost | Does the same as `curtain_led_boost` (see [Brightness](#brightness)). |
 
-After a restart, both sliders return to their configured values. When you find good ones, save them in `curtain_breaks` and
-`curtain_max_current`.
+After a restart, the sliders return to their configured values. To keep values you like, save them in `curtain_breaks`,
+`curtain_max_current` and `curtain_led_boost`.
 
 ## Brightness
 
-`curtain_max_current` sets how much current the curtain may take. Pure red, green or blue reaches this limit at 100 %
-brightness. White needs three times as much current, so it reaches the limit at about a third of the slider and gets no
-brighter after that.
+`curtain_max_current` sets how much current the curtain may use. Above this limit, the curtain gets no brighter. With the
+default boost (below):
+
+- A curtain all in red, green or blue reaches the limit at about two thirds of the brightness slider.
+- White needs three times as much current, so it reaches the limit at about a fifth.
 
 The default, 600 mA, is close to what the original controller needs for white. Without a limit, all LEDs at full white would
 need almost 7 A. To make the curtain brighter, add the setting to your device's file:
@@ -207,3 +210,11 @@ Raise it by 50 mA at a time. After each step, light the whole curtain white at 1
 
 If a check fails, go back one step. Only one curtain has been tried so far (adapter 12 V, 9 W). Everything was right up to
 400 mA without the diode and up to 750 mA with four 1N4148. With them, one LED went dark at 800 mA and two at 1000 mA.
+
+`curtain_led_boost` (1 to 3, default 1.5) sets how bright a single LED may get when the rest of the curtain is dim. The
+current limit stays the same.
+
+- With 1, each LED is limited to the brightness at which the whole curtain in one colour just fits the current limit. Most
+  pictures then leave some current unused.
+- A higher value uses that current. But when a picture needs more than the limit, the whole curtain gets darker, so a large
+  bright shape can make the background dip.
