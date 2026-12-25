@@ -65,13 +65,13 @@ You need ESPHome Device Builder 2026.12 or later in Home Assistant.
 4. Connect the board to a computer by USB. Open https://web.esphome.io in Chrome, connect to the board and install the file. This erases what was on the board. If the board does not appear, hold **0**, press **RST** and release **0**.
 5. Home Assistant finds the new device. Add it. Later updates go over Wi-Fi.
 
-To use another pin or name, add `substitutions:` with `curtain_pin` or `curtain_name`.
+To use another pin or name, add `substitutions:` with `curtain_pin` or `curtain_name`. The **S3 Mini Pro** has no GPIO 4 on its pins: set `curtain_pin: GPIO13` and use that pin instead of GPIO 4 below.
 
 ## Wire
 
 **First unplug the curtain's supply and the board.**
 
-- Never connect a board pin to L1− or L+. They carry 5 V.
+- Never connect a GPIO pin to L1− or L+. They carry 5 V.
 - Connect nothing to the controller's **VIN** pad. It carries the adapter's voltage: 13 V on another owner's KR-026-R1 controller. The VIN− terminal on the MOSFET module is a different connection.
 
 ![How the controller, the curtain, the MOSFET and the board are connected](wiring.svg)
@@ -85,13 +85,36 @@ Cut the curtain's **L1−** wire a few centimetres from the controller. Then con
 | the board's **GPIO 4** | gate, through 100 Ω | TRIG, directly |
 | the MOSFET's gate | GND, through 10 kΩ | already on the module |
 
-Leave the curtain's **L+** wire and its supply as they are. Power the board by USB from its own charger. The controller makes the 5 V on L+, and nobody has measured how much current it can give.
+Leave the curtain's **L+** wire and its supply as they are.
 
 **Without a MOSFET:** remove the resistor marked `511` from the controller, then connect GPIO 4 through 510 Ω to the pad that leads to the transistor's gate. The board's GND still goes to the controller's GND. You cut nothing, but the soldering is fine work.
 
+### Power the board
+
+Use either a USB charger or 5 V from the controller. To use the controller, add one wire from its **L+** pad to this pin:
+
+| Board | Pin | Note |
+|---|---|---|
+| S3 | 5V | |
+| S3 Mini | VBUS | joined directly to the USB socket |
+| S3 Pro | VIN | do not connect a battery: without USB, this pin puts 5 V on it |
+| S3 Mini Pro | 5V | |
+
+**Warning:** Never use this wire and a USB cable at the same time. The two supplies would work against each other.
+
+1. Before you connect the wire, install ESPHome over USB. Later updates go over Wi-Fi.
+2. Measure between L+ and GND on the controller. It must be about 5 V. If it is not, use a USB charger.
+3. Unplug the curtain's supply and the USB cable, then connect the wire.
+4. Light the whole curtain white at full brightness and measure L+ again. It should stay above 4.75 V.
+5. After ten minutes, check the controller. It must not be too hot to touch.
+
+Steps 4 and 5 matter because nobody has measured how much current the controller can give. The curtain and the board together may briefly take about 1 A.
+
+If L+ falls below 4.75 V, the controller gets too hot or the board restarts, lower `max_current_ma` or use a USB charger.
+
 ## Check
 
-1. Plug in the board first, then the curtain.
+1. If the board has its own charger, plug it in first. Then plug in the curtain.
 2. In Home Assistant, switch on the curtain's light with the effect *Curtain Studio* at 100 % brightness. It stays dark until pictures arrive.
 3. Run this command on the computer that has this repository. `ADDRESS` is the board's IP address, which ESPHome Device Builder and the router show.
 

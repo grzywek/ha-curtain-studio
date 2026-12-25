@@ -63,6 +63,6 @@ owner counted two wires between the controller and the curtain, as on those curt
 - Does the owner's curtain accept the same signal? Its controller uses the same board (KR-026-R1), but nobody has measured
   the signal. The test pictures will answer this.
 - How much current can the curtain's controller supply? We don't know the limit. The controller makes the 5 V itself:
-  another owner measured 13 V from the adapter. To be safe, ESPHome keeps the curtain under 0.6 A, and the ESP32 has its
-  own charger. The pictures need 0.56 A at most, and the curtain's own controller takes about 0.49 A for its white (both calculated).
+  another owner measured 13 V from the adapter. To be safe, ESPHome keeps the curtain under 0.6 A. The owner
+  wants to power the ESP32 from the controller, too, which adds up to about 0.4 A for moments. The pictures need 0.56 A at most, and the curtain's own controller takes about 0.49 A for its white (both calculated).
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?
