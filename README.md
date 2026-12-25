@@ -580,7 +580,7 @@ An opening scene starts as soon as the player reports the song and its position,
 
 The scene starts without waiting for the cover. When the cover arrives, the colours change within a second and the movement continues. If the cover is missing or grey, the scene keeps its own colours, and *Details* under the player's status says why.
 
-**Beat light.** Use this to check that the light matches the sound. Turn it on in *Settings → Auto shows → Beat light*. One white LED in the top left corner of the visible area then lights for 0.12 s on the first beat of every bar.
+**Beat light.** Use this to check that the light matches the sound. Turn it on in *Settings → Auto shows → Beat light*. One white LED in the top left corner of the visible area then lights for 0.13 s on the first beat of every bar.
 
 - It uses the delays you set for the speaker and the curtain.
 - It works in every show that knows its beats.

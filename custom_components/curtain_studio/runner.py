@@ -83,7 +83,7 @@ BETWEEN_S = 10.0  # a scene moves on that long after its song
 MOVES_ON = ("prelude", "ground")  # looks made for a song, which do so
 SAME_PLACE_S = 5.0  # a scene that is shown again this near to where it was goes on
 READY_S = 0.005
-BEAT_LIGHT_S = 0.12
+BEAT_LIGHT_S = 2 / 15  # two pictures by wire: another length would hold up the picture after it
 BEAT_LATE_S = 0.07  # a cue right after the beat carries its light, up to a picture late; later than this it is left out
 
 ACTIVE = ("playing", "paused")

@@ -250,6 +250,6 @@ The owner tried 2.16.0 on the living-room curtain on 2026-12-25 and asked for th
 
 ### The beat light
 
-- *Settings → Auto shows → Beat light* turns on one white LED in the top left corner of the visible area. It lights for 0.12 s on the first beat of every bar and is otherwise dark. The setting is off by default. It can be changed during a show and takes effect at once. The stage of the panel shows what the curtain shows, so it has the same white dot.
+- *Settings → Auto shows → Beat light* turns on one white LED in the top left corner of the visible area. It lights for two pictures (0.13 s) on the first beat of every bar and is otherwise dark. The setting is off by default. It can be changed during a show and takes effect at once. The stage of the panel shows what the curtain shows, so it has the same white dot.
 - It works in every show that knows its beats, including in Wokal. The picture is sent early enough for the LED to light on the beat, using the same speaker and curtain delays as the show.
 - On a wired curtain, `WiredLink` draws the LED over whatever is showing. On Bluetooth, only that one LED changes, and the change is sent only if there is time to switch it on and off again before the next picture.

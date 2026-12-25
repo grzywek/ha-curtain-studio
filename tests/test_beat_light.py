@@ -66,9 +66,12 @@ async def test_it_lights_on_the_first_beat_of_every_bar(hass: HomeAssistant, rig
     on, off = switches(rig, start)
     assert on == pytest.approx([b for b in BARS if b < 13], abs=0.012)
     assert [b - a for a, b in zip(on, off, strict=True)] == pytest.approx([BEAT_LIGHT_S] * len(on), abs=0.012)
-    assert BEAT_LIGHT_S == 0.12
+    assert BEAT_LIGHT_S == pytest.approx(2 * PICTURE_S)
     gaps = [b - a for a, b in zip(rig.board.times, rig.board.times[1:], strict=False)]
     assert min(gaps) >= PICTURE_S - 1e-9 and rig.runner.late == []
+    if look is SCENE:  # once the pictures are in step with the bars, the light does not hold them up (at 0.12 s it did in every bar)
+        later = [b - a for a, b in zip(rig.board.times, rig.board.times[1:], strict=False) if a > start + 0.5]
+        assert max(later) <= PICTURE_S + 0.005
     # Between the beats the LED is dark, whatever the picture has there.
     assert all(rig.board.rows(k)[:3] in (bytes(3), BEAT_LIGHT) for k, at in enumerate(rig.board.times) if at > start + 0.1)
 
