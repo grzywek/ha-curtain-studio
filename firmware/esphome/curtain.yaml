@@ -15,8 +15,8 @@ substitutions:
   curtain_pin: GPIO4  # to the MOSFET's gate
   curtain_max_current: 600mA  # what the curtain may take; more is brighter, if the supply can give it (README.md)
   curtain_led_boost: "1.5"  # 1 to 3; more makes single LEDs brighter while the rest is dim (README.md)
-  curtain_breaks: 1.5us  # longer if the diode at the MOSFET leads to random colours (README.md)
-  curtain_one_breaks: 0us  # for a picture that flickers when one side is bright; 0us sets it automatically (README.md)
+  curtain_breaks: 1us  # longer if the diode at the MOSFET leads to random colours (README.md)
+  curtain_one_breaks: 0us  # 0us sets it for each picture (README.md)
 
 esphome:
   min_version: 2026.12.0  # before it, the receiver for pictures (wled) worked only with the Arduino framework

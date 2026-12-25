@@ -59,15 +59,36 @@ def test_the_picture_is_sent_again_and_again_without_a_gap(probe: Path) -> None:
     assert all(p == bytes((0, 1)) + picture(300) + b"\0" for p in seen[1:])
 
 
-def test_the_power_is_on_for_the_same_share_whatever_the_picture_holds(probe: Path) -> None:
-    def share(level: int) -> float:
-        symbols = run(probe, f"show {level}", "run 60000")[20000:]
-        on = sum(power for _cut, power in symbols)
-        return on / (on + sum(cut for cut, _power in symbols))
+def light(symbols: list[tuple[int, int]]) -> float:
+    """The light of the curtain for its time: each time with power gives none for its first 0.87 us (by eye, 2026-12-25)."""
+    return sum(power - 8.66 for _cut, power in symbols) / sum(cut + power for cut, power in symbols)
 
-    shares = [share(level) for level in (0, 1, 16, 31, 255)]
-    assert max(shares) - min(shares) < 0.003
-    assert 0.6 < shares[0] < 0.65
+
+def test_the_curtain_is_as_bright_whatever_the_picture_holds(probe: Path) -> None:
+    """2026-12-25: with the power on for the same share of a 1 and of a 0, pictures with one bright side flickered."""
+    lights = [light(run(probe, f"show {level}", "run 60000")[20000:]) for level in (0, 1, 16, 31, 255)]
+    assert max(lights) / min(lights) < 1.01
+
+
+@pytest.mark.parametrize(("strand", "least", "most"), [(7.0, 5.0, 5.5), (16.2, 6.6, 6.8)])
+def test_the_breaks_are_those_that_did_not_flicker_on_the_curtain(probe: Path, strand: float, least: float, most: float) -> None:
+    """By eye, 2026-12-25: half white and half red, then only the five farthest strands lit."""
+    symbols = run(probe, f"strand {strand * 10:.0f}", "show 300", "run 40000")[12000:]
+    [(zero, _), (one, _)] = sorted({(cut, power) for cut, power in symbols if cut}, key=lambda bit: bit[1])
+    assert zero == 10 and least <= one / 10 <= most
+
+
+def test_each_picture_keeps_its_own_breaks_to_its_end(probe: Path) -> None:
+    symbols = run(probe, "strand 0", "show 300", "run 20000", "strand 190", "show 400", "run 30000")
+    pictures, breaks = [], set()
+    for cut, power in symbols:
+        if cut == 0:
+            pictures.append(breaks)
+            breaks = set()
+        elif power == 65:
+            breaks.add(cut)
+    assert all(len(breaks) == 1 for breaks in pictures)
+    assert len({cut for breaks in pictures[1:] for cut in breaks}) == 2
 
 
 def test_a_new_picture_cuts_a_repeat_short(probe: Path) -> None:
@@ -94,12 +115,11 @@ def test_a_picture_on_its_way_is_never_cut_or_mixed(probe: Path) -> None:
 
 
 @pytest.mark.parametrize("steps", [5, 7, 10, 12, 15, 25, 50])
-def test_other_breaks_keep_the_picture_and_the_equal_share(probe: Path, steps: int) -> None:
+def test_other_breaks_keep_the_picture_and_the_equal_light(probe: Path, steps: int) -> None:
     symbols = run(probe, f"break {steps}", "show 300", "run 40000")
     assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
-    for cut, power in symbols:
-        if cut:
-            assert power / (cut + power) == pytest.approx(25 / (25 + steps), abs=0.005)
+    zero, one = (light([bit]) for bit in sorted({(cut, power) for cut, power in symbols[12000:] if cut}, key=lambda bit: bit[1]))
+    assert one / zero == pytest.approx(1, abs=0.01)
 
 
 @pytest.mark.parametrize("zero", [5, 10, 15, 50])
@@ -108,9 +128,9 @@ def test_a_1_can_have_breaks_of_its_own(probe: Path, zero: int, one: int) -> Non
     """2026-12-25: a picture with only its far side bright flickered as often as it was sent."""
     symbols = run(probe, f"onebreak {one}", f"break {zero}", "show 300", "run 40000")
     assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
-    assert {(cut, power) for cut, power in symbols if cut} == {(zero, 25), (one, 65)}
+    assert {(cut, power) for cut, power in symbols[12000:] if cut} == {(zero, 25), (one, 65)}
 
 
-def test_without_a_length_of_its_own_a_1_follows_the_0(probe: Path) -> None:
-    symbols = run(probe, "onebreak 60", "onebreak 0", "break 10", "show 300", "run 40000")
-    assert {(cut, power) for cut, power in symbols if cut} == {(10, 25), (26, 65)}
+def test_0_brings_the_automatic_breaks_back(probe: Path) -> None:
+    automatic, back = (run(probe, *first, "show 300", "run 40000")[12000:] for first in ([], ["onebreak 100", "onebreak 0"]))
+    assert set(automatic) == set(back)

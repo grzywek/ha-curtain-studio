@@ -35,15 +35,26 @@ owner counted two wires between the controller and the curtain, as on those curt
   keeps showing it, but while no data is being sent it is much brighter and draws more than twice the current (measured
   by others). On the owner's curtain, every change flickered. At 10 % brightness and above the LEDs showed random
   colours, most likely because the 5 V gave way.
-- **A 1 and a 0 have the power on for the same share of their time.** Otherwise the brightness would change with the data
-  of each picture.
+- **A 1 and a 0 give the same light in the same time.** Otherwise the curtain gets brighter while many 1s are sent. A picture
+  with one bright side then flickers as often as it is sent, about 17 times a second.
+  - **Cause:** at first, the power was on for the same share of a 1 and a 0. But the LEDs give no light for almost 1 µs each
+    time the power comes on, so such pictures flickered on the owner's curtain.
+  - **Test:** the owner moved a slider until the flicker was weakest. With breaks (power off) of 1 µs in a 0, a 1 needs breaks of 5 to 5.5 µs
+    when half the curtain is white and half is red, and of 6.7 µs when only the five farthest strands are lit.
+  - **Choice:** no single value suits both, so the component sets the breaks of the 1s for each picture. The farther from the
+    cable the light is on average, the longer they are, on a straight line through the two results. Pictures between and
+    beyond these two have not been tried.
+- **The brightness slider sets a share of the current.** At first, it changed the colours before the current was limited. White
+  needs the most current, so it stayed equally bright from 100 % down to about 16 %. Now a curtain at 50 % brightness may take half
+  of the current for its LEDs, and every colour gets darker over the whole slider.
 - **A fast diode sits across the curtain's two wires, at the MOSFET.** Without it, the first LEDs of the first strand went dark
   above a current limit of 400 mA: about one more LED for every extra 50 mA. The colour of those LEDs did not matter. What
   counted was the current of the whole curtain, especially the current to the far strands.
   - **Cause:** the long wires act as coils. When the MOSFET cuts the power, the current keeps flowing for a moment and pulls
     the voltage at the first LEDs below zero. This was calculated, and the diode's effect fits it.
-  - **Result:** with four 1N4148 and the whole curtain white, all LEDs worked up to 750 mA. One went dark at 800 mA and two at 1000 mA. Breaks of 1.5 µs and
-    of 2.5 µs worked equally well at 750 mA, so the shorter ones stay: they give more pictures and more light.
+  - **Result:** with four 1N4148 and the whole curtain white, all LEDs worked up to 750 mA. One went dark at 800 mA and two at 1000 mA. Breaks from
+    0.5 to 2.5 µs worked equally well at 750 mA. The component uses 1 µs: shorter breaks give more pictures and more light,
+    and 1 µs leaves some margin.
   - **What did not help:** a longer pause between pictures, and longer breaks at the start of a picture only.
 - **A single LED may be brighter than when the whole curtain is lit** (`curtain_led_boost`, 1.5 by default). At first, each LED
   was limited to the level at which the whole curtain in one colour uses all the available current. The brightness of an LED
@@ -81,23 +92,12 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- **Why does the picture flicker, and why do the first LEDs go dark, when only the far strands are bright?** Seen on the owner's
-  curtain on 2026-12-25, at 750 mA with the four 1N4148:
-
-  | Picture | Flicker | Dark LEDs at the top of strand 1 |
-  |---|---|---|
-  | all white | none | none |
-  | 40 scattered white LEDs on dim blue, boost 1 to 3 | none | none |
-  | half white, half red | visible | none |
-  | the 5 farthest strands white, the first dim white, the rest dark | strong, in the far strands | 7 with a boost of 1.5 to 3, 4 with a boost of 1 |
-
-  Breaks of 0.5, 0.8, 1.0, 1.2 and 1.5 µs in a 0 (and 2.6 times as long in a 1) made little difference: half white, half red
-  flickered a little less at 1.0 and 1.2 µs. None caused random colours.
-  - **Flicker, probable cause:** the curtain's brightness changes slightly while many 1s are sent. When the bright LEDs are
-    next to each other in the data, this happens once for each picture sent, about 20 times a second. This fits all four
-    pictures. The setting `curtain_one_breaks` changes the breaks of the 1s alone and may even it out, but nobody has tried it on
-    the curtain.
-  - **Dark LEDs:** unexplained. Our wire calculation predicts no dark LEDs with the diodes, so it is wrong here.
+- **Why do the first LEDs go dark when only the far strands are bright?** We don't know yet. Our wire calculation predicts no dark
+  LEDs with the diodes, so it is wrong here. Tests on 2026-12-25, at 750 mA with the four 1N4148:
+  - With the 5 farthest strands white, the first 7 LEDs of strand 1 were dark, or 4 with `curtain_led_boost` at 1, which
+    makes this picture take only about 615 mA.
+  - All LEDs worked with the curtain all white, with half white and half red, and with 40 scattered white LEDs.
+  - Breaks from 0.5 to 1.5 µs in a 0 made no difference, and the 7 LEDs were still dark with 6.7 µs in a 1.
 - How much current can the curtain's controller supply? At least the 750 mA of the setting; nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
   makes the 5 V (marked CACBE, unknown) looks like a 2 to 3 A type.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

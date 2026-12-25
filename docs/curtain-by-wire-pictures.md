@@ -13,7 +13,7 @@ timing.
 |---|---|
 | Size | 20 × 20 LEDs, each with its own red, green and blue |
 | Values | 0 to 255 for each colour, as **linear light** (not sRGB) |
-| Rate | plan for **15 pictures a second**; 16 to 20 are possible |
+| Rate | plan for **15 pictures a second**; 16 to 18 are possible |
 | Total light | the sum of all 1200 values is **at most 68,000**; aim for 35,000 to 55,000 |
 | Background | brightest colour of an LED from 25 to 90 |
 | Accents | up to 255 on a few LEDs |
@@ -35,6 +35,9 @@ timing.
   darker, but does not change the maximum sum.
 - Design for the scale from 0 to 255 and leave the conversion to the device. 255 becomes level 104 with the living-room
   curtain's 750 mA, so one level is about 2.5 steps of your value.
+- Do not light only the strands far from the cable. When only the 5 farthest strands were white, the first LEDs of the strand
+  next to the cable went dark. Spread the light, or keep a one-sided shape below half of the maximum sum. That half is an
+  estimate and has not been tried.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
 - Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
   there, and below about 5 only some of the LEDs light up.
@@ -42,8 +45,8 @@ timing.
 
 ## Time
 
-- A picture takes 40 ms (dark) to about 70 ms (all white) to reach the curtain. The movements in `tools/beat_preview` reach 16
-  to 20 pictures a second.
+- A picture takes 35 ms (dark) to about 70 ms (all white) to reach the curtain. The movements in `tools/beat_preview` reach 16
+  to 18 pictures a second.
 - Send each picture about 60 ms before its beat, so that it is complete in time. The exact lead has to be tuned with sound.
 - Give every accent at least two pictures, about 130 ms. If you send faster than the curtain can keep up, it shows only the
   newest picture, and a short flash can get lost.

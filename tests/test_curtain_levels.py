@@ -23,10 +23,10 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return program
 
 
-def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400) -> list[list[int]]:
+def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400, brightness: float = 1) -> list[list[int]]:
     lines = "\n".join(" ".join(map(str, (*c, lit))) for c in colours)
-    out = subprocess.run([str(probe), str(max_current), str(boost)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
-    return [[int(v) for v in line.split()] for line in out.splitlines()]
+    out = subprocess.run([str(probe), str(max_current), str(boost), str(brightness)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
+    return [[int(v) for v in line.split()[:1200]] for line in out.splitlines()]
 
 
 def current(levels: list[int]) -> float:
@@ -108,3 +108,23 @@ def test_the_boost_never_makes_a_picture_darker(probe: Path, colour: tuple[int, 
 def test_the_boost_ends_at_the_leds_full_level(probe: Path) -> None:
     [levels] = run(probe, 7000, [(255, 255, 255)], boost=3, lit=20)
     assert max(levels) == 255
+
+
+@pytest.mark.parametrize("colour", [(255, 255, 255), (255, 0, 0), (255, 120, 60)])
+@pytest.mark.parametrize("boost", [1, 1.5, 3])
+def test_the_brightness_works_from_the_top_to_the_bottom(probe: Path, colour: tuple[int, int, int], boost: float) -> None:
+    """2026-12-25: a white curtain stayed as bright from 100 % down to 16 %, because the current was the limit all the way."""
+    full = sum(run(probe, 750, [colour], boost)[0])
+    for percent in (80, 50, 20, 10, 5):
+        [levels] = run(probe, 750, [colour], boost, brightness=percent / 100)
+        assert sum(levels) / full == pytest.approx(percent / 100, rel=0.05)
+
+
+def test_the_strand_of_the_light(probe: Path) -> None:
+    def strand(lit: int, colour: str = "255 255 255") -> float:
+        out = subprocess.run([str(probe), "750", "1", "1"], input=f"{colour} {lit}", capture_output=True, text=True, check=True, timeout=30).stdout
+        return int(out.split()[1200]) / 100
+
+    assert strand(20) == 0
+    assert strand(100) == 2
+    assert strand(400) == strand(400, "0 0 0") == 9.5

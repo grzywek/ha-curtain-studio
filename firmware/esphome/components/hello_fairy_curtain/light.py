@@ -28,11 +28,12 @@ CONFIG_SCHEMA = cv.All(
             # How much brighter an LED may be than in a curtain that is lit all over in one colour (README.md).
             cv.Optional(CONF_LED_BOOST, default=1.5): cv.float_range(min=1.0, max=3.0),
             # How long the power is off in a 0. A diode across the curtain's wires may need more (README.md).
-            cv.Optional(CONF_BREAKS, default="1.5us"): cv.All(
+            cv.Optional(CONF_BREAKS, default="1us"): cv.All(
                 cv.positive_time_period_nanoseconds,
                 cv.Range(min=cv.TimePeriod(nanoseconds=500), max=cv.TimePeriod(nanoseconds=5000)),
             ),
-            # How long the power is off in a 1. 0 gives a 1 the same share of its time with power as a 0 (README.md).
+            # How long the power is off in a 1. 0 sets it for each picture, so that a 1 gives as much
+            # light as a 0 (README.md).
             cv.Optional(CONF_ONE_BREAKS, default="0us"): cv.All(
                 cv.positive_time_period_nanoseconds, cv.Range(max=cv.TimePeriod(nanoseconds=12000))
             ),

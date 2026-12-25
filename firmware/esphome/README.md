@@ -112,7 +112,7 @@ Cut the curtain's **L1−** wire a few centimetres from the controller. Then con
 
 **Warning:** Check the stripe before you switch on. A diode the wrong way round shorts the 5 V.
 
-If the curtain shows random colours with the diode, make the breaks in the signal longer: set `curtain_breaks: 2.5us` in your
+If the curtain shows random colours with the diode, make the breaks in the signal longer: set `curtain_breaks: 1.5us` in your
 device's file, under `substitutions:`.
 
 Leave the curtain's **L+** wire and its supply as they are.
@@ -180,8 +180,8 @@ Four sliders in Home Assistant let you adjust the signal, the current limit and 
 
 | Slider | What it does |
 |---|---|
-| breaks | Sets how long the power is off in each bit. Start with 1.5 µs. Shorter breaks give more pictures a second and more light, but if they are too short, the curtain shows random colours. The curtain needs at least 0.35 µs, and the diode uses up part of every break. How much has not been measured, so try it out. |
-| breaks in a 1 | Sets how long the power is off in a 1; *breaks* then applies only to a 0. If a picture flickers when only one side is bright, move this slider until the flicker is weakest. Nobody has tried this on a curtain yet. |
+| breaks | Sets how long the power is off in each bit. Start with 1 µs. Shorter breaks give more pictures a second and more light, but breaks that are too short cause random colours. The curtain needs at least 0.35 µs, and the diode uses up part of every break. We haven't measured how much, so try it out. |
+| breaks in a 1 | Sets how long the power is off in a 1; *breaks* then applies only to a 0. At 0, the board chooses the length for each picture, about 5 to 7 µs. Any other value applies to every picture. If a picture with only one bright side still flickers, move this slider until the flicker is weakest. |
 | current limit | Does the same as `curtain_max_current`. |
 | LED boost | Does the same as `curtain_led_boost` (see [Brightness](#brightness)). |
 
@@ -190,11 +190,11 @@ After a restart, the sliders return to their configured values. To keep values y
 
 ## Brightness
 
-`curtain_max_current` sets how much current the curtain may use. Above this limit, the curtain gets no brighter. With the
-default boost (below):
+`curtain_max_current` sets how much current the curtain may use at 100 % brightness. The brightness slider in Home Assistant sets
+a share of it, so every colour gets darker over the whole slider.
 
-- A curtain all in red, green or blue reaches the limit at about two thirds of the brightness slider.
-- White needs three times as much current, so it reaches the limit at about a fifth.
+At 100 %, an all-white curtain uses the whole current. White needs three times as much as red, green or blue for the same
+level, so its LEDs run at a lower level.
 
 The default, 600 mA, is close to what the original controller needs for white. Without a limit, all LEDs at full white would
 need almost 7 A. To make the curtain brighter, add the setting to your device's file:

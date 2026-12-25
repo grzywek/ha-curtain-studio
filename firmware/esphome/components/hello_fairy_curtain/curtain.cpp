@@ -79,8 +79,30 @@ void HelloFairyCurtain::write_state(light::LightState *state) {
     return;
   }
   this->mark_shown_();
-  this->levels_.render(this->pixels_.color_data, this->stream_.colors());
-  this->stream_.show();
+  this->stream_.show(this->levels_.render(this->pixels_.color_data, this->stream_.colors(), this->brightness_));
+}
+
+static float brightness_of(const light::LightColorValues &values) { return values.get_brightness() * values.get_state(); }
+
+void HelloFairyCurtain::update_state(light::LightState *state) {
+  this->brightness_ = brightness_of(state->current_values);
+  AddressableLight::update_state(state);
+}
+
+std::unique_ptr<light::LightTransformer> HelloFairyCurtain::create_default_transition() {
+  return make_unique<CurtainTransition>(*this);
+}
+
+void CurtainTransition::start() {
+  // A fade that interrupts another one starts from where that one was, which the state does not know.
+  this->from_ = this->curtain_.brightness_;
+  AddressableLightTransformer::start();
+}
+
+optional<light::LightColorValues> CurtainTransition::apply() {
+  const float to = brightness_of(this->get_target_values());
+  this->curtain_.brightness_ = this->from_ + (to - this->from_) * smoothed_progress(this->get_progress_());
+  return AddressableLightTransformer::apply();
 }
 
 void HelloFairyCurtain::dump_config() {
@@ -90,7 +112,7 @@ void HelloFairyCurtain::dump_config() {
                 "  LEDs: %u\n"
                 "  Highest level: %u of 255\n"
                 "  Pause: %u us\n"
-                "  Breaks: %.1f us, in a 1 %.1f us",
+                "  Breaks: %.1f us, in a 1 %.1f us (0: set for each picture)",
                 this->pin_, LEDS, this->levels_.top(), static_cast<unsigned>(this->stream_.pause()), this->get_break(),
                 this->get_one_break());
 }

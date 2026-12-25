@@ -20,6 +20,8 @@ class HelloFairyCurtain final : public light::AddressableLight {
   void loop() override;
   void dump_config() override;
   void write_state(light::LightState *state) override;
+  void update_state(light::LightState *state) override;
+  std::unique_ptr<light::LightTransformer> create_default_transition() override;
   float get_setup_priority() const override { return setup_priority::HARDWARE; }
 
   int32_t size() const override { return LEDS; }
@@ -46,19 +48,30 @@ class HelloFairyCurtain final : public light::AddressableLight {
   float get_boost() const { return this->levels_.boost(); }
   void set_pause(uint32_t us) { this->stream_.set_pause(us); }
   uint32_t get_pause() const { return this->stream_.pause(); }
-  void set_break(float us) { this->stream_.set_break(us * (STEPS_PER_SECOND / 1000000) + 0.5f); }
+  void set_break(float us) {
+    this->stream_.set_break(us * (STEPS_PER_SECOND / 1000000) + 0.5f);
+    if (this->state_parent_ != nullptr)
+      this->schedule_show();
+  }
   float get_break() const { return this->stream_.get_break() / float(STEPS_PER_SECOND / 1000000); }
-  void set_one_break(float us) { this->stream_.set_one_break(us * (STEPS_PER_SECOND / 1000000) + 0.5f); }
+  /// 0 for the length that suits each picture
+  void set_one_break(float us) {
+    this->stream_.set_one_break(us * (STEPS_PER_SECOND / 1000000) + 0.5f);
+    if (this->state_parent_ != nullptr)
+      this->schedule_show();
+  }
   float get_one_break() const { return this->stream_.get_one_break() / float(STEPS_PER_SECOND / 1000000); }
   void set_led_data(uint8_t *data) { this->pixels_.set_buffer(data, LEDS); }
 
  protected:
+  friend class CurtainTransition;
   static size_t encode_(const void *data, size_t size, size_t written, size_t space, rmt_symbol_word_t *symbols,
                         bool *done, void *self);
   bool start_();
 
   light::CorrectedBufferColorAccessor pixels_{nullptr, nullptr, {0, 1, 2}, &this->correction_};
   Levels levels_;
+  float brightness_{0};  // that the pixels have now, also halfway through a fade
   Stream<rmt_symbol_word_t> stream_;
   rmt_channel_handle_t channel_{nullptr};
   rmt_encoder_handle_t encoder_{nullptr};
@@ -67,6 +80,18 @@ class HelloFairyCurtain final : public light::AddressableLight {
   uint32_t last_pass_at_{0};
   uint8_t pin_{0};
   bool use_dma_{false};
+};
+
+/// ESPHome's fade, which changes the pixels but does not tell how bright they are on the way.
+class CurtainTransition final : public light::AddressableLightTransformer {
+ public:
+  explicit CurtainTransition(HelloFairyCurtain &curtain) : AddressableLightTransformer(curtain), curtain_(curtain) {}
+  void start() override;
+  optional<light::LightColorValues> apply() override;
+
+ protected:
+  HelloFairyCurtain &curtain_;
+  float from_{0};
 };
 
 }  // namespace esphome::hello_fairy_curtain

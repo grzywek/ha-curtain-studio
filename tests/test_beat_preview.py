@@ -59,9 +59,9 @@ def test_a_wave_and_a_spark_stand_out_from_the_cover() -> None:
 
 
 def test_a_picture_by_wire_takes_as_long_as_its_bits() -> None:
-    """The numbers of the WLED issue for this curtain: 25 dark pictures a second, 11 all white ones."""
-    assert round(1 / wired.seconds(bytes(1200))) == 26
-    assert round(1 / wired.seconds(bytes([255]) * 1200)) == 10
+    """In the timing of firmware/esphome (signal.h)."""
+    assert round(1 / wired.seconds(bytes(1200))) == 30
+    assert round(1 / wired.seconds(bytes([255]) * 1200)) == 9
 
 
 @pytest.mark.parametrize("name", ["flow", "steps", "waves", "sparks"])

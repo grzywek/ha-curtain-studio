@@ -14,6 +14,7 @@ namespace esphome::hello_fairy_curtain {
 // 0.13 A for a dark curtain.
 static constexpr uint32_t COLOR_UA = 5700;
 static constexpr uint32_t DARK_MA = 130;
+static constexpr size_t STRAND_BYTES = 20 * 3;
 
 /// Turns the light's colours into the levels the curtain gets, within the current it may take.
 ///
@@ -38,20 +39,26 @@ class Levels {
   /// The level a colour of 255 gets when the picture is not dimmed.
   uint8_t top() const { return (255 * this->full_) >> 16; }
 
-  void render(const uint8_t *colors, uint8_t *levels) const {
-    uint32_t sum = 0;
-    for (size_t i = 0; i < COLOR_BYTES; i++)
+  /// `brightness` (0 to 1) is how much of their full brightness the colours have already lost. The picture gets that share of
+  /// the current: otherwise a white curtain would stay as bright until the brightness is down to a fifth. Returns the strand
+  /// where the light is on average.
+  float render(const uint8_t *colors, uint8_t *levels, float brightness) const {
+    uint32_t sum = 0, strands = 0;
+    for (size_t i = 0; i < COLOR_BYTES; i++) {
       sum += colors[i];
-    const uint32_t scale = std::min(this->full_, this->scale_(sum));
+      strands += colors[i] * (i / STRAND_BYTES);
+    }
+    const uint32_t scale = std::min(this->full_, this->scale_(sum, brightness));
     for (size_t i = 0; i < COLOR_BYTES; i++)
       levels[i] = (colors[i] * scale + (uint32_t(threshold_(i / 3, i % 3)) << 8)) >> 16;
+    return sum == 0 ? MIDDLE : float(strands) / sum;
   }
 
  protected:
   void update_() { this->full_ = std::min<float>(65536, this->scale_(LEDS * 255) * this->boost_); }
   /// How much of a level one step of a colour is, in 1/65536, so that a picture with this sum takes the whole current.
-  uint32_t scale_(uint32_t sum) const {
-    return sum == 0 ? 65536 : uint32_t(std::min<uint64_t>(65536, this->most_ * 65536 / sum));
+  uint32_t scale_(uint32_t sum, float share = 1) const {
+    return sum == 0 ? 65536 : uint32_t(std::min<float>(65536, this->most_ * share * 65536 / sum));
   }
   /// 193/256 and 146/256 spread the LEDs evenly for any share (the R2 sequence). The three colours change on different LEDs.
   static uint8_t threshold_(size_t led, size_t color) { return (led / 20) * 193 + (led % 20) * 146 + color * 85; }
