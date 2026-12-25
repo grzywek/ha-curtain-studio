@@ -14,7 +14,7 @@ seen from the front. Sync with sound and the actual display rate still need to b
 | Values | 0 to 255 for each colour, as **linear light** (not sRGB) |
 | Rate | plan for **15 pictures a second**; 16 to 18 are possible |
 | Total light | the sum of all 1200 values is **at most 68,000**; aim for 35,000 to 55,000 |
-| Background | brightest colour of an LED from 25 to 90 |
+| Background | black between sharp shapes; in flowing colours without shapes, the brightest colour of an LED is from 25 to 90 |
 | Accents | up to 255 on a few LEDs |
 | Flashes of large areas | at most 3 a second, for safety (see below) |
 
@@ -54,15 +54,35 @@ seen from the front. Sync with sound and the actual display rate still need to b
   then fall exactly on the beats, and the rate can change. See `Wired` in `tools/beat_preview/wired.py`; its light of 1.0 is
   sent as 150, which leaves room for accents.
 
-## Movement that looks smooth
+## Sharp shapes that move smoothly
 
-These are starting values to check on the curtain:
+The owner approved this look on the real curtain on 2026-12-25, after two complete runs of three songs. It applies to every
+scene, choreography and preview.
 
-- Move by at most one LED a picture, so 15 LEDs a second. The middle is 14 LEDs from a corner, so give a wave at least one
-  second.
-- Fade every edge over two or more LEDs. A hard edge jumps from strand to strand.
-- On a beat, brighten within one picture and fade out over 300 to 500 ms.
+Shapes:
+
+- A line that sits exactly on a row of LEDs lights only that row. Leave black gaps between shapes.
+- Leave out soft glows, shadows, shifted copies of a line and any mix of a picture with the one before or after it. With so few
+  LEDs, the owner saw them as blur.
+- A short, weak trail is fine when it is part of the shape, like the falling lights of *Cascade* or the satellite of *Saturn*.
+
+Movement:
+
+- When a line is between two rows, both are partly lit. This alone makes the movement smooth.
+- Move by at most one LED per picture, which is 15 LEDs a second. The middle is 14 LEDs from a corner, so give a wave from
+  there at least one second.
+- Crossfade from one scene to the next within 0.65 s. Keep both moving during that time. This is the only place where two
+  pictures are mixed.
+
+Beat:
+
+- On a beat, brighten within one picture, hold for two, then fade out over 300 to 500 ms.
 - Keep slow changes running all the time and let the beat add to them. A curtain that stops between beats looks broken.
+
+The light of an LED, from 0 to 1, at `d` LEDs from the middle of a line:
+
+    a = max(0, 1 - abs(d) / 0.967)
+    light = (a * a * (3 - 2 * a)) ** 1.25
 
 ## Flashes
 
@@ -76,13 +96,16 @@ circle about half a metre wide. Single LEDs scattered over the curtain may spark
 
 ## What the owner wants
 
-- The album cover decides the colours. The beat and the parts of the song decide the movement.
-- The effect is smooth and stays in the background, like Plasma and Rainbow. Flowing colours are better than blinking LEDs.
+- For scenes that go with any song, the album cover can decide the colours; a setting says how much. A choreography made for one
+  song has its own colours and may take ideas from the cover.
+- The beat and the parts of the song decide the movement.
+- Flowing colours without shapes, such as the album's colours, stay in the background and are as smooth as Plasma and Rainbow.
+  Flowing colours are better than blinking LEDs.
 - LEDs may blink only in time with the music.
 - The whole curtain must not pulse. He rejected that on 2026-12-22 because it looked like a fault.
 - One song's colours blend into the next song's without a cut.
-- He has not yet chosen between the movements `steps`, `waves` and `sparks`. All three build on `flow`, the slow movement of
-  the cover's colours without a beat.
+- Scenes and choreographies are sharp shapes on black (see above). His standard for quality is *Tunel*, neon frames that open
+  from the middle on the beat.
 
 ## Sending
 
