@@ -111,6 +111,7 @@ Good to know:
 
 | Tab | What it does |
 | --- | --- |
+| Music | Preview eight abstract openings and four other scenes at different tempos. Choose a Music Assistant library playlist for full shows and refresh to read its tracks. This stores a reference and does not request generation. Inspect saved curtain cues, the analysis queue and the last 100 distinct songs opened in Wokal (artist, title and duration). |
 | Effects | 53 animated effects with their settings and a live preview |
 | Gallery | Pictures and small animations, by category, with search |
 | Text | Static / scrolling / native text, colours, fonts |
@@ -542,6 +543,10 @@ The answer is saved for each curtain. In shows, a curtain that passes can dim pi
 
 To turn them on, open *Settings → Auto shows*, pick the speaker, then choose the curtains and lights the shows use.
 
+For immediate motion, open *Song without a show → Abstract motion*. **Auto · abstract only** uses the artist and title to choose from **Tunnel**, **Drift**, **Vortex**, **Resonance**, **Offset**, **Spectrum**, **Kaleidoscope** and **Cascade**. **Butterfly**, **Saturn**, **Night drive** and **Ribbons** are available under *Other scenes* for manual selection. Press **Save**. Saved shows still take priority.
+
+An opening scene starts as soon as the player reports the song and its position, without waiting for a cover or analysis. With *Draft from Music Assistant* on, the same motion picks up accents as beat times become available. Lights still use the draft. The curtain keeps its brightness. Without beat times the scene continues to move for the whole song.
+
 The list shows only the speakers of the Music Assistant integration. Home Assistant often has the same speaker several times, once per integration (Cast, LinkPlay, Android TV), and those entities don't report which song is playing.
 
 When a song starts on that player, Curtain Studio checks these cases in order:
@@ -701,6 +706,9 @@ Wokal is a singing app. It projects lyrics over a background in the colours of t
 
 1. On the Curtain Studio page, open *Settings → Wokal*. It shows the address for Wokal. Press **Show** to see the key.
 2. In Wokal's settings, enter the address and the key, then choose the curtain.
+3. For an animated scene, open *Settings → Wokal → Curtain look* in Curtain Studio. Select **Auto · abstract only** or a named scene and press **Save**. **Projector colours** restores the original look.
+
+All opening scenes follow the song position and playback rate. Wokal can send sudden rises in volume or beat times. Each mark adds a short movement, and the scene continues between marks. This setting is independent of the Music Assistant player. A Wokal session doesn't look up saved Music Assistant shows.
 
 Good to know:
 - **Brightness:** the curtain keeps the brightness you set. If it is too bright behind you, turn it down.

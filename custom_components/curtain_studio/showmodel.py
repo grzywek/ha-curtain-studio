@@ -69,6 +69,7 @@ from homeassistant.util.color import color_name_to_rgb
 from .clock import Track
 from .color import RAINBOW, parse_color
 from .const import DOMAIN, MOVEMENTS
+from .prelude import CHOICES
 from .sources import validate_action
 
 SIGNAL_SHOWS = f"{DOMAIN}_shows"
@@ -679,6 +680,8 @@ class ShowStore:
                 "players": dict(settings.get("players") or {}),
                 "fixtures": dict(settings.get("fixtures") or {}),
                 "auto": dict(settings.get("auto") or {}),
+                "music_list": dict(settings["music_list"]) if isinstance(settings.get("music_list"), dict) else {},
+                "wokal_scene": settings.get("wokal_scene") if settings.get("wokal_scene") in CHOICES else "ground",
             }
 
     async def _save(self) -> None:
@@ -785,7 +788,11 @@ class ShowStore:
             key = key.upper() if _is_address(key) else key
             previous = new_fixtures.get(key, {})
             new_fixtures[key] = normalize_fixture_settings({**previous, **(value or {})}, previous)
-        self.data["settings"] = {"players": new_players, "fixtures": new_fixtures, "auto": new_auto}
+        scene = raw.get("wokal_scene", self.data["settings"].get("wokal_scene", "ground"))
+        if scene not in ("ground", *CHOICES):
+            raise ValueError("Unknown Wokal scene")
+        selection = raw.get("music_list", self.data["settings"].get("music_list", {}))
+        self.data["settings"] = {"music_list": selection, "players": new_players, "fixtures": new_fixtures, "auto": new_auto, "wokal_scene": scene}
         await self._save()
         return self.settings()
 

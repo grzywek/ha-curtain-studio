@@ -18,7 +18,7 @@ from .conftest import HOME
 from .ma_fakes import MA_PLAYER, set_ma_player, track
 from .test_analysis import synth_energy
 from .test_milkdrop import beats_120, relay_stage  # noqa: F401 - relay_stage is a fixture
-from .test_runner import rig  # noqa: F401 - rig is a fixture
+from .test_runner import rig, run_out  # noqa: F401 - rig is a fixture
 
 FALLBACK = {"type": "scene", "scene": 54}
 
@@ -213,5 +213,37 @@ async def test_a_song_that_played_to_the_end_without_analysis_asks_for_a_capture
         status = auto.status[MA_PLAYER]
         assert status["line"] == PLAYED_NOT_ANALYSED and status["action"] == ACTION_CAPTURE
         assert any("saw this song play to the end" in d for d in status["details"])
+    finally:
+        await auto.shutdown()
+
+
+async def test_opening_starts_before_the_relay_and_keeps_moving_with_the_beats(hass: HomeAssistant, relay_stage) -> None:
+    stage = relay_stage
+    stage.engine.profile = "max"
+    opening = {"type": "prelude", "style": "auto"}
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": True, "fixtures": [HOME], "fallback": opening}}})
+    await stage.serve()
+    auto = auto_shows(hass, stage)
+    auto.start()
+    try:
+        first = track(bpm=None)
+        stage.mass.add(first, None)
+        stage.mass.play(first)
+        stage.relay.release = asyncio.Event()
+        stage.relay.beats = beats_120(400, phase=0.27)
+        stage.relay.song_start = stage.time.now()
+        set_ma_player(hass, stage.time, first, position=0.0)
+        await wait_for(auto, stage, "waiting_beats")
+        await stage.time.advance(2)
+        (early,) = stage.manager.runners.values()
+        initial = early.show["lanes"][0]["cues"][0]["look"]
+        assert initial["type"] == "prelude" and initial["style"] != "auto"
+        assert len(stage.link.uploads()) >= 2
+        assert stage.link.uploads()[0]["end"] - stage.relay.song_start < 1
+        stage.relay.release.set()
+        await run_out(stage.time, wait_for(auto, stage, "live"))
+        (live,) = stage.manager.runners.values()
+        updated = live.show["lanes"][0]["cues"][0]["look"]
+        assert updated["style"] == initial["style"] and len(updated["times"]) > 300
     finally:
         await auto.shutdown()

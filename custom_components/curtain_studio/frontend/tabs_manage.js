@@ -5,6 +5,15 @@ const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeH
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const OPENINGS = [
+  ["auto", "Auto · abstract only"], ["prism", "Tunnel"], ["drift", "Drift"],
+  ["vortex", "Vortex"], ["resonance", "Resonance"], ["shear", "Offset"], ["spectrum", "Spectrum"],
+  ["kaleidoscope", "Kaleidoscope"], ["cascade", "Cascade"],
+];
+const SCENES = [
+  ["butterfly", "Butterfly"], ["saturn", "Saturn"],
+  ["highway", "Night drive"], ["ribbons", "Ribbons"],
+];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RULE_COLORS = ["#ef5350", "#ffa726", "#d4e157", "#66bb6a", "#26c6da", "#42a5f5", "#7e57c2", "#ec407a", "#8d6e63", "#26a69a"];
 
@@ -52,6 +61,8 @@ async function actionLabel(app, a) {
 function keyOf(a) {
   if (!a) return "none";
   switch (a.type) {
+    case "prelude":
+      return `prelude:${a.style || "auto"}`;
     case "item":
       return `item:${a.id}`;
     case "playlist":
@@ -80,6 +91,7 @@ function actionFromKey(key, current) {
   if (key === "off") return { type: "off" };
   const [t, v] = key.split(":");
   if (t === "item" || t === "playlist") return { type: t, id: v };
+  if (t === "prelude") return { type: t, style: v };
   if (t === "effect") return { type: "effect", effect: v, params: {} };
   if (t === "gallery") return { type: "gallery", id: v };
   if (t === "scene") return { type: "scene", scene: Number(v), speed: 50 };
@@ -87,7 +99,7 @@ function actionFromKey(key, current) {
   if (t === "music") return { type: "music", mode: Number(v), sensitivity: 60, color: "auto" };
   return current;
 }
-async function pickerHtml(app, id, current, { allowNone = false, inherit = null } = {}) {
+async function pickerHtml(app, id, current, { allowNone = false, inherit = null, openings = false } = {}) {
   const cat = await app.catalogue;
   // inherit: {label, on}: an extra first choice "use the shared setting", selected when on.
   const key = inherit?.on ? "inherit" : keyOf(current);
@@ -96,6 +108,11 @@ async function pickerHtml(app, id, current, { allowNone = false, inherit = null 
   const names = app.info.scene_names || {};
   let html = `<select id="${id}" style="max-width:100%">`;
   if (inherit) html += opt("inherit", inherit.label);
+  if (openings) {
+    for (const [label, choices] of [["Abstract motion", OPENINGS], ["Other scenes", SCENES]]) {
+      html += `<optgroup label="${label}">${choices.map(([v,l]) => opt("prelude:" + v, l)).join("")}</optgroup>`;
+    }
+  }
   if (allowNone) html += opt("none", "Keep whatever is showing");
   if (key === "custom") html += opt("custom", `This design: ${await actionLabel(app, current)}`);
   if (lib.items.length) html += `<optgroup label="Library">${lib.items.map((i) => opt(`item:${i.id}`, (i.favorite ? "★ " : "") + i.name)).join("")}</optgroup>`;
@@ -970,6 +987,10 @@ class SettingsTab extends Tab {
         <div class="row"><button class="act" id="st_bt_yes">Yes, it changed</button><button class="act" id="st_bt_no">No, it stayed the same</button></div>
       </div>
       <h3>Wokal</h3>
+      <div class="row"><label for="bd_scene">Curtain look</label>
+        <select id="bd_scene"><option value="ground">Projector colours</option>${[["Abstract motion", OPENINGS], ["Other scenes", SCENES]].map(([label,choices]) => `<optgroup label="${label}">${choices.map(([v,l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`).join("")}</select>
+        <button class="act" id="bd_save">Save</button></div>
+      <p class="hint">Auto chooses an abstract pattern by artist and title. Wokal's beats or loud moments add accents. Changes apply from the next song.</p>
       <p class="hint">While you sing with Wokal, your curtains can show the same colours as the background on the projector. The colours flow slowly across the curtains. The faster the <b>Speed profile</b> above, the smoother they look. To connect, enter this address and key in Wokal's settings. The key only lets an app show colours on the curtains.</p>
       <div class="row"><span class="lbl">Address</span><code id="bd_url" style="word-break:break-all;user-select:all"></code></div>
       <div class="row"><span class="lbl">Key</span><code id="bd_token" style="word-break:break-all;user-select:all">••••••••</code>
@@ -985,6 +1006,7 @@ class SettingsTab extends Tab {
       <p class="hint">When a song starts on the player, its saved show plays. If it has none, a rule-based draft plays, based on Music Assistant's analysis. Pick the speaker's entity from the Music Assistant integration.</p>
       <div class="field"><label>Curtains and lights</label><div id="au_fx" class="row" style="flex-wrap:wrap"></div></div>
       <div class="field"><label>Song without a show</label><div id="au_fb"></div></div>
+      <p class="hint"><b>Abstract motion</b> and <b>Other scenes</b> start as soon as the player reports the song. With drafts on, the same scene picks up the beat as it becomes available. Saved shows take priority.</p>
       <p class="hint">With <b>Album colours</b>, the curtains show the album cover's colours from the start of the song until its show is ready. Without a show, the colours stay until the song ends.</p>
       <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       <details id="au_adv"><summary><b>Advanced</b></summary>
@@ -1086,6 +1108,13 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#au_try").addEventListener("click", () => this._tryDraft());
     this.$("#au_cap").addEventListener("click", () => this._capture());
     this.$("#bd_url").textContent = this.app._hass?.config?.internal_url || location.origin;
+    this.$("#bd_save").addEventListener("click", async () => {
+      try {
+        const saved = await this.app.ws({ type: "curtain_studio/shows/settings/save", wokal_scene: this.$("#bd_scene").value });
+        this._show = { ...this._show, ...saved };
+        this.app.toast("Wokal scene saved");
+      } catch {}
+    });
     this.$("#bd_show").addEventListener("click", () => this._backdropKey(false));
     this.$("#bd_renew").addEventListener("click", () => this._backdropKey(true));
     this.$("#wk_show").addEventListener("click", () => this._workerToken(false));
@@ -1140,6 +1169,7 @@ data: { scene: 18, speed: 60 }</pre>
       lights.map(([id, name]) => `<label><input type="checkbox" data-fx="${esc(id)}" ${on(id, false) ? "checked" : ""}> ${esc(name)}</label>`).join("");
     this.$("#au_fb").innerHTML = await pickerHtml(this.app, "au_fbsel", cfg.fallback ?? null, {
       allowNone: true,
+      openings: true,
       inherit: { label: "Album colours", on: !cfg.fallback && cfg.cover !== false },
     });
     this._autoFallback = cfg.fallback ?? null;
@@ -1613,6 +1643,7 @@ data: { scene: 18, speed: 60 }</pre>
       sel.innerHTML = `<option value="">${label}</option>` + items.map((e) => `<option value="${esc(e.entity_id)}">${esc(e.name)}</option>`).join("");
       sel.value = keep;
     };
+    this.$("#bd_scene").value = this._show.wokal_scene || "ground";
     fill("#sh_light", this._show.available?.lights || [], "Light…");
     fill("#sh_player", this._show.available?.players || [], "Media player…");
     fill("#au_player", this._show.available?.players || [], "Media player…");
@@ -1784,4 +1815,223 @@ data: { scene: 18, speed: 60 }</pre>
   }
 }
 
-export const MANAGE_TABS = [LibraryTab, ScheduleTab, SettingsTab];
+// Music · audition default openings and inspect songs without starting a show.
+class MusicTab extends Tab {
+  static id = "music";
+  static label = "Music";
+  static icon = "mdi:music-note-eighth";
+  static dock = false;
+  html() {
+    return `<div class="filters">
+        <button class="fchip on" data-page="openings">Default choreography</button>
+        <button class="fchip" data-page="songs">Songs &amp; shows</button>
+      </div>
+      <section id="mu_openings">
+        <p class="hint">Pick a scene to preview it on the stage. Auto uses the eight abstract scenes. Set your choices for Music Assistant and Wokal in Settings.</p>
+        <div class="row"><label for="mu_bpm">Preview tempo</label><select id="mu_bpm">
+          <option value="0">Free motion</option><option value="80">80 BPM</option>
+          <option value="120" selected>120 BPM</option><option value="160">160 BPM</option>
+        </select><button class="act" id="mu_live">Back to live</button></div>
+        ${[["Abstract", OPENINGS.slice(1)], ["Other scenes", SCENES]].map(([heading, choices]) =>
+          `<h3>${heading}</h3><div class="grid-cards">${choices.map(([id, name]) =>
+            `<button class="tile" data-style="${id}" aria-pressed="false"><canvas></canvas><div class="t">${name}</div></button>`
+          ).join("")}</div>`).join("")}
+      </section>
+      <section id="mu_songs" class="hide">
+        <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
+        <h3>Music Assistant · full choreography</h3>
+        <div class="row"><select id="mu_player" aria-label="Music Assistant player"></select>
+          <select id="mu_playlist" aria-label="Source playlist"></select>
+          <button class="act" id="mu_use">Save selection</button></div>
+        <p id="mu_note" class="hint" role="status"></p><div id="mu_tracks"></div>
+        <button id="mu_more" class="act hide">More tracks</button>
+        <div id="mu_rows"></div>
+        <div id="mu_cues"></div>
+      </section>`;
+  }
+  mount() {
+    this.page = "openings";
+    this.$$("#mu_openings [data-style]").forEach((tile) => {
+      const style = tile.dataset.style;
+      tile.onclick = () => this.preview(style);
+      this.app.ws({ type: "curtain_studio/preview_action", action: {type:"prelude", style}, frames: 6 }, {quiet:true})
+        .then((r) => { if (r?.frames?.length) thumb(tile.querySelector("canvas"), r.frames.at(-1)); })
+        .catch(() => { tile.title = "Thumbnail unavailable"; });
+    });
+    this.$$("[data-page]").forEach((b) => {
+      b.onclick = () => {
+        this.page = b.dataset.page;
+        this.$$("[data-page]").forEach((other) => other.classList.toggle("on", other === b));
+        for (const id of ["openings", "songs"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
+        this.hide();
+        this.show();
+      };
+    });
+    this.$("#mu_bpm").onchange = () => this.preview(this.style || "prism");
+    this.$("#mu_live").onclick = () => this.hide();
+    this.$("#mu_refresh").onclick = () => this.refresh();
+    this.$("#mu_player").onchange = () => this.playlists();
+    this.$("#mu_playlist").onchange = () => this.tracks();
+    this.$("#mu_use").onclick = () => this.tracks(0, true);
+    this.$("#mu_more").onclick = () => this.tracks(this.nextPage);
+    this.$("#mu_use").hidden = !this.app.isAdmin;
+    this.app.on((event) => {
+      if (event === "curtain" && this.app.current === this && this.style) this.preview(this.style);
+    });
+  }
+  show() {
+    if (this.page === "songs") this.refresh();
+  }
+  hide() {
+    this.listRequest = (this.listRequest || 0) + 1;
+    this.serial = (this.serial || 0) + 1;
+    this.style = null;
+    this.highlight();
+    this.app.stopPreview();
+  }
+  highlight() {
+    this.$$("[data-style]").forEach((tile) => {
+      const active = this.style === tile.dataset.style;
+      tile.classList.toggle("on", active);
+      tile.setAttribute("aria-pressed", String(active));
+    });
+  }
+  preview(style) {
+    this.style = style;
+    this.highlight();
+    const bpm = Number(this.$("#mu_bpm").value);
+    const times = bpm ? Array.from({length: 64}, (_, i) => 60 * i / bpm) : [];
+    const label = [...OPENINGS, ...SCENES].find(([id]) => id === style)[1];
+    this.app.previewAction({type:"prelude", style, times, strong: times.filter((_, i) => i % 4 === 0)}, {count: 96, label});
+  }
+  async playlists(selected = "") {
+    const player = this.$("#mu_player").value;
+    const select = this.$("#mu_playlist");
+    const note = this.$("#mu_note");
+    const request = ++this.listRequest;
+    this.$("#mu_tracks").replaceChildren();
+    this.$("#mu_more").classList.add("hide");
+    this.$("#mu_use").disabled = true;
+    select.replaceChildren(new Option("No playlist", ""));
+    note.textContent = player ? "Reading playlists…" : "No Music Assistant player available.";
+    if (!player) return;
+    try {
+      let offset = 0;
+      do {
+        const res = await this.app.ws({type:"curtain_studio/music/list", media_player:player, offset}, {quiet:true});
+        if (request !== this.listRequest) return;
+        for (const p of res.items) select.add(new Option(p.title, p.uri));
+        offset = res.next;
+      } while (offset != null);
+      this.$("#mu_use").disabled = false;
+      select.value = selected;
+      if (selected && !select.value) {
+        note.textContent = "The saved playlist is missing. Choose another or clear the selection.";
+        select.value = "";
+        return;
+      }
+      this.tracks();
+    } catch (e) {
+      if (request === this.listRequest) note.textContent = e.message || "Could not read the Music Assistant library.";
+    }
+  }
+  async tracks(offset = 0, remember = false) {
+    const player = this.$("#mu_player").value, playlist = this.$("#mu_playlist").value;
+    const note = this.$("#mu_note"), rows = this.$("#mu_tracks");
+    const request = ++this.listRequest;
+    if (!offset) rows.replaceChildren();
+    this.$("#mu_more").classList.add("hide");
+    note.textContent = "Choose a playlist of songs for full choreography.";
+    if (!player || (!playlist && !remember)) return;
+    note.textContent = "Loading…";
+    try {
+      const res = await this.app.ws({type:"curtain_studio/music/list", media_player:player, playlist, offset, remember}, {quiet:true});
+      if (request !== this.listRequest) return;
+      if (remember) this.selected = {player, uri:playlist};
+      if (!playlist) { note.textContent = "Selection cleared."; return; }
+      const saved = this.selected?.player === player && this.selected?.uri === playlist;
+      note.textContent = (saved ? "Saved playlist" : "Preview only") + " · Refresh to see changes. Listing tracks does not start generation.";
+      for (const song of res.items) {
+        const line = document.createElement("p");
+        const match = this.shows.find(s => s.song?.uris?.some(u => song.uris.includes(u)));
+        const status = match ? "Show · " + match.name : song.analysed ? "Analysis ready" : "Awaiting analysis";
+        line.textContent = [song.artist, song.title].filter(Boolean).join(" – ") + " · " + status;
+        rows.append(line);
+      }
+      this.nextPage = res.next;
+      this.$("#mu_more").classList.toggle("hide", res.next == null);
+      if (!rows.children.length && res.next == null) note.textContent += " No tracks.";
+    } catch (e) {
+      if (request === this.listRequest) note.textContent = e.message || "Could not read this playlist.";
+    }
+  }
+  async refresh() {
+    this.listRequest = (this.listRequest || 0) + 1;
+    const serial = this.serial = (this.serial || 0) + 1;
+    const state = this.$("#mu_state");
+    state.textContent = "Loading songs…";
+    this.$("#mu_cues").replaceChildren();
+    const results = await Promise.allSettled(["shows", "worker/status", "backdrop/status", "shows/settings"].map((path) =>
+      this.app.ws({type:"curtain_studio/" + path}, {quiet:true})));
+    if (serial !== this.serial) return;
+    const [library, worker, wokal, settings] = results.map((r) => r.value);
+    const failed = results.filter((r) => r.status === "rejected").length;
+    state.textContent = failed ? "Some sources are unavailable. Try refreshing." : "Updated " + new Date().toLocaleTimeString();
+    const text = (s) => [s?.artist, s?.title].filter(Boolean).join(" – ");
+    const row = (name, status, i) => `<div class="row" style="border-bottom:1px solid var(--divider-color);padding:10px 0">
+      <span style="flex:1;min-width:120px;overflow-wrap:anywhere">${esc(name)}</span><span class="hint">${esc(status)}</span>
+      ${i == null ? "" : `<button class="act" data-show="${i}">Scenes</button>`}</div>`;
+    const empty = (obj) => `<p class="hint">${obj ? "No songs yet." : "Unavailable"}</p>`;
+    const shows = this.shows = library?.shows || [];
+    const player = this.$("#mu_player");
+    player.replaceChildren(...(settings?.available?.players || []).map(p => new Option(p.name, p.entity_id)));
+    this.selected = settings?.music_list;
+    if (this.selected?.player) player.value = this.selected.player;
+    this.playlists(this.selected?.uri || "");
+    const recent = wokal?.recent || (wokal?.session ? [wokal.session] : []);
+    const jobs = (worker?.jobs || []).map((j) => row(j.song, j.state === "leased" ? "Analysing" : "Queued"));
+    const analysed = (worker?.analysed || []).map((s) => row(text(s), "Analysis ready"));
+    this.$("#mu_rows").innerHTML =
+      `<h3>Saved shows</h3>${shows.map((s, i) => row(text(s.song) || s.name, s.name, i)).join("") || empty(library)}
+      <h3>Wokal · recent songs</h3>${recent.map((s) => row(text(s), s.duration ? fmtTime(s.duration) : "")).join("") || empty(wokal)}
+      <h3>Music Assistant · analysis</h3>${jobs.concat(analysed).join("") || empty(worker)}`;
+    this.$$("[data-show]").forEach((btn) => {
+      btn.onclick = () => this.scenes(shows[Number(btn.dataset.show)]);
+    });
+  }
+  async scenes(info) {
+    const serial = ++this.serial;
+    const box = this.$("#mu_cues");
+    box.textContent = "Loading scenes…";
+    this.app.stopPreview();
+    try {
+      const show = await this.app.ws({type:"curtain_studio/shows/get", show_id:info.id}, {quiet:true});
+      if (serial !== this.serial) return;
+      box.innerHTML = `<h3>${esc(info.name)} · scene previews</h3><p class="hint">Select a cue to preview its look on the stage. Brightness and other lights are omitted.</p>`;
+      const lanes = show.lanes.filter((lane) => lane.kind === "curtain");
+      if (!lanes.length) box.textContent = "This show has no curtain cues.";
+      for (const lane of lanes) {
+        const heading = document.createElement("h4");
+        heading.textContent = lane.name;
+        const buttons = document.createElement("div");
+        buttons.className = "filters";
+        for (const {t, look} of lane.cues) {
+          const btn = document.createElement("button");
+          btn.className = "fchip";
+          btn.textContent = fmtTime(t) + " · " + (look.style || look.effect || look.type);
+          btn.onclick = () => {
+            const action = look.type === "color" ? {type:"text", text:".", color:look.color, background:look.color} : look;
+            this.app.previewAction(action, {label: btn.textContent});
+          };
+          buttons.append(btn);
+        }
+        box.append(heading, buttons);
+      }
+      box.scrollIntoView({block:"nearest"});
+    } catch {
+      if (serial === this.serial) box.textContent = "Could not load this show. Refresh the list and try again.";
+    }
+  }
+}
+
+export const MANAGE_TABS = [MusicTab, LibraryTab, ScheduleTab, SettingsTab];

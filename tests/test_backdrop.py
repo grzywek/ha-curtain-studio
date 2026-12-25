@@ -466,3 +466,29 @@ async def test_the_key_survives_a_restart(hass: HomeAssistant, rig) -> None:
     again = BackdropManager(hass, rig.shows, rig.time)
     await again.async_load()
     assert again.token == rig.manager.token and len(again.token) >= 43
+
+
+async def test_wokal_opening_with_late_onsets_keeps_its_scene_and_uses_song_time(rig) -> None:
+    await rig.shows.store.save_settings({"wokal_scene": "auto"})
+    await rig.open(playing=True, beats=None, rate=0.8)
+    await rig.time.advance(2)
+    before = rig.manager.session.runner.show["lanes"][0]["cues"][0]["look"]
+    assert before["type"] == "prelude" and before["times"] == []
+    assert uploads(rig.link)
+    await rig.open(playing=True, position=1.6, rate=0.8, beats={"source": "onsets", "times": [2.4], "strong": [2.4]})
+    after = rig.manager.session.runner.show["lanes"][0]["cues"][0]["look"]
+    assert after == {**before, "rate": 0.8, "times": [2.4], "strong": [2.4]}
+    await rig.time.advance(3)
+    assert len(uploads(rig.link)) >= 3 and not uploads(rig.link, "packet")
+
+
+async def test_music_tab_remembers_song_metadata_across_sessions_and_key_rotation(hass: HomeAssistant, rig) -> None:
+    await rig.open()
+    await rig.open(session="repeat", rate=0.8)
+    await rig.open(session="live", song={**song()["song"], "duration": 75})
+    expected = [{**song()["song"], "duration": 75}, song()["song"]]
+    assert rig.manager.status()["recent"] == expected
+    await rig.manager.renew_token()
+    again = BackdropManager(hass, rig.shows, rig.time)
+    await again.async_load()
+    assert again.status()["recent"] == expected

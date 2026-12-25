@@ -1,5 +1,8 @@
 """Auto shows: when a song starts on a media player, a show starts with it (plan, *Playback and automation*).
 
+The optional opening scenes start before analysis. The draft keeps the same scene on each
+curtain and adds the available beats. Light lanes follow their usual draft.
+
 Per media player, in the show settings (`auto`, showmodel.normalize_auto_settings). When
 the player starts a song:
 
@@ -44,6 +47,7 @@ from .cover import COVER_LABEL, CoverMissing, cover_show
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
+from .prelude import select_style
 from .runner import ShowManager
 from .showmodel import KIND_CURTAIN, SIGNAL_SHOWS, ShowStore, normalize_show, track_matches
 
@@ -301,8 +305,15 @@ class AutoShows:
                       label=(saved.get("origin") or {}).get("label", ""))
             return
 
-        # A show takes seconds to prepare, or never comes: the curtains show the album's colours meanwhile.
-        cover, cover_note = await self._start_cover(player, track, key, cfg)
+        # Open the selected scene before the first Music Assistant request.
+        look = cfg["fallback"] or {}
+        if look.get("type") == "prelude":
+            style = select_style(look.get("style", "auto"), song_of(track))
+            cfg = {**cfg, "fallback": {"type": "prelude", "style": style}}
+            cover = await self._start_fallback(player, track, cfg, "Opening scene")
+            cover_note = ""
+        else:
+            cover, cover_note = await self._start_cover(player, track, key, cfg)
         if not self._still(player, key):
             return
         why, action = "Drafts are off for this player.", None
@@ -335,7 +346,7 @@ class AutoShows:
         """The rule-based draft from Music Assistant's analysis, with the relay's beats when it has them."""
         analysis, beats = await analyse_with_beats(self.hass, playing, time_source=self.manager.time, relay=self.relay)
         found, missing = await self._fixtures(cfg)
-        draft = await make_draft(self.hass, self.manager, playing.song(), analysis, found)
+        draft = await make_draft(self.hass, self.manager, playing.song(), analysis, found, opening=cfg["fallback"])
         if not self._still(player, key):
             return
         await self.manager.start(draft["show"], player, start="follow", trigger="auto")
@@ -388,7 +399,7 @@ class AutoShows:
             self._set(player, state, song, details=[message, why], message=message, **shown)
             return
         found_fixtures, missing = await self._fixtures(cfg)
-        draft = await make_live_draft(self.hass, self.manager, playing.song(), analysis, found_fixtures, found.colors)
+        draft = await make_live_draft(self.hass, self.manager, playing.song(), analysis, found_fixtures, found.colors, opening=cfg["fallback"])
         if not self._still(player, key):
             return
         await self.manager.start(draft["show"], player, start="follow", trigger="auto")
@@ -419,6 +430,8 @@ class AutoShows:
 
     async def _stand_in(self, player: str, track: Track, cfg: dict[str, Any], why: str, cover: str | None) -> tuple[str, dict[str, Any]]:
         """What the curtains show without a show for the song: its state, and the name and label for the status."""
+        if (cfg["fallback"] or {}).get("type") == "prelude":
+            return ("fallback", {"show": cover, "label": FALLBACK_LABEL}) if cover else ("nothing", {})
         if cover is not None:
             return "cover", {"show": cover, "label": COVER_LABEL}
         name = await self._start_fallback(player, track, cfg, why)

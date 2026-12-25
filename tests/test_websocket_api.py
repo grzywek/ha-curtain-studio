@@ -165,3 +165,51 @@ async def test_compile_a_plan_and_save_it_through_the_websocket(hass: HomeAssist
     assert [c["t"] for c in show["lanes"][0]["cues"]] == [0.0]  # no dossier yet: the word anchor is dropped
     assert [r["kind"] for r in saved["result"]["report"]] == ["dropped"]
     assert rig.store.show(show["id"])["plan"]["scenes"][1]["at"] == {"word": 1}  # the plan is kept for the next compile
+
+
+async def test_wokal_scene_survives_an_auto_settings_save(hass: HomeAssistant, rig, hass_ws_client) -> None:
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    client = await hass_ws_client(hass)
+    for change in ({"wokal_scene": "ribbons"}, {"auto": {PLAYER: {"fallback": {"type": "prelude", "style": "auto"}}}}):
+        await client.send_json_auto_id({"type": "curtain_studio/shows/settings/save", **change})
+        result = await client.receive_json()
+        assert result["success"] and result["result"]["wokal_scene"] == "ribbons"
+    assert result["result"]["auto"][PLAYER]["fallback"]["style"] == "auto"
+
+
+async def test_music_playlist_read_only_metadata_and_selection(hass, rig, hass_ws_client, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio import ma
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    mass = AsyncMock()
+    monkeypatch.setattr(ma, "find_client", lambda h, p: mass)
+    mass.send_command.side_effect = [
+        [{"item_id": 7, "name": "Shows"}],
+        [{"uri": "sample://track/42", "name": "Song", "artists": [{"name": "Band"}], "metadata": {"lyrics": "omitted"}},
+         {"media_type": "podcast_episode", "name": "Episode"}],
+    ]
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    client = await hass_ws_client(hass)
+
+    async def request(**fields):
+        await client.send_json_auto_id({"type": "curtain_studio/music/list", "media_player": PLAYER, **fields})
+        return await client.receive_json()
+
+    uri = "library://playlist/7"
+    assert (await request())["result"]["items"] == [{"title": "Shows", "uri": uri}]
+    assert not (await request(playlist="sample://track/42", remember=True))["success"]
+    tracks = (await request(playlist=uri, remember=True))["result"]["items"]
+    assert tracks == [{"title": "Song", "artist": "Band", "duration": None, "uris": ["sample://track/42"], "analysed": False}]
+    await client.send_json_auto_id({"type": "curtain_studio/shows/settings/save", "wokal_scene": "auto"})
+    assert (await client.receive_json())["result"]["music_list"] == {"player": PLAYER, "uri": uri}
+    assert mass.send_command.await_count == 2

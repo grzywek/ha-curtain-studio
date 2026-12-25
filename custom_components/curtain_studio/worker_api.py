@@ -342,6 +342,11 @@ class WorkerQueue:
             "last_error": dict(self.data["last_error"]) if self.data["last_error"] else None,
             "recent": list(reversed(self.data["recent"])),
             "dossiers": len(self.dossiers.index),
+            "analysed": [
+                {"title": song.get("title", ""), "artist": song.get("artist", "")}
+                for entry in self.dossiers.index.values()
+                if isinstance(song := entry.get("song"), dict)
+            ],
         }
 
 

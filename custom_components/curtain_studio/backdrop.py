@@ -21,10 +21,10 @@ Times are seconds of the song. `rate` is how many of them pass in a second; the 
 the clock on the wall (`position / rate`), as the runner needs it.
 
 The curtain keeps one brightness. It used to pulse with `beats`, and the owner found that the whole curtain
-blinking looked broken (docs/adr/010), so `beats` is accepted and not used, and every `pulses` in an answer is
-false. Both stay in v1 because Wokal sends the one and reads the other.
+blinking looked broken (docs/adr/010). Optional opening scenes use markers for motion at constant brightness.
+Every `pulses` in an answer is false. Both stay in v1 because Wokal sends the one and reads the other.
 
-A session is a show like any other (runner.py): one lane per curtain with one look, `ground` (sources.py).
+A session is a show like any other (runner.py): one lane per curtain with one look, `ground` or `prelude` (sources.py).
 It ends LINGER_S after the app closes the song, so that the next one takes over without a gap, or
 STALE_S after the app's last word. A curtain that was off when the session began is switched off again.
 """
@@ -49,6 +49,7 @@ from .clock import REAL_TIME, PushedClock, TimeSource, Track
 from .const import DOMAIN
 from .fixtures import CurtainFixture
 from .ground import Ground
+from .prelude import select_style
 from .runner import NO_FIXTURE_LEFT, CurtainWorker, ShowManager, ShowRunner
 from .showmodel import MAX_BEATS, MAX_SONG_S, normalize_show
 from .ws import _guard
@@ -118,21 +119,27 @@ class UnknownSession(HomeAssistantError):
 
 
 # ----------------------------------------------------------------- the show
-def lane(fixture: CurtainFixture, ground: Ground) -> dict[str, Any]:
-    """One curtain's lane: the flowing colours from start to end, at the curtain's own brightness."""
+def lane(fixture: CurtainFixture, look: dict[str, Any]) -> dict[str, Any]:
+    """One curtain's lane: one continuous look from start to end, at the curtain's own brightness."""
     return {
         "name": fixture.name,
         "fixtures": [fixture.id],
-        "cues": [{"t": 0, "look": ground.look()}],
+        "cues": [{"t": 0, "look": look}],
         "accents": [],
         "brightness": [],
     }
 
 
-def build_show(hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture]) -> dict[str, Any]:
+def build_show(hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture], scene: str = "ground") -> dict[str, Any]:
     """The session's show, validated like a saved one."""
     rate, song = data["rate"], data["song"]
     length = song["duration"] / rate
+    if scene == "ground":
+        look = data["ground"].look()
+    else:
+        marks = data.get("beats") or {}
+        look = {"type": "prelude", "style": select_style(scene, song), "rate": rate,
+                "times": marks.get("times", []), "strong": marks.get("strong", [])}
     return normalize_show(
         hass,
         {
@@ -140,7 +147,7 @@ def build_show(hass: HomeAssistant, data: dict[str, Any], fixtures: list[Curtain
             "song": {"title": song["title"], "artist": song["artist"], "duration": length},
             "origin": {"kind": "backdrop", "label": data["app"][:80]},
             "analysis": {"duration": length},
-            "lanes": [lane(fx, data["ground"]) for fx in fixtures],
+            "lanes": [lane(fx, look) for fx in fixtures],
         },
     )
 
@@ -173,6 +180,7 @@ class BackdropManager:
         self.shows = shows
         self.time = time_source
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
+        self.recent: list[dict[str, Any]] = []
         self.token = ""
         self.session: Session | None = None
         self.last_app: dict[str, Any] | None = None
@@ -184,12 +192,26 @@ class BackdropManager:
         stored = await self._store.async_load()
         if isinstance(stored, dict):
             self.token = str(stored.get("token") or "")
+            recent = stored.get("recent")
+            if isinstance(recent, list):
+                self.recent = [s for s in recent if isinstance(s, dict)][:100]
         if not self.token:
             await self.renew_token()
 
+    def _stored(self) -> dict[str, Any]:
+        return {"token": self.token, "recent": self.recent}
+
+    def _remember(self, song: dict[str, Any]) -> None:
+        # This is display history. Metadata alone cannot identify a recording for a show.
+        entry = {key: song[key] for key in ("artist", "title", "duration")}
+        if self.recent and entry == self.recent[0]:
+            return
+        self.recent = [entry, *(s for s in self.recent if s != entry)][:100]
+        self._store.async_delay_save(self._stored, 5)
+
     async def renew_token(self) -> str:
         self.token = new_token()
-        await self._store.async_save({"token": self.token})
+        await self._store.async_save(self._stored())
         return self.token
 
     # --------------------------------------------------------------- the API
@@ -219,6 +241,7 @@ class BackdropManager:
                 await self._launch(session, before)
                 if before is not None:
                     await self._drop_left_out(before, session)
+            self._remember(song)
             self._keep_watch()
             return self.report(session)
 
@@ -263,7 +286,7 @@ class BackdropManager:
         held = {w.fixture.id for w in self._workers(before) if w.engine.job_serial == w.serial} if before else set()
         off = {fx.id for fx in fixtures if fx.engine.showing == "off" or fx.engine.link.state.get("power") is False}
         session.was_off = (before.was_off & held if before else set()) | (off - held)
-        show = build_show(self.hass, session.data, fixtures)
+        show = build_show(self.hass, session.data, fixtures, self.shows.store.settings().get("wokal_scene", "ground"))
         by_id = {fx.id: fx for fx in fixtures}
         lanes: list[Any] = [(ln, by_id[ln["fixtures"][0]]) for ln in show["lanes"]]
         session.runner = await self.shows.start_pushed(show, SOURCE, session.clock, lanes)
@@ -348,6 +371,7 @@ class BackdropManager:
     def status(self) -> dict[str, Any]:
         session = self.session
         return {
+            "recent": list(self.recent),
             "app": dict(self.last_app) if self.last_app else None,
             "curtains": self.curtains(),
             "session": None

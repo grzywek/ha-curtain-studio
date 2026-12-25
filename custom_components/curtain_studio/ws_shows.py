@@ -16,7 +16,7 @@ from .calibrate import ANSWERS, ClickSession, OffsetSearch, tap_delay
 from .clicktrack import BEATS_PER_BAR, BPM, SECONDS, click_analysis, click_url, ensure_click_track
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
-from .ma import analyse_with_beats, capture, fetch_playing
+from .ma import analyse_with_beats, capture, fetch_playing, music_list
 from .plan import compile_show
 from .showmodel import MAX_OFFSET_MS, normalize_show
 from .ws import _guard
@@ -154,16 +154,44 @@ async def ws_show_settings(hass, connection, msg):
         vol.Optional("players", default=dict): dict,
         vol.Optional("fixtures", default=dict): dict,
         vol.Optional("auto", default=dict): dict,
+        vol.Optional("wokal_scene"): str,
     }
 )
 @websocket_api.async_response
 @_guard
 async def ws_show_settings_save(hass, connection, msg):
-    await _store(hass).save_settings({"players": msg["players"], "fixtures": msg["fixtures"], "auto": msg["auto"]})
+    await _store(hass).save_settings({k: msg[k] for k in ("players", "fixtures", "auto", "wokal_scene") if k in msg})
     return {**_store(hass).settings(), "auto": _store(hass).auto_settings()}
 
 
 # ------------------------------------------------------------- Music Assistant
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/music/list",
+        vol.Required("media_player"): str,
+        vol.Optional("playlist", default=""): str,
+        vol.Optional("offset", default=0): vol.All(int, vol.Range(min=0)),
+        vol.Optional("remember", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_music_list(hass, connection, msg):
+    store = _store(hass)
+    player, playlist = msg["media_player"], msg["playlist"]
+    if msg["remember"] and not connection.user.is_admin:
+        raise ValueError("Only an administrator can change the show playlist")
+    result = await music_list(hass, player, playlist, msg["offset"])
+    if msg["remember"]:
+        await store.save_settings({"music_list": {"player": player, "uri": playlist} if playlist else {}})
+    dossiers = hass.data[DOMAIN].get("dossiers")
+    ready = {uri for entry in dossiers.index.values() for uri in entry.get("song", {}).get("uris", [])} if dossiers else set()
+    for item in result["items"]:
+        if playlist:
+            item["analysed"] = bool(ready.intersection(item["uris"]))
+    return result
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/music/capture",
@@ -620,6 +648,7 @@ SHOW_WS = (
     ws_show_settings,
     ws_show_settings_save,
     ws_music_capture,
+    ws_music_list,
     ws_show_draft,
     ws_calibration_start,
     ws_calibration_offset,

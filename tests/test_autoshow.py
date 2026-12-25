@@ -271,3 +271,16 @@ async def test_the_capture_command(hass: HomeAssistant, stage) -> None:
     kind, result = await call_ws(hass, stage, ws_music_capture, media_player=MA_PLAYER, sample_s=0, redact_lyrics=True)
     assert kind == "result", result
     assert result["track"]["bpm"] == 120.0 and result["lyrics_redacted"] is True
+
+
+async def test_opening_preserves_the_lights_and_gets_the_fitted_beats(hass: HomeAssistant, stage) -> None:
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": {"type": "prelude", "style": "highway"}}}})
+    await start_song(hass, stage, song())
+    assert (await run_out(stage.time, settle(hass, stage)))["state"] == "draft"
+    (runner,) = stage.manager.runners.values()
+    lanes = {lane["kind"]: lane for lane in runner.show["lanes"]}
+    assert len(lanes["light"]["cues"]) >= 2
+    lane = lanes["curtain"]
+    (cue,) = lane["cues"]
+    assert cue["look"]["style"] == "highway" and len(cue["look"]["times"]) > 300
+    assert not lane["brightness"] and not lane["accents"]

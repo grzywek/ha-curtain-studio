@@ -72,6 +72,6 @@ async def cover_show(hass: HomeAssistant, player: str, song: dict[str, Any], cur
             "origin": {"kind": "fallback", "label": COVER_LABEL},
             "song": song,
             "analysis": {},
-            "lanes": [lane(fx, ground) for fx in curtains],
+            "lanes": [lane(fx, ground.look()) for fx in curtains],
         },
     )

@@ -210,6 +210,37 @@ def _track_uris(uri: str, track: dict[str, Any]) -> list[str]:
     return [u for u in dict.fromkeys(uris) if u][:MAX_URIS]
 
 
+async def music_list(hass: HomeAssistant, player: str, playlist: str = "", offset: int = 0) -> dict[str, Any]:
+    """Page through the MA library or one of its playlists. Only request metadata."""
+    mass = find_client(hass, player)
+    size = 100
+    if playlist:
+        parsed = parse_uri(playlist)
+        if not parsed or parsed[:2] != ("library", "playlist") or not parsed[2].isdigit():
+            raise ValueError("Choose a Music Assistant library playlist")
+        result = await _send(mass, "music/playlists/playlist_tracks", item_id=parsed[2],
+                             provider_instance_id_or_domain="library", limit=size + 1, offset=offset)
+    else:
+        result = await _send(mass, "music/playlists/library_items", limit=size + 1, offset=offset)
+    if not isinstance(result, list):
+        raise ValueError("Unexpected playlist response from Music Assistant")
+    items = []
+    for item in result[:size]:
+        if not isinstance(item, dict):
+            continue
+        if not playlist:
+            key = str(item.get("item_id", ""))
+            if key.isdigit():
+                items.append({"title": item.get("name", ""), "uri": f"library://playlist/{key}"})
+        elif item.get("media_type", "track") == "track":
+            uri = str(item.get("uri") or "")
+            if not uri and item.get("provider") and item.get("item_id"):
+                uri = f"{item['provider']}://track/{item['item_id']}"
+            items.append({"title": item.get("name", ""), "artist": _names(item.get("artists")),
+                          "uris": _track_uris(uri, item), "duration": item.get("duration")})
+    return {"items": items, "next": offset + size if len(result) > size else None}
+
+
 async def fetch_song(hass: HomeAssistant, player: str) -> dict[str, Any]:
     """The playing track's song block (dossier format) and its lyrics as Music Assistant stores them.
 

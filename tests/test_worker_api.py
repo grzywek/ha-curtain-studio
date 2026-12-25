@@ -148,6 +148,7 @@ async def test_a_whole_job_from_lease_to_dossier(hass: HomeAssistant, worker, ha
     assert hass_storage[f"curtain_studio.dossier.{KEY}"]["data"] == dossier
     status = worker.queue.status()
     assert status["waiting"] == 0 and status["leased"] == 0
+    assert status["analysed"] == [{"artist": dossier["song"]["artist"], "title": dossier["song"]["title"]}]
     assert worker.queue.blocked(KEY) == "This song already has a dossier."
 
 

@@ -48,7 +48,7 @@ from homeassistant.core import HomeAssistant
 from .budget import FixtureProfile, is_native
 from .color import NAMED
 from .plan import ACCENT_AFTER_CUE_S, GLIDE_BARS, MAX_GLIDE_S, LaneFacts, compile_plan, fit_budgets
-from .showmodel import KIND_CURTAIN, downbeats, normalize_show
+from .showmodel import KIND_CURTAIN, MAX_BEATS, beat_grid, downbeats, normalize_show
 
 if TYPE_CHECKING:
     from .fixtures import CurtainFixture, LightFixture
@@ -261,8 +261,16 @@ def _anchor(index: int, t: float, bars: list[float]) -> dict[str, Any]:
     return {"t": t}
 
 
+def _opening_look(opening: dict[str, Any] | None, analysis: dict[str, Any], duration: float) -> dict[str, Any] | None:
+    """Keep the original scene and add the measured rhythm when an auto draft is ready."""
+    if not opening or opening.get("type") != "prelude":
+        return None
+    return {**opening, "times": beat_grid(analysis, 0, duration)[:MAX_BEATS], "strong": downbeats(analysis, 0, duration)[:MAX_BEATS]}
+
+
 def build_draft(
-    song: dict[str, Any], analysis: dict[str, Any], fixtures: list[CurtainFixture | LightFixture], hass: HomeAssistant | None = None
+    song: dict[str, Any], analysis: dict[str, Any], fixtures: list[CurtainFixture | LightFixture], hass: HomeAssistant | None = None,
+    *, opening: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """The rule-based show (not yet validated) and the notes on what it left out.
 
@@ -278,8 +286,13 @@ def build_draft(
     lanes: list[dict[str, Any]] = []
     per_lane: dict[str, list[dict[str, Any]]] = {}
     facts: dict[str, LaneFacts] = {}
+    scene = _opening_look(opening, analysis, duration)
     for i, fx in enumerate(fixtures, start=1):
-        if fx.kind == KIND_CURTAIN:
+        if fx.kind == KIND_CURTAIN and scene:
+            lane = {"id": f"curtain-{i}", "name": fx.name, "fixtures": [fx.id], "cues": [], "accents": [], "brightness": []}
+            settings = [{"look": scene} if n == 0 else {} for n in range(len(cues))]
+            lane_facts, more = LaneFacts(), []
+        elif fx.kind == KIND_CURTAIN:
             lane, settings, lane_facts, more = curtain_lane(f"curtain-{i}", fx, cues, analysis, seed, hass)
         else:
             lane, settings, lane_facts, more = light_lane(f"light-{i}", fx, cues, analysis, seed)
@@ -320,10 +333,11 @@ def build_draft(
 
 
 async def make_draft(
-    hass: HomeAssistant, manager: ShowManager, song: dict[str, Any], analysis: dict[str, Any], fixtures: list[CurtainFixture | LightFixture]
+    hass: HomeAssistant, manager: ShowManager, song: dict[str, Any], analysis: dict[str, Any], fixtures: list[CurtainFixture | LightFixture],
+    *, opening: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The draft, validated and checked against the fixtures' budgets: {"show", "issues", "notes"}."""
-    raw, notes = build_draft(song, analysis, fixtures, hass)
+    raw, notes = build_draft(song, analysis, fixtures, hass, opening=opening)
     return await _checked(hass, manager, raw, notes)
 
 
@@ -334,9 +348,10 @@ async def make_live_draft(
     analysis: dict[str, Any],
     fixtures: list[CurtainFixture | LightFixture],
     palette: dict[str, Any] | None,
+    *, opening: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The live-beats draft for a song's first play, validated and checked: {"show", "issues", "notes"}."""
-    raw, notes = build_live_draft(song, analysis, fixtures, palette, hass)
+    raw, notes = build_live_draft(song, analysis, fixtures, palette, hass, opening=opening)
     return await _checked(hass, manager, raw, notes)
 
 
@@ -487,6 +502,7 @@ def build_live_draft(
     fixtures: list[CurtainFixture | LightFixture],
     palette: dict[str, Any] | None,
     hass: HomeAssistant | None = None,
+    *, opening: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[str]]:
     """A show from beats alone, for a song's first play (no energy curve yet).
 
@@ -499,6 +515,7 @@ def build_live_draft(
         raise ValueError("a draft needs the song's duration")
     if not fixtures:
         raise ValueError("a draft needs at least one curtain or light")
+    scene = _opening_look(opening, analysis, duration)
     segments = live_segments(analysis, duration)
     colors = palette_colors(palette)
     bar = bar_seconds(analysis) or 0.0
@@ -511,7 +528,9 @@ def build_live_draft(
         pattern = accent_pattern(analysis, profile, "high")
         pattern = "pulse" if pattern == "beat" else pattern
         lane: dict[str, Any] = {"id": f"{fx.kind}-{i}", "name": profile.name, "fixtures": [profile.id], "cues": [], "accents": [], "brightness": []}
-        if fx.kind == KIND_CURTAIN:
+        if fx.kind == KIND_CURTAIN and scene:
+            lane["cues"].append({"t": 0.0, "look": scene})
+        elif fx.kind == KIND_CURTAIN:
             if pattern and not (profile.brightness_packet and not fx.settings.get("brightness_flicker")):
                 why = "because its Brightness test detected flicker" if profile.brightness_packet else "until its Brightness test passes"
                 notes.append(f"{profile.name}: no pulses {why} (Settings → Brightness test).")

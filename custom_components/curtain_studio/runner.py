@@ -608,7 +608,7 @@ class CurtainWorker(LaneWorker):
                 return self.prepared[1], self.prepared[2]
             await self._drop_prepared()
         # The engine's source: text drawn for the curtain's visible area, steps carrying their placement.
-        source = self.engine.source(self.cues[index]["look"], repeat=True)
+        source = self.engine.source(self.cues[index]["look"], repeat=True, position=self.now)
         try:
             first = await source.__anext__()
         except StopAsyncIteration:

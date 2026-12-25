@@ -14,6 +14,7 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "live",      "template": "{{ ... }}", "mode": "auto", "interval": 30, ...}
   {"type": "effect",    "effect": "fire", "params": {...}}
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
+  {"type": "prelude",   "style": "saturn"}  a scene that follows the song position
   {"type": "ground",    "width": 64, "height": 36, "rgb": "<base64>"}   a small picture's colours, flowing (ground.py)
   {"type": "item",      "id": "<library item id>"}
   {"type": "playlist",  "id": "<playlist id>"}      (handled by the engine)
@@ -33,7 +34,7 @@ places them for the curtain (view.to_curtain).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from homeassistant.core import HomeAssistant, callback
@@ -46,6 +47,7 @@ from .const import DOMAIN, HEIGHT, MOVEMENTS, OFF, WIDTH
 from .effects import make_effect, simulate_movement
 from .ground import CHANGE_S, FRAME_S, Ground
 from .home import home_source, preview_home, render_screen, validate_home
+from .prelude import Prelude, validate as validate_prelude
 from .render import (
     CLOCK_STYLES,
     SECONDS_MODES,
@@ -64,7 +66,7 @@ if TYPE_CHECKING:
 
 ACTION_TYPES = (
     "picture", "animation", "text", "clock", "live", "effect", "gallery",
-    "scene", "music", "item", "playlist", "off", "home", "ground",
+    "scene", "music", "item", "playlist", "off", "home", "ground", "prelude",
 )
 MAX_ANIMATION_FRAMES = 300
 
@@ -152,6 +154,8 @@ def validate_action(hass: HomeAssistant | None, action: Any) -> dict[str, Any]:
         from .gallery import get_entry  # noqa: PLC0415
 
         get_entry(action.get("id", ""))
+    elif t == "prelude":
+        validate_prelude(action)
     elif t == "ground":
         Ground.from_dict(action)
     elif t == "scene":
@@ -177,6 +181,7 @@ async def action_source(
     canvas: tuple[int, int] | None = None,
     time_source: TimeSource = REAL_TIME,
     shown: Frame | None = None,
+    position: Callable[[], float] | None = None,
 ) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
     (used inside playlists and schedules, where time decides when it ends).
@@ -230,6 +235,14 @@ async def action_source(
             return
         while True:
             yield Show(effect.next(), effect.interval)
+
+    if t == "prelude":
+        scene = Prelude(action)
+        began = time_source.now()
+        while True:
+            at = position() if position is not None else time_source.now() - began
+            shown = scene.frame(at, shown)
+            yield Show(shown, FRAME_S)
 
     if t == "ground":
         # Drawn for the moment it is shown, so the colours flow equally fast on a slow connection.
@@ -424,6 +437,8 @@ def thumbnail(hass: HomeAssistant | None, action: dict[str, Any]) -> Frame:
             for _ in range(8 if effect.kind == "live" else 0):
                 frame = effect.next()
             return frame
+        if t == "prelude":
+            return Prelude(action).frame(0)
         if t == "ground":
             return Ground.from_dict(action).frame(0)
         if t == "gallery":
@@ -501,6 +516,14 @@ async def preview_action(
             "type": t,
             "placed": placed,
         }
+    if t == "prelude":
+        scene = Prelude(action)
+        previous = None
+        frames = []
+        for k in range(count):
+            previous = scene.frame(k * FRAME_S, previous)
+            frames.append(put(previous)[0])
+        return {"frames": frames, "durations": [int(FRAME_S * 1000)] * count, "native": False, "streamed": True, "type": t, "placed": placed}
     if t == "ground":
         ground = Ground.from_dict(action)
         frames = [put(ground.frame(k * FRAME_S))[0] for k in range(count)]
