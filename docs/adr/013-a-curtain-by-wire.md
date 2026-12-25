@@ -79,7 +79,8 @@ owner counted two wires between the controller and the curtain, as on those curt
     after the old times were restored, and came back after the curtain's supply had been unplugged for a moment. A few minutes later
     they were gone. We don't know the cause.
   - **Check:** seven demanding animations (fast stripes, a white bar, a checkerboard, sudden white, white edges, plasma, falling drops) ran
-    without a fault at 800 mA. The defaults stay the same because these times have been tried only with the second pair of wires.
+    without a fault at 800 mA. With the rule for the far strands in the firmware, the same animations ran without a fault again.
+    So did a picture with only strands 16 to 20 in white, at which three LEDs had been dark before. The defaults stay the same because these times have been tried only with the second pair of wires.
 - **The brightness slider sets a share of the current.** At first, it changed the colours before the current was limited. White
   needs the most current, so it stayed equally bright from 100 % down to about 16 %. Now a curtain at 50 % brightness may take half
   of the current for its LEDs, and every colour gets darker over the whole slider.
@@ -103,7 +104,8 @@ owner counted two wires between the controller and the curtain, as on those curt
 - **A new version stays after a restart** (`enable_ota_rollback: false`). By default, ESPHome brings back the old version if the board
   restarts within a minute of an update. The owner's board gets its power from the curtain's controller. On 2026-12-25, it lost power a
   few seconds after each update, so every update was undone. The board was already mounted, and USB must not be connected together with
-  that supply. We suspect that the voltage drops when the curtain gets power, but nobody has measured it. Safe mode still protects the
+  that supply. We suspect that the voltage drops when the curtain gets power, but nobody has measured it. The first update with this setting stayed
+  installed, although the board lost power again. Safe mode still protects the
   board: after ten failed starts, it accepts updates without lighting the curtain.
 - **The first try happens without Curtain Studio** (`tools/try_by_wire.py`). We change the integration only after the
   owner's curtain has shown the pictures.
