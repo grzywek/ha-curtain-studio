@@ -12,18 +12,27 @@ It works only with curtains that have **two** wires between the controller and t
   - S3 Mini or S3 Mini Pro: image `lolin_s3_mini.bin`
 - **A MOSFET that a 3.3 V pin can switch:** others have driven this curtain with these, and it takes less than 1 A here.
   - Use: a module with AOD4184A transistors, or a single IRLZ44N or AO3400 (a tiny part for surface mounting).
-  - Avoid: modules with an optocoupler (too slow), and the IRF520 and IRFZ44N (they need about 10 V to switch fully).
+  - Do not buy: modules with an optocoupler (too slow), or an IRF520 or IRFZ44N (rated for about 10 V at the gate). If you already have the red module with an IRF520, see below.
 - **Resistors of 100 Ω and 10 kΩ**, only for a single MOSFET. The module has them.
 - **A two-pole connector**, so you can reconnect the curtain to its own controller.
 
 ### The common red "MOS Module"
 
-It has an IRF520, so it does not work as it is. To adapt it, with nothing connected:
+Its IRF520 transistor is rated for about 10 V at the gate, but some switch well enough at 3.3 V. The owner's module dims LED strips directly from a LOLIN, so test it before you replace anything.
 
-1. Replace the IRF520 with an IRLZ44N, which has the same pin order.
-2. Measure the resistance between SIG and the transistor's gate. Above about 220 Ω, the transistor switches too slowly, so swap that resistor for a 100 Ω one.
-3. Measure between the gate and GND. Without a resistor there, add 10 kΩ.
-4. When you wire the curtain, use these terminals:
+Test it with a strip that draws at least 0.5 A, about as much as the curtain, wired the way you use it now. Set the strip to full brightness and measure the voltage between V− and GND on the module:
+
+| Voltage | What to do |
+|---|---|
+| below 0.3 V | Use the module as it is. |
+| 0.3 to 0.7 V | Try it. If the curtain shows wrong colours, replace the transistor. |
+| above 0.7 V | Replace the transistor. The curtain would get too little voltage. |
+
+This does not show whether the module is fast enough. A strip is dimmed with slow pulses, but the curtain's pulses last only 1.5 to 8 µs. The test pictures under "Check" will show that. The module may switch up to about 1 µs late.
+
+To replace the transistor, disconnect everything first. Use an IRLZ44N, which has the same pin order. Then measure the resistance between SIG and the transistor's gate. If it is above about 220 Ω, swap that resistor for a 100 Ω one, because the IRLZ44N has a larger gate.
+
+For the curtain, connect these terminals:
 
 | Module | Connect to |
 |---|---|
@@ -39,6 +48,8 @@ It has an IRF520, so it does not work as it is. To adapt it, with nothing connec
 You need git, node, uv and about 5 GB of space. The build takes about five minutes and puts the images in `~/wled-hellofairy/images`.
 
 ## Flash and set up, before you wire anything
+
+A LOLIN that already controls something loses its program in step 2. Use a spare one, or save its configuration first.
 
 1. Connect the board to the computer by USB. Hold **0**, press **RST**, then release **0**.
 2. In the folder with the images, flash the one for your board (`lolin_s3_mini.bin` for the Mini boards). This erases everything on the board:
