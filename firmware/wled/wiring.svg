@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" font-family="Helvetica, Arial, sans-serif" font-size="17">
+  <rect width="1000" height="640" fill="#ffffff"/>
+  <g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M250 110 H760" stroke="#d23b2f"/>
+    <path d="M250 170 H330" stroke="#2f6fd2"/>
+    <path d="M400 170 H760" stroke="#2f6fd2" stroke-dasharray="0"/>
+    <path d="M590 170 V330" stroke="#2f6fd2"/>
+    <path d="M250 230 H290 V560 H590" stroke="#222222"/>
+    <path d="M590 430 V560" stroke="#222222"/>
+    <path d="M590 560 H840 V500" stroke="#222222"/>
+    <path d="M760 470 H730 V380 H700" stroke="#d99a1c"/>
+    <path d="M640 380 H610" stroke="#d99a1c"/>
+    <path d="M622 380 V460" stroke="#d99a1c"/>
+    <path d="M622 520 V560" stroke="#222222"/>
+  </g>
+  <g stroke="#d23b2f" stroke-width="6" stroke-linecap="round"><path d="M350 156 L380 184 M380 156 L350 184"/></g>
+  <g fill="#222222"><circle cx="590" cy="560" r="7"/><circle cx="622" cy="560" r="7"/></g>
+  <circle cx="622" cy="380" r="7" fill="#d99a1c"/>
+  <circle cx="590" cy="170" r="7" fill="#2f6fd2"/>
+  <g fill="#f3f3f1" stroke="#555555" stroke-width="2">
+    <rect x="40" y="60" width="210" height="210" rx="10"/>
+    <rect x="760" y="60" width="200" height="150" rx="10"/>
+    <rect x="500" y="330" width="110" height="100" rx="10"/>
+    <rect x="760" y="440" width="200" height="60" rx="10"/>
+    <rect x="640" y="364" width="60" height="32"/>
+    <rect x="606" y="460" width="32" height="60"/>
+  </g>
+  <g fill="#111111">
+    <text x="60" y="100" font-weight="bold">Controller</text>
+    <text x="60" y="124" font-size="14">with its own supply</text>
+    <text x="238" y="116" text-anchor="end" font-weight="bold">L+</text>
+    <text x="238" y="176" text-anchor="end" font-weight="bold">L1−</text>
+    <text x="238" y="236" text-anchor="end" font-weight="bold">GND</text>
+    <text x="860" y="130" text-anchor="middle" font-weight="bold">Curtain</text>
+    <text x="860" y="154" text-anchor="middle" font-size="14">400 LEDs, two wires</text>
+    <text x="365" y="140" text-anchor="middle" fill="#d23b2f" font-weight="bold">cut here</text>
+    <text x="555" y="376" text-anchor="middle" font-weight="bold">MOSFET</text>
+    <text x="580" y="322" text-anchor="end" font-size="14">drain (module: OUT−)</text>
+    <text x="580" y="452" text-anchor="end" font-size="14">source (module: VIN−)</text>
+    <text x="640" y="352" font-size="14">gate (module: TRIG)</text>
+    <text x="670" y="386" text-anchor="middle" font-size="14">100 Ω</text>
+    <text x="646" y="496" font-size="14">10 kΩ</text>
+    <text x="860" y="466" text-anchor="middle" font-weight="bold">LOLIN S3</text>
+    <text x="860" y="488" text-anchor="middle" font-size="14">power by USB</text>
+    <text x="722" y="462" text-anchor="end" font-size="14">GPIO 4</text>
+    <text x="852" y="530" font-size="14">GND</text>
+    <text x="300" y="585" font-size="14">shared ground</text>
+    <text x="40" y="622" font-size="14">A module already has both resistors: GPIO 4 goes straight to TRIG.</text>
+  </g>
+</svg>

@@ -3,7 +3,7 @@
 
     PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json preview.html
 
-`songs.json` is a list of {"file", "beats", "title", "artist", "from", "to"}: a recording with its cover inside, a JSON file
+`songs.json` is a list of {"file", "beats", "title", "artist", "from", "to"}: a recording with its cover inside, a JSON file beside it
 with {"runs": [{"beats": [seconds], "bars": [indexes of beats]}]} as Wokal's song-metronome finds them, and the seconds of the
 passage. The page holds the sound and the covers of the owner's own files, so it stays out of git, like `songs.json`:
 `tools/beat_preview/local/` is ignored.
@@ -100,7 +100,8 @@ def main() -> None:
     parser.add_argument("page", type=Path)
     args = parser.parse_args()
     with ProcessPoolExecutor(4) as pool:
-        songs = list(pool.map(song, json.loads(args.songs.read_text())))
+        entries = json.loads(args.songs.read_text())
+        songs = list(pool.map(song, [entry | {"beats": args.songs.parent / entry["beats"]} for entry in entries]))
     data = {"off": OFF, "top": wired.TOP, "palette": [byte_to_rgb(b) if b != OFF else [0, 0, 0] for b in range(256)], "songs": songs}
     page = (HERE / "page.html").read_text().replace("/*DATA*/null", json.dumps(data, ensure_ascii=False))
     args.page.write_text(page)

@@ -26,6 +26,8 @@ PYTHONPATH=. .venv/bin/python tools/panel-harness/make_data.py   # then: python3
 # open http://127.0.0.1:8781/tools/panel-harness/index.html: the real panel against a fake Home Assistant
 python3 tools/try_on_curtain.py --home <Home Assistant's address> <song file>   # colours of a song on the real curtain
 PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html   # movements in time with a song, to compare with its sound
+firmware/wled/build.sh ~/wled-hellofairy    # WLED for a curtain on an ESP32 (on the dev VM: needs 5 GB)
+python3 tools/try_by_wire.py --wled <address> --check   # test pictures on that curtain; --setup first, --songs for a song
 ```
 
 CI (`.github/workflows/validate.yml`) runs HACS validation and hassfest. There is no deploy: owners install
@@ -69,6 +71,9 @@ through HACS.
   song) and the show it builds; `ground.py` turns a small picture into colours that flow over the curtain and grow out of
   the picture before (the action type `ground`); `clock.PushedClock` follows the position the app reports;
   `ShowManager.start_pushed` runs the show; `api_token.py` the bearer keys of both HTTP APIs.
+
+- A curtain by wire (docs/adr/013, in progress: `docs/plans/curtain-by-wire-2026-12-25.md`): `firmware/wled/` builds WLED for it;
+  `tools/try_by_wire.py` sends pictures to it without Curtain Studio. The integration knows only Bluetooth so far.
 
 ## Invariants
 
