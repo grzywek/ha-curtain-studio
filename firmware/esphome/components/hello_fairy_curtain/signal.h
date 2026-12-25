@@ -25,6 +25,12 @@ struct Bit {
 static constexpr Bit ZERO{15, 25};
 static constexpr Bit ONE{39, 65};
 static_assert(ZERO.cut * ONE.power == ONE.cut * ZERO.power, "both bits must be on for the same share of their time");
+/// The first LEDs of a picture get a 1 that is almost twice as long. On the owner's curtain the first three read a 1 as a
+/// 0: they stayed dark or flickered. Their data follows the pause, in which the curtain takes more current, so the 5 V is
+/// probably still recovering. A 1 may last up to 17.6 us.
+static constexpr Bit FIRST_ONE{72, 120};
+static constexpr size_t FIRST_BYTES = HEADER_BYTES + 12 * 3;
+static_assert(ZERO.cut * FIRST_ONE.power == FIRST_ONE.cut * ZERO.power, "and so must the first ones");
 // The curtain takes a picture as finished after 30 us of power.
 static constexpr uint16_t PAUSE = 500;
 
@@ -38,6 +44,7 @@ template<typename Symbol> class Stream {
   Stream() {
     this->bits_[0] = symbol_(1, ZERO.cut, ZERO.power);
     this->bits_[1] = symbol_(1, ONE.cut, ONE.power);
+    this->first_one_ = symbol_(1, FIRST_ONE.cut, FIRST_ONE.power);
     this->pause_ = symbol_(0, PAUSE / 2, PAUSE / 2);
     this->frames_[0][1] = this->frames_[1][1] = 0x01;
   }
@@ -78,9 +85,10 @@ template<typename Symbol> class Stream {
         this->passes_.store(this->passes_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         continue;
       }
+      const Symbol &one = this->position_ < FIRST_BYTES ? this->first_one_ : this->bits_[1];
       const uint8_t byte = this->frames_[this->front_][this->position_++];
       for (uint8_t mask = 0x80; mask != 0; mask >>= 1)
-        symbols[used++] = this->bits_[(byte & mask) != 0];
+        symbols[used++] = (byte & mask) != 0 ? one : this->bits_[0];
     }
     return used;
   }
@@ -96,6 +104,7 @@ template<typename Symbol> class Stream {
   }
 
   Symbol bits_[2];
+  Symbol first_one_;
   Symbol pause_;
   size_t position_{0};
   bool repeating_{false};

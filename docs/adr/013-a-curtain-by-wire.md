@@ -75,4 +75,11 @@ owner counted two wires between the controller and the curtain, as on those curt
   - **Curtain:** it draws current in pulses of 1.6 A for an average of 1 A. The adapter has to give the average, the chip
     the pulses. The default stays at 0.6 A, because other adapters may be weaker.
   - **ESP32:** if the controller powers it too, it briefly draws up to about 0.4 A. That leaves 0.8 A for the curtain.
+- Why did the first three LEDs of the owner's curtain stay dark in blue and white? The first two had worked with the
+  curtain's own controller; the third was not checked.
+  - **Probable cause:** in the pause between two pictures the curtain takes more current, so the 5 V drops for a moment,
+    just before these LEDs receive their data. They then read a 1 as a 0.
+  - **Change, not yet tried on the curtain:** in a 1 for the first 12 LEDs, the power is on for 12 µs instead of 6.5 µs.
+    Twelve leaves room for a brighter curtain.
+  - **If that does not help:** try a capacitor of 470 to 1000 µF between L+ and GND.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?
