@@ -2,8 +2,6 @@
 
 #ifdef USE_ESP32
 
-#include <cstring>
-
 #include <esp_attr.h>
 
 #include "esphome/core/hal.h"
@@ -81,7 +79,7 @@ void HelloFairyCurtain::write_state(light::LightState *state) {
     return;
   }
   this->mark_shown_();
-  memcpy(this->stream_.colors(), this->pixels_.color_data, COLOR_BYTES);
+  this->levels_.render(this->pixels_.color_data, this->stream_.colors());
   this->stream_.show();
 }
 
@@ -89,8 +87,9 @@ void HelloFairyCurtain::dump_config() {
   ESP_LOGCONFIG(TAG,
                 "Hello Fairy curtain:\n"
                 "  Pin: %u\n"
-                "  LEDs: %u",
-                this->pin_, LEDS);
+                "  LEDs: %u\n"
+                "  Highest level: %u of 255",
+                this->pin_, LEDS, this->levels_.top());
 }
 
 }  // namespace esphome::hello_fairy_curtain

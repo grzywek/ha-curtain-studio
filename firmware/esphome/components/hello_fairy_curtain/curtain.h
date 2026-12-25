@@ -6,6 +6,7 @@
 
 #include "esphome/components/light/addressable_light.h"
 #include "esphome/components/light/channel_colors.h"
+#include "levels.h"
 #include "signal.h"
 
 namespace esphome::hello_fairy_curtain {
@@ -30,6 +31,7 @@ class HelloFairyCurtain final : public light::AddressableLight {
     this->rmt_symbols_ = symbols;
     this->use_dma_ = use_dma;
   }
+  void set_max_current(uint32_t ma) { this->levels_.set_max_current(ma); }
   void set_led_data(uint8_t *data) { this->pixels_.set_buffer(data, LEDS); }
 
  protected:
@@ -38,6 +40,7 @@ class HelloFairyCurtain final : public light::AddressableLight {
   bool start_();
 
   light::CorrectedBufferColorAccessor pixels_{nullptr, nullptr, {0, 1, 2}, &this->correction_};
+  Levels levels_;
   Stream<rmt_symbol_word_t> stream_;
   rmt_channel_handle_t channel_{nullptr};
   rmt_encoder_handle_t encoder_{nullptr};

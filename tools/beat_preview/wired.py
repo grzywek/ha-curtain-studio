@@ -143,22 +143,24 @@ class Wired:
         return found[::-1]
 
 
-def levels(light: list[Colour]) -> Levels:
-    """What is sent. Neighbours round differently, so that few levels still make a smooth run from dark to light."""
+def levels(light: list[Colour], top: int = TOP) -> Levels:
+    """What is sent, `top` for the most light. Neighbours round differently, so that few levels still make a smooth run from dark to light."""
     out = bytearray()
     for i, colour in enumerate(light):
         y, x = divmod(i, WIDTH)
         # Red, green and blue round apart, too: together they would make some LEDs darker instead of a little redder.
-        out += bytes(min(TOP, int(v * TOP + (_scatter(x, y) + c / 3) % 1.0)) for c, v in enumerate(colour))
+        out += bytes(min(top, int(v * top + (_scatter(x, y) + c / 3) % 1.0)) for c, v in enumerate(colour))
     return bytes(out)
 
 
-def play(style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float) -> Iterator[tuple[float, Levels]]:
+def play(
+    style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float, top: int = TOP
+) -> Iterator[tuple[float, Levels]]:
     """The pictures from `start` to `end`, each with the second it is complete on the curtain. One is on every beat."""
     longest = max(seconds(levels(style(start + (end - start) * k / 60))) for k in range(60))
     # Some headroom for a picture lighter than those looked at.
     for t in moments(rhythm, start, end, longest * 1.05 + SPARE_S):
-        yield t, levels(style(t))
+        yield t, levels(style(t), top)
 
 
 def _turned(colour: Colour, light: float, warm: float) -> Colour:

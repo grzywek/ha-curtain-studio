@@ -28,8 +28,8 @@ SIDE = 20
 PORT = 21324  # where ESPHome's effect `wled` listens
 API_PORT = 6053  # ESPHome's connection for Home Assistant
 DRGB, DARK_AFTER_S = 2, 2  # the packet's kind, and how long the last picture stays
-TOP = 30  # the highest level the curtain's own controller sends
-BYTE = 8  # the curtain's light in ESPHome turns this much of a byte into one level (color_correct in curtain.yaml)
+TOP = 150  # full light. The device lets 255 in one colour take the whole current, and a song shows more than one colour
+STEP = 5  # with 600 mA, the device turns this much of a byte into one level of the LED
 STYLES = ("flow", "steps", "waves", "sparks")
 
 F = ("####", "#...", "###.", "#...", "#...")
@@ -63,7 +63,7 @@ def mirrored(rows: bytes) -> bytes:
 
 def packet(picture: bytes) -> bytes:
     """One network packet with the whole picture, in the curtain's own order."""
-    return bytes((DRGB, DARK_AFTER_S)) + bytes(min(level, TOP) * BYTE for level in strands(picture))
+    return bytes((DRGB, DARK_AFTER_S)) + strands(picture)
 
 
 def stream(
@@ -136,8 +136,8 @@ def perform(args: argparse.Namespace, place: Callable[[bytes], bytes], send: Cal
         lights = wired.Wired(Ground.from_dict(try_on_curtain.ground(cover)), rhythm)
         # A picture is on the curtain when its last bit is out, so it leaves that much earlier.
         pictures = [
-            (t - start - wired.seconds(levels) + args.later, place(levels))
-            for t, levels in wired.play(getattr(lights, args.style), rhythm, start, end)
+            (t - start - wired.seconds(bytes(v // STEP for v in levels)) + args.later, place(levels))
+            for t, levels in wired.play(getattr(lights, args.style), rhythm, start, end, TOP)
         ]
         print(f"Playing {entry['title']} with the movement {args.style}: {len(pictures)} pictures in {end - start:.0f} s. Press Ctrl-C to stop.")
         player = subprocess.Popen(["afplay", str(sound)])

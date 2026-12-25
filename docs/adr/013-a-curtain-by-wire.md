@@ -57,17 +57,17 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 - A rebuilt curtain no longer responds to the Hello Fairy app or its remote, and it loses its built-in effects. Curtain
   Studio's own effects stay, and ESPHome adds a few.
-- Red, green and blue have about 30 levels each at today's brightness, so dark parts show single steps. Curtain Studio
-  rounds neighbouring LEDs differently to hide them.
+- At the default current, red, green and blue have only about 50 levels each. To make fades smooth, the component rounds
+  neighbouring LEDs differently, so they change at different moments. The first version rounded all LEDs alike: fades had a
+  fine flicker, a dimmed pink turned red, and the curtain went out at 2 % brightness. The downside is that neighbouring
+  LEDs can differ in colour in a very dim picture.
+- One setting, `curtain_max_current`, limits how bright the curtain gets. If a picture needs more current, the component dims it.
 - The component needs ESPHome 2026.12 or later and an ESP32-S3. ESPHome changes its internal interfaces now and then, so
   an update may need a change in the component.
 - ESPHome fetches the component from the owner's fork on GitHub (`grzywek/ha-curtain-studio`, branch `main`), so changes to it must be pushed there first.
 
 ## Open
 
-- Does the component work on the real chip? So far it has only been compiled.
-- Does the owner's curtain accept the same signal? Its controller uses the same board (KR-026-R1), but nobody has measured
-  the signal. The test pictures will answer this.
 - How much current can the curtain's controller supply? We don't know the limit. The controller makes the 5 V itself:
   another owner measured 13 V from the adapter. To be safe, ESPHome keeps the curtain under 0.6 A. The owner
   wants to power the ESP32 from the controller, too, which adds up to about 0.4 A for moments. The pictures need 0.56 A at most, and the curtain's own controller takes about 0.49 A for its white (both calculated).

@@ -131,7 +131,7 @@ Use either a USB charger or 5 V from the controller. To use the controller, add 
 
 Steps 4 and 5 matter because nobody has measured how much current the controller can give. The curtain and the board together may briefly take about 1 A.
 
-If L+ falls below 4.75 V, the controller gets too hot or the board restarts, lower `max_current_ma` or use a USB charger.
+If L+ falls below 4.75 V, the controller gets too hot or the board restarts, lower `curtain_max_current` (see [Brightness](#brightness)) or use a USB charger.
 
 ## Check
 
@@ -146,14 +146,30 @@ The curtain should show red, green, blue, white and an F.
 | What you see | What to do |
 |---|---|
 | nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
-| wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `max_current_ma`. If L+ is fine and you use the red module, replace its transistor. |
+| wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `curtain_max_current`. If L+ is fine and you use the red module, replace its transistor. |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
 Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
 
     PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
 
-Keep both of these limits. Without them, all LEDs at full white would need almost 7 A.
+## Brightness
 
-- `color_correct`: at 100 % brightness, each colour is only as bright as the curtain's own controller can make it.
-- `max_current_ma`: ESPHome keeps the curtain under 0.6 A, close to what the curtain's own controller needs for white.
+`curtain_max_current` sets how much current the curtain may take. Pure red, green or blue reaches this limit at 100 %
+brightness. White needs three times as much current, so it reaches the limit at about a third of the slider and gets no
+brighter after that.
+
+The default, 600 mA, is close to what the original controller needs for white. Without a limit, all LEDs at full white would
+need almost 7 A. To make the curtain brighter, add the setting to your device's file:
+
+    substitutions:
+      curtain_max_current: 800mA
+
+Raise it by 200 mA at a time. After each step, light the whole curtain white at 100 % and check that:
+
+- L+, measured against GND on the controller, stays above 4.75 V.
+- After ten minutes, the controller is not too hot to touch.
+- The colours are right. Random colours mean that the 5 V has dropped.
+
+If a check fails, go back one step. Nobody has measured the controller's limit. If you need more than it can give, the
+curtain needs a separate 5 V supply.

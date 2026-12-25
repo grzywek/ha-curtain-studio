@@ -1,0 +1,54 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+
+#include "signal.h"
+
+// How bright each LED gets, without anything of the ESP32, so tests/test_curtain_levels.py can run it on a computer.
+
+namespace esphome::hello_fairy_curtain {
+
+// Measured on another curtain of this type: 17 mA for an LED all white at level 255, in proportion to the level, and
+// 0.13 A for a dark curtain.
+static constexpr uint32_t COLOR_UA = 5700;
+static constexpr uint32_t DARK_MA = 130;
+
+/// Turns the light's colours into the levels the curtain gets, within the current it may take.
+///
+/// A colour of 255 becomes the level at which all LEDs in pure red, green or blue take the whole current. A picture that
+/// needs more is dimmed as a whole. What is left over between two levels decides how many LEDs get the higher one. They
+/// are spread over the curtain and always the same, so a slow change passes from LED to LED, and a still picture is still.
+class Levels {
+ public:
+  void set_max_current(uint32_t ma) {
+    // The levels of all LEDs together that this current is enough for
+    this->most_ = uint64_t(ma > DARK_MA ? ma - DARK_MA : 0) * 1000 * 255 / COLOR_UA;
+    this->full_ = this->scale_(LEDS * 255);
+  }
+  /// The level a colour of 255 gets when the picture is not dimmed.
+  uint8_t top() const { return (255 * this->full_) >> 16; }
+
+  void render(const uint8_t *colors, uint8_t *levels) const {
+    uint32_t sum = 0;
+    for (size_t i = 0; i < COLOR_BYTES; i++)
+      sum += colors[i];
+    const uint32_t scale = std::min(this->full_, this->scale_(sum));
+    for (size_t i = 0; i < COLOR_BYTES; i++)
+      levels[i] = (colors[i] * scale + (uint32_t(threshold_(i / 3, i % 3)) << 8)) >> 16;
+  }
+
+ protected:
+  /// How much of a level one step of a colour is, in 1/65536, so that a picture with this sum takes the whole current.
+  uint32_t scale_(uint32_t sum) const {
+    return sum == 0 ? 65536 : uint32_t(std::min<uint64_t>(65536, this->most_ * 65536 / sum));
+  }
+  /// 193/256 and 146/256 spread the LEDs evenly for any share (the R2 sequence). The three colours change on different LEDs.
+  static uint8_t threshold_(size_t led, size_t color) { return (led / 20) * 193 + (led % 20) * 146 + color * 85; }
+
+  uint64_t most_{0};
+  uint32_t full_{0};
+};
+
+}  // namespace esphome::hello_fairy_curtain

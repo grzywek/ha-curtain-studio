@@ -13,6 +13,7 @@
 substitutions:
   curtain_name: Curtain
   curtain_pin: GPIO4  # to the MOSFET's gate
+  curtain_max_current: 600mA  # what the curtain may take; more is brighter, if the supply can give it (README.md)
 
 esphome:
   min_version: 2026.12.0  # before it, the receiver for pictures (wled) worked only with the Arduino framework
@@ -36,18 +37,9 @@ light:
     id: curtain
     name: ${curtain_name}
     pin: ${curtain_pin}
+    max_current: ${curtain_max_current}
     gamma_correct: 1.0  # the pictures already hold the light each LED should give
-    # 100 % is level 31 of 255, the most the curtain's own controller uses. A picture's byte of 8 is one level.
-    color_correct: [12.2%, 12.2%, 12.2%]
     restore_mode: ALWAYS_OFF
-    power_estimation:
-      # Measured on another curtain of this type: 17 mA for an LED all white at full level, 0.13 A for the curtain when dark.
-      ma_per_led_red: 5.7
-      ma_per_led_green: 5.7
-      ma_per_led_blue: 5.7
-      idle_ma_per_led: 0.33
-      # Just above what a song's pictures need (0.56 A). All LEDs white at full level would need almost 7 A.
-      max_current_ma: 600
     effects:
       # Pictures from the network: WLED's DRGB packets on UDP port 21324.
       - wled:
