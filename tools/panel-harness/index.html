@@ -74,6 +74,10 @@ const answers = {
   "curtain_studio/backdrop/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()), api: "" }),
   "curtain_studio/worker/token": () => ({ token: fakeToken }),
   "curtain_studio/worker/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()) }),
+  "curtain_studio/music/list": (msg) => (msg.playlist
+    ? { items: [{ title: "Test Song", artist: "Test Artist", uris: ["test://track/1"], duration: 214, analysed: true },
+                { title: "Second Song", artist: "Test Artist", uris: ["test://track/2"], duration: 180, analysed: false }], next: null }
+    : { items: [{ title: "Favourites", uri: "library://playlist/1" }], next: null }),
   "curtain_studio/thumbnail": () => ({ frame: blank }),
   "curtain_studio/preview_action": () => ({ frames: [blank], durations: [100] }),
   "curtain_studio/curtain_view/save": (msg) => {

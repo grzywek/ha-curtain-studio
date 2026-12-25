@@ -16,6 +16,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.curtain_studio import scheduler as scheduler_module
 from custom_components.curtain_studio.clock import REAL_TIME
 from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.ground import FRAME_S
 from custom_components.curtain_studio.library import Library
 from custom_components.curtain_studio.player import CurtainEngine
 from custom_components.curtain_studio.runner import ShowManager
@@ -398,6 +399,28 @@ async def test_a_show_lands_its_cues_and_dims_pictures_without_the_brightness_te
     assert half - start == pytest.approx(5, abs=0.07)
     assert 9.8 < green - start < 10 - 0.03  # sent early enough to be complete on its moment
     assert rig.runner.late == []
+
+
+async def test_an_opening_scene_follows_the_song_and_its_beats(hass: HomeAssistant, rig) -> None:
+    """The scenes that open a song (prelude.py) draw for the song's position, at the pace they were made for."""
+    beats = [k / 2 for k in range(20)]
+    look = {"type": "prelude", "style": "prism", "times": beats, "strong": beats[::4]}
+    start = await play_show(hass, rig, {"name": "Home", "fixtures": [BOARD], "cues": [{"t": 0, "look": look}]})
+    await rig.time.run_until(start + 6)
+    sent = [at - start for at in rig.board.times if 1 < at - start < 5]
+    assert len(sent) == pytest.approx(4 / FRAME_S, abs=4)
+    shown = {data for at, data in rig.board.packets if 1 < at - start < 5}
+    assert len(shown) > 10  # it moves
+    # A jump in the song shows at once in what is drawn: the picture belongs to the position, not to a count of pictures.
+    positions = []
+    source = rig.engine.source(look, position=lambda: positions[-1])
+    positions.append(3.0)
+    early = (await source.__anext__()).frame
+    positions.append(8.2)
+    late = (await source.__anext__()).frame
+    await source.aclose()
+    assert early != late
+    assert rig.engine.status["error"] is None and rig.runner.late == []
 
 
 async def test_a_show_skips_a_built_in_scene_and_goes_on(hass: HomeAssistant, rig) -> None:

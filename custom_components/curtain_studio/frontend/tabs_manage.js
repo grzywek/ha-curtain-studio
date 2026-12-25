@@ -999,7 +999,7 @@ class SettingsTab extends Tab {
         <select id="bd_scene"><option value="ground">Projector colours</option>${[["Abstract motion", OPENINGS], ["Other scenes", SCENES]].map(([label,choices]) => `<optgroup label="${label}">${choices.map(([v,l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`).join("")}</select>
         <button class="act" id="bd_save">Save</button></div>
       <p class="hint">Auto chooses an abstract pattern by artist and title. Wokal's beats or loud moments add accents. Changes apply from the next song.</p>
-      <p class="hint">While you sing with Wokal, your curtains can show the same colours as the background on the projector. The colours flow slowly across the curtains. The faster the <b>Speed profile</b> above, the smoother they look. To connect, enter this address and key in Wokal's settings. The key only lets an app show colours on the curtains.</p>
+      <p class="hint">While you sing with Wokal, your curtains can show the same colours as the background on the projector. The colours flow slowly across the curtains.<span data-needs="profiles"> The faster the <b>Speed profile</b> above, the smoother they look.</span> To connect, enter this address and key in Wokal's settings. The key only lets an app show colours on the curtains.</p>
       <div class="row"><span class="lbl">Address</span><code id="bd_url" style="word-break:break-all;user-select:all"></code></div>
       <div class="row"><span class="lbl">Key</span><code id="bd_token" style="word-break:break-all;user-select:all">••••••••</code>
         <button class="act" id="bd_show"><ha-icon icon="mdi:eye"></ha-icon>Show</button>

@@ -65,6 +65,8 @@ through HACS.
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
   `dossier.py` the dossier's validation (a voluptuous mirror of `docs/dossier.schema.json`) and `DossierStore`.
+- `prelude.py` twelve scenes that open a song without its own show and follow its position (action type `prelude`): eight abstract
+  ones, from which "Auto" picks by artist and title, and four others. Drafts and Wokal sessions keep the scene and add its beats.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
