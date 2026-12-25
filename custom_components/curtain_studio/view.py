@@ -305,6 +305,13 @@ def to_curtain(
     return out, movement
 
 
+def corner(view: CurtainView) -> int:
+    """The LED, as an index into what the LEDs get, that the audience sees in the top left corner of the visible area."""
+    x = WIDTH - 1 - view.x if view.mirror else view.x
+    y = HEIGHT - 1 - view.y if view.flip_vertical else view.y
+    return y * WIDTH + x
+
+
 def audience_view(frame: Frame, view: CurtainView) -> Frame:
     """The LEDs' picture as the audience sees it (what the panel's stage draws, in tests)."""
     out = _reverse_rows(frame) if view.mirror else list(frame)

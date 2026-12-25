@@ -89,12 +89,13 @@ async def ws_thumbnail(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_preview_action(hass, connection, msg):
-    view = None
+    view = rgb = None
     if msg.get("curtain"):
         from . import resolve_engine  # noqa: PLC0415
 
-        view = resolve_engine(hass, msg["curtain"]).view
-    return await preview_action(hass, msg["action"], msg["frames"], view=view, place=msg.get("place"))
+        engine = resolve_engine(hass, msg["curtain"])
+        view, rgb = engine.view, engine.board()
+    return await preview_action(hass, msg["action"], msg["frames"], view=view, place=msg.get("place"), rgb=rgb)
 
 
 @websocket_api.websocket_command(

@@ -105,5 +105,19 @@ class FakeBoard:
                 out[strand if first == "left" else 19 - strand, y] = color
         return out
 
+    def rows(self, number: int = -1, first: str = "right") -> bytes:
+        """A picture as it was before the wiring: red, green and blue in rows from the top left."""
+        data = self.packets[number][1][2:]
+        out = bytearray(1200)
+        for i in range(400):
+            strand, y = divmod(i, 20)
+            x = strand if first == "left" else 19 - strand
+            out[(y * 20 + x) * 3 : (y * 20 + x) * 3 + 3] = data[i * 3 : i * 3 + 3]
+        return bytes(out)
+
+    def showing(self, at: float, first: str = "right") -> bytes:
+        """The last picture that was sent at `at` or before."""
+        return self.rows(max(k for k, sent in enumerate(self.times) if sent <= at + 1e-9), first)
+
     def light_sum(self, number: int = -1) -> int:
         return sum(self.packets[number][1][2:])

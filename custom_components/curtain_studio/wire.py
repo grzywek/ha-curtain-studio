@@ -10,6 +10,12 @@
   while Home Assistant restarts. Packets can get lost, so the last picture goes out again once a second.
 
 The curtain's own movements (loop, slide, blink, breathe) belong to its Bluetooth controller. Here, `moved` draws them.
+
+Two things the link adds to the pictures it gets (docs/adr/015):
+
+- **Fades.** `show(fade=...)` fades from what the curtain shows into the new picture. The fade goes on through the pictures that
+  follow, so a still picture, an effect and a song's scene all fade alike. The caller decides which change fades.
+- **The beat light.** One LED, on or off, over whatever picture is sent.
 """
 
 from __future__ import annotations
@@ -47,6 +53,9 @@ REPEAT_S = 1.0
 ANSWER_S = 10.0  # how long the light may take to do what Home Assistant asked
 SETTLE_S = 0.2  # the board opens its port a moment after its light reports the effect
 RESTART_S = 60.0  # a second restart sooner than this after the first: the light itself may be what restarts the board
+
+BEAT_LIGHT = bytes(COOL_LIGHT)
+EPS = 1e-6
 
 RIGHT, LEFT = "right", "left"
 ROW = WIDTH * 3
@@ -91,6 +100,15 @@ def dimmed(rows: bytes, percent: int) -> bytes:
     return rows if percent >= 100 else rows.translate(_shades(max(0, percent)))
 
 
+def blended(before: bytes, after: bytes, share: float) -> bytes:
+    """A picture on its way into another one, in linear light. `share` is the time gone, from 0 to 1; the ends are eased.
+
+    Rounded down, so the light stays within the limit that both pictures keep to."""
+    share = min(1.0, max(0.0, share))
+    share = share * share * (3 - 2 * share)
+    return bytes([int(a + (b - a) * share + EPS) for a, b in zip(before, after, strict=True)])
+
+
 def tinted(hue: float, saturation: float) -> bytes:
     """The whole curtain in one colour; a lower saturation mixes in white."""
     share = min(100.0, max(0.0, saturation)) / 100
@@ -121,6 +139,12 @@ def on_the_wire(sent: bytes, feeds: int = 1, boost: float = 1.5) -> float:
     levels = sent.translate(bytes(int(value * scale + 0.5) for value in range(256)))
     ones = int.from_bytes(levels, "big").bit_count()
     return (PICTURE_BITS - ones) * ZERO_S + ones * ONE_S + PAUSE_S
+
+
+def within_limit(rows: bytes, first: str, feeds: int, boost: float) -> bytes:
+    """The picture, or a darker one if the board would dim it (102,000 divided by the boost, docs/curtain-by-wire-pictures.md)."""
+    share = 102_000 / boost / max(1.0, load(strands(rows, first), feeds))
+    return rows if share >= 1 else rows.translate(bytes(int(value * share) for value in range(256)))
 
 
 # ------------------------------------------------------------------------------ movements
@@ -213,6 +237,15 @@ class Look(NamedTuple):
         return self.movement in SLIDE and self.at(now) == dimmed(self.rows, self.brightness)
 
 
+class Fade(NamedTuple):
+    """From `rows` (as bright as they were) into the look, since `begun`."""
+
+    rows: bytes
+    begun: float
+    seconds: float
+    moves: bool = True  # `rows` may be replaced by a newer picture of the old look
+
+
 class WiredLink:
     """The light and the network port of one board. The engine and the entities use it like a CurtainLink."""
 
@@ -264,7 +297,12 @@ class WiredLink:
         self._before: Look | None = None  # what to show again after the light was off
         self._new = asyncio.Event()
         self._sent: bytes | None = None
+        self._clean: bytes | None = None  # the same without the beat light
         self._sent_at = -1e9
+        self._next_at: float | None = None  # when the caller of `show` wants to send its next picture
+        self._fade: Fade | None = None
+        self._beat: tuple[int, bool] | None = None  # the beat light: which LED, and whether it is on
+        self._kept_free: float | None = None  # when a picture has to leave on time
         self._looked_at = -1e9  # when _keep_showing last drew the movement
         self._refused_at: float | None = None
 
@@ -350,6 +388,7 @@ class WiredLink:
                     now = self.time.now()
                     if restarted and now - self._restarted_at >= RESTART_S:
                         self._ours, self._returning, self._sent = False, True, None
+                        self._fade = None
                     else:
                         taken, why = True, RESTARTS if restarted else None
                         self._let_go()
@@ -381,7 +420,7 @@ class WiredLink:
     def _let_go(self) -> None:
         self._ours = self._returning = False
         self._before = self._look or self._before
-        self._look = None
+        self._look = self._fade = None
 
     async def _ask(self, service: str, data: dict[str, Any], done: Callable[[], bool], what: str) -> None:
         """Call the light and wait until it says it has done it."""
@@ -461,33 +500,85 @@ class WiredLink:
         if not self._ours or self._sender is None:
             raise TakenOver(f"{self.entity_id} was switched off or given another effect")
         now = self.time.now()
-        rows = look.at(now)
+        rows = self._clean = self._faded(look, now)
+        if self._beat is not None:
+            rows = self._with_beat_light(rows, *self._beat)
         self._sent, self._sent_at = rows, now
         self.packets += 1
         self._sender.sendto(packet(rows, self.first_strand))
         return look
 
-    async def _put(self, look: Look) -> None:
+    def _faded(self, look: Look, now: float) -> bytes:
+        rows, fade = look.at(now), self._fade
+        if fade is None:
+            return rows
+        if now >= fade.begun + fade.seconds - EPS:
+            self._fade = None
+            return rows
+        return blended(fade.rows, rows, (now - fade.begun) / fade.seconds)
+
+    def _with_beat_light(self, rows: bytes, led: int, on: bool) -> bytes:
+        out = rows[: led * 3] + (BEAT_LIGHT if on else bytes(3)) + rows[led * 3 + 3 :]
+        return within_limit(out, self.first_strand, self.feeds, self.led_boost) if on else out
+
+    def next_slot(self) -> float:
+        """When the next picture can leave."""
+        return max(self.time.now(), self._sent_at + PICTURE_S)
+
+    def _fade_on(self) -> None:
+        """Another brightness during a fade: from what the curtain shows now, in the time that is left. Without this, the
+        new picture's share of the light would change at once."""
+        fade, begun = self._fade, self.next_slot()
+        if fade is None:
+            return
+        left = fade.begun + fade.seconds - begun
+        self._fade = Fade(self._clean, begun, left, moves=False) if left > 0 and self._clean is not None else None
+
+    async def _put(self, look: Look, fade: float | None = 0.0, under: bytes | None = None) -> None:
         """Replace what the curtain shows. Caller holds the lock."""
         if self._refused_at is not None:
             raise CurtainLinkError(self.last_error or REFUSED)
         await self._take()
-        # The movement starts when its first picture leaves.
-        begun = max(self.time.now(), self._sent_at + PICTURE_S)
+        # The movement and the fade start when the first picture leaves.
+        begun = self.next_slot()
+        if fade is not None:
+            known = self._look is not None and self._clean is not None
+            self._fade = Fade(self._clean, begun, fade) if fade > 0 and known else None
+        elif self._look is not None and self._look.brightness != look.brightness:
+            self._fade_on()
+        if under is not None and self._fade is not None and self._fade.moves:
+            self._fade = self._fade._replace(rows=under)
         self._look = await self._transmit(look._replace(begun=begun))
         self.state.update(power=True, **look.about)
         self._new.set()
 
+    def _due(self) -> float | None:
+        """When the link itself has to send the picture again."""
+        look = self._look
+        if look is None or not self._online:
+            return None
+        due = self._sent_at + REPEAT_S
+        if self._refused_at is None and not self._returning:
+            if look.movement != "still":
+                due = max(self._sent_at, self._looked_at) + PICTURE_S
+            elif self._fade is not None:
+                due = self._sent_at + PICTURE_S
+                if self._next_at is not None and due > self._next_at - PICTURE_S + EPS:
+                    due = max(due, self._next_at + 2 * PICTURE_S)  # the caller's next picture carries the fade on
+        free = self._kept_free
+        if free is not None and free - PICTURE_S + EPS < due and self.time.now() < free + PICTURE_S:
+            due = max(due, free + PICTURE_S)  # one sent just before would hold up the picture for the beat
+        return due
+
     async def _keep_showing(self) -> None:
-        """Send the picture again once a second, and draw its movement."""
+        """Send the picture again once a second, and draw its movement and its fade."""
         while True:
             self._new.clear()
-            look, now = self._look, self.time.now()
-            wait = None
-            if look is not None and self._online:
-                moving = look.movement != "still" and self._refused_at is None and not self._returning
-                wait = (max(self._sent_at, self._looked_at) + PICTURE_S if moving else self._sent_at + REPEAT_S) - now
-            if await self.time.wait([self._new], wait):
+            look, due = self._look, self._due()
+            if await self.time.wait([self._new], None if due is None else due - self.time.now()):
+                continue
+            due = self._due()
+            if due is None or due > self.time.now() + EPS:
                 continue
             async with self.lock:
                 if self._look is look:
@@ -504,7 +595,7 @@ class WiredLink:
             self._notify()
         if look.ended(now):
             look = self._look = look._replace(movement="still")
-        if look.movement != "still" and now - self._sent_at < REPEAT_S and look.at(now) == self._sent:
+        if look.movement != "still" and self._fade is None and now - self._sent_at < REPEAT_S and look.at(now) == self._clean:
             return  # a slow movement: nothing has moved yet
         try:
             await self._transmit(look)
@@ -543,10 +634,49 @@ class WiredLink:
                 raise TakenOver(f"{self.entity_id} was switched off or given another effect")
             await work()
 
-    async def show(self, rows: bytes, *, brightness: int = 100, movement: str = "still", speed: int = 50) -> None:
-        """Put a picture on the curtain: red, green and blue of every LED in rows from the top left, as linear light."""
+    async def show(
+        self,
+        rows: bytes,
+        *,
+        brightness: int = 100,
+        movement: str = "still",
+        speed: int = 50,
+        fade: float | None = None,
+        next_in: float | None = None,
+        under: bytes | None = None,
+    ) -> None:
+        """Put a picture on the curtain: red, green and blue of every LED in rows from the top left, as linear light.
+
+        `fade`: seconds from what the curtain shows into this picture and those that follow; 0 ends a fade that is under way,
+        None lets it go on. `next_in`: seconds until the caller's next picture, None if this one stays; the link draws
+        the fade in between. `under`: a newer picture of the old look, which so keeps moving while it fades out."""
         look = Look(rows, brightness, {"mode": proto.MODE_SCENE, "picture": True}, movement, speed)
-        await self._exclusive(lambda: self._put(look))
+
+        async def work() -> None:
+            await self._put(look, fade, under)
+            self._next_at = None if next_in is None else self._sent_at + next_in
+
+        await self._exclusive(work)
+
+    def set_beat_light(self, led: int | None, on: bool = False) -> None:
+        """Every picture from now on shows this LED (its place in a picture's rows) white or dark. None: the picture as it is."""
+        self._beat = None if led is None else (led, on)
+
+    def keep_free(self, at: float | None) -> None:
+        """The caller wants to send a picture at exactly this moment: the link sends none just before."""
+        self._kept_free = at
+
+    async def refresh(self) -> None:
+        """Send the picture on show again now."""
+
+        async def work() -> None:
+            if self._look is None:
+                return
+            if self._refused_at is not None:
+                raise CurtainLinkError(self.last_error or REFUSED)
+            self._look = await self._transmit(self._look)
+
+        await self._exclusive(work)
 
     async def dim(self, brightness: int) -> None:
         """Another brightness for the picture on show. Its movement goes on."""
@@ -556,14 +686,21 @@ class WiredLink:
                 raise CurtainLinkError("the curtain shows nothing that could get brighter or darker")
             if self._refused_at is not None:
                 raise CurtainLinkError(self.last_error or REFUSED)
+            if brightness != self._look.brightness:
+                self._fade_on()
             self._look = await self._transmit(self._look._replace(brightness=brightness))
 
         await self._exclusive(work)
 
-    async def set_color(self, hue: float, saturation: float, brightness: float) -> None:
+    async def set_color(self, hue: float, saturation: float, brightness: float, *, fade: float | None = 0.0) -> None:
         about = {"mode": proto.MODE_COLOR, "picture": False, "hue": round(hue), "saturation": saturation}
         look = Look(tinted(hue, saturation), round(brightness), about)
-        await self._exclusive(lambda: self._put(look))
+
+        async def work() -> None:
+            await self._put(look, fade)
+            self._next_at = None
+
+        await self._exclusive(work)
         self._notify()
 
     async def set_power(self, on: bool) -> None:

@@ -18,11 +18,12 @@ from .ble import CurtainLink, CurtainLinkError
 from .budget import NATIVE_LOOKS, UploadModel, upload_messages
 from .clock import REAL_TIME
 from .color import color_chart, parse_color
-from .const import DEFAULT_PROFILE, DOMAIN, MOVEMENTS, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
+from .const import DEFAULT_PROFILE, DOMAIN, MOVEMENTS, OFF, PROFILES, SIGNAL_STATUS, WHITE as WHITE_BYTE
+from .prelude_rgb import Board
 from .render import Frame, blank, render_static
 from .sources import Show, action_source, library, own_place
 from .transport import UploadResult, monotonic, native_music, native_scene, upload_frame
-from .view import FULL, CurtainView, merge_place, to_curtain
+from .view import FULL, CurtainView, corner, merge_place, to_curtain
 from .wire import NotByWire
 
 _LOGGER = logging.getLogger(__name__)
@@ -116,6 +117,13 @@ class CurtainEngine:
         # The last picture as its source drew it (frame, size, place, movement, speed), so a new view can
         # place it again; last_frame is what the LEDs got.
         self._content: tuple[list[int], tuple[int, int], dict[str, Any] | None, str, int] | None = None
+        # The song's scene on show, if it is one: which song and scene, and the moment of the song (runner.py sets it).
+        self.scene: tuple[Any, float] | None = None
+        # The LED that marks the first beat of each bar: on, off, or None for a picture without it (docs/adr/015).
+        self.beat_light: bool | None = None
+        self._under_beat = OFF  # what that LED shows in the picture itself
+        # Seconds from sending a picture until all of it is on the curtain, where scenes are drawn for that moment.
+        self.ahead = 0.0
         link.add_listener(self._link_changed)
 
     @callback
@@ -204,17 +212,22 @@ class CurtainEngine:
             await self.send(frame, movement=movement, speed=speed, size=size, place=place, delta=False)
         return view
 
+    def board(self) -> Board | None:
+        """The board of a curtain by wire, which gets a song's scenes in full colour."""
+        return None
+
     def source(
         self, action: dict[str, Any], *, repeat: bool = False, place: dict[str, Any] | None = None,
-        position: Callable[[], float] | None = None,
+        position: Callable[[], float] | None = None, palette: Callable[[], list[str] | None] | None = None, goes_on: bool = False,
     ) -> AsyncIterator[Show]:
         """The steps of an action for this curtain: text drawn at the visible area's size, and every step
-        carrying its placement (the action's own, with `place`, a playlist step's, over it)."""
+        carrying its placement (the action's own, with `place`, a playlist step's, over it). `position`, `palette` and
+        `goes_on` are for a song's scene (sources.action_source)."""
         merged = merge_place(own_place(self.hass, action), place)
         return _placed(
             action_source(
                 self.hass, action, repeat=repeat, canvas=self.view.canvas(merged), time_source=self.time, shown=self._shown(merged),
-                position=position,
+                position=position, palette=palette, goes_on=goes_on, rgb=self.board(),
             ),
             merged,
         )
@@ -316,8 +329,12 @@ class CurtainEngine:
         size: tuple[int, int] = FULL,
         place: dict[str, Any] | None = None,
         raw: bool = False,
+        fade: float | None = None,
+        hold: float | None = None,
+        under: tuple[Show, int] | None = None,
     ) -> UploadResult:
-        """Upload a frame. `brightness` overrides the curtain's own for this upload (shows).
+        """Upload a frame. `brightness` overrides the curtain's own for this upload (shows). `fade`, `hold` and
+        `under` are for a curtain by wire (WiredEngine.send): an LED on Bluetooth cannot fade.
 
         The frame is what the audience should see, `size` wide and high; it is placed for the curtain's
         visible area and mirror first (view.to_curtain). `raw` sends it to the LEDs as it is: the picture
@@ -326,6 +343,10 @@ class CurtainEngine:
         if not raw:
             content = (list(frame), size, place, movement, speed)
             frame, movement = to_curtain(frame, movement, self.view, place, size=size)
+            if self.beat_light is not None:
+                led = corner(self.view)
+                self._under_beat = frame[led]
+                frame[led] = WHITE_BYTE if self.beat_light else OFF
         brightness = self.brightness if brightness is None else max(1, min(100, int(brightness)))
         delta, clear, _messages = self._plan(frame, movement, brightness, delta)
         profile = profile or self.profile
@@ -384,6 +405,7 @@ class CurtainEngine:
             avg = result.seconds if avg is None else avg * 0.7 + result.seconds * 0.3
         self.last_frame = list(frame)
         self._content = content
+        self.scene = None
         self._full_next = False
         self._clear_next = False
         self._deltas_in_row = self._deltas_in_row + 1 if result.delta else 0
@@ -477,7 +499,9 @@ class CurtainEngine:
                 if deadline is not None and monotonic() >= deadline:
                     return True
                 t0 = monotonic()
-                await self.send(step.frame, movement=step.movement, speed=step.speed, size=step.size, place=step.place)
+                await self.send(
+                    step.frame, movement=step.movement, speed=step.speed, size=step.size, place=step.place, fade=step.fade, hold=step.hold
+                )
                 if step.hold is None:
                     # Finished: keep the picture. In a timed slot, keep it until the slot ends.
                     if deadline is None:
@@ -676,8 +700,8 @@ class CurtainEngine:
 
     # ------------------------------------------------------------ show helpers
     # A show runs as one job; these change the curtain inside it without ending it.
-    async def show_native(self, look: dict[str, Any], brightness: int | None = None) -> None:
-        """A native look as one command: built-in scene, microphone music, solid colour or off."""
+    async def show_native(self, look: dict[str, Any], brightness: int | None = None, *, fade: float | None = 0.0) -> None:
+        """A native look as one command: built-in scene, microphone music, solid colour or off. By wire, a colour fades in."""
         level = self.brightness if brightness is None else max(1, min(100, int(brightness)))
         kind = look["type"]
         if kind not in NATIVE_LOOKS:
@@ -688,7 +712,7 @@ class CurtainEngine:
             self._native_action = None
         elif kind == "color":
             hue, saturation = color_look_hs(look)
-            await self.link.set_color(hue, saturation, level)
+            await self._fill(hue, saturation, level, fade)
             self.showing = "color"
             self._native_action = None
         else:
@@ -700,6 +724,35 @@ class CurtainEngine:
         if kind != "off":
             self.level = level
         self._notify()
+
+    async def _fill(self, hue: float, saturation: float, level: int, fade: float | None) -> None:
+        await self.link.set_color(hue, saturation, level)
+
+    def sends_in(self) -> float:
+        """Seconds until the connection takes the next picture."""
+        return 0.0
+
+    def set_beat_light(self, on: bool | None) -> None:
+        """Every picture from now on shows the beat light on or off. None: pictures as they are."""
+        if self.beat_light is None and on is not None and self.last_frame:
+            self._under_beat = self.last_frame[corner(self.view)]
+        self.beat_light = on
+
+    def beat_light_seconds(self) -> float | None:
+        """How long it takes to switch the beat light now; None when that takes more than the one LED.
+
+        A picture that moves, or one the curtain may not have, would have to be sent whole."""
+        if self.showing != "picture" or self._full_next or self._last_movement != "still" or self._last_brightness != self.level:
+            return None
+        return self.upload_model.estimate(1, False, self.profile)
+
+    async def show_beat_light(self) -> None:
+        """Switch the beat light to `beat_light` in the picture on show; nothing else is sent."""
+        frame, content, scene, deltas = list(self.last_frame), self._content, self.scene, self._deltas_in_row
+        frame[corner(self.view)] = self._under_beat if self.beat_light is None else WHITE_BYTE if self.beat_light else OFF
+        self._deltas_in_row = 0  # this LED never makes a whole picture due
+        await self.send(frame, brightness=self.level, speed=self._last_speed, raw=True)
+        self._content, self.scene, self._deltas_in_row = content, scene, deltas
 
     async def native_brightness(self, level: int) -> None:
         """Another brightness for the scene, music or colour on show: its mode command again."""

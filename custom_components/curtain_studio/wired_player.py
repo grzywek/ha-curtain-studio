@@ -7,6 +7,9 @@ Three things differ from Bluetooth, where each picture takes a quarter of a seco
   without a pause STEP_S, so effects keep the speed they have on Bluetooth.
 - **Whole pictures.** There are no deltas, no clearing and no speed profiles.
 - **The person wins.** Somebody who switches the board's light off, or picks another effect, ends the running job.
+
+And two things are added (docs/adr/015): a song's scene comes in full colour, and changes fade. An effect, animation or scene
+that starts fades in over START_FADE_S. A picture, text or clock appears at once. Shows decide for themselves (runner.py).
 """
 
 from __future__ import annotations
@@ -20,17 +23,20 @@ from homeassistant.core import HomeAssistant, callback
 
 from .ble import CurtainLinkError
 from .budget import UploadModel
-from .color import frame_light, is_rgb
-from .player import UPLOAD_ATTEMPTS, CurtainEngine, UploadPlan
+from .color import COOL_LIGHT, frame_light, is_rgb
+from .const import OFF, WHITE
+from .player import UPLOAD_ATTEMPTS, CurtainEngine, UploadPlan, color_look_hs
+from .prelude_rgb import Board
 from .render import Frame
-from .sources import Show
+from .sources import Show, library
 from .transport import UploadResult
-from .view import FULL, to_curtain
-from .wire import SLOWEST_S, NotByWire, TakenOver, WiredLink
+from .view import FULL, corner, to_curtain
+from .wire import LEFT, SLOWEST_S, NotByWire, TakenOver, WiredLink, dimmed, tinted
 
 _LOGGER = logging.getLogger(__name__)
 
 STEP_S = 0.25  # what a step of an effect takes on Bluetooth, about 4 a second
+START_FADE_S = 1.2  # when a show, a song or something that moves starts
 
 
 class WireModel(UploadModel):
@@ -53,6 +59,7 @@ class WiredEngine(CurtainEngine):
         super().__init__(hass, link, name, entry_id)
         self.upload_model = WireModel()
         self._was_taken = False
+        self.ahead = SLOWEST_S
         link.on_taken = self._taken
 
     # ------------------------------------------------------------ somebody else takes the light
@@ -86,8 +93,22 @@ class WiredEngine(CurtainEngine):
         await super()._run(until_taken)
 
     # ------------------------------------------------------------ pictures
+    def board(self) -> Board:
+        """As the audience sees the curtain: seen from behind, the first strand is on the other side."""
+        return Board(self.link.feeds, self.link.led_boost, (self.link.first_strand == LEFT) != self.view.mirror)
+
     def source(self, action: dict[str, Any], **options: Any) -> AsyncIterator[Show]:
-        return _paced(super().source(action, **options))
+        return _paced(super().source(action, **options), self._moves(action))
+
+    def _moves(self, action: dict[str, Any]) -> bool:
+        """Whether an action is made to move, unlike a picture, a text or a clock."""
+        kind = action.get("type")
+        if kind == "item":
+            try:
+                kind = library(self.hass).item(action["id"])["action"].get("type")
+            except ValueError:
+                return False  # the source says what is wrong
+        return kind in ("effect", "animation", "gallery", "prelude", "ground")
 
     def _shown(self, place: dict[str, Any] | None) -> Frame | None:
         # Looks grow out of a picture of colour bytes only.
@@ -122,18 +143,32 @@ class WiredEngine(CurtainEngine):
         size: tuple[int, int] = FULL,
         place: dict[str, Any] | None = None,
         raw: bool = False,
+        fade: float | None = None,
+        hold: float | None = None,
+        under: tuple[Show, int] | None = None,
     ) -> UploadResult:
-        """Show a frame, no sooner than PICTURE_S after the last one. `delta` and `profile` mean nothing here."""
+        """Show a frame, no sooner than PICTURE_S after the last one. `delta` and `profile` mean nothing here.
+
+        `fade`: seconds from what the curtain shows into this look; 0 cuts, None lets a fade go on. `hold`: seconds until the
+        look's next frame. `under`: the old look's picture for this moment and its brightness, while the old look still moves."""
         content = None
         if not raw:
             content = (list(frame), size, place, movement, speed)
             frame, movement = to_curtain(frame, movement, self.view, place, size=size)
         brightness = self.brightness if brightness is None else max(1, min(100, int(brightness)))
         rows = frame_light(frame)
+        old = None
+        if under is not None:
+            step, level = under
+            placed, _movement = to_curtain(step.frame, step.movement, self.view, step.place, size=step.size)
+            old = dimmed(frame_light(placed), level)
         for attempt in range(1, UPLOAD_ATTEMPTS + 1):
             self._still_wanted()
             try:
-                await self.link.show(rows, brightness=brightness, movement=movement, speed=speed)
+                await self.link.show(
+                    rows, brightness=brightness, movement=movement, speed=speed, fade=0.0 if raw and fade is None else fade,
+                    next_in=hold, under=old,
+                )
                 break
             except TakenOver:
                 raise
@@ -144,6 +179,7 @@ class WiredEngine(CurtainEngine):
                 _LOGGER.debug("Picture for %s failed (%s), retrying", self.address, err)
                 await self.time.sleep(1.0 * attempt)
         result = UploadResult(self.link.seconds(rows, brightness), 1)
+        self.ahead = result.seconds
         self._sent(result, frame, content, movement, speed, brightness)
         return result
 
@@ -181,9 +217,48 @@ class WiredEngine(CurtainEngine):
         self._still_wanted()
         await super().native_brightness(level)
 
-    async def show_native(self, look: dict[str, Any], brightness: int | None = None) -> None:
+    async def show_native(self, look: dict[str, Any], brightness: int | None = None, *, fade: float | None = 0.0) -> None:
         self._still_wanted()
-        await super().show_native(look, brightness)
+        await super().show_native(look, brightness, fade=fade)
+
+    async def _fill(self, hue: float, saturation: float, level: int, fade: float | None) -> None:
+        await self.link.set_color(hue, saturation, level, fade=fade)
+
+    def estimate_fill(self, look: dict[str, Any], level: int) -> float:
+        """Seconds from sending a solid colour until the curtain has all of it."""
+        return self.link.seconds(tinted(*color_look_hs(look)), level)
+
+    def sends_in(self) -> float:
+        return self.link.next_slot() - self.time.now()
+
+    # ------------------------------------------------------------ the beat light
+    def set_beat_light(self, on: bool | None) -> None:
+        super().set_beat_light(on)
+        self.link.set_beat_light(None if on is None else corner(self.view), bool(on))
+
+    def beat_light_seconds(self) -> float | None:
+        return self.ahead if self.link.showing else None
+
+    async def show_beat_light(self) -> None:
+        """The picture on show again, now with the beat light as it should be."""
+        self._still_wanted()
+        try:
+            await self.link.refresh()
+        except TakenOver:
+            raise
+        except CurtainLinkError as err:
+            _LOGGER.debug("The beat light of %s stays as it is: %s", self.address, err)  # the next picture carries it
+        self._notify()
+
+    def snapshot(self) -> dict[str, Any]:
+        snap = super().snapshot()
+        if self.beat_light is not None and self.showing == "picture":
+            led, frame = corner(self.view), snap["frame"]
+            if is_rgb(frame):
+                frame[led * 3 : led * 3 + 3] = COOL_LIGHT if self.beat_light else (0, 0, 0)
+            else:
+                frame[led] = WHITE if self.beat_light else OFF
+        return snap
 
     # ------------------------------------------------------------ what only Bluetooth has
     async def native(self, action: dict[str, Any], *, origin: str = "manual", name: str | None = None) -> int:
@@ -204,10 +279,18 @@ def _controller_only(action: dict[str, Any]) -> NotByWire:
     return NotByWire(f"This curtain is connected by wire. {what} would need its Bluetooth controller.")
 
 
-async def _paced(inner: AsyncIterator[Show]) -> AsyncIterator[Show]:
-    """`inner`'s steps. One without a pause means "as fast as the connection allows", which was slow when effects were made."""
+async def _paced(inner: AsyncIterator[Show], moves: bool) -> AsyncIterator[Show]:
+    """`inner`'s steps. One without a pause means "as fast as the connection allows", which was slow when effects were made.
+
+    The first one fades in if it `moves`. A gallery picture or an animation of one frame does not."""
+    fade: float | None = START_FADE_S if moves else 0.0
     try:
         async for step in inner:
-            yield step._replace(hold=STEP_S) if step.hold is not None and step.hold <= 0 else step
+            if step.hold is not None and step.hold <= 0:
+                step = step._replace(hold=STEP_S)
+            if fade and step.hold is None and step.movement == "still":
+                fade = 0.0
+            yield step._replace(fade=fade)
+            fade = None
     finally:
         await inner.aclose()

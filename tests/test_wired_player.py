@@ -16,7 +16,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.curtain_studio import scheduler as scheduler_module
 from custom_components.curtain_studio.clock import REAL_TIME
 from custom_components.curtain_studio.const import DOMAIN
-from custom_components.curtain_studio.ground import FRAME_S
 from custom_components.curtain_studio.library import Library
 from custom_components.curtain_studio.player import CurtainEngine
 from custom_components.curtain_studio.runner import ShowManager
@@ -397,18 +396,19 @@ async def test_a_show_lands_its_cues_and_dims_pictures_without_the_brightness_te
     half = next(at for k, at in enumerate(rig.board.times) if rig.board.lit(k)[0, 0] == (85, 0, 0))
     green = next(at for k, at in enumerate(rig.board.times) if rig.board.lit(k)[0, 0][1])
     assert half - start == pytest.approx(5, abs=0.07)
-    assert 9.8 < green - start < 10 - 0.03  # sent early enough to be complete on its moment
+    # The change starts on its moment and takes LOOK_FADE_S (tests/test_fades.py).
+    assert 10 - 0.02 < green - start < 10 + PICTURE_S + 0.02
     assert rig.runner.late == []
 
 
 async def test_an_opening_scene_follows_the_song_and_its_beats(hass: HomeAssistant, rig) -> None:
-    """The scenes that open a song (prelude.py) draw for the song's position, at the pace they were made for."""
+    """The scenes that open a song (prelude.py) draw for the song's position, fifteen times a second."""
     beats = [k / 2 for k in range(20)]
     look = {"type": "prelude", "style": "prism", "times": beats, "strong": beats[::4]}
     start = await play_show(hass, rig, {"name": "Home", "fixtures": [BOARD], "cues": [{"t": 0, "look": look}]})
     await rig.time.run_until(start + 6)
     sent = [at - start for at in rig.board.times if 1 < at - start < 5]
-    assert len(sent) == pytest.approx(4 / FRAME_S, abs=4)
+    assert len(sent) == pytest.approx(4 / PICTURE_S, abs=1)
     shown = {data for at, data in rig.board.packets if 1 < at - start < 5}
     assert len(shown) > 10  # it moves
     # A jump in the song shows at once in what is drawn: the picture belongs to the position, not to a count of pictures.
