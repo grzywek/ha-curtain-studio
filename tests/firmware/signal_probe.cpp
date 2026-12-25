@@ -1,7 +1,7 @@
 // Runs the curtain's signal on a computer, for tests/test_curtain_signal.py. It reads commands and writes every symbol
 // as two numbers: how long the power is off and how long it is on, in steps of 0.1 us (a pause is "0 <on>").
 //   show <seed>   write a picture whose colours follow from the seed; "busy" when there is no room for one yet
-//   start <leds>  long breaks for the header and that many LEDs
+//   break <steps> how long the power is off in a 0
 //   run <symbols> let the chip take that many symbols, in halves of its memory as the ESP32's driver does
 
 #include <cstdio>
@@ -35,8 +35,8 @@ int main() {
       stream.show();
       continue;
     }
-    if (strcmp(command, "start") == 0) {
-      stream.set_start(START_CUT, number);
+    if (strcmp(command, "break") == 0) {
+      stream.set_break(number);
       continue;
     }
     for (unsigned sent = 0; sent < number; sent += 512) {

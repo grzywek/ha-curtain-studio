@@ -40,10 +40,8 @@ class HelloFairyCurtain final : public light::AddressableLight {
   uint32_t get_max_current() const { return this->levels_.max_current(); }
   void set_pause(uint32_t us) { this->stream_.set_pause(us); }
   uint32_t get_pause() const { return this->stream_.pause(); }
-  void set_start_cut(float us) { this->stream_.set_start(us * (STEPS_PER_SECOND / 1000000), this->stream_.start_leds()); }
-  float get_start_cut() const { return this->stream_.start_cut() / float(STEPS_PER_SECOND / 1000000); }
-  void set_start_leds(uint16_t leds) { this->stream_.set_start(this->stream_.start_cut(), leds); }
-  uint16_t get_start_leds() const { return this->stream_.start_leds(); }
+  void set_break(float us) { this->stream_.set_break(us * (STEPS_PER_SECOND / 1000000) + 0.5f); }
+  float get_break() const { return this->stream_.get_break() / float(STEPS_PER_SECOND / 1000000); }
   void set_led_data(uint8_t *data) { this->pixels_.set_buffer(data, LEDS); }
 
  protected:

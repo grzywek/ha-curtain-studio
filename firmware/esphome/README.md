@@ -147,7 +147,7 @@ The curtain should show red, green, blue, white and an F.
 |---|---|
 | nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
 | wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `curtain_max_current`. If L+ is fine and you use the red module, replace its transistor. |
-| the first LEDs of the first strand stay dark | The 5 V is too weak for this brightness. Add the sliders from [Tuning](#tuning) and raise *start LEDs*, or lower the current limit. |
+| the first LEDs of the first strand stay dark | Set `curtain_max_current` to 400 mA (see [Brightness](#brightness)). |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
 Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
@@ -164,18 +164,17 @@ power from L+, use USB for the update (see [Power the board](#power-the-board)),
 
 ## Tuning
 
-Three sliders in Home Assistant let you adjust the signal and the current limit while the curtain is lit. To get them, add
+Two sliders in Home Assistant let you adjust the signal and the current limit while the curtain is lit. To get them, add
 `tuning.yaml` to the package in your device's file:
 
     files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
 
 | Slider | What it does |
 |---|---|
-| start breaks | Sets the length of the breaks in the power at the start of each picture. Longer breaks help the 5 V recover. |
-| start LEDs | Sets how many LEDs, counted from the first, also get these breaks. Raise it only as far as needed. |
+| breaks | Sets how long the power is off in each bit. Longer breaks mean fewer pictures a second and less light. Leave it at 1.5 µs unless you are testing. |
 | current limit | Does the same as `curtain_max_current`. |
 
-After a restart, all three return to their configured values. When you find a current limit that works, save it in
+After a restart, both sliders return to their configured values. When you find a current limit that works, save it in
 `curtain_max_current`.
 
 ## Brightness
@@ -197,5 +196,5 @@ Raise it by 200 mA at a time. After each step, light the whole curtain white at 
 - The colours are right. Random colours mean that the 5 V has dropped.
 
 If a check fails, go back one step. The one controller tried so far (adapter 12 V, 9 W) gave 400 mA without trouble. Above that,
-the first LEDs went dark in white, one more for every 50 mA. If that happens with the default, set 400 mA. For a much brighter
-curtain, use a separate 5 V supply.
+the first LEDs went dark in white, one more for every 50 mA. If you see this with the default of 600 mA,
+set 400 mA. The curtain's long wires are the probable cause ([ADR 013](../../docs/adr/013-a-curtain-by-wire.md)).

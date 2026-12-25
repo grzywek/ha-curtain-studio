@@ -25,17 +25,12 @@ struct Bit {
 static constexpr Bit ZERO{15, 25};
 static constexpr Bit ONE{39, 65};
 static_assert(ZERO.cut * ONE.power == ONE.cut * ZERO.power, "both bits must be on for the same share of their time");
-// The curtain takes a picture as finished after 30 us of power. In this pause it takes 1.6 times the current, which pulls
-// its 5 V down. A longer pause only makes the curtain flicker.
+// The curtain takes a picture as finished after 30 us of power. In a longer pause it is brighter, so it flickers.
 static constexpr uint32_t PAUSE_US = 50;
 static constexpr uint32_t MIN_PAUSE_US = 40;
 static constexpr uint32_t MAX_PAUSE_US = 6000;
-/// The start of a picture has long breaks, so the curtain takes little current and the 5 V can recover before the first
-/// LED's data. Without them, the first LEDs of the owner's curtain stayed dark from 450 mA on, one more for every 50 mA.
-/// A break in a 0 may last up to 14 us. The long breaks cover the header and, if that is not enough, some of the first LEDs.
-static constexpr uint16_t START_CUT = 100;
-static constexpr uint16_t MAX_START_CUT = 140;
-static constexpr uint16_t MAX_START_LEDS = 40;
+// A break in a 0 may last up to 14 us, and the one in a 1 is 2.6 times as long.
+static constexpr uint16_t MAX_BREAK = 80;
 
 /// Sends the picture again and again, without a gap. A curtain at rest takes more than twice the current of one that is
 /// receiving, and is as much brighter, so a signal that stops makes it flicker and can pull its 5 V down.
@@ -45,10 +40,8 @@ static constexpr uint16_t MAX_START_LEDS = 40;
 template<typename Symbol> class Stream {
  public:
   Stream() {
-    this->bits_[0] = symbol_(1, ZERO.cut, ZERO.power);
-    this->bits_[1] = symbol_(1, ONE.cut, ONE.power);
+    this->set_break(ZERO.cut);
     this->set_pause(PAUSE_US);
-    this->set_start(START_CUT, 0);
     this->frames_[0][1] = this->frames_[1][1] = 0x01;
   }
 
@@ -65,16 +58,14 @@ template<typename Symbol> class Stream {
     this->pause_ = symbol_(0, half, half);
   }
   uint32_t pause() const { return this->pause_us_; }
-  /// How long the breaks are at the start of a picture, in steps of 0.1 us, and how many LEDs after the header get them.
-  void set_start(uint16_t cut, uint16_t leds) {
-    this->start_cut_ = cut > MAX_START_CUT ? MAX_START_CUT : cut;
-    this->start_leds_ = leds > MAX_START_LEDS ? MAX_START_LEDS : leds;
-    this->start_[0] = symbol_(1, this->start_cut_ > ZERO.cut ? this->start_cut_ : ZERO.cut, ZERO.power);
-    this->start_[1] = symbol_(1, this->start_cut_ > ONE.cut ? this->start_cut_ : ONE.cut, ONE.power);
-    this->start_bytes_ = HEADER_BYTES + this->start_leds_ * 3;
+  /// How long the power is off in a 0, in steps of 0.1 us. A 1 keeps the same share of its time with power. Longer breaks give
+  /// a diode across the curtain's wires time to take their current (README.md), but fewer pictures fit into a second.
+  void set_break(uint16_t steps) {
+    this->break_ = steps < ZERO.cut ? ZERO.cut : steps > MAX_BREAK ? MAX_BREAK : steps;
+    this->bits_[0] = symbol_(1, this->break_, ZERO.power);
+    this->bits_[1] = symbol_(1, this->break_ * ONE.power / ZERO.power, ONE.power);
   }
-  uint16_t start_cut() const { return this->start_cut_; }
-  uint16_t start_leds() const { return this->start_leds_; }
+  uint16_t get_break() const { return this->break_; }
   /// How many times a picture was sent.
   uint32_t passes() const { return this->passes_.load(std::memory_order_relaxed); }
   /// Begin with a whole picture. Only while nothing is being sent.
@@ -105,10 +96,9 @@ template<typename Symbol> class Stream {
         this->passes_.store(this->passes_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         continue;
       }
-      const Symbol *bits = this->position_ < this->start_bytes_ ? this->start_ : this->bits_;
       const uint8_t byte = this->frames_[this->front_][this->position_++];
       for (uint8_t mask = 0x80; mask != 0; mask >>= 1)
-        symbols[used++] = bits[(byte & mask) != 0];
+        symbols[used++] = this->bits_[(byte & mask) != 0];
     }
     return used;
   }
@@ -124,10 +114,7 @@ template<typename Symbol> class Stream {
   }
 
   Symbol bits_[2];
-  Symbol start_[2];
-  size_t start_bytes_{0};
-  uint16_t start_cut_{0};
-  uint16_t start_leds_{0};
+  uint16_t break_{0};
   Symbol pause_;
   uint32_t pause_us_{0};
   size_t position_{0};

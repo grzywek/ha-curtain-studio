@@ -93,15 +93,9 @@ def test_a_picture_on_its_way_is_never_cut_or_mixed(probe: Path) -> None:
     assert all(len(p) == FRAME for p in seen[:4])
 
 
-@pytest.mark.parametrize("leds", [0, 5])
-def test_the_curtain_takes_little_current_before_the_first_led(probe: Path, leds: int) -> None:
-    """2026-12-25: the first LEDs stayed dark from 450 mA on, one more for every 50 mA. The pause pulls the 5 V down."""
-    symbols = run(probe, f"start {leds}", "show 300", "run 40000")
-    pauses = [i for i, (cut, _power) in enumerate(symbols) if cut == 0]
-    picture_bits = symbols[pauses[1] + 1 : pauses[2]]
-    slow = 16 + leds * 24
-    assert all(cut == 100 for cut, _power in picture_bits[:slow])
-    assert all(cut < 40 for cut, _power in picture_bits[slow:])
-    header = picture_bits[:16]
-    assert sum(power for _cut, power in header) / sum(map(sum, header)) < 0.25
-    assert sum(map(sum, header)) >= 2000  # 0.2 ms to recover
+@pytest.mark.parametrize("steps", [15, 25, 50])
+def test_longer_breaks_keep_the_picture_and_the_equal_share(probe: Path, steps: int) -> None:
+    symbols = run(probe, f"break {steps}", "show 300", "run 40000")
+    assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
+    shares = {round(power / (cut + power), 2) for cut, power in symbols if cut}
+    assert shares == {round(25 / (25 + steps), 2)}
