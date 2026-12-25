@@ -90,7 +90,7 @@ def test_a_song_is_as_bright_as_it_can_be_without_being_dimmed() -> None:
     far = bytes(900) + b"\x78" * 300
     pictures = [bytes([120]) * 1200, bytes([30]) * 1200, far]
     lit = wired.as_bright_as_fits(pictures, bytes)
-    assert 0.97 * wired.MOST_LOAD < max(map(wired.load, lit)) <= wired.MOST_LOAD
+    assert 0.97 * wired.DEVICE.most_load < max(map(wired.load, lit)) <= wired.DEVICE.most_load
     assert lit[0][0] / lit[1][0] == pytest.approx(4, rel=0.05)
     assert wired.load(far) > 2 * sum(far)
 
@@ -117,3 +117,17 @@ def test_pictures_follow_each_other_as_fast_as_the_device_can_send_them() -> Non
     gap = (shown[-1][0] - shown[0][0]) / (len(shown) - 1)
     longest = max(wired.on_the_way(picture) for _, picture in shown)
     assert longest < gap < longest + 0.005
+
+
+def test_the_times_and_limits_of_a_device_are_those_of_the_firmware() -> None:
+    zero, one = wired.Device().bits
+    assert zero == pytest.approx(3.5e-6) and one == pytest.approx(12.0e-6, rel=0.01)
+    assert wired.Device().top_level == pytest.approx(104, abs=0.5) and wired.Device().most_load == 68_000
+    # The owner's curtain, 2026-12-25: shorter breaks, longer 0s and a second pair of wires
+    zero, one = wired.Device(breaks=0.8, zero_power=3.5, max_current=800, feeds=2).bits
+    assert zero == pytest.approx(4.3e-6) and one == pytest.approx(9.0e-6, rel=0.01)
+
+
+def test_with_a_second_pair_of_wires_the_far_strands_may_be_brighter() -> None:
+    far = bytes(900) + b"\x78" * 300
+    assert wired.load(far) > 1.25 * wired.load(far, wired.Device(feeds=2)) > 1.5 * sum(far)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 
 from moves import BAND, EASE_S, EDGE, MIDDLE, SPARKS, SPARKS_ON_ONE, Moment, Rhythm, moments
 
@@ -23,11 +24,8 @@ Colour = tuple[float, float, float]  # light, 0 to 1
 Levels = bytes  # red, green and blue of every LED, 0 to TOP
 
 TOP = 30  # the highest level the curtain's own controller sends; the LEDs take up to 255
-ZERO_S, ONE_S = 3.5e-6, 12.0e-6  # one bit, in the timing of firmware/esphome (signal.h)
 FRAME_BITS = 16 + PIXELS * 24 + 8  # a header, the LEDs and a few bits to end with
 PAUSE_S = 50e-6
-MOST_LOAD = 68_000  # with the default boost of 1.5
-TOP_LEVEL = 104  # what the device makes of 255, with 750 mA and a boost of 1.5
 SPARE_S = 0.004  # what Wi-Fi and the ESP32 may take on top; an assumption, not measured
 
 BASE = 0.66  # the lightest part of the cover shines this bright, which leaves room for what the beat does
@@ -46,10 +44,48 @@ RING_PALE = 0.12  # and a wave with so much
 SPARK_FADE_S = 0.35  # a spark has a third of its light left after this long
 
 
-def seconds(levels: Levels) -> float:
-    """How long the curtain takes this picture in."""
-    ones = sum(_ONES[v] for v in levels)
-    return (FRAME_BITS - ones) * ZERO_S + ones * ONE_S + PAUSE_S
+@dataclass(frozen=True)
+class Device:
+    """The settings of an ESP32 at a curtain (firmware/esphome/curtain.yaml): times in us, the current in mA."""
+
+    breaks: float = 1.0
+    zero_power: float = 2.5
+    one_power: float = 6.5
+    max_current: int = 750
+    led_boost: float = 1.5
+    feeds: int = 1
+
+    @property
+    def ways(self) -> list[float]:
+        """How far the current goes to each strand (levels.h)."""
+        return [n if self.feeds == 1 else n * (40 - n) / 40 for n in range(1, 21)]
+
+    @property
+    def bits(self) -> tuple[float, float]:
+        """How long a 0 and a 1 take, in seconds. A 1 gives as much light as a 0 in the same time (signal.h)."""
+        lost = 0.54 + 0.040 * self.max_current / 1000 * sum(self.ways) / 20
+        zero = self.breaks + self.zero_power
+        return zero * 1e-6, (self.one_power - lost) * zero / (self.zero_power - lost) * 1e-6
+
+    @property
+    def top_level(self) -> float:
+        """What the device makes of 255."""
+        return min(255, (self.max_current - 130) / 5.7 * 255 / 400 * self.led_boost)
+
+    @property
+    def most_load(self) -> float:
+        """The sum of a picture's values above which the device dims it."""
+        return 1200 * 255 / 3 / self.led_boost
+
+
+DEVICE = Device()
+
+
+def seconds(picture: Levels, device: Device = DEVICE) -> float:
+    """How long the curtain takes to receive a picture. A 1 takes longer than a 0."""
+    ones = sum(_ONES[v] for v in picture)
+    zero_s, one_s = device.bits
+    return (FRAME_BITS - ones) * zero_s + ones * one_s + PAUSE_S
 
 
 class Wired:
@@ -155,22 +191,22 @@ def levels(light: list[Colour], top: int = TOP) -> Levels:
     return bytes(out)
 
 
-def on_the_way(picture: Levels) -> float:
+def on_the_way(picture: Levels, device: Device = DEVICE) -> float:
     """How long the device sends it, in seconds. It sends the LEDs' levels, which have fewer 1s than the values."""
-    return seconds(bytes(int(v * TOP_LEVEL / 255 + 0.5) for v in picture))
+    return seconds(bytes(int(v * device.top_level / 255 + 0.5) for v in picture), device)
 
 
-def load(picture: Levels) -> float:
-    """What a picture asks of the curtain, given strand by strand from the cable. Above MOST_LOAD, the device dims all of it."""
+def load(picture: Levels, device: Device = DEVICE) -> float:
+    """What a picture asks of the curtain, given strand by strand from the cable. Above its most_load, the device dims all of it."""
     strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]
-    # Strands far from the cable count more (firmware/esphome, levels.h); 2205 is the mean of 1 to 20 cubed.
-    return max(sum(strands), sum(light * (n + 1) ** 3 for n, light in enumerate(strands)) / 2205)
+    cubes = [way**3 for way in device.ways]  # strands far from the cable count more (levels.h)
+    return max(sum(strands), sum(light * cube for light, cube in zip(strands, cubes, strict=True)) / sum(cubes) * 20)
 
 
-def as_bright_as_fits(pictures: list[Levels], strands: Callable[[Levels], Levels]) -> list[Levels]:
+def as_bright_as_fits(pictures: list[Levels], strands: Callable[[Levels], Levels], device: Device = DEVICE) -> list[Levels]:
     """All pictures of a song made brighter or darker by the same factor. If the device dimmed some of them, the curtain would pulse.
     `strands` puts a picture in the order in which it is sent, strand by strand."""
-    factor = min(MOST_LOAD / max(max(load(strands(p)) for p in pictures), 1), 255 / max(max(map(max, pictures)), 1))
+    factor = min(device.most_load / max(max(load(strands(p), device) for p in pictures), 1), 255 / max(max(map(max, pictures)), 1))
     return [bytes(int(v * factor) for v in picture) for picture in pictures]
 
 
@@ -186,7 +222,14 @@ def play(
 
 
 def song(
-    style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float, top: int, place: Callable[[Levels], Levels], strands: Callable[[Levels], Levels]
+    style: Callable[[float], list[Colour]],
+    rhythm: Rhythm,
+    start: float,
+    end: float,
+    top: int,
+    place: Callable[[Levels], Levels],
+    strands: Callable[[Levels], Levels],
+    device: Device = DEVICE,
 ) -> list[tuple[float, Levels]]:
     """The pictures for a real curtain: at one brightness for the whole song, and as many a second as the device can send.
 
@@ -195,8 +238,8 @@ def song(
     shown: list[tuple[float, Levels]] = []
     for _ in range(2):  # the second time with the pace of the slowest picture
         played = list(play(style, rhythm, start, end, top, gap))
-        shown = list(zip((t for t, _ in played), as_bright_as_fits([place(p) for _, p in played], strands), strict=True))
-        gap = max(on_the_way(p) for _, p in shown) + SPARE_S
+        shown = list(zip((t for t, _ in played), as_bright_as_fits([place(p) for _, p in played], strands, device), strict=True))
+        gap = max(on_the_way(p, device) for _, p in shown) + SPARE_S
     return shown
 
 

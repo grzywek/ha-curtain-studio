@@ -46,6 +46,14 @@ def look_for(host: str) -> None:
         raise Trouble(f"No ESPHome device answers at {host}: {err}. Check the address and that the ESP32 has power.") from err
 
 
+SETTINGS = ROOT / "tools/beat_preview/local/curtains.json"
+
+
+def settings_of(host: str) -> dict[str, float]:
+    """The settings on the curtain's ESP32 that differ from the defaults (wired.Device), by address: {"192.0.2.7": {"feeds": 2}}."""
+    return json.loads(SETTINGS.read_text()).get(host, {}) if SETTINGS.exists() else {}
+
+
 def strands(rows: bytes) -> bytes:
     """A picture in rows from the top left as the curtain counts its LEDs: strands from the right, each from the top."""
     out = bytearray()
@@ -134,8 +142,9 @@ def perform(args: argparse.Namespace, place: Callable[[bytes], bytes], send: Cal
         rhythm = moves.Rhythm(json.loads((args.songs.parent / entry["beats"]).read_text())["runs"])
         lights = wired.Wired(Ground.from_dict(try_on_curtain.ground(cover)), rhythm)
         # A picture is on the curtain when its last bit is out, so it leaves that much earlier.
-        song = wired.song(getattr(lights, args.style), rhythm, start, end, TOP, place, strands)
-        pictures = [(t - start - wired.on_the_way(picture) + args.later, picture) for t, picture in song]
+        device = wired.Device(**settings_of(args.curtain))
+        song = wired.song(getattr(lights, args.style), rhythm, start, end, TOP, place, strands, device)
+        pictures = [(t - start - wired.on_the_way(picture, device) + args.later, picture) for t, picture in song]
         print(f"Playing {entry['title']} with the movement {args.style}: {len(pictures)} pictures in {end - start:.0f} s. Press Ctrl-C to stop.")
         player = subprocess.Popen(["afplay", str(sound)])
         begun = time.monotonic()
