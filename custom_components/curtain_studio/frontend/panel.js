@@ -228,7 +228,7 @@ class CurtainStudioPanel extends HTMLElement {
     const hidden = v && (v.width < 20 || v.height < 20) ? " · crosses the hidden part" : "";
     const label = n && n.type !== "color"
       ? n.label
-      : m ? `${MOVEMENT_LABELS[m.movement] || m.movement}, speed ${m.speed} · moved by the curtain${hidden}` : "";
+      : m ? `${MOVEMENT_LABELS[m.movement] || m.movement}, speed ${m.speed}${snap.capabilities?.moves === false ? "" : " · moved by the curtain"}${hidden}` : "";
     note.textContent = label;
     note.classList.toggle("hide", !label);
     const level = typeof snap.level === "number" ? snap.level : 100;
@@ -309,8 +309,24 @@ class CurtainStudioPanel extends HTMLElement {
         curtain: view,
       });
     }
+    this._showWhatItCan();
     this._renderSched();
     this.emit("curtain");
+  }
+  /**
+   * Whether a curtain can do something ("scenes", "music", "profiles", "speed_test", "brightness_test"; docs/adr/014).
+   * `which`: an address or a list of them; for a list, one that can is enough. Without it: any curtain.
+   */
+  can(what, which = this.info.curtains.map((c) => c.address)) {
+    return [which].flat().some((a) => this.info.curtains.find((c) => c.address === a)?.capabilities?.[what] !== false);
+  }
+  /** Leave out what the chosen curtains cannot do. */
+  _showWhatItCan() {
+    const builtin = this.can("scenes", this.targetCurtains);
+    this.$("tabbar").querySelector('[data-tab="builtin"]')?.classList.toggle("hide", !builtin);
+    this._fitTabs?.();
+    if (!builtin && this.current?.constructor.id === "builtin") this.openTab("effects");
+    this.$("s_prof").parentElement.classList.toggle("hide", !this.can("profiles", this.viewCurtain));
   }
   get multi() {
     return this.info.curtains.length > 1;
@@ -556,6 +572,7 @@ class CurtainStudioPanel extends HTMLElement {
   /** Minimum ms per streamed frame so previews match what the curtain can do. */
   get curtainMs() {
     if (!this.prefs.realSpeed) return 0;
+    if (!this.can("profiles", this.viewCurtain)) return 250; // by wire, effects take a step every 0.25 s (wired_player.py)
     const avg = this.snapshot?.status?.avg_upload_s;
     return Math.min(3500, Math.max(300, (avg || 0.6) * 1000));
   }
@@ -670,8 +687,9 @@ class CurtainStudioPanel extends HTMLElement {
     else parts.push(showing ? "Finished – last picture stays" : "Idle");
     if (s.origin && ORIGIN[s.origin] && showing) parts.push(ORIGIN[s.origin]);
     this.$("nowsub").textContent = parts.join(" · ");
-    this.$("error").classList.toggle("hide", !s.error);
-    this.$("errtext").textContent = s.error || "";
+    const trouble = s.error || (s.state === "playing" && s.skipped?.length ? `Skipped: ${s.skipped.join("; ")}` : "");
+    this.$("error").classList.toggle("hide", !trouble);
+    this.$("errtext").textContent = trouble;
     const br = this.$("brightness");
     if (this.shadowRoot.activeElement !== br) br.value = snap.brightness;
     this.$("bval").textContent = snap.brightness + "%";
