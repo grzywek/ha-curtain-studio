@@ -96,7 +96,7 @@ The owner then films the start and the end of one long song. The two films show 
 
 | Slice | Done | Still missing |
 |---|---|---|
-| **1** | On `main`, but it has run only against a fake board. | Install it in the owner's Home Assistant, move the living-room curtain over with *Reconfigure*, and try every kind of action on the curtain. |
+| **1** | Released in 2.16.0. The owner moved the living-room curtain over and says that it works. | Try every kind of action on the curtain. |
 | **2** | Started: the twelve animations play from the start of a song and pick up its beats. | Full red, green and blue, and the colours of the album cover. The animations still use the 180 hues of a curtain on Bluetooth. |
 | **3** | `tools/sync_from_film.py` measures the delay between sound and light. It was tested with made-up films. | Curtain Studio cannot yet flash the curtain at the times of the program's clicks. |
 | **5** | All four choreographies are in the worker's repository. The owner has them as films with sound. | He has not seen them on the curtain. |
@@ -194,3 +194,53 @@ A fake board (a light entity and a receiver of packets) stands in for the ESP32.
 - movements and brightness
 - a playlist with a built-in scene
 - old entries without `connection`
+
+## Slice 2 in detail: the cover's colours, soft changes and the beat light
+
+The owner tried 2.16.0 on the living-room curtain on 2026-12-25 and asked for three things:
+
+- colours inspired by the cover, in three strengths
+- soft changes between songs and animations
+- one white LED on the strong beat, so that he can compare light and sound
+
+### Full colour
+
+- `prelude_rgb.py` draws the twelve scenes at 15 pictures a second, with red, green and blue for each LED. It is a port of Codex's `prelude_rgb.mjs`, which the owner accepted on the curtain. Shapes stay sharp: no glow, no trails and no blending of consecutive pictures.
+- A wired curtain gets these pictures. A Bluetooth curtain keeps the scenes of `prelude.py`. Both use the same action, and the engine chooses the right version.
+- Home Assistant has no numpy. Drawing runs in an executor, so a slow computer does not block Home Assistant. If a picture takes too long to draw, the scene shows fewer pictures a second but moves at the same speed.
+
+### Colours from the cover
+
+- Music Assistant and Wokal share one setting in *Settings → Auto shows*: **Scene colours**.
+
+| Choice | What comes from the cover |
+|---|---|
+| Colourful (default) | nothing; each scene has its own colours |
+| Cover, light | the contrast and the highlights |
+| Cover, medium | these two and the main movement |
+| Cover, strong | all five colours, background included |
+
+- A scene has five colours: two for the background and depth, one for contrast, one for the main movement and one for highlights. The strength decides which of them the cover replaces. Colours are replaced, not mixed, because mixing neon with a cover colour gives a colour that neither has.
+- Shapes that cross must stay distinct. If two cover colours are so close that a test picture shows them as one, the second is made lighter or its hue is shifted a little.
+- With Music Assistant, the cover arrives after the scene has started. The scene then changes to the cover's colours within a second. If the cover is missing or black and white, the scene keeps its own colours.
+- For Wokal, the colours come from the small picture that Wokal already sends.
+- On Bluetooth, each of the five colours is matched to the nearest of the 180 hues. Pale colours are matched to the two whites.
+
+### Soft changes
+
+- On a wired curtain, the last picture fades into the new one. `WiredLink` does this for every picture that follows, so still pictures, effects and scenes all fade the same way.
+
+| Change | Length |
+|---|---|
+| to another song, or when a show or an animation starts | 1.2 s |
+| from one look to the next within a show | 0.35 s, starting exactly when the new look is due |
+
+- Bluetooth has no fade, because an LED has only one brightness. Instead, the LEDs change in a scattered order over about 1.5 s, as the album's colours do today.
+- Between two songs, the last scene keeps moving until the next one starts, for at most ten seconds. After that, its last picture stays, as today.
+- Switching off, texts and pictures sent by hand take effect at once. The caller of the link passes the length of the fade, and these pass none.
+
+### The beat light
+
+- *Settings → Auto shows → Beat light* turns on one white LED in the top left corner of the visible area. It lights for 0.12 s on the first beat of every bar and is otherwise dark. The setting is off by default.
+- It works in every show that knows its beats, including in Wokal. The picture is sent early enough for the LED to light on the beat, using the same speaker and curtain delays as the show.
+- On a wired curtain, `WiredLink` draws the LED over whatever is showing. On Bluetooth, only that one LED changes, and the change is sent only if there is time to switch it on and off again before the next picture.
