@@ -27,6 +27,7 @@ PYTHONPATH=. .venv/bin/python tools/panel-harness/make_data.py   # then: python3
 python3 tools/try_on_curtain.py --home <Home Assistant's address> <song file>   # colours of a song on the real curtain
 PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html   # movements in time with a song, to compare with its sound
 python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a curtain by wire; --songs for a song
+.venv/bin/python tools/sync_from_film.py film.mov        # how much later the light comes than the sound, from a phone's film
 ```
 
 CI (`.github/workflows/validate.yml`) runs HACS validation and hassfest. There is no deploy: owners install
