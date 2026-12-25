@@ -68,7 +68,11 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- How much current can the curtain's controller supply? We don't know the limit. The controller makes the 5 V itself:
-  another owner measured 13 V from the adapter. To be safe, ESPHome keeps the curtain under 0.6 A. The owner
-  wants to power the ESP32 from the controller, too, which adds up to about 0.4 A for moments. The pictures need 0.56 A at most, and the curtain's own controller takes about 0.49 A for its white (both calculated).
+- How much current can the curtain's controller supply? About 1 A on average for the curtain. This is calculated, not measured.
+  - **Adapter:** the owner's is marked 12 V, 9 W. With 85 % efficiency and a fifth kept in reserve, it gives 1.2 A at 5 V.
+  - **5 V chip:** it is marked CACBE, which no source explains. Its two resistors (73.2 and 10 kilohms) give 5 V only with a
+    0.6 V reference. The chips of this size we found with that reference are made for 2 to 3 A.
+  - **Curtain:** it draws current in pulses of 1.6 A for an average of 1 A. The adapter has to give the average, the chip
+    the pulses. The default stays at 0.6 A, because other adapters may be weaker.
+  - **ESP32:** if the controller powers it too, it briefly draws up to about 0.4 A. That leaves 0.8 A for the curtain.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

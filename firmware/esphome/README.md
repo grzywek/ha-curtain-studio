@@ -171,5 +171,10 @@ Raise it by 200 mA at a time. After each step, light the whole curtain white at 
 - After ten minutes, the controller is not too hot to touch.
 - The colours are right. Random colours mean that the 5 V has dropped.
 
-If a check fails, go back one step. Nobody has measured the controller's limit. If you need more than it can give, the
-curtain needs a separate 5 V supply.
+If a check fails, go back one step. With an adapter marked 12 V, 9 W, do not go above:
+
+- 1000 mA for the curtain alone
+- 800 mA if the ESP32 board gets its power from L+ too
+
+These limits are calculated, not measured. A weaker adapter needs lower ones. For more current, the curtain needs a separate
+5 V supply.
