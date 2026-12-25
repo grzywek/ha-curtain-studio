@@ -70,6 +70,18 @@ For later updates, choose *On the network* to install over Wi-Fi.
 
 If the flasher does not work, choose *Download firmware binary*, install the factory file at https://web.esphome.io and continue with step 5.
 
+### A board that already runs ESPHome
+
+You can install over the network, without a USB cable:
+
+1. Add the `packages:` block to the board's YAML.
+2. Remove anything that uses the curtain's pin, GPIO 4.
+3. Choose *Install*, then *On the network*.
+
+If the board also runs an LED strip with `esp32_rmt_led_strip`, set `rmt_symbols: 48` for that strip. With its default, the strip and the curtain do not fit in the ESP32-S3's memory for LED signals.
+
+### Another pin or name
+
 To use another pin or name, add `substitutions:` with `curtain_pin` or `curtain_name`. The **S3 Mini Pro** has no GPIO 4 on its pins: set `curtain_pin: GPIO13` and use that pin instead of GPIO 4 below.
 
 ## Wire
