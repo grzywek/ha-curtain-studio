@@ -3,9 +3,8 @@
 For anyone designing animations or choreographies for a curtain that an ESP32 drives by wire (`firmware/esphome/`,
 [ADR 013](adr/013-a-curtain-by-wire.md)). Curtains on Bluetooth can do much less; see the end.
 
-Status on 2026-12-25: plain colours from Home Assistant work on the real curtain. Pictures over the network, the direction of
-the strands and the sync with sound have not been tried on it yet. All times and rates below are calculated from the signal's
-timing.
+The living-room curtain displayed all four test colours over UDP. The F read correctly with strand 0 on the left,
+seen from the front. Sync with sound and the actual display rate still need to be measured.
 
 ## In short
 
@@ -97,7 +96,10 @@ Turn on the ESP32's light with the effect *Curtain Studio*. Then send one UDP pa
 | Second byte | how many seconds the last picture stays if nothing follows; then the curtain goes dark |
 | 1200 bytes | red, green and blue of each LED, strand by strand, each from the top: `index = strand * 20 + row` |
 
-Seen from the front, strand 0 should be on the right. The test picture with the F will confirm this.
+By default, `packet()` puts strand 0 on the right. On the living-room curtain it is on the left, so use
+`packet(mirrored(rows))`. The test tool applies this correction for addresses in
+`tools/beat_preview/local/mirrored-curtains.txt` (one address per line). Use `--mirror` or `--no-mirror` to override it.
+Check that the F reads correctly from the front, red at the top and blue at the bottom.
 
 Tools:
 

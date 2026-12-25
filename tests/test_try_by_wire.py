@@ -55,3 +55,14 @@ def test_without_a_device_the_owner_learns_why(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(wire.socket, "create_connection", refuse)
     with pytest.raises(wire.Trouble, match="No ESPHome device answers at 10.0.0.60"):
         wire.look_for("10.0.0.60")
+
+
+def test_orientation_is_local_to_each_address(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "mirrored-curtains.txt"
+    monkeypatch.setattr(wire, "MIRRORED_CURTAINS", path)
+    assert not wire.needs_mirror("192.0.2.1", None)
+    path.write_text("192.0.2.1\n192.0.2.2\n")
+    assert wire.needs_mirror("192.0.2.1", None)
+    assert not wire.needs_mirror("192.0.2.10", None)
+    assert not wire.needs_mirror("192.0.2.1", False)
+    assert wire.needs_mirror("192.0.2.10", True)

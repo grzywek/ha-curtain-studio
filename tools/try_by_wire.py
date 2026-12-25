@@ -64,6 +64,19 @@ def strands(rows: bytes) -> bytes:
     return bytes(out)
 
 
+MIRRORED_CURTAINS = ROOT / "tools/beat_preview/local/mirrored-curtains.txt"
+
+
+def needs_mirror(host: str, override: bool | None) -> bool:
+    """A command-line choice takes precedence over the local list of addresses."""
+    if override is not None:
+        return override
+    try:
+        return host in MIRRORED_CURTAINS.read_text().split()
+    except FileNotFoundError:
+        return False
+
+
 def mirrored(rows: bytes) -> bytes:
     return b"".join(rows[(y * SIDE + x) * 3 :][:3] for y in range(SIDE) for x in range(SIDE - 1, -1, -1))
 
@@ -110,7 +123,7 @@ CHECKS = (
     ("green", full(0, TOP, 0)),
     ("blue", full(0, 0, TOP)),
     ("white, at half brightness", full(TOP // 2, TOP // 2, TOP // 2)),
-    ("a big F at the top left. If it is mirrored, add --mirror", letter()),
+    ("a big F at the top left", letter()),
 )
 
 
@@ -163,12 +176,13 @@ def main() -> int:
     parser.add_argument("--songs", type=Path, help="play a song from this list")
     parser.add_argument("--song", type=int, default=0, metavar="NUMBER", help="its place in the list, from 1")
     parser.add_argument("--style", choices=STYLES, default="waves")
-    parser.add_argument("--mirror", action="store_true", help="swap left and right")
+    parser.add_argument("--mirror", action=argparse.BooleanOptionalAction, help="override the local left/right setting")
     parser.add_argument("--later", type=float, default=0.0, metavar="SECONDS", help="delay the pictures; AirPlay speakers need about 2")
     args = parser.parse_args()
     if args.check == (args.songs is not None):
         parser.error("choose either --check or --songs")
     try:
+        mirror = needs_mirror(args.curtain, args.mirror)
         look_for(args.curtain)
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
@@ -176,9 +190,10 @@ def main() -> int:
             udp.sendto(data, (args.curtain, PORT))
 
         def place(rows: bytes) -> bytes:
-            return mirrored(rows) if args.mirror else rows
+            return mirrored(rows) if mirror else rows
 
         if args.check:
+            print("If the F reads backwards, try", "--no-mirror" if mirror else "--mirror")
             check(place, send)
         else:
             perform(args, place, send)
