@@ -48,22 +48,27 @@ Measure between SIG and GND, too. If there is no resistor between them, add 10 k
 
 ## Install, before you wire anything
 
-You need ESPHome Device Builder 2026.12 or later in Home Assistant.
+You need ESPHome Device Builder 2026.12 or later in Home Assistant, and Chrome or Edge.
 
-1. In ESPHome Device Builder, create a new device and choose ESP32-S3. It fills in the Wi-Fi and the keys.
-2. Edit the device. Set your board, and add the curtain at the end:
+1. In ESPHome Device Builder, click *Create device* and choose *New Device Setup*. Name the device, choose any ESP32-S3 board and enter your Wi-Fi details.
+2. Click *Edit* to open the YAML. Replace the whole `esp32:` block with the one below, and add the `packages:` block at the end of the file. This works for the S3, S3 Pro, S3 Mini and S3 Mini Pro:
 
        esp32:
-         board: lolin_s3_mini    # or lolin_s3, lolin_s3_pro, lolin_s3_mini_pro
+         board: esp32-s3-devkitc-1
+         flash_size: 4MB
          framework:
            type: esp-idf
 
        packages:
          curtain: github://grzywek/ha-curtain-studio/firmware/esphome/curtain.yaml@main
 
-3. Choose *Install*, then *Manual download*, and save the factory format.
-4. Connect the board to a computer by USB. Open https://web.esphome.io in Chrome, connect to the board and install the file. This erases what was on the board. If the board does not appear, hold **0**, press **RST** and release **0**.
-5. Home Assistant finds the new device. Add it. Later updates go over Wi-Fi.
+3. Save. Connect the board to your computer by USB, with nothing else wired to it: a wire from the curtain's 5 V would work against the USB supply.
+4. Click *Install* and choose *Plug into this computer*. The flasher opens in a new tab. Choose the board's port and install. This erases everything on the board. If the board is not listed, hold **0**, press **RST**, then release **0**.
+5. When it is done, press **RST** once. Home Assistant finds the new device. Add it.
+
+For later updates, choose *On the network* to install over Wi-Fi.
+
+If the flasher does not work, choose *Download firmware binary*, install the factory file at https://web.esphome.io and continue with step 5.
 
 To use another pin or name, add `substitutions:` with `curtain_pin` or `curtain_name`. The **S3 Mini Pro** has no GPIO 4 on its pins: set `curtain_pin: GPIO13` and use that pin instead of GPIO 4 below.
 
