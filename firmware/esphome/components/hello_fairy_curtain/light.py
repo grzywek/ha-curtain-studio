@@ -11,6 +11,7 @@ DEPENDENCIES = ["esp32"]
 LEDS = 400
 CONF_BREAKS = "breaks"
 CONF_LED_BOOST = "led_boost"
+CONF_ONE_BREAKS = "one_breaks"
 
 hello_fairy_curtain_ns = cg.esphome_ns.namespace("hello_fairy_curtain")
 HelloFairyCurtain = hello_fairy_curtain_ns.class_("HelloFairyCurtain", light.AddressableLight)
@@ -30,6 +31,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_BREAKS, default="1.5us"): cv.All(
                 cv.positive_time_period_nanoseconds,
                 cv.Range(min=cv.TimePeriod(nanoseconds=500), max=cv.TimePeriod(nanoseconds=5000)),
+            ),
+            # How long the power is off in a 1. 0 gives a 1 the same share of its time with power as a 0 (README.md).
+            cv.Optional(CONF_ONE_BREAKS, default="0us"): cv.All(
+                cv.positive_time_period_nanoseconds, cv.Range(max=cv.TimePeriod(nanoseconds=12000))
             ),
             # The signal must not pause while Wi-Fi is busy, so the chip reads it from memory by itself.
             cv.Optional(CONF_USE_DMA, default=True): cv.boolean,
@@ -53,4 +58,5 @@ async def to_code(config):
     cg.add(var.set_max_current(round(config[CONF_MAX_CURRENT] * 1000)))
     cg.add(var.set_boost(config[CONF_LED_BOOST]))
     cg.add(var.set_break(config[CONF_BREAKS].total_nanoseconds / 1000))
+    cg.add(var.set_one_break(config[CONF_ONE_BREAKS].total_nanoseconds / 1000))
     cg.add(var.set_led_data(light.static_led_buffer(config[CONF_OUTPUT_ID], LEDS, 3)))

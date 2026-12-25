@@ -42,7 +42,7 @@ owner counted two wires between the controller and the curtain, as on those curt
   counted was the current of the whole curtain, especially the current to the far strands.
   - **Cause:** the long wires act as coils. When the MOSFET cuts the power, the current keeps flowing for a moment and pulls
     the voltage at the first LEDs below zero. This was calculated, and the diode's effect fits it.
-  - **Result:** with four 1N4148, all LEDs worked up to 750 mA. One went dark at 800 mA and two at 1000 mA. Breaks of 1.5 µs and
+  - **Result:** with four 1N4148 and the whole curtain white, all LEDs worked up to 750 mA. One went dark at 800 mA and two at 1000 mA. Breaks of 1.5 µs and
     of 2.5 µs worked equally well at 750 mA, so the shorter ones stay: they give more pictures and more light.
   - **What did not help:** a longer pause between pictures, and longer breaks at the start of a picture only.
 - **A single LED may be brighter than when the whole curtain is lit** (`curtain_led_boost`, 1.5 by default). At first, each LED
@@ -81,6 +81,23 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
+- **Why does the picture flicker, and why do the first LEDs go dark, when only the far strands are bright?** Seen on the owner's
+  curtain on 2026-12-25, at 750 mA with the four 1N4148:
+
+  | Picture | Flicker | Dark LEDs at the top of strand 1 |
+  |---|---|---|
+  | all white | none | none |
+  | 40 scattered white LEDs on dim blue, boost 1 to 3 | none | none |
+  | half white, half red | visible | none |
+  | the 5 farthest strands white, the first dim white, the rest dark | strong, in the far strands | 7 with a boost of 1.5 to 3, 4 with a boost of 1 |
+
+  Breaks of 0.5, 0.8, 1.0, 1.2 and 1.5 µs in a 0 (and 2.6 times as long in a 1) made little difference: half white, half red
+  flickered a little less at 1.0 and 1.2 µs. None caused random colours.
+  - **Flicker, probable cause:** the curtain's brightness changes slightly while many 1s are sent. When the bright LEDs are
+    next to each other in the data, this happens once for each picture sent, about 20 times a second. This fits all four
+    pictures. The setting `curtain_one_breaks` changes the breaks of the 1s alone and may even it out, but nobody has tried it on
+    the curtain.
+  - **Dark LEDs:** unexplained. Our wire calculation predicts no dark LEDs with the diodes, so it is wrong here.
 - How much current can the curtain's controller supply? At least the 750 mA of the setting; nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
   makes the 5 V (marked CACBE, unknown) looks like a 2 to 3 A type.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

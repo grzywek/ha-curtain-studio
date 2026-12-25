@@ -100,3 +100,17 @@ def test_other_breaks_keep_the_picture_and_the_equal_share(probe: Path, steps: i
     for cut, power in symbols:
         if cut:
             assert power / (cut + power) == pytest.approx(25 / (25 + steps), abs=0.005)
+
+
+@pytest.mark.parametrize("zero", [5, 10, 15, 50])
+@pytest.mark.parametrize("one", [5, 15, 40, 100])
+def test_a_1_can_have_breaks_of_its_own(probe: Path, zero: int, one: int) -> None:
+    """2026-12-25: a picture with only its far side bright flickered as often as it was sent."""
+    symbols = run(probe, f"onebreak {one}", f"break {zero}", "show 300", "run 40000")
+    assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
+    assert {(cut, power) for cut, power in symbols if cut} == {(zero, 25), (one, 65)}
+
+
+def test_without_a_length_of_its_own_a_1_follows_the_0(probe: Path) -> None:
+    symbols = run(probe, "onebreak 60", "onebreak 0", "break 10", "show 300", "run 40000")
+    assert {(cut, power) for cut, power in symbols if cut} == {(10, 25), (26, 65)}

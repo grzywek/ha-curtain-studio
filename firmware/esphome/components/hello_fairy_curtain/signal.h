@@ -32,6 +32,7 @@ static constexpr uint32_t MAX_PAUSE_US = 6000;
 // The curtain sees a break from 0.35 us. In a 0 it may last up to 14 us, and the one in a 1 is 2.6 times as long.
 static constexpr uint16_t MIN_BREAK = 5;
 static constexpr uint16_t MAX_BREAK = 80;
+static constexpr uint16_t MAX_ONE_BREAK = 120;
 
 /// Sends the picture again and again, without a gap. A curtain at rest takes more than twice the current of one that is
 /// receiving, and is as much brighter, so a signal that stops makes it flicker and can pull its 5 V down.
@@ -59,15 +60,25 @@ template<typename Symbol> class Stream {
     this->pause_ = symbol_(0, half, half);
   }
   uint32_t pause() const { return this->pause_us_; }
-  /// How long the power is off in a 0, in steps of 0.1 us. A 1 keeps the same share of its time with power. Longer breaks give
+  /// How long the power is off in a 0, in steps of 0.1 us. A 1 keeps the same share of its time with power, unless
+  /// set_one_break() says otherwise. Longer breaks give
   /// a diode across the curtain's wires time to take their current (README.md). With shorter ones, more pictures fit into a
   /// second and there is more light.
   void set_break(uint16_t steps) {
     this->break_ = steps < MIN_BREAK ? MIN_BREAK : steps > MAX_BREAK ? MAX_BREAK : steps;
-    this->bits_[0] = symbol_(1, this->break_, ZERO.power);
-    this->bits_[1] = symbol_(1, (this->break_ * ONE.power + ZERO.power / 2) / ZERO.power, ONE.power);
+    this->update_bits_();
   }
   uint16_t get_break() const { return this->break_; }
+  /// How long the power is off in a 1; 0 for the same share of its time with power as a 0. The whole curtain is a little
+  /// brighter or darker while many 1s are sent. A picture that is bright on one side only then flickers as often as it is
+  /// sent, about 20 times a second. This evens it out.
+  void set_one_break(uint16_t steps) {
+    this->one_break_ = steps == 0 ? 0 : steps < MIN_BREAK ? MIN_BREAK : steps > MAX_ONE_BREAK ? MAX_ONE_BREAK : steps;
+    this->update_bits_();
+  }
+  uint16_t get_one_break() const {
+    return this->one_break_ != 0 ? this->one_break_ : (this->break_ * ONE.power + ZERO.power / 2) / ZERO.power;
+  }
   /// How many times a picture was sent.
   uint32_t passes() const { return this->passes_.load(std::memory_order_relaxed); }
   /// Begin with a whole picture. Only while nothing is being sent.
@@ -106,6 +117,10 @@ template<typename Symbol> class Stream {
   }
 
  protected:
+  void update_bits_() {
+    this->bits_[0] = symbol_(1, this->break_, ZERO.power);
+    this->bits_[1] = symbol_(1, this->get_one_break(), ONE.power);
+  }
   static Symbol symbol_(uint16_t level, uint16_t first, uint16_t second) {
     Symbol symbol{};
     symbol.level0 = level;  // 1 is a break: the output is inverted, so the pin is low and the MOSFET cuts the power
@@ -117,6 +132,7 @@ template<typename Symbol> class Stream {
 
   Symbol bits_[2];
   uint16_t break_{0};
+  uint16_t one_break_{0};
   Symbol pause_;
   uint32_t pause_us_{0};
   size_t position_{0};

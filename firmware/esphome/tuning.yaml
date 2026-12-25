@@ -18,6 +18,18 @@ number:
     set_action:
       - lambda: id(curtain_output).set_break(x);
   - platform: template
+    name: ${curtain_name} breaks in a 1
+    entity_category: config
+    unit_of_measurement: µs
+    mode: slider
+    min_value: 0.5
+    max_value: 10
+    step: 0.1
+    update_interval: 1s
+    lambda: return id(curtain_output).get_one_break();
+    set_action:
+      - lambda: id(curtain_output).set_one_break(x);
+  - platform: template
     name: ${curtain_name} LED boost
     entity_category: config
     mode: slider

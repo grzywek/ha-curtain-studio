@@ -173,7 +173,7 @@ power from L+, use USB for the update (see [Power the board](#power-the-board)),
 
 ## Tuning
 
-Three sliders in Home Assistant let you adjust the signal, the current limit and the brightness of single LEDs while the curtain is lit. To get them, add
+Four sliders in Home Assistant let you adjust the signal, the current limit and the brightness of single LEDs while the curtain is lit. To get them, add
 `tuning.yaml` to the package in your device's file:
 
     files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
@@ -181,11 +181,12 @@ Three sliders in Home Assistant let you adjust the signal, the current limit and
 | Slider | What it does |
 |---|---|
 | breaks | Sets how long the power is off in each bit. Start with 1.5 µs. Shorter breaks give more pictures a second and more light, but if they are too short, the curtain shows random colours. The curtain needs at least 0.35 µs, and the diode uses up part of every break. How much has not been measured, so try it out. |
+| breaks in a 1 | Sets how long the power is off in a 1; *breaks* then applies only to a 0. If a picture flickers when only one side is bright, move this slider until the flicker is weakest. Nobody has tried this on a curtain yet. |
 | current limit | Does the same as `curtain_max_current`. |
 | LED boost | Does the same as `curtain_led_boost` (see [Brightness](#brightness)). |
 
 After a restart, the sliders return to their configured values. To keep values you like, save them in `curtain_breaks`,
-`curtain_max_current` and `curtain_led_boost`.
+`curtain_one_breaks`, `curtain_max_current` and `curtain_led_boost`.
 
 ## Brightness
 
@@ -209,7 +210,8 @@ Raise it by 50 mA at a time. After each step, light the whole curtain white at 1
 - The first LEDs of the first strand are lit.
 
 If a check fails, go back one step. Only one curtain has been tried so far (adapter 12 V, 9 W). Everything was right up to
-400 mA without the diode and up to 750 mA with four 1N4148. With them, one LED went dark at 800 mA and two at 1000 mA.
+400 mA without the diode and up to 750 mA with four 1N4148. With them, one LED went dark at 800 mA and two at 1000 mA. These results are for an all-white
+curtain. When only the farthest strands were bright, the first LEDs still went dark at 750 mA ([ADR 013](../../docs/adr/013-a-curtain-by-wire.md)).
 
 `curtain_led_boost` (1 to 3, default 1.5) sets how bright a single LED may get when the rest of the curtain is dim. The
 current limit stays the same.

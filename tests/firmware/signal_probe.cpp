@@ -2,6 +2,7 @@
 // as two numbers: how long the power is off and how long it is on, in steps of 0.1 us (a pause is "0 <on>").
 //   show <seed>   write a picture whose colours follow from the seed; "busy" when there is no room for one yet
 //   break <steps> how long the power is off in a 0
+//   onebreak <steps> how long the power is off in a 1
 //   run <symbols> let the chip take that many symbols, in halves of its memory as the ESP32's driver does
 
 #include <cstdio>
@@ -37,6 +38,10 @@ int main() {
     }
     if (strcmp(command, "break") == 0) {
       stream.set_break(number);
+      continue;
+    }
+    if (strcmp(command, "onebreak") == 0) {
+      stream.set_one_break(number);
       continue;
     }
     for (unsigned sent = 0; sent < number; sent += 512) {
