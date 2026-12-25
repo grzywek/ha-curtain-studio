@@ -21,7 +21,8 @@ class EngineEntity(Entity):
         info = engine.link.info
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, engine.address)},
-            connections={(CONNECTION_BLUETOOTH, engine.address)},
+            # A curtain by wire has none: with the board's own address the two devices would become one.
+            connections={(CONNECTION_BLUETOOTH, engine.address)} if engine.capabilities["scenes"] else set(),
             # The config entry's title ("Hello Fairy-1A2B"), so two curtains get
             # two names; the owner renames the device to "Home", "Garage"...
             name=engine.name,

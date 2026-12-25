@@ -5,6 +5,9 @@ Sources draw what the audience should see: a 20×20 picture, or text at the size
 and the mirror, so effects, the gallery, text, playlists, the schedule and music shows follow them
 without knowing. The engine calls it on every frame it uploads.
 
+A frame holds one colour byte for each pixel, or red, green and blue of each as linear light (a curtain by wire,
+docs/adr/014). Both are placed by the same rule. Only the shrinking differs.
+
 Coordinates are as the audience sees the curtain. With `mirror` the audience watches it from behind
 (through a window), so the LEDs get every row reversed.
 """
@@ -14,6 +17,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, fields
 from typing import Any
 
+from .color import is_rgb
 from .const import HEIGHT, OFF, WIDTH
 
 Frame = list[int]
@@ -197,6 +201,42 @@ def resample(frame: Frame, src_w: int, src_h: int, dst_w: int, dst_h: int) -> Fr
     return out
 
 
+Light = tuple[float, float, float]
+DARK: Light = (0, 0, 0)
+
+
+def _shares(src: int, dst: int) -> list[list[tuple[int, float]]]:
+    """For each new pixel along one side: the old ones it covers and how much of it each takes (together 1)."""
+    out = []
+    for new in range(dst):
+        start, end = new * src / dst, (new + 1) * src / dst
+        cover = [(old, min(end, old + 1) - max(start, old)) for old in range(int(start), min(src, int(end) + 1))]
+        out.append([(old, share / (end - start)) for old, share in cover if share > 1e-9])
+    return out
+
+
+def mix(pixels: list[Light], src_w: int, src_h: int, dst_w: int, dst_h: int) -> list[Light]:
+    """Scale a picture of red, green and blue: each new pixel gets the mean light of the area it covers."""
+    across, down = _shares(src_w, dst_w), _shares(src_h, dst_h)
+    out: list[Light] = []
+    for rows in down:
+        for columns in across:
+            r = g = b = 0.0
+            for y, share_y in rows:
+                for x, share_x in columns:
+                    pixel = pixels[y * src_w + x]
+                    share = share_x * share_y
+                    r += pixel[0] * share
+                    g += pixel[1] * share
+                    b += pixel[2] * share
+            out.append((r, g, b))
+    return out
+
+
+def _pixels(frame: Frame) -> list[Light]:
+    return list(zip(frame[0::3], frame[1::3], frame[2::3], strict=True))
+
+
 def _reverse_rows(frame: Frame) -> Frame:
     return [frame[y * WIDTH + WIDTH - 1 - x] for y in range(HEIGHT) for x in range(WIDTH)]
 
@@ -220,10 +260,13 @@ def to_curtain(
     area; the pixels outside stay off. Then it is mirrored for the curtain."""
     view = view or CurtainView()
     src_w, src_h = size
-    if len(frame) != src_w * src_h:
+    rgb = is_rgb(frame, src_w * src_h)
+    if not rgb and len(frame) != src_w * src_h:
         raise ValueError(f"a {src_w}×{src_h} picture has {src_w * src_h} pixels, not {len(frame)}")
     if not place and size == FULL and view.plain:
         return list(frame), movement
+    if rgb:
+        frame = _pixels(frame)
     p = place or {}
     mirror = view.mirror if p.get("mirror") is None else bool(p["mirror"])
     box_x, box_y, box_w, box_h = view.box(p)
@@ -232,11 +275,11 @@ def to_curtain(
     else:
         scale = min(box_w / src_w, box_h / src_h)
         cw, ch = max(1, round(src_w * scale)), max(1, round(src_h * scale))
-        content = resample(frame, src_w, src_h, cw, ch)
+        content = (mix if rgb else resample)(frame, src_w, src_h, cw, ch)
         ox, oy = box_x + (box_w - cw) // 2, box_y + (box_h - ch) // 2
     x0, x1 = view.x, view.x + view.width
     y0, y1 = view.y, view.y + view.height
-    layout = [OFF] * (WIDTH * HEIGHT)
+    layout = [DARK if rgb else OFF] * (WIDTH * HEIGHT)
     for cy in range(ch):
         y = oy + cy
         if not y0 <= y < y1:
@@ -257,6 +300,8 @@ def to_curtain(
         movement = MIRROR_MOVES.get(movement, movement)
     if view.flip_vertical:
         movement = FLIP_MOVES.get(movement, movement)
+    if rgb:
+        out = [round(value) for pixel in out for value in pixel]
     return out, movement
 
 

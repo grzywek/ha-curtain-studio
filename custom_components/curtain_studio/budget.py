@@ -105,6 +105,7 @@ class FixtureProfile:
     capabilities: frozenset[str] = frozenset()  # lights: brightness, color, color_temp, effect
     upload: UploadModel = field(default_factory=UploadModel)
     profile: str = "safe"
+    scenes: bool = True  # curtains: whether they have built-in scenes and microphone music (not by wire)
 
     @property
     def interval(self) -> float:
@@ -329,6 +330,13 @@ async def _check_curtain(
         gap = cues[i]["t"] - cues[i - 1]["t"]
         if costs[i] > gap:
             out.append(issue(lane, profile, cues[i]["t"], "late_cue", f"needs {costs[i]:.1f} s, the gap is {gap:.1f} s"))
+    if not profile.scenes:
+        own = [c for c in cues if native_type(hass, c["look"]) in ("scene", "music")]
+        if own:
+            out.append(
+                issue(lane, profile, own[0]["t"], "capability",
+                      "is connected by wire, without built-in scenes and microphone music; the show skips those cues")
+            )
     # Scenes, music and colours dim with their own command; pictures need the Brightness test.
     spans = [] if profile.brightness_packet else picture_spans(hass, lane)
     if lane["accents"]:
@@ -349,15 +357,18 @@ async def _check_curtain(
     return out
 
 
-def is_native(hass: HomeAssistant | None, look: dict[str, Any]) -> bool:
-    """Whether a curtain look runs on the curtain's own modes (scene, music, colour, off)."""
-    if look.get("type") in NATIVE_LOOKS:
-        return True
+def native_type(hass: HomeAssistant | None, look: dict[str, Any]) -> str | None:
+    """Which of the curtain's own modes (scene, music, colour, off) a look runs on, or None for pictures."""
     if look.get("type") == "item" and hass is not None:
         from .sources import library  # noqa: PLC0415
 
-        return library(hass).item(look["id"])["action"].get("type") in NATIVE_LOOKS
-    return False
+        look = library(hass).item(look["id"])["action"]
+    return look.get("type") if look.get("type") in NATIVE_LOOKS else None
+
+
+def is_native(hass: HomeAssistant | None, look: dict[str, Any]) -> bool:
+    """Whether a curtain look runs on the curtain's own modes (scene, music, colour, off)."""
+    return native_type(hass, look) is not None
 
 
 def picture_spans(hass: HomeAssistant | None, lane: dict[str, Any]) -> list[tuple[float, float]]:

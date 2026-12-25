@@ -11,6 +11,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.player import CurtainEngine
 
 pytest_plugins = "pytest_homeassistant_custom_component"
 
@@ -38,6 +39,7 @@ class FakeEngine:
         self.stopped = 0
         self.fail: Exception | None = None
         self.link = SimpleNamespace(info=None)
+        self.capabilities = CurtainEngine.capabilities
 
     async def play(self, action, *, duration=None, job=None, origin="manual", name=None) -> int:
         if self.fail is not None:

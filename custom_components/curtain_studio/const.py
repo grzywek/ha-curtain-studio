@@ -14,6 +14,15 @@ MAX_HUE_BYTE = 180
 CONF_ADDRESS = "address"
 CONF_PROFILE = "profile"
 
+# How a curtain is connected (docs/adr/014). Entries from before have no CONF_CONNECTION and mean Bluetooth.
+CONF_CONNECTION = "connection"
+CONNECTION_BLUETOOTH = "bluetooth"
+CONNECTION_ESPHOME = "esphome"
+CONF_LIGHT = "light"  # the id of the board's light in the entity registry
+CONF_FIRST_STRAND = "first_strand"
+CONF_FEEDS = "feeds"
+CONF_LED_BOOST = "led_boost"
+
 PANEL_URL = "curtain-studio"
 PANEL_COMPONENT = "curtain-studio-panel"
 STATIC_URL = "/curtain_studio_static"

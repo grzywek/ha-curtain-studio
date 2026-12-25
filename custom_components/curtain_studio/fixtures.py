@@ -31,8 +31,10 @@ class CurtainFixture:
     def __init__(self, engine: CurtainEngine, settings: dict[str, Any], *, brightness_packet: bool) -> None:
         self.engine = engine
         self.id = engine.address
-        self.settings = settings
-        self.brightness_packet = brightness_packet
+        # A curtain by wire always dims its picture cleanly, whatever the Brightness test once found on Bluetooth.
+        by_wire = not engine.capabilities["brightness_test"]
+        self.settings = {**settings, "brightness_flicker": False} if by_wire else settings
+        self.brightness_packet = brightness_packet or by_wire
 
     @property
     def name(self) -> str:
@@ -54,6 +56,7 @@ class CurtainFixture:
             brightness_packet=self.brightness_packet,
             upload=self.engine.upload_model,
             profile=self.engine.profile,
+            scenes=self.engine.capabilities["scenes"],
         )
 
 

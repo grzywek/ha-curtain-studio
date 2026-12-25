@@ -46,7 +46,7 @@ Other shops sell the same curtain under other names; if the Hello Fairy app show
 ## Requirements
 
 - Home Assistant 2025.1 or newer. Tested on 2026.12.
-- Bluetooth in Home Assistant: a local adapter or an ESPHome Bluetooth proxy near the curtain.
+- Bluetooth in Home Assistant: a local adapter or an ESPHome Bluetooth proxy near the curtain. The curtain can also be connected [by wire](#a-curtain-by-wire).
   - Pictures go out in 242-byte messages, so the link needs an MTU of at least 245. ESPHome proxies negotiate 512.
   - Curtain Studio checks this and tells you if the link is too small.
 - A **Hello Fairy 20×20** curtain. Tested with firmware 4.7.2. Other sizes and string lights are not supported.
@@ -75,6 +75,25 @@ Copy `custom_components/curtain_studio` into your `config/custom_components/` fo
 
 Two integrations can't drive one curtain: each holds its own Bluetooth connection.
 Disable or remove the curtain's entry in *Hello Fairy Bluetooth Lights* first. Curtain Studio refuses to start while that entry is active.
+
+### A curtain by wire
+
+An ESP32 can drive the curtain through the curtain's own two wires. It replaces Bluetooth, and the curtain's own controller only supplies the power. Pictures then arrive in 35 to 70 ms. See [firmware/esphome](firmware/esphome/README.md) for what you need and how to build it.
+
+1. Set up the ESP32 in ESPHome and add it to Home Assistant. It appears there as a light with the effect *Curtain Studio*.
+2. Connect the curtain in Curtain Studio:
+   - **A new curtain:** **Add integration** → *Curtain Studio for Hello Fairy* → *Wired, through an ESPHome light*.
+   - **A curtain you already have on Bluetooth:** *Settings → Devices & services → Curtain Studio* → ⋮ next to the curtain → **Reconfigure**. It keeps its schedule, shows, visible area and delays.
+3. Pick the light and fill in the settings:
+   - **First strand:** look at the curtain from the front and choose the side where its cable starts. If pictures appear mirrored, choose the other side.
+   - **Wire pairs** and **LED boost:** use the values of `curtain_feeds` and `curtain_led_boost` from the ESP32's ESPHome configuration.
+
+Good to know:
+- **Effects:** they run as fast as on Bluetooth. The movements of a single picture (Loop left, Slide down and the others) are drawn by Home Assistant, and their speed can differ from Bluetooth.
+- **Not available by wire:** the built-in scenes and microphone music need the Bluetooth controller. The page hides them for this curtain. Playlists, the schedule and shows skip them, and the message under the preview or the show's status says so.
+- **Using the light yourself:** if you switch the ESP32's light off or give it another effect, Curtain Studio stops playing. It uses the light again when you start something.
+- **Restarting Home Assistant:** the curtain keeps its picture, but anything moving freezes until you start it again.
+- **Going back to Bluetooth:** connect the curtain to its own controller and choose **Reconfigure** → *Go back to Bluetooth*. If you first added the curtain by wire, delete it and add it again on Bluetooth. Its settings are lost.
 
 ### Several curtains
 
@@ -437,13 +456,13 @@ The full field list is in *Developer tools → Actions*. For several Home screen
 build them in the Home tab and save them to the library, then `play` the library item.
 
 Entities (one device per curtain):
-- *Curtain Studio* light: on/off, colour, brightness, effects and built-in scenes
+- *Curtain Studio* light: on/off, colour, brightness, effects and (on Bluetooth) built-in scenes
 - *Schedule* switch: whether this curtain follows the schedule
 - *Now showing* and *Status* sensors
 - *Brightness* number
 - *Message* text, *Text mode* and *Text colour* selects. Typing into *Message* shows it.
 - *Stop* and *Show clock* buttons
-- *Speed profile* select
+- *Speed profile* select (Bluetooth only)
 
 ## Music shows
 
@@ -717,7 +736,7 @@ The colours have reached a real curtain from a test script and from a preview ve
 
 ## How fast is it?
 
-The curtain is a Bluetooth device, and every changed pixel costs airtime.
+This is about a curtain on Bluetooth, where every changed pixel costs airtime. [By wire](#a-curtain-by-wire), any picture takes 35 to 70 ms.
 
 - A full repaint of a busy frame takes about 1–1.3 s.
 - A frame where only a few pixels change takes a fraction of that.
@@ -735,7 +754,7 @@ Limits of the hardware:
 ## Notes
 
 - The library, playlists, schedule and music shows (with their offsets and the brightness test's answers) are stored in Home Assistant's `.storage` and are part of your backups.
-- *Settings → Devices & services → Curtain Studio → Download diagnostics* shows the Bluetooth link (adapter, MTU, signal), the curtain's firmware and what it reports. Attach it to bug reports.
+- *Settings → Devices & services → Curtain Studio → Download diagnostics* shows the Bluetooth link (adapter, MTU, signal) or the state of the wired curtain's ESP32, the curtain's firmware and what it reports. Attach it to bug reports.
 
 ## Credits
 

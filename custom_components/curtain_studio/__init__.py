@@ -32,6 +32,10 @@ from .color import NAMED, RAINBOW, parse_color
 from .dossier import DossierStore
 from .const import (
     CONF_ADDRESS,
+    CONF_FEEDS,
+    CONF_FIRST_STRAND,
+    CONF_LED_BOOST,
+    CONF_LIGHT,
     DOMAIN,
     HF_DOMAIN,
     MOVEMENTS,
@@ -52,6 +56,8 @@ from .home import HOME_SCHEMA, action_from_service as home_action_from_service
 from .render import CLOCK_STYLES, SECONDS_MODES
 from .sources import validate_action
 from .transport import NATIVE_SCENES
+from .wire import WiredLink, is_by_wire
+from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,7 +117,7 @@ def _resolve_one(hass: HomeAssistant, pool: dict[str, CurtainEngine], curtain: s
 def resolve_engines(hass: HomeAssistant, curtain: str | list[str] | None) -> list[CurtainEngine]:
     """The curtains a call means: empty or "all" is every curtain (docs/adr/004).
 
-    `curtain` is a Bluetooth address, a device id, any entity of a curtain's
+    `curtain` is a curtain's address, a device id, any entity of a curtain's
     device, "all", or a list of those. Duplicates are dropped, order is kept.
     """
     pool = engines(hass)
@@ -870,16 +876,29 @@ def hello_fairy_entry(hass: HomeAssistant, address: str) -> ConfigEntry | None:
     return None
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    address = entry.data[CONF_ADDRESS].upper()
+def _engine_by_wire(hass: HomeAssistant, entry: ConfigEntry, address: str) -> WiredEngine:
+    data = entry.data
+    link = WiredLink(
+        hass, address, entry.title, data[CONF_LIGHT],
+        first_strand=data[CONF_FIRST_STRAND], feeds=data[CONF_FEEDS], led_boost=data[CONF_LED_BOOST],
+    )
+    return WiredEngine(hass, link, entry.title, entry.entry_id)
+
+
+def _engine_on_bluetooth(hass: HomeAssistant, entry: ConfigEntry, address: str) -> CurtainEngine:
     other = hello_fairy_entry(hass, address)
     if other is not None:
         raise ConfigEntryError(
             f"This curtain is also set up in Hello Fairy Bluetooth Lights ({other.title}). "
             "Disable or remove that entry; both cannot drive one curtain."
         )
-    link = CurtainLink(hass, address, entry.title)
-    engine = CurtainEngine(hass, link, entry.title, entry.entry_id)
+    return CurtainEngine(hass, CurtainLink(hass, address, entry.title), entry.title, entry.entry_id)
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    address = entry.data[CONF_ADDRESS].upper()
+    engine = (_engine_by_wire if is_by_wire(entry) else _engine_on_bluetooth)(hass, entry, address)
+    link = engine.link
     engines(hass)[address] = engine
     entry.runtime_data = engine
     link.start()

@@ -1,6 +1,6 @@
 """The curtain as a light: power, solid colour, brightness and effects.
 
-Effects are Curtain Studio's animated effects plus the curtain's own
+Effects are Curtain Studio's animated effects plus, on Bluetooth, the curtain's own
 built-in scenes ("Built-in 17 · Fireworks").
 """
 
@@ -49,6 +49,8 @@ class CurtainLight(EngineEntity, LightEntity):
 
     def __init__(self, engine) -> None:
         super().__init__(engine, "light")
+        if not engine.capabilities["scenes"]:
+            self._attr_effect_list = list(EFFECTS)
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()

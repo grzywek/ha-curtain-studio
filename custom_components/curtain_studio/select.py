@@ -6,11 +6,12 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .color import NAMED, RAINBOW
-from .const import DEFAULT_PROFILE, PROFILES
+from .const import DEFAULT_PROFILE, DOMAIN, PROFILES
 from .entity import EngineEntity
 
 TEXT_MODES = ["auto", "static", "scroll", "native"]
@@ -19,13 +20,19 @@ TEXT_COLORS = [RAINBOW, *[c for c in NAMED if c not in ("black", "none", "off")]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     engine = entry.runtime_data
-    add(
-        [
-            OptionSelect(engine, "text_mode", TEXT_MODES, "auto", "mdi:format-text"),
-            OptionSelect(engine, "text_color", TEXT_COLORS, "white", "mdi:palette"),
-            OptionSelect(engine, "profile", list(PROFILES), DEFAULT_PROFILE, "mdi:speedometer", config=True),
-        ]
-    )
+    selects = [
+        OptionSelect(engine, "text_mode", TEXT_MODES, "auto", "mdi:format-text"),
+        OptionSelect(engine, "text_color", TEXT_COLORS, "white", "mdi:palette"),
+    ]
+    profile = OptionSelect(engine, "profile", list(PROFILES), DEFAULT_PROFILE, "mdi:speedometer", config=True)
+    if engine.capabilities["profiles"]:
+        selects.append(profile)
+    else:
+        # Left from the time this curtain was on Bluetooth.
+        registry = er.async_get(hass)
+        if old := registry.async_get_entity_id("select", DOMAIN, profile.unique_id):
+            registry.async_remove(old)
+    add(selects)
 
 
 class OptionSelect(EngineEntity, SelectEntity, RestoreEntity):

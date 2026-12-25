@@ -4,7 +4,15 @@
     "step": {
       "user": {
         "title": "Curtain Studio",
-        "description": "Pick the Hello Fairy curtain to set up. Only curtains in range of a Bluetooth adapter or ESPHome Bluetooth proxy are listed.",
+        "description": "How is the curtain connected?",
+        "menu_options": {
+          "nearby": "Bluetooth",
+          "esphome": "Wired, through an ESPHome light"
+        }
+      },
+      "nearby": {
+        "title": "Curtain Studio",
+        "description": "Choose your Hello Fairy curtain. The list shows only curtains in range of a Bluetooth adapter or ESPHome Bluetooth proxy.",
         "data": {
           "address": "Curtain"
         }
@@ -12,6 +20,30 @@
       "confirm": {
         "title": "Curtain Studio",
         "description": "Set up {name}?"
+      },
+      "esphome": {
+        "title": "Wired curtain",
+        "description": "Choose the light of the curtain's ESP32. The wire pairs and the LED boost must match the ESP32's ESPHome configuration.",
+        "data": {
+          "light": "Light",
+          "first_strand": "First strand",
+          "feeds": "Wire pairs",
+          "led_boost": "LED boost"
+        },
+        "data_description": {
+          "light": "The list shows only ESPHome lights with the effect \"Curtain Studio\".",
+          "first_strand": "The side where the curtain's cable starts, seen from the front. If pictures look mirrored, choose the other side.",
+          "feeds": "The value of curtain_feeds in that configuration.",
+          "led_boost": "The value of curtain_led_boost in that configuration. The default is 1.5."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the connection",
+        "description": "The curtain keeps its schedule, shows, visible area and delays.",
+        "menu_options": {
+          "esphome": "Wired: change the light or its settings",
+          "back_to_bluetooth": "Go back to Bluetooth"
+        }
       }
     },
     "abort": {
@@ -19,7 +51,25 @@
       "already_configured": "This curtain is already set up.",
       "already_in_progress": "This curtain is already being set up.",
       "not_supported": "This device is not a Hello Fairy curtain.",
-      "hello_fairy_in_use": "This curtain is set up in Hello Fairy Bluetooth Lights. Disable or remove it there first: two integrations cannot drive one curtain."
+      "hello_fairy_in_use": "This curtain is set up in Hello Fairy Bluetooth Lights. Disable or remove it there first: two integrations cannot drive one curtain.",
+      "no_lights_found": "No unused ESPHome light with the effect \"Curtain Studio\" was found. Before you connect the curtain here, install the settings from firmware/esphome on its ESP32 and add the ESP32 to Home Assistant.",
+      "no_address": "Home Assistant does not know the MAC address of this ESP32, so it cannot tell this curtain from others.",
+      "not_in_range": "Home Assistant cannot find this curtain over Bluetooth. Plug in the curtain's own controller within range of a Bluetooth adapter or proxy, then try again. If you first added the curtain by wire, add it again as a Bluetooth curtain.",
+      "reconfigure_successful": "The curtain's connection was changed."
+    }
+  },
+  "selector": {
+    "first_strand": {
+      "options": {
+        "right": "On the right",
+        "left": "On the left"
+      }
+    },
+    "feeds": {
+      "options": {
+        "1": "One, at the start of the cable",
+        "2": "Two, one at each end of the cable"
+      }
     }
   },
   "entity": {

@@ -7,6 +7,7 @@ The values 181..252 repeat the hues 1..72 (seen on a real curtain, docs/adr/012)
 from __future__ import annotations
 
 import colorsys
+from collections.abc import Sequence
 from typing import Any
 
 from .const import MAX_HUE_BYTE, OFF, PIXELS, WARM_WHITE, WHITE, WIDTH
@@ -48,6 +49,67 @@ def byte_to_rgb(value: int) -> tuple[int, int, int]:
         return (255, 240, 205)
     r, g, b = colorsys.hsv_to_rgb((value * 2 % 360) / 360.0, 1.0, 1.0)
     return (round(r * 255), round(g * 255), round(b * 255))
+
+
+def linear(value: float) -> float:
+    """The light of an sRGB value, both 0 to 1."""
+    return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+
+
+# ------------------------------------------------------------------ a curtain by wire (docs/adr/014)
+# Red, green and blue of an LED together, as linear light. 400 LEDs like this are what the board shows without dimming the
+# picture (docs/curtain-by-wire-pictures.md), so a curtain lit all over keeps its brightness.
+LED_LIGHT = 170
+COOL_MIX = (15, 10, 15)  # what the curtain's own controller mixes a white from
+WARM_SHARE = tuple(linear(v / 255) for v in (230, 217, 185))  # the owner's warm white (docs/adr/012)
+
+
+def _to_total(mix: tuple[float, ...]) -> tuple[int, int, int]:
+    """A mix of red, green and blue with a total of LED_LIGHT. What rounding leaves goes to the strongest colour."""
+    out = [round(LED_LIGHT * v / sum(mix)) for v in mix]
+    out[max(range(3), key=lambda c: mix[c])] += LED_LIGHT - sum(out)
+    return out[0], out[1], out[2]
+
+
+def hue_light(degrees: float) -> tuple[int, int, int]:
+    """A pure hue as linear light. The hue is the one a screen shows, so the preview and the curtain agree."""
+    return _to_total(tuple(linear(v) for v in colorsys.hsv_to_rgb(degrees % 360 / 360.0, 1.0, 1.0)))
+
+
+COOL_LIGHT = _to_total(COOL_MIX)
+WARM_LIGHT = _to_total(tuple(m * s for m, s in zip(COOL_MIX, WARM_SHARE, strict=True)))
+
+
+def _byte_light(value: int) -> tuple[int, int, int]:
+    if value == OFF:
+        return (0, 0, 0)
+    if value == WHITE:
+        return COOL_LIGHT
+    if value == WARM_WHITE:
+        return WARM_LIGHT
+    return hue_light(value * 2)
+
+
+# One table for each of red, green and blue, for bytes.translate.
+_LIGHT = tuple(bytes(_byte_light(value)[c] for value in range(256)) for c in range(3))
+
+
+def is_rgb(frame: Sequence[int], pixels: int = PIXELS) -> bool:
+    """Whether a frame holds red, green and blue of every pixel (linear light, 0 to 255) instead of one colour byte."""
+    return len(frame) == pixels * 3
+
+
+def frame_light(frame: Sequence[int]) -> bytes:
+    """A frame as red, green and blue of every LED in linear light, row by row. Colour bytes go through the table."""
+    if is_rgb(frame):
+        return bytes(frame)
+    if len(frame) != PIXELS:
+        raise ValueError(f"a frame has {PIXELS} colour bytes or {PIXELS * 3} values of red, green and blue, not {len(frame)}")
+    values = bytes(frame)
+    out = bytearray(PIXELS * 3)
+    for c in range(3):
+        out[c::3] = values.translate(_LIGHT[c])
+    return bytes(out)
 
 
 def hue_to_byte(hue_degrees: float) -> int:
