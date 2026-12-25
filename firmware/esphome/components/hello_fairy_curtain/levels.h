@@ -18,18 +18,30 @@ static constexpr size_t STRANDS = 20;
 static constexpr size_t STRAND_BYTES = COLOR_BYTES / STRANDS;
 // The first LEDs go dark when the strands far from the cable take too much current. With four 1N4148 at the MOSFET, all LEDs
 // were right up to 750 mA with the whole curtain white, 1000 mA with strands 2 to 6 lit and 750 mA with 9 to 13, but only up
-// to 400 mA with 16 to 20 (the owner's curtain, 2026-12-25). A strand that counts by the square of its place fits all four. This
-// is the mean of 1 to 20 squared, so a curtain lit all over counts as it is.
-static constexpr float MEAN_SQUARE = 143.5f;
+// to 370 mA with 16 to 20; at 416 mA, one LED was dark (the owner's curtain, 2026-12-25). A strand that counts by the cube of its
+// place fits all four. This is the mean of 1 to 20 cubed, so a curtain lit all over counts as it is.
+static constexpr float MEAN_CUBE = 2205;
 
 /// Turns the light's colours into the levels the curtain gets, within the current it may take.
 ///
 /// Without a boost, a colour of 255 becomes the level at which all LEDs in pure red, green or blue take the whole current.
 /// Most pictures need less, so the boost makes every LED that many times as bright. A picture that needs more than the whole
-/// current is dimmed as a whole. So is one with too much light far from the cable (MEAN_SQUARE). What is left over between two levels decides how many LEDs get the higher one. They
-/// are spread over the curtain and always the same, so a slow change passes from LED to LED, and a still picture is still.
+/// current is dimmed as a whole. So is one with too much light far from the cable (MEAN_CUBE). What is left over between two levels decides how many LEDs get
+/// the higher one. They are spread over the curtain and always the same, so a slow change passes from LED to LED, and a still picture is still.
 class Levels {
  public:
+  Levels() { this->set_feeds(1); }
+  /// How many ends of the curtain's cable get the power: 1, or 2 with a second pair of wires from the MOSFET to the far end.
+  /// The way to a strand is counted in strands. With two pairs, the current takes both ways, and the second pair is taken to be
+  /// as long as the curtain's own cable.
+  void set_feeds(uint8_t feeds) {
+    this->feeds_ = feeds;
+    for (size_t strand = 0; strand < STRANDS; strand++) {
+      const float place = strand + 1;
+      this->way_[strand] = feeds == 1 ? place : place * (2 * STRANDS - place) / (2 * STRANDS);
+    }
+  }
+  uint8_t feeds() const { return this->feeds_; }
   void set_max_current(uint32_t ma) {
     this->max_current_ = ma;
     // The levels of all LEDs together that this current is enough for
@@ -46,22 +58,26 @@ class Levels {
   uint8_t top() const { return (255 * this->full_) >> 16; }
 
   /// `brightness` (0 to 1) is how much of their full brightness the colours have already lost. The picture gets that share of
-  /// the current: otherwise a white curtain would stay as bright until the brightness is down to a fifth. Returns the strand
-  /// where the light is on average.
+  /// the current: otherwise a white curtain would stay as bright until the brightness is down to a fifth. Returns the load
+  /// on the wires: the current in amperes times the way to the light on average.
   float render(const uint8_t *colors, uint8_t *levels, float brightness) const {
-    uint32_t sum = 0, places = 0, squares = 0;
+    uint32_t sum = 0, lit = 0;
+    float ways = 0, cubes = 0;
     for (uint32_t strand = 0; strand < STRANDS; strand++) {
       uint32_t light = 0;
       for (size_t i = 0; i < STRAND_BYTES; i++)
         light += colors[strand * STRAND_BYTES + i];
       sum += light;
-      places += light * strand;
-      squares += light * (strand + 1) * (strand + 1);
+      const float way = this->way_[strand];
+      ways += light * way;
+      cubes += light * way * way * way;
     }
-    const uint32_t scale = std::min(this->full_, this->scale_(std::max<uint32_t>(sum, squares / MEAN_SQUARE), brightness));
-    for (size_t i = 0; i < COLOR_BYTES; i++)
+    const uint32_t scale = std::min(this->full_, this->scale_(std::max<uint32_t>(sum, cubes / MEAN_CUBE), brightness));
+    for (size_t i = 0; i < COLOR_BYTES; i++) {
       levels[i] = (colors[i] * scale + (uint32_t(threshold_(i / 3, i % 3)) << 8)) >> 16;
-    return sum == 0 ? MIDDLE : float(places) / sum;
+      lit += levels[i];
+    }
+    return sum == 0 ? 0 : (DARK_MA + lit * (COLOR_UA / 255e3f)) / 1000 * ways / sum;
   }
 
  protected:
@@ -73,6 +89,8 @@ class Levels {
   /// 193/256 and 146/256 spread the LEDs evenly for any share (the R2 sequence). The three colours change on different LEDs.
   static uint8_t threshold_(size_t led, size_t color) { return (led / 20) * 193 + (led % 20) * 146 + color * 85; }
 
+  uint8_t feeds_{1};
+  float way_[STRANDS];
   uint32_t max_current_{0};
   float boost_{1};
   uint64_t most_{0};

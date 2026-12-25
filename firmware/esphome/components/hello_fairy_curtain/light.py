@@ -10,8 +10,11 @@ DEPENDENCIES = ["esp32"]
 
 LEDS = 400
 CONF_BREAKS = "breaks"
+CONF_FEEDS = "feeds"
 CONF_LED_BOOST = "led_boost"
 CONF_ONE_BREAKS = "one_breaks"
+CONF_ONE_POWER = "one_power"
+CONF_ZERO_POWER = "zero_power"
 
 hello_fairy_curtain_ns = cg.esphome_ns.namespace("hello_fairy_curtain")
 HelloFairyCurtain = hello_fairy_curtain_ns.class_("HelloFairyCurtain", light.AddressableLight)
@@ -37,6 +40,17 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ONE_BREAKS, default="0us"): cv.All(
                 cv.positive_time_period_nanoseconds, cv.Range(max=cv.TimePeriod(nanoseconds=12000))
             ),
+            # How long the power is on in a 0 and in a 1 (README.md)
+            cv.Optional(CONF_ZERO_POWER, default="2.5us"): cv.All(
+                cv.positive_time_period_nanoseconds,
+                cv.Range(min=cv.TimePeriod(nanoseconds=2000), max=cv.TimePeriod(nanoseconds=4200)),
+            ),
+            cv.Optional(CONF_ONE_POWER, default="6.5us"): cv.All(
+                cv.positive_time_period_nanoseconds,
+                cv.Range(min=cv.TimePeriod(nanoseconds=5000), max=cv.TimePeriod(nanoseconds=8000)),
+            ),
+            # 2 with a second pair of wires to the far end of the curtain's cable (README.md)
+            cv.Optional(CONF_FEEDS, default=1): cv.int_range(min=1, max=2),
             # The signal must not pause while Wi-Fi is busy, so the chip reads it from memory by itself.
             cv.Optional(CONF_USE_DMA, default=True): cv.boolean,
             cv.Optional(CONF_RMT_SYMBOLS, default=1024): cv.int_range(min=48),
@@ -60,4 +74,7 @@ async def to_code(config):
     cg.add(var.set_boost(config[CONF_LED_BOOST]))
     cg.add(var.set_break(config[CONF_BREAKS].total_nanoseconds / 1000))
     cg.add(var.set_one_break(config[CONF_ONE_BREAKS].total_nanoseconds / 1000))
+    cg.add(var.set_zero_power(config[CONF_ZERO_POWER].total_nanoseconds / 1000))
+    cg.add(var.set_one_power(config[CONF_ONE_POWER].total_nanoseconds / 1000))
+    cg.add(var.set_feeds(config[CONF_FEEDS]))
     cg.add(var.set_led_data(light.static_led_buffer(config[CONF_OUTPUT_ID], LEDS, 3)))

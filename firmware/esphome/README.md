@@ -117,6 +117,21 @@ device's file, under `substitutions:`.
 
 Leave the curtain's **L+** wire and its supply as they are.
 
+### Second pair of wires
+
+You can add a second pair of wires to the far end of the curtain. This is optional. It halves the distance the current travels to
+the last strand, so the far strands need less dimming to keep the first LEDs lit.
+
+1. Unplug the curtain's power supply and the board.
+2. Behind the last strand, strip some insulation from both wires of the curtain's cable. Do not cut the wires.
+3. Hold one probe of a continuity tester to the controller's **L+** to find out which wire is L+. **Warning:** swapping the two wires shorts the 5 V.
+4. Connect the new wires:
+   - Connect L+ to the controller's **L+**, and the other wire to the MOSFET's drain (**VOUT−** on the module).
+   - Use wires of at least 0.5 mm² each, and keep them side by side or twisted.
+   - Leave the first connection and the diode in place.
+5. Before you switch on, check that there is no short between L+ and VOUT−.
+6. Add `curtain_feeds: "2"` under `substitutions:` in your device's file, and install again.
+
 **Without a MOSFET:** remove the resistor marked `511` from the controller, then connect GPIO 4 through 510 Ω to the pad that leads to the transistor's gate. The board's GND still goes to the controller's GND. You cut nothing, but the soldering is fine work.
 
 ### Power the board
@@ -173,7 +188,7 @@ power from L+, use USB for the update (see [Power the board](#power-the-board)),
 
 ## Tuning
 
-Four sliders in Home Assistant let you adjust the signal, the current limit and the brightness of single LEDs while the curtain is lit. To get them, add
+Six sliders in Home Assistant let you adjust the signal, the current limit and the brightness of single LEDs while the curtain is lit. To get them, add
 `tuning.yaml` to the package in your device's file:
 
     files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
@@ -181,12 +196,18 @@ Four sliders in Home Assistant let you adjust the signal, the current limit and 
 | Slider | What it does |
 |---|---|
 | breaks | Sets how long the power is off in each bit. Start with 1 µs. Shorter breaks give more pictures a second and more light, but breaks that are too short cause random colours. The curtain needs at least 0.35 µs, and the diode uses up part of every break. We haven't measured how much, so try it out. |
-| breaks in a 1 | Sets how long the power is off in a 1; *breaks* then applies only to a 0. At 0, the board chooses the length for each picture, about 5 to 7 µs. Any other value applies to every picture. If a picture with only one bright side still flickers, move this slider until the flicker is weakest. |
+| breaks in a 1 | Sets how long the power is off in a 1; *breaks* then applies only to a 0. At 0, the board chooses the length for each picture: 4 to 7 µs with the default times. Any other value applies to every picture. If a picture with only one bright side still flickers, move this slider to where it flickers least. |
+| power in a 0 | Sets how long the power is on in a 0. Longer times give more light. The curtain reads up to 4.4 µs as a 0. |
+| power in a 1 | Sets how long the power is on in a 1. Shorter times give more pictures a second. The curtain reads 4.9 µs and more as a 1. |
 | current limit | Does the same as `curtain_max_current`. |
 | LED boost | Does the same as `curtain_led_boost` (see [Brightness](#brightness)). |
 
+The signal is made of bits. In each, the power is off for a moment and then on; how long it stays on tells a 1 from a 0. If LEDs sparkle or
+show wrong colours, the curtain is misreading the signal. Move the slider you changed last back until this stops, then a little
+further as a margin: 0.1 µs for the breaks and 0.3 µs for the power.
+
 After a restart, the sliders return to their configured values. To keep values you like, save them in `curtain_breaks`,
-`curtain_one_breaks`, `curtain_max_current` and `curtain_led_boost`.
+`curtain_one_breaks`, `curtain_zero_power`, `curtain_one_power`, `curtain_max_current` and `curtain_led_boost`.
 
 ## Brightness
 

@@ -41,6 +41,40 @@ number:
     set_action:
       - lambda: id(curtain_output).set_one_break(x);
   - platform: template
+    id: curtain_zero_power_slider
+    name: ${curtain_name} power in a 0
+    entity_category: config
+    unit_of_measurement: µs
+    mode: slider
+    min_value: 2
+    max_value: 4.2
+    step: 0.1
+    update_interval: 1s
+    lambda: |-
+      const float now = id(curtain_output).get_zero_power();
+      if (id(curtain_zero_power_slider).has_state() && id(curtain_zero_power_slider).state == now)
+        return {};
+      return now;
+    set_action:
+      - lambda: id(curtain_output).set_zero_power(x);
+  - platform: template
+    id: curtain_one_power_slider
+    name: ${curtain_name} power in a 1
+    entity_category: config
+    unit_of_measurement: µs
+    mode: slider
+    min_value: 5
+    max_value: 8
+    step: 0.1
+    update_interval: 1s
+    lambda: |-
+      const float now = id(curtain_output).get_one_power();
+      if (id(curtain_one_power_slider).has_state() && id(curtain_one_power_slider).state == now)
+        return {};
+      return now;
+    set_action:
+      - lambda: id(curtain_output).set_one_power(x);
+  - platform: template
     id: curtain_boost_slider
     name: ${curtain_name} LED boost
     entity_category: config

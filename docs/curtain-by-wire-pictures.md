@@ -112,7 +112,7 @@ Helper functions:
 
     def fits(picture: bytes) -> bool:  # with the default boost of 1.5
         strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]  # the first is next to the cable
-        far = sum(light * (n + 1) ** 2 for n, light in enumerate(strands)) / 143.5  # the mean of 1 to 20 squared
+        far = sum(light * (n + 1) ** 3 for n, light in enumerate(strands)) / 2205  # the mean of 1 to 20 cubed
         return max(sum(strands), far) <= 68_000
 
 ## Curtains on Bluetooth

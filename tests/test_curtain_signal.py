@@ -60,8 +60,8 @@ def test_the_picture_is_sent_again_and_again_without_a_gap(probe: Path) -> None:
 
 
 def light(symbols: list[tuple[int, int]]) -> float:
-    """The light of the curtain for its time: each time with power gives none for its first 0.87 us (by eye, 2026-12-25)."""
-    return sum(power - 8.66 for _cut, power in symbols) / sum(cut + power for cut, power in symbols)
+    """The light of the curtain for its time: each time with power gives none for its first 0.54 us (by eye, 2026-12-25)."""
+    return sum(power - 5.4 for _cut, power in symbols) / sum(cut + power for cut, power in symbols)
 
 
 def test_the_curtain_is_as_bright_whatever_the_picture_holds(probe: Path) -> None:
@@ -70,16 +70,16 @@ def test_the_curtain_is_as_bright_whatever_the_picture_holds(probe: Path) -> Non
     assert max(lights) / min(lights) < 1.01
 
 
-@pytest.mark.parametrize(("strand", "least", "most"), [(7.0, 5.0, 5.5), (16.2, 6.6, 6.8)])
-def test_the_breaks_are_those_that_did_not_flicker_on_the_curtain(probe: Path, strand: float, least: float, most: float) -> None:
-    """By eye, 2026-12-25: half white and half red, then only the five farthest strands lit."""
-    symbols = run(probe, f"strand {strand * 10:.0f}", "show 300", "run 40000")[12000:]
+@pytest.mark.parametrize(("load", "least", "most"), [(0.75 * 8.0, 5.0, 5.5), (0.75 * 17.2, 6.6, 6.8), (0.37 * 17.2, 4.8, 5.3)])
+def test_the_breaks_are_those_that_did_not_flicker_on_the_curtain(probe: Path, load: float, least: float, most: float) -> None:
+    """By eye, 2026-12-25: half white and half red, then only the five farthest strands lit, at 750 and at 370 mA."""
+    symbols = run(probe, f"load {load * 10:.0f}", "show 300", "run 40000")[12000:]
     [(zero, _), (one, _)] = sorted({(cut, power) for cut, power in symbols if cut}, key=lambda bit: bit[1])
     assert zero == 10 and least <= one / 10 <= most
 
 
 def test_each_picture_keeps_its_own_breaks_to_its_end(probe: Path) -> None:
-    symbols = run(probe, "strand 0", "show 300", "run 20000", "strand 190", "show 400", "run 30000")
+    symbols = run(probe, "load 0", "show 300", "run 20000", "load 150", "show 400", "run 30000")
     pictures, breaks = [], set()
     for cut, power in symbols:
         if cut == 0:
@@ -120,6 +120,23 @@ def test_other_breaks_keep_the_picture_and_the_equal_light(probe: Path, steps: i
     assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
     zero, one = (light([bit]) for bit in sorted({(cut, power) for cut, power in symbols[12000:] if cut}, key=lambda bit: bit[1]))
     assert one / zero == pytest.approx(1, abs=0.01)
+
+
+@pytest.mark.parametrize(("zero", "one"), [(20, 65), (30, 60), (35, 55), (42, 50), (25, 80)])
+@pytest.mark.parametrize("cut", [5, 10])
+def test_other_times_with_power_keep_the_picture_and_the_equal_light(probe: Path, zero: int, one: int, cut: int) -> None:
+    symbols = run(probe, f"break {cut}", f"zeropower {zero}", f"onepower {one}", "show 300", "run 40000")
+    assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
+    bits = sorted({bit for bit in symbols[12000:] if bit[0]}, key=lambda bit: bit[1])
+    assert [power for _cut, power in bits] == [zero, one] and bits[0][0] == cut
+    assert light([bits[1]]) / light([bits[0]]) == pytest.approx(1, abs=0.015)
+
+
+@pytest.mark.parametrize("load", [0, 50, 200, 500])
+def test_no_load_makes_the_breaks_too_long_or_too_short(probe: Path, load: int) -> None:
+    symbols = run(probe, "zeropower 20", "break 50", f"load {load}", "show 300", "run 40000")
+    assert frames(symbols)[1] == bytes((0, 1)) + picture(300) + b"\0"
+    assert max(cut for cut, _power in symbols) <= 250
 
 
 @pytest.mark.parametrize("zero", [5, 10, 15, 50])

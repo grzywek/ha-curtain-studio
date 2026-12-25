@@ -40,24 +40,30 @@ owner counted two wires between the controller and the curtain, as on those curt
   - **Cause:** at first, the power was on for the same share of a 1 and a 0. But the LEDs give no light for almost 1 µs each
     time the power comes on, so such pictures flickered on the owner's curtain.
   - **Test:** the owner moved a slider until the flicker was weakest. With breaks (power off) of 1 µs in a 0, a 1 needs breaks of 5 to 5.5 µs
-    when half the curtain is white and half is red, and of 6.7 µs when only the five farthest strands are lit.
-  - **Choice:** no single value suits both, so the component sets the breaks of the 1s for each picture. The farther from the
-    cable the light is on average, the longer they are, on a straight line through the two results. Pictures between and
-    beyond these two have not been tried.
+    when half the curtain is white and half is red, and of 6.7 µs when only the five farthest strands are lit, both at 750 mA. With
+    those five strands at 370 mA, 5 µs was best.
+  - **Choice:** no single value suits all three cases, so the component sets the breaks of the 1s for each picture. The breaks get
+    longer with the current and with its distance along the cable. They follow a straight line that is within 0.4 µs of the three
+    results. At first, only the distance counted, and the far strands flickered at low current. Other pictures are untested.
 - **Strands far from the cable get less current.** Even with the diodes, the first LEDs went dark when only the far strands
   were bright. On 2026-12-25, the owner tested five white strands at a time, with the first strand dim. The last row is from
-  the earlier test with the whole curtain:
+  another test, with the whole curtain:
 
   | White strands | Highest limit with all LEDs lit |
   |---|---|
   | 2 to 6 | 1000 mA, the end of the slider |
   | 9 to 13 | 750 mA; not tried above |
-  | 16 to 20 | 400 mA; at 750 mA, 7 LEDs were dark |
+  | 16 to 20 | 370 mA; at 390 mA, one LED blinked; at 416 mA, one was dark; at 750 mA, 7 were dark |
   | all 20 | 750 mA; at 800 mA, one LED was dark |
 
-  The component weights each strand by its position squared. This is the simplest rule that fits all four results, but we cannot
-  explain why it is a square. Our wire calculation is wrong here: it predicts no dark LEDs with the diodes. In three
-  songs, the rule takes at most 21 % of the light of a picture, and at most 4 % on average (calculated).
+  The component weights each strand by its position cubed, the simplest rule that fits all four rows. A square, tried first,
+  left one LED dark. We don't know why a cube fits. Our wire calculation is wrong here: it predicts no dark LEDs with the diodes.
+- **A second pair of wires to the far end is supported** (`curtain_feeds: 2`). It halves the distance to the last strand. By the
+  rule above, no strand then needs dimming. The owner added the pair on 2026-12-25; its limits are still to be measured.
+- **The times with power can be set** (`curtain_zero_power`, `curtain_one_power`). With the defaults, the LEDs are lit only
+  about half of the time. Better times could be breaks of 0.6 µs in a 0, with 3.5 µs of power in a 0 and 5.6 µs in a 1. By calculation,
+  they give about 37 % more light at the same level, and 21 instead of 18 pictures a second. The defaults stay until the owner has
+  tried other times.
 - **The brightness slider sets a share of the current.** At first, it changed the colours before the current was limited. White
   needs the most current, so it stayed equally bright from 100 % down to about 16 %. Now a curtain at 50 % brightness may take half
   of the current for its LEDs, and every colour gets darker over the whole slider.

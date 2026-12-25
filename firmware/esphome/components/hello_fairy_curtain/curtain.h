@@ -61,6 +61,19 @@ class HelloFairyCurtain final : public light::AddressableLight {
       this->schedule_show();
   }
   float get_one_break() const { return this->stream_.get_one_break() / float(STEPS_PER_SECOND / 1000000); }
+  void set_zero_power(float us) {
+    this->stream_.set_zero_power(us * (STEPS_PER_SECOND / 1000000) + 0.5f);
+    if (this->state_parent_ != nullptr)
+      this->schedule_show();
+  }
+  float get_zero_power() const { return this->stream_.get_zero_power() / float(STEPS_PER_SECOND / 1000000); }
+  void set_one_power(float us) {
+    this->stream_.set_one_power(us * (STEPS_PER_SECOND / 1000000) + 0.5f);
+    if (this->state_parent_ != nullptr)
+      this->schedule_show();
+  }
+  float get_one_power() const { return this->stream_.get_one_power() / float(STEPS_PER_SECOND / 1000000); }
+  void set_feeds(uint8_t feeds) { this->levels_.set_feeds(feeds); }
   void set_led_data(uint8_t *data) { this->pixels_.set_buffer(data, LEDS); }
 
  protected:

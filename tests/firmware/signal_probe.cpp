@@ -3,7 +3,8 @@
 //   show <seed>   write a picture whose colours follow from the seed; "busy" when there is no room for one yet
 //   break <steps> how long the power is off in a 0
 //   onebreak <steps> how long the power is off in a 1
-//   strand <tenths> where the light of the next pictures is on average, in tenths of a strand
+//   zeropower <steps>, onepower <steps> how long the power is on in a 0 and in a 1
+//   load <tenths> the load of the next pictures on the wires, in tenths
 //   run <symbols> let the chip take that many symbols, in halves of its memory as the ESP32's driver does
 
 #include <cstdio>
@@ -26,7 +27,7 @@ int main() {
   size_t spare_used = 0, spare_read = 0;
   char command[16];
   unsigned number;
-  float strand = MIDDLE;
+  float load = 0;
   while (scanf("%15s %u", command, &number) == 2) {
     if (strcmp(command, "show") == 0) {
       if (!stream.ready()) {
@@ -35,15 +36,23 @@ int main() {
       }
       for (size_t i = 0; i < COLOR_BYTES; i++)
         stream.colors()[i] = number > 255 ? (i * 7 + number) % 32 : number;
-      stream.show(strand);
+      stream.show(load);
       continue;
     }
     if (strcmp(command, "break") == 0) {
       stream.set_break(number);
       continue;
     }
-    if (strcmp(command, "strand") == 0) {
-      strand = number / 10.0f;
+    if (strcmp(command, "load") == 0) {
+      load = number / 10.0f;
+      continue;
+    }
+    if (strcmp(command, "zeropower") == 0) {
+      stream.set_zero_power(number);
+      continue;
+    }
+    if (strcmp(command, "onepower") == 0) {
+      stream.set_one_power(number);
       continue;
     }
     if (strcmp(command, "onebreak") == 0) {

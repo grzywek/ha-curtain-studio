@@ -163,8 +163,8 @@ def on_the_way(picture: Levels) -> float:
 def load(picture: Levels) -> float:
     """What a picture asks of the curtain, given strand by strand from the cable. Above MOST_LOAD, the device dims all of it."""
     strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]
-    # Strands far from the cable count more (firmware/esphome, levels.h); 143.5 is the mean of 1 to 20 squared.
-    return max(sum(strands), sum(light * (n + 1) ** 2 for n, light in enumerate(strands)) / 143.5)
+    # Strands far from the cable count more (firmware/esphome, levels.h); 2205 is the mean of 1 to 20 cubed.
+    return max(sum(strands), sum(light * (n + 1) ** 3 for n, light in enumerate(strands)) / 2205)
 
 
 def as_bright_as_fits(pictures: list[Levels], strands: Callable[[Levels], Levels]) -> list[Levels]:

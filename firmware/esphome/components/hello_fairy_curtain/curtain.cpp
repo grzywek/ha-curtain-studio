@@ -112,9 +112,11 @@ void HelloFairyCurtain::dump_config() {
                 "  LEDs: %u\n"
                 "  Highest level: %u of 255\n"
                 "  Pause: %u us\n"
-                "  Breaks: %.1f us, in a 1 %.1f us (0: set for each picture)",
+                "  Breaks: %.1f us, in a 1 %.1f us (0: set for each picture)\n"
+                "  Power: %.1f us in a 0, %.1f us in a 1\n"
+                "  Ends with power: %u",
                 this->pin_, LEDS, this->levels_.top(), static_cast<unsigned>(this->stream_.pause()), this->get_break(),
-                this->get_one_break());
+                this->get_one_break(), this->get_zero_power(), this->get_one_power(), this->levels_.feeds());
 }
 
 }  // namespace esphome::hello_fairy_curtain

@@ -17,6 +17,9 @@ substitutions:
   curtain_led_boost: "1.5"  # 1 to 3; more makes single LEDs brighter while the rest is dim (README.md)
   curtain_breaks: 1us  # longer if the diode at the MOSFET leads to random colours (README.md)
   curtain_one_breaks: 0us  # 0us sets it for each picture (README.md)
+  curtain_zero_power: 2.5us  # 2 to 4.2; longer gives more light (README.md)
+  curtain_one_power: 6.5us  # 5 to 8; shorter gives more pictures a second (README.md)
+  curtain_feeds: "1"  # 2 with a second pair of wires to the far end of the curtain (README.md)
 
 esphome:
   min_version: 2026.12.0  # before it, the receiver for pictures (wled) worked only with the Arduino framework
@@ -45,6 +48,9 @@ light:
     led_boost: ${curtain_led_boost}
     breaks: ${curtain_breaks}
     one_breaks: ${curtain_one_breaks}
+    zero_power: ${curtain_zero_power}
+    one_power: ${curtain_one_power}
+    feeds: ${curtain_feeds}
     gamma_correct: 1.0  # the pictures already hold the light each LED should give
     restore_mode: ALWAYS_OFF
     effects:

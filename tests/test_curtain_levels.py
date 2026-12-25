@@ -23,9 +23,9 @@ def probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return program
 
 
-def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400, brightness: float = 1, first: int = 0) -> list[list[int]]:
+def run(probe: Path, max_current: int, colours: list[tuple[int, int, int]], boost: float = 1, lit: int = 400, brightness: float = 1, first: int = 0, feeds: int = 1) -> list[list[int]]:
     lines = "\n".join(" ".join(map(str, (*c, first, first + lit - 1))) for c in colours)
-    out = subprocess.run([str(probe), str(max_current), str(boost), str(brightness)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
+    out = subprocess.run([str(probe), str(max_current), str(boost), str(brightness), str(feeds)], input=lines, capture_output=True, text=True, check=True, timeout=30).stdout
     return [[int(v) for v in line.split()[:1200]] for line in out.splitlines()]
 
 
@@ -120,21 +120,27 @@ def test_the_brightness_works_from_the_top_to_the_bottom(probe: Path, colour: tu
         assert sum(levels) / full == pytest.approx(percent / 100, rel=0.05)
 
 
-def test_the_strand_of_the_light(probe: Path) -> None:
-    def strand(lit: int, colour: str = "255 255 255") -> float:
-        out = subprocess.run([str(probe), "750", "1", "1"], input=f"{colour} 0 {lit - 1}", capture_output=True, text=True, check=True, timeout=30).stdout
+def test_the_load_is_the_current_times_the_way_to_the_light(probe: Path) -> None:
+    def load(lit: int, colour: str = "255 255 255", feeds: int = 1) -> float:
+        out = subprocess.run([str(probe), "750", "1", "1", str(feeds)], input=f"{colour} 0 {lit - 1}", capture_output=True, text=True, check=True, timeout=30).stdout
         return int(out.split()[1200]) / 100
 
-    assert strand(20) == 0
-    assert strand(100) == 2
-    assert strand(400) == strand(400, "0 0 0") == 9.5
+    assert load(400) == pytest.approx(0.75 * 10.5, abs=0.05)
+    assert load(400, "0 0 0") == 0
+    assert load(20) == pytest.approx((130 + 60 * 69 * 5.7 / 255) / 1000, abs=0.02)  # strand 1, at the highest level without a boost
+    assert load(400, feeds=2) == pytest.approx(0.75 * sum(n * (40 - n) / 40 for n in range(1, 21)) / 20, abs=0.05)
 
 
-@pytest.mark.parametrize(("strands", "least", "most"), [((1, 20), 740, 755), ((2, 6), 740, 755), ((9, 13), 740, 755), ((16, 20), 390, 410)])
+@pytest.mark.parametrize(("strands", "least", "most"), [((1, 20), 740, 755), ((2, 6), 740, 755), ((9, 13), 740, 755), ((16, 20), 340, 372)])
 def test_strands_far_from_the_cable_get_the_current_that_keeps_the_first_leds_lit(
     probe: Path, strands: tuple[int, int], least: int, most: int
 ) -> None:
-    """2026-12-25: with only strands 16 to 20 white at 750 mA, the first 7 LEDs were dark; from 400 mA down, all were lit."""
+    """2026-12-25: with only strands 16 to 20 white at 750 mA, the first 7 LEDs were dark, and one at 416 mA. At 370 mA, all were lit."""
     first, last = strands
     [levels] = run(probe, 750, [(255, 255, 255)], boost=1.5, lit=(last - first + 1) * 20, first=(first - 1) * 20)
     assert least <= current(levels) <= most
+
+
+def test_with_power_at_both_ends_no_strand_is_far(probe: Path) -> None:
+    [levels] = run(probe, 750, [(255, 255, 255)], boost=1.5, lit=100, first=300, feeds=2)
+    assert 740 <= current(levels) <= 755
