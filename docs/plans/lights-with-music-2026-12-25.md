@@ -121,15 +121,23 @@ Wokal has 9 songs with 18 recordings (2026-12-25), and beats for 16 of the recor
 
 ## Which model designs
 
-- **Input:** each model gets the song's dossier, the rules for the curtain and one accepted choreography as an example of quality. The dossier already holds, with a confidence for each:
-  - beats, bars, tempo and sections
-  - loudness of voice, drums, bass and the rest per beat, and strong hits
-  - words with their times
-  - chords, key and notes per bar
-  - the cover's colours
-- **Models:** Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.2 Sol and GPT-6.3 Astra, through the command-line tools the owner already pays for.
-- **Test:** all four get the same song and input, with one attempt each. A program checks the load, flashes and length. The owner then compares the results without names. The two best models get two more songs.
-- **What is recorded:** tokens, time, what the check found and the owner's verdict. The cheapest model he accepts becomes the default.
+On 2026-12-25 the owner set a test to choose the model that will design choreographies for his songs. Every model makes five, and he judges them.
+
+- **Five choreographies:**
+  - one each for *Niby nic*, *Tam słońce, gdzie my* and *Lego*
+  - two universal ones, which fit any song and follow its parts. The owner sees them on *Tyle słońca w całym mieście*, which the models get, and on *Co mi Panie dasz*, which they do not get.
+- **Models:** Claude Sonnet 5.6, Claude Opus 5.6, GPT-6.2 Sol and GPT-6.3 Astra, through the command-line tools the owner already pays for. All get the same brief and one attempt at each task. They may run the rules check and correct their own work; nobody else corrects it.
+- **What a model gets:** a folder with the brief, the drawing tools, a program that checks the rules, and the packed songs. A packed song leaves out the recording but holds everything the analysis found:
+  - beats, bars and the loudness of the instruments
+  - the parts of the song (intro, verse, chorus, bridge, instrumental, outro), with the strongest and the weakest marked
+  - the words with their times, the chords, the key and the pitch of the melody
+  - the main colours of the album cover
+- **The cover:** when designing for one song, the model also sees its cover. It may use the colours or mood, or ignore them, because many covers are dull. The cover of *Niby nic* fits its song well.
+- **Universal ones are adjustable:** each has a few parameters, always including the share of the cover's colours.
+- **The brief** describes the owner's taste and the sharp lines he approved on the curtain. It includes no finished choreography, so that the models do not copy one.
+- **Judging:** a page on the Mac plays all four versions of a song at once, in step with its sound. Numbers replace the model names. The owner gives stars and notes, and can show one version on the real curtain.
+- **What is recorded:** tokens, time, list price, what the rules check found and the owner's verdict. The cheapest model he accepts becomes the default.
+- **Where:** `trials/` in `curtain-studio-worker`. The songs, results and films stay out of git.
 
 ## Rules
 
