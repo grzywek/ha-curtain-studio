@@ -38,6 +38,7 @@ seen from the front. Sync with sound and the actual display rate still need to b
   first LEDs of the strand next to the cable go dark. When only the 5 farthest strands are lit, they get less than half of the
   current that the whole curtain would get. `fits()` below takes this into account. With a second pair of wires at the far end
   (`curtain_feeds: "2"`, as in the living room), they get more than half.
+- Check the sum in the finished picture, after rounding.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
 - Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
   there, and below about 5 only some of the LEDs light up.
@@ -60,7 +61,10 @@ These are starting values to check on the curtain:
 
 - Move by at most one LED a picture, so 15 LEDs a second. The middle is 14 LEDs from a corner, so give a wave at least one
   second.
-- Fade every edge over two or more LEDs. A hard edge jumps from strand to strand.
+- Keep contours sharp. Leave the LEDs beside a line dark, add no glow and no shifted copies of a line, and do not blend a
+  picture with the previous one. The owner compared this with a softer version on the curtain on 2026-12-25 and chose the sharp one.
+- To move a line smoothly, split its light between the two LEDs around its position; a line that lights one LED at a time jumps.
+  `reach` and `bell` in `custom_components/curtain_studio/prelude_rgb.py` calculate the shares.
 - On a beat, brighten within one picture and fade out over 300 to 500 ms.
 - Keep slow changes running all the time and let the beat add to them. A curtain that stops between beats looks broken.
 

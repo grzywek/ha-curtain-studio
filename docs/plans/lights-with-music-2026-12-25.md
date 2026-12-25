@@ -97,7 +97,7 @@ The owner then films the start and the end of one long song. The two films show 
 | Slice | Done | Still missing |
 |---|---|---|
 | **1** | Released in 2.16.0. The owner moved the living-room curtain over and says that it works. | Try every kind of action on the curtain. |
-| **2** | Started: the twelve animations play from the start of a song and pick up its beats. | Full red, green and blue, and the colours of the album cover. The animations still use the 180 hues of a curtain on Bluetooth. |
+| **2** | Built and tested with a simulated curtain: full colour by wire, the cover's colours in three strengths, soft changes and the beat light. | A release, and the owner's look at it on the curtain. |
 | **3** | `tools/sync_from_film.py` measures the delay between sound and light. It was tested with made-up films. | Curtain Studio cannot yet flash the curtain at the times of the program's clicks. |
 | **5** | All four choreographies are in the worker's repository. The owner has them as films with sound. | He has not seen them on the curtain. |
 | **4, 6, 7, 8** | Not started. | Everything. |
@@ -205,7 +205,7 @@ The owner tried 2.16.0 on the living-room curtain on 2026-12-25 and asked for th
 
 ### Full colour
 
-- `prelude_rgb.py` draws the twelve scenes at 15 pictures a second, with red, green and blue for each LED. It is a port of Codex's `prelude_rgb.mjs`, which the owner accepted on the curtain. Shapes stay sharp: no glow, no trails and no blending of consecutive pictures.
+- `prelude_rgb.py` draws the twelve scenes at 15 pictures a second, with red, green and blue for each LED. It is a port of Codex's `prelude_rgb.mjs`, version of 2026-12-25, 21:43. The owner saw that version on the curtain and accepted its sharpness. Shapes stay sharp: no glow, no shifted copies of a line and no blending of consecutive pictures. Only the two scenes that need a trail keep a short, weak one: Cascade, and Saturn's satellite.
 - A wired curtain gets these pictures. A Bluetooth curtain keeps the scenes of `prelude.py`. Both use the same action, and the engine chooses the right version.
 - Home Assistant has no numpy. Drawing runs in an executor, so a slow computer does not block Home Assistant. If a picture takes too long to draw, the scene shows fewer pictures a second but moves at the same speed.
 
@@ -233,14 +233,15 @@ The owner tried 2.16.0 on the living-room curtain on 2026-12-25 and asked for th
 | Change | Length |
 |---|---|
 | to another song, or when a show or an animation starts | 1.2 s |
-| from one look to the next within a show | 0.35 s, starting exactly when the new look is due |
+| from one look to the next within a show | 0.65 s, starting exactly when the new look is due |
 
+- The owner chose the 0.65 s on 2026-12-25, after two full runs on the curtain. It replaces the 0.35 s this plan had before. If both looks are scenes, both keep moving during the change. Otherwise, the last picture of the old look fades out.
 - Bluetooth has no fade, because an LED has only one brightness. Instead, the LEDs change in a scattered order over about 1.5 s, as the album's colours do today.
 - Between two songs, the last scene keeps moving until the next one starts, for at most ten seconds. After that, its last picture stays, as today.
 - Switching off, texts and pictures sent by hand take effect at once. The caller of the link passes the length of the fade, and these pass none.
 
 ### The beat light
 
-- *Settings → Auto shows → Beat light* turns on one white LED in the top left corner of the visible area. It lights for 0.12 s on the first beat of every bar and is otherwise dark. The setting is off by default.
+- *Settings → Auto shows → Beat light* turns on one white LED in the top left corner of the visible area. It lights for 0.12 s on the first beat of every bar and is otherwise dark. The setting is off by default. It can be changed during a show and takes effect at once. The stage of the panel shows what the curtain shows, so it has the same white dot.
 - It works in every show that knows its beats, including in Wokal. The picture is sent early enough for the LED to light on the beat, using the same speaker and curtain delays as the show.
 - On a wired curtain, `WiredLink` draws the LED over whatever is showing. On Bluetooth, only that one LED changes, and the change is sent only if there is time to switch it on and off again before the next picture.

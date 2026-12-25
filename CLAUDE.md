@@ -67,6 +67,9 @@ through HACS.
   `dossier.py` the dossier's validation (a voluptuous mirror of `docs/dossier.schema.json`) and `DossierStore`.
 - `prelude.py` twelve scenes that open a song without its own show and follow its position (action type `prelude`): eight abstract
   ones, from which "Auto" picks by artist and title, and four others. Drafts and Wokal sessions keep the scene and add its beats.
+- Scenes by wire (docs/adr/015): `prelude_rgb.py` draws the same scenes in full colour (`engine.board()` picks it), checked against
+  the approved prototype's pictures in `tests/fixtures/prelude_rgb.json` (`tools/prelude_reference.mjs` makes them). `scene_colors.py`
+  puts the cover's colours into a scene's palette. Fades and the beat light by wire live in `WiredLink`; `runner.py` decides when.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
@@ -96,6 +99,8 @@ through HACS.
 - Whoever switches the board's light off or changes its effect ends the running job. Nothing but a new command takes the
   light again; a retry or a waiting picture must not (`TakenOver`). A board restart is the exception: the light is off, but
   it was unavailable before, so Curtain Studio sends the last picture again (at most once a minute).
+- Scenes by wire keep dark LEDs beside every line, without glow, copies of a line or blending with the picture before: the owner
+  approved exactly this sharpness on the curtain (2026-12-25). Change `reach`, `bell` or `draw` only with new reference pictures.
 - Schedule on/off is saved by the switches at once; the panel's schedule draft never overwrites it.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
 - An LED's colour is one byte: 0-180 hues, 253 warm white, 254 off, 255 white; there is no pale or dark colour (docs/adr/012).
