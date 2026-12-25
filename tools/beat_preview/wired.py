@@ -26,6 +26,7 @@ TOP = 30  # the highest level the curtain's own controller sends; the LEDs take 
 ZERO_S, ONE_S = 3.5e-6, 12.0e-6  # one bit, in the timing of firmware/esphome (signal.h)
 FRAME_BITS = 16 + PIXELS * 24 + 8  # a header, the LEDs and a few bits to end with
 PAUSE_S = 50e-6
+MOST_LOAD = 68_000  # with the default boost of 1.5
 SPARE_S = 0.004  # what Wi-Fi and the ESP32 may take on top; an assumption, not measured
 
 BASE = 0.66  # the lightest part of the cover shines this bright, which leaves room for what the beat does
@@ -151,6 +152,20 @@ def levels(light: list[Colour], top: int = TOP) -> Levels:
         # Red, green and blue round apart, too: together they would make some LEDs darker instead of a little redder.
         out += bytes(min(top, int(v * top + (_scatter(x, y) + c / 3) % 1.0)) for c, v in enumerate(colour))
     return bytes(out)
+
+
+def load(picture: Levels) -> float:
+    """What a picture asks of the curtain, given strand by strand from the cable. Above MOST_LOAD, the device dims all of it."""
+    strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]
+    # Strands far from the cable count more (firmware/esphome, levels.h); 143.5 is the mean of 1 to 20 squared.
+    return max(sum(strands), sum(light * (n + 1) ** 2 for n, light in enumerate(strands)) / 143.5)
+
+
+def as_bright_as_fits(pictures: list[Levels], strands: Callable[[Levels], Levels]) -> list[Levels]:
+    """All pictures of a song made brighter or darker by the same factor. If the device dimmed some of them, the curtain would pulse.
+    `strands` puts a picture in the order in which it is sent, strand by strand."""
+    factor = min(MOST_LOAD / max(max(load(strands(p)) for p in pictures), 1), 255 / max(max(map(max, pictures)), 1))
+    return [bytes(int(v * factor) for v in picture) for picture in pictures]
 
 
 def play(

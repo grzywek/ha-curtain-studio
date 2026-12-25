@@ -83,3 +83,28 @@ def test_by_wire_a_spark_fades_and_the_cover_keeps_its_pale_colours() -> None:
     assert ahead[0] > 1.5 * ahead[1] > 2 * ahead[2] > 0
     r, g, b = lights.flow(1.0)[0]
     assert r > g > b > 0.5 * r  # cream, which over Bluetooth needs LEDs of two whites next to each other
+
+
+def test_a_song_is_as_bright_as_it_can_be_without_being_dimmed() -> None:
+    """A picture over the limit is dimmed as a whole, so the curtain would pulse with a bright cover."""
+    far = bytes(900) + b"\x78" * 300
+    pictures = [bytes([120]) * 1200, bytes([30]) * 1200, far]
+    lit = wired.as_bright_as_fits(pictures, bytes)
+    assert 0.97 * wired.MOST_LOAD < max(map(wired.load, lit)) <= wired.MOST_LOAD
+    assert lit[0][0] / lit[1][0] == pytest.approx(4, rel=0.05)
+    assert wired.load(far) > 2 * sum(far)
+
+
+def test_a_dark_song_gets_no_level_over_255() -> None:
+    [lit] = wired.as_bright_as_fits([bytes([9, 0, 0]) + bytes(1197)], bytes)
+    assert lit[0] == 255
+
+
+def test_the_distance_counts_along_the_strands_and_not_down_them() -> None:
+    """The pictures come in rows. Read as strands, a bright right side looked like light spread over the curtain."""
+    import tools.try_by_wire as by_wire  # noqa: PLC0415
+
+    left = b"".join((b"\xff" * 15 + bytes(45)) for _ in range(20))  # the five strands on the left; strand 1 is on the right
+    [far] = wired.as_bright_as_fits([left], by_wire.strands)
+    [near] = wired.as_bright_as_fits([by_wire.mirrored(left)], by_wire.strands)
+    assert far[0] < 0.5 * max(near)

@@ -135,9 +135,11 @@ def perform(args: argparse.Namespace, place: Callable[[bytes], bytes], send: Cal
         rhythm = moves.Rhythm(json.loads((args.songs.parent / entry["beats"]).read_text())["runs"])
         lights = wired.Wired(Ground.from_dict(try_on_curtain.ground(cover)), rhythm)
         # A picture is on the curtain when its last bit is out, so it leaves that much earlier.
+        played = list(wired.play(getattr(lights, args.style), rhythm, start, end, TOP))
+        lit = wired.as_bright_as_fits([place(levels) for _, levels in played], strands)
         pictures = [
-            (t - start - wired.seconds(bytes(v // STEP for v in levels)) + args.later, place(levels))
-            for t, levels in wired.play(getattr(lights, args.style), rhythm, start, end, TOP)
+            (t - start - wired.seconds(bytes(v // STEP for v in levels)) + args.later, levels)
+            for (t, _), levels in zip(played, lit, strict=True)
         ]
         print(f"Playing {entry['title']} with the movement {args.style}: {len(pictures)} pictures in {end - start:.0f} s. Press Ctrl-C to stop.")
         player = subprocess.Popen(["afplay", str(sound)])

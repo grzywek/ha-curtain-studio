@@ -57,7 +57,7 @@ owner counted two wires between the controller and the curtain, as on those curt
 
   The component weights each strand by its position squared. This is the simplest rule that fits all four results, but we cannot
   explain why it is a square. Our wire calculation is wrong here: it predicts no dark LEDs with the diodes. In three
-  songs, the rule takes at most 12 % of the light of a picture, and at most 2 % on average (calculated).
+  songs, the rule takes at most 21 % of the light of a picture, and at most 4 % on average (calculated).
 - **The brightness slider sets a share of the current.** At first, it changed the colours before the current was limited. White
   needs the most current, so it stayed equally bright from 100 % down to about 16 %. Now a curtain at 50 % brightness may take half
   of the current for its LEDs, and every colour gets darker over the whole slider.
