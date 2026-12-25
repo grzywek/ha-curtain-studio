@@ -60,7 +60,11 @@ You need ESPHome Device Builder 2026.12 or later in Home Assistant, and Chrome o
            type: esp-idf
 
        packages:
-         curtain: github://grzywek/ha-curtain-studio/firmware/esphome/curtain.yaml@main
+         curtain:
+           url: https://github.com/grzywek/ha-curtain-studio
+           ref: main
+           files: [firmware/esphome/curtain.yaml]
+           refresh: 0s
 
 3. Save. Connect the board to your computer by USB, with nothing else wired to it: a wire from the curtain's 5 V would work against the USB supply.
 4. Click *Install* and choose *Plug into this computer*. The flasher opens in a new tab. Choose the board's port and install. This erases everything on the board. If the board is not listed, hold **0**, press **RST**, then release **0**.

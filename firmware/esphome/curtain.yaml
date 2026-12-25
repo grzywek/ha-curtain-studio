@@ -2,7 +2,13 @@
 # Use it as a package in the device's own configuration, which has the board, the Wi-Fi and the keys:
 #
 #   packages:
-#     curtain: github://grzywek/ha-curtain-studio/firmware/esphome/curtain.yaml@main
+#     curtain:
+#       url: https://github.com/grzywek/ha-curtain-studio
+#       ref: main
+#       files: [firmware/esphome/curtain.yaml]
+#       refresh: 0s
+#
+# Without `refresh: 0s`, ESPHome keeps using its copy of the repository for a day.
 
 substitutions:
   curtain_name: Curtain
@@ -14,6 +20,7 @@ external_components:
       url: https://github.com/grzywek/ha-curtain-studio
       ref: main
       path: firmware/esphome/components
+    refresh: 0s
     components: [hello_fairy_curtain]
 
 wifi:
