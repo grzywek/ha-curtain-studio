@@ -153,4 +153,7 @@ Then play a song from the list the preview page uses. This one needs the test en
 
     PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
 
-ESPHome keeps the curtain under 0.6 A (`max_current_ma`). Keep that limit unless you know how much current the controller can give: all LEDs at full white would need almost 7 A.
+Keep both of these limits. Without them, all LEDs at full white would need almost 7 A.
+
+- `color_correct`: at 100 % brightness, each colour is only as bright as the curtain's own controller can make it.
+- `max_current_ma`: ESPHome keeps the curtain under 0.6 A, close to what the curtain's own controller needs for white.

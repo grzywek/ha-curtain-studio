@@ -5,34 +5,24 @@
 #include <cstring>
 
 #include <esp_attr.h>
-#include <esp_timer.h>
 
+#include "esphome/core/hal.h"
 #include "esphome/core/log.h"
 
 namespace esphome::hello_fairy_curtain {
 
 static const char *const TAG = "hello_fairy_curtain";
 
-// Times in steps of 0.1 us. A 0 is read up to 4.4 us of power and a 1 from 4.9 us, so both are well inside.
-static constexpr uint32_t STEPS_PER_SECOND = 10000000;
-static constexpr uint16_t BREAK = 15;
-static constexpr uint16_t POWER_ZERO = 25;
-static constexpr uint16_t POWER_ONE = 80;
-// The curtain takes a picture as finished after 30 us of power.
-static constexpr uint32_t PAUSE_US = 50;
+// A picture takes 40 to 100 ms. Without one for this long, the signal has stopped.
+static constexpr uint32_t STOPPED_MS = 500;
 
-static rmt_symbol_word_t bit(uint16_t power) {
-  rmt_symbol_word_t symbol{};
-  symbol.level0 = 1;  // a break: the output is inverted, so the pin is low and the MOSFET cuts the power
-  symbol.duration0 = BREAK;
-  symbol.level1 = 0;
-  symbol.duration1 = power;
-  return symbol;
+size_t IRAM_ATTR HelloFairyCurtain::encode_(const void *data, size_t size, size_t written, size_t space,
+                                            rmt_symbol_word_t *symbols, bool *done, void *self) {
+  // `done` stays false: the signal has no end.
+  return static_cast<HelloFairyCurtain *>(self)->stream_.fill(symbols, space);
 }
 
 void HelloFairyCurtain::setup() {
-  this->frame_[1] = 0x01;
-
   rmt_tx_channel_config_t channel{};
   channel.gpio_num = static_cast<gpio_num_t>(this->pin_);
   channel.clk_src = RMT_CLK_SRC_DEFAULT;
@@ -44,48 +34,55 @@ void HelloFairyCurtain::setup() {
   if (!this->setup_check(rmt_new_tx_channel(&channel, &this->channel_) == ESP_OK, LOG_STR("No RMT channel")))
     return;
 
-  rmt_bytes_encoder_config_t encoder{};
-  encoder.bit0 = bit(POWER_ZERO);
-  encoder.bit1 = bit(POWER_ONE);
-  encoder.flags.msb_first = true;
-  rmt_tx_event_callbacks_t callbacks{};
-  callbacks.on_trans_done = HelloFairyCurtain::sent_;
-  if (!this->setup_check(rmt_new_bytes_encoder(&encoder, &this->encoder_) == ESP_OK &&
-                             rmt_tx_register_event_callbacks(this->channel_, &callbacks, this) == ESP_OK &&
-                             rmt_enable(this->channel_) == ESP_OK,
+  rmt_simple_encoder_config_t encoder{};
+  encoder.callback = HelloFairyCurtain::encode_;
+  encoder.arg = this;
+  encoder.min_chunk_size = 8;
+  if (!this->setup_check(rmt_new_simple_encoder(&encoder, &this->encoder_) == ESP_OK && this->start_(),
                          LOG_STR("RMT setup failed")))
     return;
 
   this->accessor_ = &this->pixels_;
 }
 
-bool IRAM_ATTR HelloFairyCurtain::sent_(rmt_channel_handle_t channel, const rmt_tx_done_event_data_t *event, void *self) {
-  auto *curtain = static_cast<HelloFairyCurtain *>(self);
-  curtain->sent_at_ = static_cast<uint32_t>(esp_timer_get_time());
-  curtain->sending_ = false;
-  return false;
+bool HelloFairyCurtain::start_() {
+  this->last_pass_at_ = millis();
+  this->stream_.restart();
+  const rmt_transmit_config_t config{};
+  // The driver wants to be given data; the encoder takes the pictures from the stream instead.
+  return rmt_enable(this->channel_) == ESP_OK &&
+         rmt_transmit(this->channel_, this->encoder_, &this->stream_, sizeof(this->stream_), &config) == ESP_OK;
+}
+
+void HelloFairyCurtain::loop() {
+  const uint32_t passes = this->stream_.passes();
+  const uint32_t now = millis();
+  if (passes != this->last_passes_) {
+    this->last_passes_ = passes;
+    this->last_pass_at_ = now;
+    return;
+  }
+  if (now - this->last_pass_at_ < STOPPED_MS)
+    return;
+  // Writing to the flash can hold the interrupt back for so long that the chip runs out of data.
+  ESP_LOGW(TAG, "The signal stopped; starting it again");
+  if (rmt_disable(this->channel_) != ESP_OK || !this->start_()) {
+    ESP_LOGE(TAG, "The signal did not start");
+    this->status_set_warning(LOG_STR("The signal did not start"));
+    return;
+  }
+  this->status_clear_warning();
 }
 
 void HelloFairyCurtain::write_state(light::LightState *state) {
-  // A picture takes 40 to 90 ms. The next one waits for it, and always shows the newest colours.
-  if (this->sending_ || static_cast<uint32_t>(esp_timer_get_time()) - this->sent_at_ < PAUSE_US) {
+  // Until the last picture is on its way there is no room for another; the next try takes the newest colours.
+  if (!this->stream_.ready()) {
     this->schedule_show();
     return;
   }
   this->mark_shown_();
-  memcpy(this->frame_ + 2, this->pixels_.color_data, COLOR_BYTES);
-
-  const rmt_transmit_config_t config{};
-  this->sending_ = true;
-  const esp_err_t error = rmt_transmit(this->channel_, this->encoder_, this->frame_, FRAME_BYTES, &config);
-  if (error != ESP_OK) {
-    this->sending_ = false;
-    ESP_LOGE(TAG, "Sending a picture failed: %s", esp_err_to_name(error));
-    this->status_set_warning(LOG_STR("Sending a picture failed"));
-    this->schedule_show();
-    return;
-  }
-  this->status_clear_warning();
+  memcpy(this->stream_.colors(), this->pixels_.color_data, COLOR_BYTES);
+  this->stream_.show();
 }
 
 void HelloFairyCurtain::dump_config() {

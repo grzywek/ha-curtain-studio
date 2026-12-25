@@ -29,6 +29,7 @@ PORT = 21324  # where ESPHome's effect `wled` listens
 API_PORT = 6053  # ESPHome's connection for Home Assistant
 DRGB, DARK_AFTER_S = 2, 2  # the packet's kind, and how long the last picture stays
 TOP = 30  # the highest level the curtain's own controller sends
+BYTE = 8  # the curtain's light in ESPHome turns this much of a byte into one level (color_correct in curtain.yaml)
 STYLES = ("flow", "steps", "waves", "sparks")
 
 F = ("####", "#...", "###.", "#...", "#...")
@@ -62,7 +63,7 @@ def mirrored(rows: bytes) -> bytes:
 
 def packet(picture: bytes) -> bytes:
     """One network packet with the whole picture, in the curtain's own order."""
-    return bytes((DRGB, DARK_AFTER_S)) + strands(picture)
+    return bytes((DRGB, DARK_AFTER_S)) + bytes(min(level, TOP) * BYTE for level in strands(picture))
 
 
 def stream(

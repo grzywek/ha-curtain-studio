@@ -31,6 +31,12 @@ owner counted two wires between the controller and the curtain, as on those curt
   instead of WLED: his other devices run it, he manages them in Home Assistant, and the curtain becomes a light there.
 - **Our component only makes the curtain's signal.** The rest is part of ESPHome: the light with its brightness and
   effects, the limit on the current, and the receiver for pictures.
+- **The component sends the picture again and again, without a gap.** The first version sent each picture once. The curtain
+  keeps showing it, but while no data is being sent it is much brighter and draws more than twice the current (measured
+  by others). On the owner's curtain, every change flickered. At 10 % brightness and above the LEDs showed random
+  colours, most likely because the 5 V gave way.
+- **A 1 and a 0 have the power on for the same share of their time.** Otherwise the brightness would change with the data
+  of each picture.
 - **Pictures travel over Wi-Fi** as WLED's DRGB packets, which ESPHome's effect `wled` receives. One packet holds all 400
   LEDs.
 - **Curtain Studio gets a second kind of connection** next to Bluetooth. Curtains that are not rebuilt work as before.

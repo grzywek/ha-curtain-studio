@@ -80,6 +80,8 @@ through HACS.
 - One Bluetooth connection per curtain: Curtain Studio refuses to start while the same curtain is set up in
   Hello Fairy Bluetooth Lights.
 - A call without `curtain` reaches every curtain; `speed_test` needs exactly one (docs/adr/004).
+- A curtain by wire always gets a signal (`firmware/esphome`, `signal.h`): without one it takes twice the current;
+  it flickered with every change and broke down at 10 % brightness (2026-12-25). Both bits have the power on for the same share of time.
 - Schedule on/off is saved by the switches at once; the panel's schedule draft never overwrites it.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
 - An LED's colour is one byte: 0-180 hues, 253 warm white, 254 off, 255 white; there is no pale or dark colour (docs/adr/012).

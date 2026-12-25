@@ -37,6 +37,8 @@ light:
     name: ${curtain_name}
     pin: ${curtain_pin}
     gamma_correct: 1.0  # the pictures already hold the light each LED should give
+    # 100 % is level 31 of 255, the most the curtain's own controller uses. A picture's byte of 8 is one level.
+    color_correct: [12.2%, 12.2%, 12.2%]
     restore_mode: ALWAYS_OFF
     power_estimation:
       # Measured on another curtain of this type: 17 mA for an LED all white at full level, 0.13 A for the curtain when dark.
