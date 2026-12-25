@@ -54,6 +54,7 @@ from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .ground import FRAME_S
 from .showmodel import KIND_LIGHT, ShowStore, fixture_kind, level_at, show_end, track_matches
 from .sources import Show, library
+from .wire import NotByWire, curtain_lights
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -653,7 +654,10 @@ class CurtainWorker(LaneWorker):
         await self._close_source()
         if native is not None:
             await self._drop_prepared()
-            await self.engine.show_native(native, level)
+            try:
+                await self.engine.show_native(native, level)
+            except NotByWire as err:
+                self.runner.fixture_error(self, err)  # the last picture stays, and the lane goes on with its next cue
         else:
             prepared = await self._prepare(index)
             self.prepared = None
@@ -931,6 +935,8 @@ class ShowManager:
         if fixture_kind(ref, self.hass) == KIND_LIGHT:
             if self.hass.states.get(ref) is None:
                 raise ServiceValidationError(f"{ref} does not exist")
+            if curtain := curtain_lights(self.hass).get(ref):
+                raise ServiceValidationError(f"{ref} belongs to the curtain {curtain.title}. Use the curtain instead.")
             return [LightFixture(self.hass, ref, self.store.fixture_settings(ref))]
         from . import resolve_engines  # noqa: PLC0415
 
@@ -1123,19 +1129,20 @@ class ShowManager:
 
     # ------------------------------------------------------------ calibration
     def candidates(self) -> dict[str, list[dict[str, str]]]:
-        """The lights a show can drive (curtains' own light entities left out) and Music Assistant's players.
+        """The lights a show can drive (curtains' own lights left out, those of their boards too) and Music Assistant's players.
 
         Only players of the Music Assistant integration (they carry `mass_player_type`): auto shows read the
         song from Music Assistant, and the click track goes through it. The same speaker also shows up once per
         other integration (Cast, LinkPlay, Android TV) and as Music Assistant's dashboard display, so listing
         every media player gave one speaker up to four times under one name (owner, 2026-12-12)."""
         lights, players = [], []
+        boards = curtain_lights(self.hass)
         for state in self.hass.states.async_all(["light", "media_player"]):
             entry = {"entity_id": state.entity_id, "name": state.name}
             if state.domain == "media_player":
                 if state.attributes.get("mass_player_type") is not None:
                     players.append(entry)
-            elif fixture_kind(state.entity_id, self.hass) == KIND_LIGHT:
+            elif state.entity_id not in boards and fixture_kind(state.entity_id, self.hass) == KIND_LIGHT:
                 lights.append(entry)
         names = Counter(e["name"].casefold() for e in players)
         for e in players:

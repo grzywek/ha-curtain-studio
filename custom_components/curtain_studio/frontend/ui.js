@@ -20,6 +20,26 @@ export function byteToRgb(b) {
   const t = [[1, x, 0], [x, 1, 0], [0, 1, x], [0, x, 1], [x, 0, 1], [1, 0, x]][Math.floor(h) % 6];
   return t.map((v) => Math.round(v * 255));
 }
+/** Linear light, 0 to 255, as a screen value: a curtain by wire gets its pictures in light (docs/adr/014). */
+const SCREEN = Array.from({ length: 256 }, (_, i) => {
+  const v = i / 255;
+  return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+});
+/** Whether a frame holds red, green and blue of every LED instead of one colour byte. */
+export const isRgb = (frame) => frame?.length === W * H * 3;
+/** A frame as colour bytes, for tools that know only those (Draw): each LED takes the nearest one. */
+export function asBytes(frame) {
+  if (!isRgb(frame)) return frame.slice();
+  return Array.from({ length: W * H }, (_, i) => {
+    const [r, g, b] = [0, 1, 2].map((c) => SCREEN[frame[i * 3 + c]]);
+    const [most, least] = [Math.max(r, g, b), Math.min(r, g, b)];
+    if (most < 51) return OFF;
+    const spread = most - least;
+    if (spread < most / 4) return most > 127 ? WHITE : OFF;
+    const hue = most === r ? ((g - b) / spread + 6) % 6 : most === g ? (b - r) / spread + 2 : (r - g) / spread + 4;
+    return Math.round(hue * 30) % 180;
+  });
+}
 export const css = (b) => `rgb(${byteToRgb(b).join(",")})`;
 export const colorCss = (name) =>
   name === "white" ? "#fff" : name === "off" ? "#111" : name === "rainbow" || name === "auto"
@@ -45,9 +65,13 @@ export function gridView(view, { room = false, area = false } = {}) {
 /** The LEDs' picture as the audience sees it (Draw's "Copy what the curtain shows"). */
 export function audienceFrame(frame, view) {
   if (!view) return frame.slice();
-  const out = new Array(W * H);
+  const size = isRgb(frame) ? 3 : 1;
+  const out = new Array(frame.length);
   for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) out[y * W + x] = frame[(view.flip_vertical ? H - 1 - y : y) * W + (view.mirror ? W - 1 - x : x)];
+    for (let x = 0; x < W; x++) {
+      const from = (view.flip_vertical ? H - 1 - y : y) * W + (view.mirror ? W - 1 - x : x);
+      for (let c = 0; c < size; c++) out[(y * W + x) * size + c] = frame[from * size + c];
+    }
   return out;
 }
 
@@ -74,12 +98,14 @@ export class LedGrid {
     this.view = view;
     this.draw();
   }
-  /** The colour at display cell x, y: the view turns the LEDs' picture around. */
+  /** The screen colour at display cell x, y as [r, g, b], or null for a dark LED. The view turns the LEDs' picture around. */
   _at(x, y) {
     const v = this.view;
-    if (!v) return this.frame[y * W + x];
-    const fx = v.mirror && !v.room;
-    return this.frame[(v.flip_vertical ? H - 1 - y : y) * W + (fx ? W - 1 - x : x)];
+    const fx = v && v.mirror && !v.room;
+    const i = (v?.flip_vertical ? H - 1 - y : y) * W + (fx ? W - 1 - x : x);
+    if (!isRgb(this.frame)) return this.frame[i] === OFF ? null : byteToRgb(this.frame[i]);
+    const light = this.frame.slice(i * 3, i * 3 + 3);
+    return light.some((c) => c > 0) ? light.map((c) => SCREEN[c]) : null;
   }
   /** Dim what the audience cannot see and outline the visible area. */
   _drawArea(ctx, cell, size) {
@@ -115,9 +141,9 @@ export class LedGrid {
     const cell = size / W;
     if (this.mini) {
       for (let i = 0; i < W * H; i++) {
-        const b = this._at(i % W, Math.floor(i / W));
-        if (b === OFF) continue;
-        ctx.fillStyle = css(b);
+        const color = this._at(i % W, Math.floor(i / W));
+        if (!color) continue;
+        ctx.fillStyle = `rgb(${color.join(",")})`;
         ctx.fillRect((i % W) * cell + cell * 0.08, Math.floor(i / W) * cell + cell * 0.08, cell * 0.84, cell * 0.84);
       }
       this._drawArea(ctx, cell, size);
@@ -126,10 +152,10 @@ export class LedGrid {
     const r = cell * 0.34;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const b = this._at(x, y);
+        const color = this._at(x, y);
         const cx = x * cell + cell / 2;
         const cy = y * cell + cell / 2;
-        if (b === OFF) {
+        if (!color) {
           const g = this.ghost?.[y * W + x];
           if (g !== undefined && g !== OFF) {
             const [R, G, B] = byteToRgb(g);
@@ -140,7 +166,7 @@ export class LedGrid {
           ctx.fill();
           continue;
         }
-        const [R, G, B] = byteToRgb(b);
+        const [R, G, B] = color;
         const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, cell * 0.62);
         g.addColorStop(0, `rgba(${R},${G},${B},0.55)`);
         g.addColorStop(1, `rgba(${R},${G},${B},0)`);

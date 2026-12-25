@@ -195,7 +195,7 @@ def curtain_lane(
     notes: list[str] = []
     skipped = False
     for cue in cues:
-        looks = CURTAIN_LOOKS[cue["level"]]
+        looks = [look for look in CURTAIN_LOOKS[cue["level"]] if profile.scenes or look["type"] != "scene"]
         look = copy.deepcopy(looks[rotation.next(cue["level"]) % len(looks)])
         can_dim = is_native(hass, look) or pictures_dim
         pattern = accent_pattern(analysis, profile, cue["level"])

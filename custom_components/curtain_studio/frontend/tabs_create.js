@@ -3,7 +3,7 @@ const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const {
   Tab, OFF, WHITE, W, H, BLANK, NAMED, LedGrid, thumb, animate, debounce, esc, title, css, chipsHtml, segHtml, wireControls,
-  setSeg, movementSelect, rangeHtml, wireRange, MOVEMENT_LABELS, gridView, audienceFrame,
+  setSeg, movementSelect, rangeHtml, wireRange, MOVEMENT_LABELS, gridView, audienceFrame, asBytes,
 } = ui;
 // A drawing stays where it is drawn on a curtain with a visible area (docs/adr/009).
 const AS_DRAWN = { size: "original", x: 0, y: 0 };
@@ -858,7 +858,7 @@ class DrawTab extends Tab {
       if (!this.app.snapshot) return;
       this._snapshotUndo();
       // The LEDs' picture as the audience sees it, like everything drawn here.
-      this.frames[this.cur] = audienceFrame(this.app.snapshot.frame, this.app.curtainView);
+      this.frames[this.cur] = asBytes(audienceFrame(this.app.snapshot.frame, this.app.curtainView));
     } else {
       this._snapshotUndo();
       const f = this.frame;

@@ -1,6 +1,6 @@
 # Curtain Studio for Hello Fairy
 
-Home Assistant custom integration (HACS) that drives Hello Fairy 20×20 LED curtains over Bluetooth: effects,
+Home Assistant custom integration (HACS) that drives Hello Fairy 20×20 LED curtains over Bluetooth or by wire (an ESP32 with ESPHome): effects,
 gallery, text, drawing, GIFs, a library with playlists, a weekly schedule, and a sidebar panel.
 Upstream: `lucco669/ha-curtain-studio` (MIT). This checkout extends it with several curtains and music
 shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are in `docs/adr/`.
@@ -74,8 +74,12 @@ through HACS.
 
 - A curtain by wire (docs/adr/013, in progress: `docs/plans/curtain-by-wire-2026-12-25.md`): `firmware/esphome/` has the ESPHome
   component and settings for its ESP32 (devices fetch them from the fork's `main`); `tools/try_by_wire.py` sends
-  pictures to it without Curtain Studio. The integration knows only Bluetooth so far.
+  pictures to it without Curtain Studio.
   Limits and advice for animations on it (values, rate, total light, timing): `docs/curtain-by-wire-pictures.md`.
+- Two kinds of connection (docs/adr/014): the entry's `connection` says which (missing: Bluetooth). `wire.py` `WiredLink`
+  (the board's light, the packets, the once-a-second repeat, the movements), `wired_player.py` `WiredEngine` (pace, whole
+  pictures, what is refused), `config_flow.py` *Reconfigure*. `color.frame_light` turns colour bytes into light;
+  `CurtainEngine.capabilities` tells the page and shows what a curtain can do. Tests: `tests/wire_fakes.py` `FakeBoard`.
 
 ## Invariants
 
@@ -85,6 +89,11 @@ through HACS.
 - A curtain by wire always gets a signal (`firmware/esphome`, `signal.h`): without one it takes twice the current;
   it flickered with every change and broke down at 10 % brightness (2026-12-25). A 1 and a 0 must give
   the same light in the same time (`one_break_at_`). Otherwise, a picture with one bright side flickers.
+- A curtain by wire gets at most 15 pictures a second, and `WiredLink` does the waiting inside `send`: effects ask for the
+  next picture without a pause and `wait(0)` does not yield, so without it a job stops Home Assistant (docs/adr/014).
+- Whoever switches the board's light off or changes its effect ends the running job. Nothing but a new command takes the
+  light again; a retry or a waiting picture must not (`TakenOver`). A board restart is the exception: the light is off, but
+  it was unavailable before, so Curtain Studio sends the last picture again (at most once a minute).
 - Schedule on/off is saved by the switches at once; the panel's schedule draft never overwrites it.
 - Device lookups go through `player.curtain_device` (the identifier-only lookup breaks in HA 2027.8).
 - An LED's colour is one byte: 0-180 hues, 253 warm white, 254 off, 255 white; there is no pale or dark colour (docs/adr/012).

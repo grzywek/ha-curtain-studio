@@ -117,10 +117,10 @@ async function pickerHtml(app, id, current, { allowNone = false, inherit = null,
   if (key === "custom") html += opt("custom", `This design: ${await actionLabel(app, current)}`);
   if (lib.items.length) html += `<optgroup label="Library">${lib.items.map((i) => opt(`item:${i.id}`, (i.favorite ? "★ " : "") + i.name)).join("")}</optgroup>`;
   if (lib.playlists.length) html += `<optgroup label="Playlists">${lib.playlists.map((p) => opt(`playlist:${p.id}`, p.name)).join("")}</optgroup>`;
-  html += `<optgroup label="Basics">${opt("clock:big", "Clock (big)")}${opt("clock:small", "Clock (small)")}${opt("clock:analog", "Clock (analog)")}${opt("clock:binary", "Clock (binary)")}${opt("clock:date", "Date")}${opt("clock:time_date", "Time + date")}${opt("music:1", "Music (microphone)")}${opt("off", "Turn the curtain off")}</optgroup>`;
+  html += `<optgroup label="Basics">${opt("clock:big", "Clock (big)")}${opt("clock:small", "Clock (small)")}${opt("clock:analog", "Clock (analog)")}${opt("clock:binary", "Clock (binary)")}${opt("clock:date", "Date")}${opt("clock:time_date", "Time + date")}${app.can("music") ? opt("music:1", "Music (microphone)") : ""}${opt("off", "Turn the curtain off")}</optgroup>`;
   html += `<optgroup label="Effects">${cat.effects.map((e) => opt(`effect:${e.id}`, e.name)).join("")}</optgroup>`;
   html += `<optgroup label="Gallery">${cat.gallery.map((g) => opt(`gallery:${g.id}`, g.name)).join("")}</optgroup>`;
-  html += `<optgroup label="Built-in scenes">${Array.from({ length: app.info.scenes || 106 }, (_, i) => opt(`scene:${i + 1}`, `Scene ${i + 1}${names[i + 1] ? " · " + names[i + 1] : ""}`)).join("")}</optgroup>`;
+  if (app.can("scenes")) html += `<optgroup label="Built-in scenes">${Array.from({ length: app.info.scenes || 106 }, (_, i) => opt(`scene:${i + 1}`, `Scene ${i + 1}${names[i + 1] ? " · " + names[i + 1] : ""}`)).join("")}</optgroup>`;
   return html + `</select>`;
 }
 
@@ -960,23 +960,31 @@ class SettingsTab extends Tab {
         for (const el of this.pane.querySelectorAll(".st_who")) el.textContent = app.curtainName(app.viewCurtain);
         this._btReset();
         this._btStatus();
+        this._showWhatItCan();
       }
     });
+  }
+  /** Sections about Bluetooth are left out for a curtain by wire. The tests look at the curtain the preview follows. */
+  _showWhatItCan() {
+    for (const el of this.pane.querySelectorAll("[data-needs]")) {
+      const what = el.dataset.needs;
+      el.classList.toggle("hide", !this.app.can(what, what === "profiles" ? this.app.targetCurtains : this.app.viewCurtain));
+    }
   }
   html() {
     const profiles = this.app.info.profiles;
     return `<h3>Speed</h3>
-      <div class="field"><label>Speed profile</label>${segHtml("st_prof", profiles.map((p) => [p, title(p)]), this.app.snapshot?.profile)}</div>
-      <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p>
+      <div data-needs="profiles"><div class="field"><label>Speed profile</label>${segHtml("st_prof", profiles.map((p) => [p, title(p)]), this.app.snapshot?.profile)}</div>
+      <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p></div>
       <div class="field"><label>Preview pace</label><label><input type="checkbox" id="st_real" ${this.app.prefs.realSpeed ? "checked" : ""}> Play previews at the curtain's real speed</label></div>
-      <h3>Speed test</h3>
+      <div data-needs="speed_test"><h3>Speed test</h3>
       <p class="hint">Sends numbered pictures 1…N${this.app.multi ? ` to the curtain the preview follows (<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span>)` : ""}. Watch the curtain: every number must appear cleanly. Skipped or garbled numbers mean the profile is too fast.</p>
       <div class="row">${segHtml("st_tprof", profiles.map((p) => [p, title(p)]), "fast")}
         <span class="lbl">Pictures</span><input type="number" id="st_frames" min="2" max="30" value="8">
         <label><input type="checkbox" id="st_delta"> only changed pixels</label>
         <button class="act" id="st_run"><ha-icon icon="mdi:speedometer"></ha-icon>Run test</button></div>
-      <table id="st_res" style="width:100%;border-collapse:collapse;font-size:13px"></table>
-      <h3>Brightness test</h3>
+      <table id="st_res" style="width:100%;border-collapse:collapse;font-size:13px"></table></div>
+      <div data-needs="brightness_test"><h3>Brightness test</h3>
       <p class="hint">This test checks whether one short brightness packet can change a picture that is already on the curtain. If it passes, music shows can dim a picture without sending it again. Until then, a show changes the curtain's brightness only when it sends a new picture.</p>
       <p class="hint">Show a picture on the curtain${this.app.multi ? ` the preview follows (<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span>)` : ""}, and stop everything else playing on it. Then press <b>Send brightness packet</b> and watch the curtain.</p>
       <div class="row"><button class="act" id="st_bt"><ha-icon icon="mdi:brightness-6"></ha-icon>Send brightness packet</button></div>
@@ -985,7 +993,7 @@ class SettingsTab extends Tab {
         <p>Did the curtain's brightness change <b id="st_bt_level"></b>?</p>
         <div class="row"><label><input type="checkbox" id="st_bt_flicker"> It flickered, or a moving picture started over</label></div>
         <div class="row"><button class="act" id="st_bt_yes">Yes, it changed</button><button class="act" id="st_bt_no">No, it stayed the same</button></div>
-      </div>
+      </div></div>
       <h3>Wokal</h3>
       <div class="row"><label for="bd_scene">Curtain look</label>
         <select id="bd_scene"><option value="ground">Projector colours</option>${[["Abstract motion", OPENINGS], ["Other scenes", SCENES]].map(([label,choices]) => `<optgroup label="${label}">${choices.map(([v,l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`).join("")}</select>
@@ -1081,7 +1089,7 @@ data:
 action: curtain_studio.scene
 data: { scene: 18, speed: 60 }</pre>
       <p class="hint">Also: <code>show_text</code>, <code>show_clock</code>, <code>show_live</code>, <code>show_picture</code>, <code>music</code>, <code>stop</code>, <code>resume_schedule</code>, <code>play_show</code>, <code>stop_show</code> and each curtain's <i>Schedule</i> switch.</p>
-      <p class="hint">Every action takes <code>curtain</code>: a curtain device, its Bluetooth address, any of its entities, a list of those, or <code>all</code>. Without it, the action goes to every curtain.</p>
+      <p class="hint">Every action takes <code>curtain</code>: a curtain device, its address, any of its entities, a list of those, or <code>all</code>. Without it, the action goes to every curtain.</p>
       <h3>About</h3>
       <p class="hint">Curtain Studio ${esc(this.app.info.version)} · ${this.app.info.curtains.length} curtain${this.app.info.curtains.length > 1 ? "s" : ""}</p>`;
   }
@@ -1098,6 +1106,7 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#st_bt_no").addEventListener("click", () => this._btAnswer(false));
     this._table();
     this._btStatus();
+    this._showWhatItCan();
     this.$("#sh_light").addEventListener("change", () => this._showLight());
     this.$("#sh_player").addEventListener("change", () => this._showPlayer());
     this.$("#sh_lsave").addEventListener("click", () => this._saveLight());

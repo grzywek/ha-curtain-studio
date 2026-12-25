@@ -22,14 +22,25 @@
 const data = await (await fetch("./data.json")).json();
 const HOME = "AA:BB:CC:DD:EE:01";
 const GARAGE = "AA:BB:CC:DD:EE:02";
+const WIRED = "AA:BB:CC:DD:EE:03";
 const blank = Array(400).fill(254);
 const curtain = (address, name) => ({
   address, name, profile: "fast", brightness: 80, level: 80, showing: "picture", native: null, motion: null,
   status: { state: "idle", detail: "" }, frame: blank,
   view: { x: 0, y: 0, width: 20, height: 20, mirror: false, flip_vertical: false, size: "fit" },
   link: { available: true, connected: true, power: true, error: null },
+  capabilities: { scenes: true, music: true, moves: true, profiles: true, speed_test: true, brightness_test: true, rgb: false },
 });
-const info = { version: "harness", curtains: [curtain(HOME, "Home"), curtain(GARAGE, "Garage")], ...data.info_lists };
+// By wire, with a picture of red, green and blue in linear light: soft bands that no colour byte could show.
+const wave = (x, y, c) => Math.round(85 * (1 + Math.sin(x / 4 + y / 7 + c * 2)) * (y / 19));
+const wired = {
+  ...curtain(WIRED, "Living room"),
+  capabilities: { scenes: false, music: false, moves: false, profiles: false, speed_test: false, brightness_test: false, rgb: true },
+  frame: Array.from({ length: 1200 }, (_, i) => wave(Math.floor(i / 3) % 20, Math.floor(i / 60), i % 3)),
+};
+const curtains = [curtain(HOME, "Home"), curtain(GARAGE, "Garage"), wired];
+const only = new URLSearchParams(location.search).get("only");  // ?only=wired: one curtain, by wire
+const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 window.calls = [];

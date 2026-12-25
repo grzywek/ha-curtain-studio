@@ -23,6 +23,7 @@ from .render import Frame, blank, render_static
 from .sources import Show, action_source, library, own_place
 from .transport import UploadResult, monotonic, native_music, native_scene, upload_frame
 from .view import FULL, CurtainView, merge_place, to_curtain
+from .wire import NotByWire
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +54,13 @@ def curtain_device(hass: HomeAssistant, address: str, entry_id: str | None) -> d
 class CurtainEngine:
     """Drives one curtain. Jobs are cooperative: stop waits for the frame in flight."""
 
+    # What this kind of connection can do (docs/adr/014); the page hides the rest. `scenes`, `music`: the controller's own modes.
+    # `moves`: the curtain moves a picture itself. `profiles`, `speed_test`, `brightness_test`: Bluetooth's settings and tests.
+    # `rgb`: any colour in any brightness for each LED.
+    capabilities: dict[str, bool] = {
+        "scenes": True, "music": True, "moves": True, "profiles": True, "speed_test": True, "brightness_test": True, "rgb": False,
+    }
+
     def __init__(self, hass: HomeAssistant, link: CurtainLink, name: str, entry_id: str | None = None) -> None:
         self.hass = hass
         self.link = link
@@ -77,6 +85,8 @@ class CurtainEngine:
             "avg_upload_s": None,
             "fps": None,
             "error": None,
+            # Playlist steps this curtain cannot show, since the playlist started.
+            "skipped": [],
             "updated": None,
         }
         self._last_frame_at: float | None = None
@@ -235,6 +245,7 @@ class CurtainEngine:
             "native": self.native_view(),
             "motion": self.motion(),
             "view": self.view.as_dict(),
+            "capabilities": dict(self.capabilities),
             "status": dict(self.status),
             "frame": list(self.last_frame),
             "link": {
@@ -347,6 +358,21 @@ class CurtainEngine:
                 self._full_next = True
                 self._clear_next = True
                 raise
+        if result.packets:
+            self.upload_model.observe(result.packets, clear and not result.delta, profile, result.seconds)
+        self._sent(result, frame, content, movement, speed, brightness)
+        return result
+
+    def _sent(
+        self,
+        result: UploadResult,
+        frame: Frame,
+        content: tuple[list[int], tuple[int, int], dict[str, Any] | None, str, int] | None,
+        movement: str,
+        speed: int,
+        brightness: int,
+    ) -> None:
+        """The curtain now shows `frame` (as the LEDs got it); `content` is the picture as its source drew it."""
         now = monotonic()
         fps = None
         if self._last_frame_at is not None and self.running:
@@ -356,7 +382,6 @@ class CurtainEngine:
         avg = self.status["avg_upload_s"]
         if result.packets:
             avg = result.seconds if avg is None else avg * 0.7 + result.seconds * 0.3
-            self.upload_model.observe(result.packets, clear and not result.delta, profile, result.seconds)
         self.last_frame = list(frame)
         self._content = content
         self._full_next = False
@@ -374,7 +399,6 @@ class CurtainEngine:
             fps=fps,
             error=None,
         )
-        return result
 
     # -------------------------------------------------------------------- jobs
     @property
@@ -402,7 +426,7 @@ class CurtainEngine:
         self._last_frame_at = None
         self._full_next = True
         self.job_serial += 1
-        self._changed(state="playing", job=job, origin=origin, item=item, error=None, fps=None)
+        self._changed(state="playing", job=job, origin=origin, item=item, error=None, skipped=[], fps=None)
         self._task = self.hass.async_create_background_task(
             self._run(work), name=f"curtain_studio {self.address} {job}"
         )
@@ -513,6 +537,7 @@ class CurtainEngine:
 
         async def work() -> None:
             while True:
+                played = False
                 order = steps[:]
                 if shuffle:
                     random.shuffle(order)
@@ -527,18 +552,34 @@ class CurtainEngine:
                         continue
                     seconds = max(3.0, float(step.get("seconds", 30)))
                     if action.get("type") in ("scene", "music"):
-                        await self._send_native(action)
+                        try:
+                            await self._send_native(action)
+                        except NotByWire as err:
+                            self._skip(item["name"], err)
+                            continue
+                        played = True
                         if not await self.wait(seconds):
                             return
                         continue
+                    played = True
                     if not await self.run_source(
                         self.source(action, repeat=True, place=step.get("place")), monotonic() + seconds
                     ):
                         return
+                if not played:
+                    # Going round again at once would never let go of the event loop.
+                    raise ValueError(f"{playlist['name']} has nothing this curtain can show.")
                 if not loop:
                     return
 
         return await self.start(f"playlist {playlist['name']}", work, origin=origin, item=playlist["name"])
+
+    def _skip(self, name: str, why: Exception) -> None:
+        """Report a playlist step the curtain cannot show, once for each time the playlist starts."""
+        text = f"{name}: {why}"
+        if text not in self.status["skipped"]:
+            _LOGGER.warning("%s skips %s", self.name, text)
+            self._changed(skipped=[*self.status["skipped"], text])
 
     async def native(self, action: dict[str, Any], *, origin: str = "manual", name: str | None = None) -> int:
         """Built-in scene or music mode: the curtain animates by itself, no uploads."""

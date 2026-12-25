@@ -34,6 +34,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .sources import validate_action
+from .wire import NotByWire
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -335,6 +336,10 @@ class Scheduler:
                 duration = (until - now).total_seconds() + 1 if until else None
                 serial = await engine.play(action, duration=duration, origin="schedule", name=name)
                 _LOGGER.info("Schedule: %s on %s", name, engine.display_name)
+        except NotByWire as err:
+            _LOGGER.warning("Schedule: %s skips %s: %s", engine.display_name, name, err)
+            engine._changed(error=f"The schedule skips {name}: {err}")  # noqa: SLF001
+            serial = None  # matches no job, so tick() does not try again
         except Exception as err:  # noqa: BLE001 - keep the scheduler alive
             _LOGGER.warning("Schedule: could not start %s: %s", name, err)
             engine._changed(error=f"schedule {name}: {err}")  # noqa: SLF001

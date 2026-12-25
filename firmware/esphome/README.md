@@ -174,7 +174,9 @@ The curtain should show red, green, blue, white and an F.
 | the first LEDs of the first strand stay dark | Add the diode (see [Wire](#wire)), or set `curtain_max_current` to 400 mA. |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
-Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
+When the check is fine, connect the curtain to Curtain Studio ([A curtain by wire](../../README.md#a-curtain-by-wire)). If the F was mirrored, choose *On the left* for the first strand there.
+
+You can also play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
 
     PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
 
