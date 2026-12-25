@@ -155,12 +155,15 @@ async def ws_show_settings(hass, connection, msg):
         vol.Optional("fixtures", default=dict): dict,
         vol.Optional("auto", default=dict): dict,
         vol.Optional("wokal_scene"): str,
+        vol.Optional("scene_colours"): str,
+        vol.Optional("beat_light"): bool,
     }
 )
 @websocket_api.async_response
 @_guard
 async def ws_show_settings_save(hass, connection, msg):
-    await _store(hass).save_settings({k: msg[k] for k in ("players", "fixtures", "auto", "wokal_scene") if k in msg})
+    keys = ("players", "fixtures", "auto", "wokal_scene", "scene_colours", "beat_light")
+    await _store(hass).save_settings({k: msg[k] for k in keys if k in msg})
     return {**_store(hass).settings(), "auto": _store(hass).auto_settings()}
 
 

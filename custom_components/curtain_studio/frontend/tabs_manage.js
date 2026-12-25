@@ -1017,6 +1017,11 @@ class SettingsTab extends Tab {
       <p class="hint"><b>Abstract motion</b> and <b>Other scenes</b> start as soon as the player reports the song. With drafts on, the same scene picks up the beat as it becomes available. Saved shows take priority.</p>
       <p class="hint">With <b>Album colours</b>, the curtains show the album cover's colours from the start of the song until its show is ready. Without a show, the colours stay until the song ends.</p>
       <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
+      <div class="row"><label for="au_colours">Scene colours</label>
+        <select id="au_colours"><option value="own">Colourful</option><option value="cover_light">Cover, light</option><option value="cover_medium">Cover, medium</option><option value="cover_strong">Cover, strong</option></select></div>
+      <p class="hint">Works for <b>Abstract motion</b> and <b>Other scenes</b>, with Music Assistant or Wokal. <b>Colourful</b> keeps the scene's own colours. <b>Cover, light</b> takes the contrast and highlights from the album cover, <b>Cover, medium</b> also takes the main movement, and <b>Cover, strong</b> takes all five colours. If there is no cover or it has no colours, the scene keeps its own. Changes apply from the next song.</p>
+      <div class="row"><label><input type="checkbox" id="au_beat"> Beat light</label></div>
+      <p class="hint">Check that the light matches the sound: one white LED in the top left corner lights up on the first beat of every bar. You can switch this on or off during a show. On Bluetooth, it only works when the picture is still.</p>
       <details id="au_adv"><summary><b>Advanced</b></summary>
         <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
         <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
@@ -1124,6 +1129,10 @@ data: { scene: 18, speed: 60 }</pre>
         this.app.toast("Wokal scene saved");
       } catch {}
     });
+    this.$("#au_colours").addEventListener("change", (ev) => this._saveForAll({ scene_colours: ev.target.value }, "Scene colours saved"));
+    this.$("#au_beat").addEventListener("change", (ev) =>
+      this._saveForAll({ beat_light: ev.target.checked }, ev.target.checked ? "Beat light on" : "Beat light off"),
+    );
     this.$("#bd_show").addEventListener("click", () => this._backdropKey(false));
     this.$("#bd_renew").addEventListener("click", () => this._backdropKey(true));
     this.$("#wk_show").addEventListener("click", () => this._workerToken(false));
@@ -1638,6 +1647,18 @@ data: { scene: 18, speed: 60 }</pre>
       this._applySpeakerDelay(player, r.offset_ms);
     } catch {}
   }
+  /** Settings that are the same for every player. They are saved as soon as they change. */
+  async _saveForAll(change, done) {
+    try {
+      this._show = { ...this._show, ...(await this.app.ws({ type: "curtain_studio/shows/settings/save", ...change })) };
+      this.app.toast(done);
+    } catch {}
+    this._showForAll();
+  }
+  _showForAll() {
+    this.$("#au_colours").value = this._show?.scene_colours || "own";
+    this.$("#au_beat").checked = this._show?.beat_light === true;
+  }
   // ------------------------------------------------- lights and speakers in shows
   async _loadShowSettings() {
     try {
@@ -1653,6 +1674,7 @@ data: { scene: 18, speed: 60 }</pre>
       sel.value = keep;
     };
     this.$("#bd_scene").value = this._show.wokal_scene || "ground";
+    this._showForAll();
     fill("#sh_light", this._show.available?.lights || [], "Light…");
     fill("#sh_player", this._show.available?.players || [], "Media player…");
     fill("#au_player", this._show.available?.players || [], "Media player…");

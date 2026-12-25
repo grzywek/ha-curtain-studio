@@ -51,6 +51,7 @@ from .fixtures import CurtainFixture
 from .ground import Ground
 from .prelude import select_style
 from .runner import NO_FIXTURE_LEFT, CurtainWorker, ShowManager, ShowRunner
+from .scene_colors import OWN, cover_palette, scene_palette
 from .showmodel import MAX_BEATS, MAX_SONG_S, normalize_show
 from .ws import _guard
 
@@ -62,7 +63,7 @@ STORE_VERSION = 1
 SOURCE = "app"  # stands where a show names its media player
 
 STALE_S = 45.0  # the app says where it is every few seconds; this long without a word and it is gone
-LINGER_S = 20.0  # between two songs the curtain keeps its picture
+LINGER_S = 20.0  # between two songs the curtain keeps its picture; a scene moves on for the first part of it (runner.BETWEEN_S)
 RETRY_S = 10.0  # after Bluetooth failed
 
 
@@ -130,23 +131,38 @@ def lane(fixture: CurtainFixture, look: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def build_show(hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture], scene: str = "ground") -> dict[str, Any]:
-    """The session's show, validated like a saved one."""
+def scene_colours(data: dict[str, Any], scene: str, strength: str) -> list[str] | None:
+    """The scene's palette with colours of the app's picture in it; None if it keeps its own."""
+    if scene == "ground" or strength == OWN:
+        return None
+    return scene_palette(select_style(scene, data["song"]), cover_palette(data["ground"].pixels), strength)
+
+
+def build_show(
+    hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture], scene: str = "ground",
+    palette: list[str] | None = None,
+) -> dict[str, Any]:
+    """The session's show, validated like a saved one. `palette`: a scene's colours, if not its own (`scene_colours`).
+
+    Only beats have a first one in each bar; loud moments (`onsets`) do not. So only those give the beat light its moments."""
     rate, song = data["rate"], data["song"]
     length = song["duration"] / rate
+    marks = data.get("beats") or {}
     if scene == "ground":
         look = data["ground"].look()
     else:
-        marks = data.get("beats") or {}
-        look = {"type": "prelude", "style": select_style(scene, song), "rate": rate,
-                "times": marks.get("times", []), "strong": marks.get("strong", [])}
+        style = select_style(scene, song)
+        look = {"type": "prelude", "style": style, "rate": rate, "times": marks.get("times", []), "strong": marks.get("strong", [])}
+        if palette is not None:
+            look["palette"] = palette
+    bars = [t / rate for t in marks.get("strong", [])] if marks.get("source") == "beats" else []
     return normalize_show(
         hass,
         {
             "name": song["title"],
             "song": {"title": song["title"], "artist": song["artist"], "duration": length},
             "origin": {"kind": "backdrop", "label": data["app"][:80]},
-            "analysis": {"duration": length},
+            "analysis": {"duration": length, "bars": [t for t in bars if t <= length]},
             "lanes": [lane(fx, look) for fx in fixtures],
         },
     )
@@ -249,7 +265,10 @@ class BackdropManager:
         async with self._lock:
             session = self._known(data["session"])
             now = self.time.now()
+            reopened = session.closing is not None
             session.seen, session.closing = now, None
+            if reopened and session.runner is not None:
+                session.runner.move_on(False)
             session.clock.push(data["position"] / session.rate, data["playing"])
             if self._failed(session):
                 if session.failed_at is None:
@@ -266,6 +285,8 @@ class BackdropManager:
             session = self._known(data["session"])
             session.clock.push(session.clock.position(), False)
             session.closing = self.time.now() + LINGER_S
+            if session.runner is not None and not session.runner.done:
+                session.runner.move_on()
             self._changed.set()
 
     def _known(self, session_id: str) -> Session:
@@ -286,7 +307,10 @@ class BackdropManager:
         held = {w.fixture.id for w in self._workers(before) if w.engine.job_serial == w.serial} if before else set()
         off = {fx.id for fx in fixtures if fx.engine.showing == "off" or fx.engine.link.state.get("power") is False}
         session.was_off = (before.was_off & held if before else set()) | (off - held)
-        show = build_show(self.hass, session.data, fixtures, self.shows.store.settings().get("wokal_scene", "ground"))
+        settings = self.shows.store.settings()
+        scene = settings.get("wokal_scene", "ground")
+        palette = await self.hass.async_add_executor_job(scene_colours, session.data, scene, settings.get("scene_colours", OWN))
+        show = build_show(self.hass, session.data, fixtures, scene, palette)
         by_id = {fx.id: fx for fx in fixtures}
         lanes: list[Any] = [(ln, by_id[ln["fixtures"][0]]) for ln in show["lanes"]]
         session.runner = await self.shows.start_pushed(show, SOURCE, session.clock, lanes)

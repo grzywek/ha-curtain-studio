@@ -1,7 +1,9 @@
 """Auto shows: when a song starts on a media player, a show starts with it (plan, *Playback and automation*).
 
 The optional opening scenes start before analysis. The draft keeps the same scene on each
-curtain and adds the available beats. Light lanes follow their usual draft.
+curtain and adds the available beats. Light lanes follow their usual draft. With the setting
+*Scene colours*, the scene takes some of its colours from the album cover (docs/adr/015). The scene
+does not wait for the cover: it changes its colours when they are known.
 
 Per media player, in the show settings (`auto`, showmodel.normalize_auto_settings). When
 the player starts a song:
@@ -43,12 +45,13 @@ from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, apply_exact_beats
 from .clock import Track
-from .cover import COVER_LABEL, CoverMissing, cover_show
+from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
 from .prelude import select_style
 from .runner import ShowManager
+from .scene_colors import OWN
 from .showmodel import KIND_CURTAIN, SIGNAL_SHOWS, ShowStore, normalize_show, track_matches
 
 _LOGGER = logging.getLogger(__name__)
@@ -124,6 +127,10 @@ class AutoShows:
         self._players: tuple[str, ...] = ()
         self._keys: dict[str, str | None] = {}
         self._tasks: dict[str, asyncio.Task] = {}
+        # Per player, while its song's scene plays: the task that reads the cover, the colours it found, or why there are none.
+        self._cover_tasks: dict[str, asyncio.Task] = {}
+        self._palettes: dict[str, list[str]] = {}
+        self._palette_notes: dict[str, str] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
         self._played_through: dict[str, str] = {}  # song key → when Curtain Studio saw it play to the end
@@ -165,7 +172,7 @@ class AutoShows:
         self._unsub_state = self._unsub_signal = None
         if self.capture is not None:
             await self.capture.shutdown()
-        tasks = list(self._tasks.values())
+        tasks = [*self._tasks.values(), *self._cover_tasks.values()]
         for player in list(self._tasks):
             self._cancel(player)
         for task in tasks:
@@ -175,7 +182,11 @@ class AutoShows:
                 pass
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
-        return {p: dict(s) for p, s in self.status.items()}
+        out = {p: dict(s) for p, s in self.status.items()}
+        for player, note in self._palette_notes.items():
+            if player in out:
+                out[player]["details"] = [*out[player]["details"], note]
+        return out
 
     # ---------------------------------------------------------------- events
     @callback
@@ -231,9 +242,11 @@ class AutoShows:
 
     @callback
     def _cancel(self, player: str) -> None:
-        task = self._tasks.pop(player, None)
-        if task is not None and not task.done():
-            task.cancel()
+        for task in (self._tasks.pop(player, None), self._cover_tasks.pop(player, None)):
+            if task is not None and not task.done():
+                task.cancel()
+        self._palettes.pop(player, None)
+        self._palette_notes.pop(player, None)
 
     def _still(self, player: str, key: str) -> bool:
         """Whether the player still plays the song this run is for."""
@@ -312,6 +325,11 @@ class AutoShows:
             cfg = {**cfg, "fallback": {"type": "prelude", "style": style}}
             cover = await self._start_fallback(player, track, cfg, "Opening scene")
             cover_note = ""
+            strength = self.store.settings().get("scene_colours", OWN)
+            if cover is not None and strength != OWN:
+                self._cover_tasks[player] = self.hass.async_create_background_task(
+                    self._colour_scene(player, key, style, strength), name=f"curtain_studio scene colours {player}"
+                )
         else:
             cover, cover_note = await self._start_cover(player, track, key, cfg)
         if not self._still(player, key):
@@ -336,6 +354,29 @@ class AutoShows:
             details.append("The fallback look shows on curtains, and none of the auto-show fixtures is a curtain.")
         self._set(player, state, song, action=action, details=[*details, cover_note], message=" ".join(details), **shown)
 
+    async def _colour_scene(self, player: str, key: str, style: str, strength: str) -> None:
+        """Read the album cover and give its colours to the song's scene, in the show that runs now and those that follow it."""
+        try:
+            palette = await self.hass.async_add_executor_job(cover_colours, await player_cover(self.hass, player), style, strength)
+        except CoverMissing as err:
+            self._palette_notes[player] = str(err)
+            return
+        except Exception as err:  # noqa: BLE001 - whatever the player's integration raises; the scene keeps its own colours
+            _LOGGER.warning("Curtain Studio could not read the album cover on %s: %s", player, err)
+            self._palette_notes[player] = f"The album cover could not be read: {err}"
+            return
+        if not self._still(player, key):
+            return
+        self._palettes[player] = palette
+        for runner in self.manager.running_on(player):
+            runner.palette = palette
+
+    async def _start_draft(self, show: dict[str, Any], player: str) -> None:
+        """Start the song's draft. Its scene has the cover's colours, also if they arrive while the draft starts."""
+        await self.manager.start(show, player, start="follow", trigger="auto", palette=self._palettes.get(player))
+        for runner in self.manager.running_on(player):
+            runner.palette = self._palettes.get(player)
+
     async def _fixtures(self, cfg: dict[str, Any]) -> tuple[list[Any], list[str]]:
         found, missing = self.manager.resolve_fixtures(cfg["fixtures"])
         if not found:
@@ -349,7 +390,7 @@ class AutoShows:
         draft = await make_draft(self.hass, self.manager, playing.song(), analysis, found, opening=cfg["fallback"])
         if not self._still(player, key):
             return
-        await self.manager.start(draft["show"], player, start="follow", trigger="auto")
+        await self._start_draft(draft["show"], player)
         self._set(player, "draft", song, action=ACTION_PLUGIN if beats.get("status") == "not_enabled" else None,
                   details=[beats["message"], *missing, *draft["notes"]], show=draft["show"]["name"], label=RULES_LABEL,
                   notes=(missing + draft["notes"])[:10], bpm=analysis["bpm"], confidence=analysis["confidence"],
@@ -402,7 +443,7 @@ class AutoShows:
         draft = await make_live_draft(self.hass, self.manager, playing.song(), analysis, found_fixtures, found.colors, opening=cfg["fallback"])
         if not self._still(player, key):
             return
-        await self.manager.start(draft["show"], player, start="follow", trigger="auto")
+        await self._start_draft(draft["show"], player)
         self._set(player, "live", song, details=[found.message, *missing, *draft["notes"]], show=draft["show"]["name"],
                   label=LIVE_LABEL, notes=(missing + draft["notes"])[:10], bpm=analysis["bpm"], beats="milkdrop",
                   beats_message=found.message)

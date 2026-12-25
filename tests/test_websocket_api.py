@@ -167,6 +167,24 @@ async def test_compile_a_plan_and_save_it_through_the_websocket(hass: HomeAssist
     assert rig.store.show(show["id"])["plan"]["scenes"][1]["at"] == {"word": 1}  # the plan is kept for the next compile
 
 
+async def test_scene_colours_and_the_beat_light_are_saved_from_the_page(hass: HomeAssistant, rig, hass_ws_client) -> None:
+    from homeassistant.components import websocket_api
+
+    from custom_components.curtain_studio.ws_shows import SHOW_WS
+
+    for handler in SHOW_WS:
+        websocket_api.async_register_command(hass, handler)
+    client = await hass_ws_client(hass)
+    for change in ({"scene_colours": "cover_light"}, {"beat_light": True}, {"wokal_scene": "auto"}):
+        await client.send_json_auto_id({"type": "curtain_studio/shows/settings/save", **change})
+        assert (await client.receive_json())["success"]
+    await client.send_json_auto_id({"type": "curtain_studio/shows/settings"})
+    settings = (await client.receive_json())["result"]
+    assert (settings["scene_colours"], settings["beat_light"], settings["wokal_scene"]) == ("cover_light", True, "auto")
+    await client.send_json_auto_id({"type": "curtain_studio/shows/settings/save", "scene_colours": "neon"})
+    assert not (await client.receive_json())["success"]
+
+
 async def test_wokal_scene_survives_an_auto_settings_save(hass: HomeAssistant, rig, hass_ws_client) -> None:
     from homeassistant.components import websocket_api
 

@@ -90,6 +90,8 @@ An ESP32 can drive the curtain through the curtain's own two wires. It replaces 
 
 Good to know:
 - **Effects:** they run as fast as on Bluetooth. The movements of a single picture (Loop left, Slide down and the others) are drawn by Home Assistant, and their speed can differ from Bluetooth.
+- **Changes are soft.** When a song, show, effect or animation starts, the last picture fades into it in 1.2 s. Within a show, each look fades into the next in 0.65 s. The fade starts exactly on cue, and when one opening scene follows another, both keep moving. Pictures and texts you send appear at once, and switching off is also immediate.
+- **Scenes in full colour:** the [opening scenes](#auto-shows-from-music-assistant) mix red, green and blue for each LED, 15 times a second. On Bluetooth, they use the curtain's fixed colours.
 - **Not available by wire:** the built-in scenes and microphone music need the Bluetooth controller. The page hides them for this curtain. Playlists, the schedule and shows skip them, and the message under the preview or the show's status says so.
 - **Using the light yourself:** if you switch the ESP32's light off or give it another effect, Curtain Studio stops playing. It uses the light again when you start something.
 - **After a power cut:** the ESP32 starts with its light off. Curtain Studio switches it on again and puts the last picture back. If an effect stopped, the schedule restarts it after about two minutes. An effect you started yourself has to be started again. If the ESP32 restarts twice within a minute, the light stays off, because the curtain may be drawing too much current. The page then shows the reason. Check the power supply and `curtain_max_current`, then start something again.
@@ -565,7 +567,26 @@ To turn them on, open *Settings → Auto shows*, pick the speaker, then choose t
 
 For immediate motion, open *Song without a show → Abstract motion*. **Auto · abstract only** uses the artist and title to choose from **Tunnel**, **Drift**, **Vortex**, **Resonance**, **Offset**, **Spectrum**, **Kaleidoscope** and **Cascade**. **Butterfly**, **Saturn**, **Night drive** and **Ribbons** are available under *Other scenes* for manual selection. Press **Save**. Saved shows still take priority.
 
-An opening scene starts as soon as the player reports the song and its position, without waiting for a cover or analysis. With *Draft from Music Assistant* on, the same motion picks up accents as beat times become available. Lights still use the draft. The curtain keeps its brightness. Without beat times the scene continues to move for the whole song.
+An opening scene starts as soon as the player reports the song and its position, without waiting for a cover or analysis. On Bluetooth, LEDs cannot fade, so a new scene replaces the old one LED by LED in a scattered order. This takes about 1.5 s with the *Max* speed profile and longer with the others. With *Draft from Music Assistant* on, the same motion picks up accents as beat times become available. Lights still use the draft. The curtain keeps its brightness. Without beat times the scene continues to move for the whole song.
+
+**Scene colours.** *Settings → Auto shows → Scene colours* sets how much the opening scenes use the colours of the album cover. The setting applies to both Music Assistant and Wokal. A change takes effect from the next song.
+
+| Choice | What comes from the cover |
+|---|---|
+| **Colourful** (default) | nothing: each scene has its own colours |
+| **Cover, light** | contrast and highlights |
+| **Cover, medium** | contrast, highlights and main movement |
+| **Cover, strong** | all five colours of the scene, including both background colours |
+
+The scene starts without waiting for the cover. When the cover arrives, the colours change within a second and the movement continues. If the cover is missing or grey, the scene keeps its own colours, and *Details* under the player's status says why.
+
+**Beat light.** Use this to check that the light matches the sound. Turn it on in *Settings → Auto shows → Beat light*. One white LED in the top left corner of the visible area then lights for 0.12 s on the first beat of every bar.
+
+- It uses the delays you set for the speaker and the curtain.
+- It works in every show that knows its beats.
+- You can switch it at any time, and it takes effect at once, even during a show.
+- The picture on the Curtain Studio page shows the same dot.
+- On Bluetooth, the LED lights only while the picture stands still. A moving scene leaves no time to switch it on and off.
 
 The list shows only the speakers of the Music Assistant integration. Home Assistant often has the same speaker several times, once per integration (Cast, LinkPlay, Android TV), and those entities don't report which song is playing.
 
@@ -579,7 +600,7 @@ When a song starts on that player, Curtain Studio checks these cases in order:
 
 The status under the player is one line, such as *Waiting for beats (first play)…*. If you can do something about it, a second line tells you what, for example *Turn on the MilkDrop Visualizer plugin in Music Assistant*. *Details* shows the reasons. The drafts and the capture are under *Advanced*.
 
-The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. Pausing the song pauses the show. Settings you change during a song apply from the next song.
+The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. An opening scene or the album's colours keep moving for up to 10 seconds before that, until the next show starts. Pausing the song pauses the show. Settings you change during a song apply from the next song, except the beat light.
 
 **What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. Both come from its *Smart Fades* analysis, which is optional in 2.10. To turn it on in Music Assistant, go to *Settings → Providers → Smart Fades*. While it is off, no song gets analysed, and the status tells you so.
 
@@ -728,14 +749,14 @@ Wokal is a singing app. It projects lyrics over a background in the colours of t
 2. In Wokal's settings, enter the address and the key, then choose the curtain.
 3. For an animated scene, open *Settings → Wokal → Curtain look* in Curtain Studio. Select **Auto · abstract only** or a named scene and press **Save**. **Projector colours** restores the original look.
 
-All opening scenes follow the song position and playback rate. Wokal can send sudden rises in volume or beat times. Each mark adds a short movement, and the scene continues between marks. This setting is independent of the Music Assistant player. A Wokal session doesn't look up saved Music Assistant shows.
+*Settings → Auto shows → Scene colours* can give a scene the colours of Wokal's background. All opening scenes follow the song position and playback rate. Wokal can send sudden rises in volume or beat times. Each mark adds a short movement, and the scene continues between marks. This setting is independent of the Music Assistant player. A Wokal session doesn't look up saved Music Assistant shows.
 
 Good to know:
 - **Brightness:** the curtain keeps the brightness you set. If it is too bright behind you, turn it down.
 - **Smoothness:** the faster the *Speed profile* in *Settings*, the smoother the colours flow. *Max* reaches up to 10 pictures per second, *Fast* only 1 or 2.
 - **The next song:** its colours grow out of the last song's within about 5 seconds.
 - **During a song:** if you stop the show or start something else on the curtain, the curtain keeps doing that. Wokal's colours return with the next song.
-- **After a song:** the curtain keeps the last picture. If the curtain was off before, it switches off 20 seconds after you close the song.
+- **After a song:** the colours or the scene keep moving for up to 10 seconds, then the last picture stays. If the curtain was off before, it switches off 20 seconds after you close the song.
 - **Lost connection:** if Curtain Studio hears nothing from Wokal for 45 seconds, for example because the device running Wokal lost the network, it treats the song as closed.
 - **The key:** it only lets an app show colours on the curtains. **Renew** creates a new key and turns the old one off.
 

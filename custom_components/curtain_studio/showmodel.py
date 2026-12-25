@@ -70,6 +70,7 @@ from .clock import Track
 from .color import RAINBOW, parse_color
 from .const import DOMAIN, MOVEMENTS
 from .prelude import CHOICES
+from .scene_colors import OWN, STRENGTHS
 from .sources import validate_action
 
 SIGNAL_SHOWS = f"{DOMAIN}_shows"
@@ -682,6 +683,8 @@ class ShowStore:
                 "auto": dict(settings.get("auto") or {}),
                 "music_list": dict(settings["music_list"]) if isinstance(settings.get("music_list"), dict) else {},
                 "wokal_scene": settings.get("wokal_scene") if settings.get("wokal_scene") in CHOICES else "ground",
+                "scene_colours": settings.get("scene_colours") if settings.get("scene_colours") in STRENGTHS else OWN,
+                "beat_light": settings.get("beat_light") is True,
             }
 
     async def _save(self) -> None:
@@ -792,7 +795,16 @@ class ShowStore:
         if scene not in ("ground", *CHOICES):
             raise ValueError("Unknown Wokal scene")
         selection = raw.get("music_list", self.data["settings"].get("music_list", {}))
-        self.data["settings"] = {"music_list": selection, "players": new_players, "fixtures": new_fixtures, "auto": new_auto, "wokal_scene": scene}
+        colours = raw.get("scene_colours", self.data["settings"].get("scene_colours", OWN))
+        if colours not in STRENGTHS:
+            raise ValueError(f"scene colours must be one of {', '.join(STRENGTHS)}")
+        beat_light = raw.get("beat_light", self.data["settings"].get("beat_light", False))
+        if not isinstance(beat_light, bool):
+            raise ValueError("the beat light is on or off")
+        self.data["settings"] = {
+            "music_list": selection, "players": new_players, "fixtures": new_fixtures, "auto": new_auto, "wokal_scene": scene,
+            "scene_colours": colours, "beat_light": beat_light,
+        }
         await self._save()
         return self.settings()
 

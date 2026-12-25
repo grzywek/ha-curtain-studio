@@ -46,13 +46,16 @@ let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 window.calls = [];
 window.reply = {};
 window.subs = {};
+const forAll = { scene_colours: "own", beat_light: false };  // show settings that are the same for every player
 const answers = {
   "curtain_studio/info": () => info,
   "curtain_studio/catalogue": () => data.catalogue,
   "curtain_studio/library/get": () => ({ items: [], playlists: [] }),
   "curtain_studio/shows": () => ({ shows: [] }),
   "curtain_studio/shows/status": () => ({ running: [], auto: {} }),
+  "curtain_studio/shows/settings/save": ({ type, ...changes }) => Object.assign(forAll, changes),
   "curtain_studio/shows/settings": () => ({
+    ...forAll,
     players: { "media_player.a26_2": { offset_ms: 510 } }, fixtures: {},
     auto: { "media_player.a26_2": { enabled: true, draft: true, fixtures: [], fallback: null } },
     available: { lights: [{ entity_id: "light.bedroom_led", name: "Espek-10 bedroom_led" }],

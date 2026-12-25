@@ -2,6 +2,8 @@
 
 A show needs beats, and those take seconds to arrive or never come. The cover is there as soon as the song is,
 so auto shows put its colours on the curtains first. They flow like the singing app's background (ground.py).
+
+A song's scene can take its colours from the cover too (`scene_colors.py`, docs/adr/015).
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from homeassistant.core import HomeAssistant
 from .backdrop import lane
 from .fixtures import CurtainFixture
 from .ground import Ground
+from .scene_colors import cover_palette, scene_palette
 from .showmodel import normalize_show
 
 COVER_LABEL = "Album colours"
@@ -23,6 +26,7 @@ COVER_WAIT_S = 3.0  # a show may be ready by then
 MAX_COVER_BYTES = 10_000_000
 SIDE = 32  # cells of the small picture the colours come from
 BLUR = 0.05  # of the side: shapes and letters go, colours stay
+PALETTE_SIDE = 48  # the small picture a scene's colours come from; nothing is blurred, or small spots of colour would go
 
 
 class CoverMissing(Exception):
@@ -48,15 +52,29 @@ async def player_cover(hass: HomeAssistant, player: str) -> bytes:
     return data
 
 
-def cover_ground(data: bytes) -> Ground:
-    """The cover as a small soft picture. Reads an image file: run it in an executor."""
-    from PIL import Image, ImageFilter, ImageOps  # noqa: PLC0415
+def _small(data: bytes, side: int) -> Any:
+    from PIL import Image, ImageOps  # noqa: PLC0415
 
     try:
         with Image.open(io.BytesIO(data)) as img:
-            small = ImageOps.fit(img.convert("RGB"), (SIDE, SIDE), method=Image.Resampling.BOX)
+            return ImageOps.fit(img.convert("RGB"), (side, side), method=Image.Resampling.BOX)
     except (OSError, ValueError, Image.DecompressionBombError) as err:
         raise CoverMissing(f"The album cover cannot be read: {err}.") from err
+
+
+def cover_colours(data: bytes, style: str, strength: str) -> list[str]:
+    """A scene's palette with the cover's colours in it. Reads an image file: run it in an executor."""
+    palette = scene_palette(style, cover_palette(_small(data, PALETTE_SIDE).tobytes()), strength)
+    if palette is None:
+        raise CoverMissing("The album cover has no colours, so the scene keeps its own.")
+    return palette
+
+
+def cover_ground(data: bytes) -> Ground:
+    """The cover as a small soft picture. Reads an image file: run it in an executor."""
+    from PIL import ImageFilter  # noqa: PLC0415
+
+    small = _small(data, SIDE)
     soft = small.filter(ImageFilter.GaussianBlur(SIDE * BLUR))
     return Ground(SIDE, SIDE, soft.tobytes())
 
