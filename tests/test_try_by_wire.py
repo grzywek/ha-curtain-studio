@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -13,15 +12,12 @@ wire = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(wire)
 
 
-def test_a_packet_is_what_wled_reads() -> None:
-    """The fields WLED's handleDDPPacket looks at: push, three bytes an LED, the display, offset 0 and the length."""
-    picture = bytes(range(240)) * 5
-    data = wire.packet(picture, 0)
-    assert data[0] & 0x01 and data[0] >> 6 == 1
-    assert (data[2] & 0b00111000) >> 3 == 0b001 and data[3] == 1
-    assert int.from_bytes(data[4:8], "big") == 0 and int.from_bytes(data[8:10], "big") == 1200
-    assert data[10:] == picture and len(data) < 1472  # one network packet
-    assert [wire.packet(picture, n)[1] for n in (0, 14, 15)] == [1, 15, 1]  # 0 would mean "not numbered"
+def test_a_packet_is_what_esphome_reads() -> None:
+    """ESPHome's effect `wled`: the kind (2, DRGB), the seconds until the LEDs go dark, then three bytes an LED."""
+    data = wire.packet(bytes(range(240)) * 5)
+    assert data[0] == 2 and 0 < data[1] < 255  # 255 would keep the last picture for ever
+    assert (len(data) - 2) % 3 == 0 and len(data) - 2 == 1200
+    assert len(data) <= 1472  # one network packet, and the most the effect reads
 
 
 def test_the_curtain_counts_strands_from_the_right() -> None:
@@ -39,8 +35,8 @@ def test_a_late_picture_is_left_out_and_the_others_keep_their_time() -> None:
     sent: list[tuple[float, int]] = []
 
     def send(data: bytes) -> None:
-        sent.append((round(clock["now"], 3), data[10]))
-        if data[10] == 1:
+        sent.append((round(clock["now"], 3), data[2]))
+        if data[2] == 1:
             clock["now"] += 0.2  # the network hangs
 
     def sleep(seconds: float) -> None:
@@ -52,20 +48,10 @@ def test_a_late_picture_is_left_out_and_the_others_keep_their_time() -> None:
     assert sent[-1] == (0.42, 7)
 
 
-def test_another_wled_gets_no_settings_and_no_pictures(monkeypatch: pytest.MonkeyPatch) -> None:
-    answers = {"/json/cfg": {"hw": {"led": {"ins": [{"type": 37, "len": 400}]}}}, "/json/info": {"leds": {"count": 400}}}
-    changed: list[str] = []
+def test_without_a_device_the_owner_learns_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise ConnectionRefusedError("refused")
 
-    def ask(_host: str, path: str, body: Any = None) -> Any:
-        if body is not None:
-            changed.append(path)
-        return answers.get(path)
-
-    monkeypatch.setattr(wire, "ask", ask)
-    assert wire.look_at("wled") is False  # the curtain's WLED, not set up as a matrix yet
-    answers["/json/info"]["leds"]["matrix"] = {"w": 20, "h": 20}
-    assert wire.look_at("wled") is True
-    answers["/json/cfg"]["hw"]["led"]["ins"][0]["type"] = 22  # a WS2812 strip
-    with pytest.raises(wire.Trouble, match="not set up for the curtain"):
-        wire.setup("wled")
-    assert not changed
+    monkeypatch.setattr(wire.socket, "create_connection", refuse)
+    with pytest.raises(wire.Trouble, match="No ESPHome device answers at 10.0.0.60"):
+        wire.look_for("10.0.0.60")

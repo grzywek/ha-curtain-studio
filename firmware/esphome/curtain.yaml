@@ -1,0 +1,47 @@
+# A Hello Fairy curtain on its own two wires, as a light in Home Assistant (README.md in this folder).
+# Use it as a package in the device's own configuration, which has the board, the Wi-Fi and the keys:
+#
+#   packages:
+#     curtain: github://grzywek/ha-curtain-studio/firmware/esphome/curtain.yaml@main
+
+substitutions:
+  curtain_name: Curtain
+  curtain_pin: GPIO4  # to the MOSFET's gate
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/grzywek/ha-curtain-studio
+      ref: main
+      path: firmware/esphome/components
+    components: [hello_fairy_curtain]
+
+wifi:
+  power_save_mode: none  # pictures from the network arrive without delay
+
+wled:  # its receiver for pictures, used as an effect below
+
+light:
+  - platform: hello_fairy_curtain
+    id: curtain
+    name: ${curtain_name}
+    pin: ${curtain_pin}
+    gamma_correct: 1.0  # the pictures already hold the light each LED should give
+    restore_mode: ALWAYS_OFF
+    power_estimation:
+      # Measured on another curtain of this type: 17 mA for an LED all white at full level, 0.13 A for the curtain when dark.
+      ma_per_led_red: 5.7
+      ma_per_led_green: 5.7
+      ma_per_led_blue: 5.7
+      idle_ma_per_led: 0.33
+      # Just above what a song's pictures need (0.56 A). All LEDs white at full level would need almost 7 A.
+      max_current_ma: 600
+    effects:
+      # Pictures from the network: WLED's DRGB packets on UDP port 21324.
+      - wled:
+          name: Curtain Studio
+          blank_on_start: false
+      - addressable_rainbow:
+          name: Rainbow
+      - addressable_twinkle:
+          name: Twinkle

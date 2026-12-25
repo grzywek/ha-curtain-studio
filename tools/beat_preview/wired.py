@@ -23,7 +23,7 @@ Colour = tuple[float, float, float]  # light, 0 to 1
 Levels = bytes  # red, green and blue of every LED, 0 to TOP
 
 TOP = 30  # the highest level the curtain's own controller sends; the LEDs take up to 255
-ZERO_S, ONE_S = 4.0e-6, 9.5e-6  # one bit, in the timing the WLED branch for this curtain uses
+ZERO_S, ONE_S = 4.0e-6, 9.5e-6  # one bit, in the timing of firmware/esphome (curtain.cpp)
 FRAME_BITS = 16 + PIXELS * 24 + 8  # a header, the LEDs and a few bits to end with
 PAUSE_S = 40e-6
 SPARE_S = 0.004  # what Wi-Fi and the ESP32 may take on top; an assumption, not measured

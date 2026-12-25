@@ -1,0 +1,109 @@
+# ESPHome for a Hello Fairy curtain on two wires
+
+With this component, an ESP32-S3 drives the LEDs of a 20×20 Hello Fairy curtain directly, without its Bluetooth controller. The curtain appears in Home Assistant as a light. The reasons and sources are in `docs/adr/013`.
+
+It works only with curtains that have **two** wires between the controller and the curtain. Curtains with three wires use different LEDs.
+
+## Parts
+
+- **A LOLIN board with an ESP32-S3** (S3, S3 Pro, S3 Mini or S3 Mini Pro)
+- **A MOSFET that a 3.3 V pin can switch.** The curtain takes less than 1 A here.
+  - Use: a module with AOD4184A transistors, or a single IRLZ44N or AO3400 (a tiny surface-mount part). Others have driven this curtain with these.
+  - Do not buy: modules with an optocoupler (too slow), or an IRF520 or IRFZ44N (rated for about 10 V at the gate). If you already have the red module with an IRF520, see below.
+- **Resistors of 100 Ω and 10 kΩ**, only for a single MOSFET. The AOD4184A module has them.
+- **A two-pole connector**, so you can reconnect the curtain to its own controller.
+
+### The common red "MOS Module"
+
+Its IRF520 transistor is rated for about 10 V at the gate, but some switch well enough at 3.3 V. The owner's module dims LED strips directly from a LOLIN, so test it before you replace anything:
+
+1. Use a strip that draws at least 0.5 A, about as much as the curtain. Wire it the way you use it now.
+2. Set the strip to full brightness.
+3. Measure the voltage between V− and GND on the module.
+
+| Voltage | What to do |
+|---|---|
+| below 0.3 V | Use the module as it is. |
+| 0.3 to 0.7 V | Try it. If the curtain shows wrong colours, replace the transistor. |
+| above 0.7 V | Replace the transistor. The curtain would get too little voltage. |
+
+This test does not show whether the module is fast enough. Strips are dimmed with slow pulses, but the curtain's pulses last only 1.5 to 8 µs, and the module may switch up to about 1 µs late. The test pictures under "Check" will show whether it keeps up.
+
+To replace the transistor:
+
+1. Disconnect everything.
+2. Fit an IRLZ44N, which has the same pin order.
+3. Measure the resistance between SIG and the transistor's gate. If it is above about 220 Ω, swap that resistor for a 100 Ω one, because the IRLZ44N has a larger gate.
+
+For the curtain, connect these terminals:
+
+| Module | Connect to |
+|---|---|
+| V− | the curtain's side of the L1− wire |
+| GND | the controller's GND and the LOLIN's GND |
+| SIG | GPIO 4 |
+| VCC, VIN, V+ | leave empty (the curtain's L+ stays on the controller) |
+
+Measure between SIG and GND, too. If there is no resistor between them, add 10 kΩ, so that the curtain stays dark while the board starts.
+
+## Install, before you wire anything
+
+You need ESPHome Device Builder 2026.12 or later in Home Assistant.
+
+1. In ESPHome Device Builder, create a new device and choose ESP32-S3. It fills in the Wi-Fi and the keys.
+2. Edit the device. Set your board, and add the curtain at the end:
+
+       esp32:
+         board: lolin_s3_mini    # or lolin_s3, lolin_s3_pro, lolin_s3_mini_pro
+         framework:
+           type: esp-idf
+
+       packages:
+         curtain: github://grzywek/ha-curtain-studio/firmware/esphome/curtain.yaml@main
+
+3. Choose *Install*, then *Manual download*, and save the factory format.
+4. Connect the board to a computer by USB. Open https://web.esphome.io in Chrome, connect to the board and install the file. This erases what was on the board. If the board does not appear, hold **0**, press **RST** and release **0**.
+5. Home Assistant finds the new device. Add it. Later updates go over Wi-Fi.
+
+To use another pin or name, add `substitutions:` with `curtain_pin` or `curtain_name`.
+
+## Wire
+
+**First unplug the curtain's supply and the board.** Never connect a board pin to L1− or L+: they carry 5 V.
+
+![How the controller, the curtain, the MOSFET and the board are connected](wiring.svg)
+
+Cut the curtain's **L1−** wire a few centimetres from the controller. Then connect (the controller's pads are marked):
+
+| From | To, single MOSFET | To, module (for the red one, use the table above) |
+|---|---|---|
+| the curtain's side of the **L1−** wire | drain | OUT− |
+| the controller's **GND** (the supply's minus) and the board's **GND** | source | VIN− and the GND next to TRIG |
+| the board's **GPIO 4** | gate, through 100 Ω | TRIG, directly |
+| the MOSFET's gate | GND, through 10 kΩ | already on the module |
+
+Leave the curtain's **L+** wire and its supply as they are. Power the board by USB.
+
+**Without a MOSFET:** remove the resistor marked `511` from the controller, then connect GPIO 4 through 510 Ω to the pad that leads to the transistor's gate. The board's GND still goes to the controller's GND. You cut nothing, but the soldering is fine work.
+
+## Check
+
+1. Plug in the board first, then the curtain.
+2. In Home Assistant, switch on the curtain's light with the effect *Curtain Studio* at 100 % brightness. It stays dark until pictures arrive.
+3. Run this command on the computer that has this repository. `ADDRESS` is the board's IP address, which ESPHome Device Builder and the router show.
+
+       python3 tools/try_by_wire.py --curtain ADDRESS --check
+
+The curtain should show red, green, blue, white and an F.
+
+| What you see | What to do |
+|---|---|
+| nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
+| wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V, and a stronger supply fixed it. If L+ is fine and you use the red module, replace its transistor. |
+| the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
+
+Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
+
+    PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
+
+ESPHome keeps the curtain under 0.6 A (`max_current_ma`). Keep that limit unless you know how much the supply can deliver: all LEDs at full white would need almost 7 A.

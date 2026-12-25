@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Try a curtain driven by an ESP32 on its own two wires (docs/adr/013): test pictures first, then a song with movement.
 
-    python3 tools/try_by_wire.py --wled 10.0.0.60 --setup     # once, after WLED has joined the Wi-Fi
-    python3 tools/try_by_wire.py --wled 10.0.0.60 --check     # red, green, blue, white and the letter F
-    PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --wled 10.0.0.60 --songs tools/beat_preview/local/songs.json --song 2 --style waves
+    python3 tools/try_by_wire.py --curtain 10.0.0.60 --check     # red, green, blue, white and the letter F
+    PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain 10.0.0.60 --songs tools/beat_preview/local/songs.json --song 2 --style waves
 
-The pictures go straight from this computer to WLED (DDP, one network packet each); Home Assistant and Curtain Studio have no
+First switch the curtain's light on in Home Assistant: the effect "Curtain Studio", brightness 100 %.
+
+The pictures go straight from this computer to the ESP32 (WLED's DRGB packets, one for each picture); Curtain Studio has no
 part in it. The song plays on this computer with afplay. `songs.json` is the list tools/beat_preview/build.py reads.
-Stop with Ctrl-C: WLED shows its own colours again 2.5 seconds later.
+Stop with Ctrl-C: the curtain goes dark 2 seconds later.
 """
 
 from __future__ import annotations
@@ -15,32 +16,20 @@ from __future__ import annotations
 import argparse
 import json
 import socket
-import struct
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 SIDE = 20
-PORT = 4048
-HELLO_FAIRY = 37  # the LED type the WLED branch adds
+PORT = 21324  # where ESPHome's effect `wled` listens
+API_PORT = 6053  # ESPHome's connection for Home Assistant
+DRGB, DARK_AFTER_S = 2, 2  # the packet's kind, and how long the last picture stays
 TOP = 30  # the highest level the curtain's own controller sends
 STYLES = ("flow", "steps", "waves", "sparks")
-
-# WLED's settings for this curtain: 20 strands from the right, each from the top; pictures from the network at full scale.
-# The power limit is just above what the pictures of tools/beat_preview need (0.56 A; the curtain's own controller takes 0.49 A
-# for its white). A lower one would dim the whole curtain whenever a wave passes. WLED's own effects start dim.
-SETUP = {
-    "def": {"on": True, "bri": 40},
-    "hw": {"led": {"maxpwr": 950, "matrix": {"mpc": 1, "panels": [{"b": False, "r": True, "v": True, "s": False, "x": 0, "y": 0, "w": SIDE, "h": SIDE}]}}},
-    "if": {"live": {"en": True, "maxbri": True, "no-gc": True, "rlm": True, "mso": False}},
-}
 
 F = ("####", "#...", "###.", "#...", "#...")
 
@@ -49,37 +38,12 @@ class Trouble(Exception):
     """Something the owner can act on; the message says what."""
 
 
-def ask(host: str, path: str, body: Any = None) -> Any:
-    request = urllib.request.Request(
-        f"http://{host}{path}", data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"}
-    )
+def look_for(host: str) -> None:
+    """The packets get no answer, so check first that an ESPHome device is there."""
     try:
-        with urllib.request.urlopen(request, timeout=8) as answer:  # noqa: S310 - the owner's own device
-            return json.load(answer)
-    except urllib.error.HTTPError as err:
-        raise Trouble(f"WLED refused {path} ({err.code}). If its settings are locked with a PIN, unlock them in WLED first.") from err
-    except (urllib.error.URLError, TimeoutError, ValueError) as err:
-        raise Trouble(f"No answer from WLED at {host}: {getattr(err, 'reason', err)}. Check the address and that the ESP32 has power.") from err
-
-
-def look_at(host: str) -> bool:
-    """Check that this is the curtain's WLED. True when it knows the LEDs as a 20 × 20 matrix."""
-    outputs = ask(host, "/json/cfg")["hw"]["led"]["ins"]
-    leds = ask(host, "/json/info")["leds"]
-    if [(o["type"] & 0x7F, o["len"]) for o in outputs] != [(HELLO_FAIRY, SIDE * SIDE)]:
-        raise Trouble(
-            "This WLED is not set up for the curtain. In LED Preferences, it needs exactly one output, of the type "
-            "“Hello Fairy 2-wire RGB” with 400 LEDs. If that type is missing, flash the build from firmware/wled."
-        )
-    matrix = leds.get("matrix") or {}
-    return (matrix.get("w"), matrix.get("h")) == (SIDE, SIDE)
-
-
-def setup(host: str) -> None:
-    look_at(host)
-    ask(host, "/json/cfg", SETUP)
-    ask(host, "/json/state", {"rb": True})
-    print("Settings sent. WLED is restarting and will be back in about 10 seconds.")
+        socket.create_connection((host, API_PORT), timeout=5).close()
+    except OSError as err:
+        raise Trouble(f"No ESPHome device answers at {host}: {err}. Check the address and that the ESP32 has power.") from err
 
 
 def strands(rows: bytes) -> bytes:
@@ -96,9 +60,9 @@ def mirrored(rows: bytes) -> bytes:
     return b"".join(rows[(y * SIDE + x) * 3 :][:3] for y in range(SIDE) for x in range(SIDE - 1, -1, -1))
 
 
-def packet(picture: bytes, number: int) -> bytes:
-    """One DDP packet with the whole picture, shown at once. The number runs from 1 to 15."""
-    return struct.pack(">BBBBIH", 0x41, number % 15 + 1, 0x0B, 1, 0, len(picture)) + picture
+def packet(picture: bytes) -> bytes:
+    """One network packet with the whole picture, in the curtain's own order."""
+    return bytes((DRGB, DARK_AFTER_S)) + strands(picture)
 
 
 def stream(
@@ -113,7 +77,7 @@ def stream(
             continue
         if wait > 0:
             sleep(wait)
-        send(packet(picture, sent))
+        send(packet(picture))
         sent += 1
     return sent, left_out
 
@@ -187,8 +151,7 @@ def perform(args: argparse.Namespace, place: Callable[[bytes], bytes], send: Cal
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--wled", required=True, metavar="ADDRESS", help="the address of the curtain's WLED")
-    parser.add_argument("--setup", action="store_true", help="send the curtain's settings to WLED, then restart it")
+    parser.add_argument("--curtain", required=True, metavar="ADDRESS", help="the address of the curtain's ESP32")
     parser.add_argument("--check", action="store_true", help="show the test pictures")
     parser.add_argument("--songs", type=Path, help="play a song from this list")
     parser.add_argument("--song", type=int, default=0, metavar="NUMBER", help="its place in the list, from 1")
@@ -196,21 +159,17 @@ def main() -> int:
     parser.add_argument("--mirror", action="store_true", help="swap left and right")
     parser.add_argument("--later", type=float, default=0.0, metavar="SECONDS", help="delay the pictures; AirPlay speakers need about 2")
     args = parser.parse_args()
-    if sum((args.setup, args.check, args.songs is not None)) != 1:
-        parser.error("choose one of --setup, --check and --songs")
+    if args.check == (args.songs is not None):
+        parser.error("choose either --check or --songs")
     try:
-        if args.setup:
-            setup(args.wled)
-            return 0
-        matrix = look_at(args.wled)
+        look_for(args.curtain)
         udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
         def send(data: bytes) -> None:
-            udp.sendto(data, (args.wled, PORT))
+            udp.sendto(data, (args.curtain, PORT))
 
         def place(rows: bytes) -> bytes:
-            rows = mirrored(rows) if args.mirror else rows
-            return rows if matrix else strands(rows)
+            return mirrored(rows) if args.mirror else rows
 
         if args.check:
             check(place, send)

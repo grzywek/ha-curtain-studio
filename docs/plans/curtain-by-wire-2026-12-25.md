@@ -9,11 +9,11 @@ The curtain follows a song smoothly, on the beat, with the cover's true colours,
 ## Steps
 
 1. **Try it on one curtain.**
-   - Build and flash WLED, wire the curtain and check the test pictures. Then watch a song (`firmware/wled/README.md`, `tools/try_by_wire.py`).
+   - Install ESPHome with the curtain's component, wire the curtain and check the test pictures. Then watch a song (`firmware/esphome/README.md`, `tools/try_by_wire.py`).
    - The owner watches the curtain itself and chooses the movements he wants.
    - If the pictures flicker or the colours are wrong, stop here until the reason is known.
 2. **A second connection in Curtain Studio.**
-   - You can add a curtain by the address of its WLED.
+   - You can add a curtain by choosing its ESPHome light.
    - Everything that exists today works on it: effects, gallery, text, playlists, the schedule and shows.
    - Pictures keep today's colours in this step. All LEDs change at once instead of 79 at a time.
    - Actions that only the Bluetooth controller knows (its scenes and its music mode) are hidden.

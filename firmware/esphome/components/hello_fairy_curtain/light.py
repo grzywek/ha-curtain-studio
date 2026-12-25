@@ -1,0 +1,42 @@
+"""The curtain as an addressable light: 400 LEDs, red, green and blue, on one pin with a MOSFET behind it."""
+
+from esphome import pins
+import esphome.codegen as cg
+from esphome.components import esp32, esp32_rmt, light
+import esphome.config_validation as cv
+from esphome.const import CONF_NUMBER, CONF_OUTPUT_ID, CONF_PIN, CONF_RMT_SYMBOLS, CONF_USE_DMA
+
+DEPENDENCIES = ["esp32"]
+
+LEDS = 400
+
+hello_fairy_curtain_ns = cg.esphome_ns.namespace("hello_fairy_curtain")
+HelloFairyCurtain = hello_fairy_curtain_ns.class_("HelloFairyCurtain", light.AddressableLight)
+
+CONFIG_SCHEMA = cv.All(
+    cv.require_esphome_version(2026, 12, 0),
+    esp32.only_on_variant(supported=[esp32.VARIANT_ESP32S3], msg_prefix="The Hello Fairy curtain"),
+    light.ADDRESSABLE_LIGHT_SCHEMA.extend(
+        {
+            cv.GenerateID(CONF_OUTPUT_ID): cv.declare_id(HelloFairyCurtain),
+            cv.Required(CONF_PIN): pins.internal_gpio_output_pin_schema,
+            # The signal must not pause while Wi-Fi is busy, so the chip reads it from memory by itself.
+            cv.Optional(CONF_USE_DMA, default=True): cv.boolean,
+            cv.Optional(CONF_RMT_SYMBOLS, default=1024): cv.int_range(min=48),
+        }
+    ).extend(cv.COMPONENT_SCHEMA),
+    esp32_rmt.request_rmt_channel("TX", 800.0),
+)
+
+FINAL_VALIDATE_SCHEMA = esp32_rmt.final_validate_rmt_channels
+
+
+async def to_code(config):
+    esp32.include_builtin_idf_component("esp_driver_rmt")
+    var = cg.new_Pvariable(config[CONF_OUTPUT_ID])
+    await light.register_light(var, config)
+    await cg.register_component(var, config)
+    esp32_rmt.register_rmt_channel(config)
+    cg.add(var.set_pin(config[CONF_PIN][CONF_NUMBER]))
+    cg.add(var.set_rmt(config[CONF_RMT_SYMBOLS], config[CONF_USE_DMA]))
+    cg.add(var.set_led_data(light.static_led_buffer(config[CONF_OUTPUT_ID], LEDS, 3)))
