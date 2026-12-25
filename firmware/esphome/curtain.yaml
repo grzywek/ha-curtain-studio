@@ -24,6 +24,13 @@ substitutions:
 esphome:
   min_version: 2026.12.0  # before it, the receiver for pictures (wled) worked only with the Arduino framework
 
+esp32:
+  framework:
+    advanced:
+      # Otherwise a restart in the first minute after an update brings the old version back. A board that shares the curtain's supply
+      # restarts then, so no update would stay. Safe mode still starts after ten failed starts, and takes updates.
+      enable_ota_rollback: false
+
 external_components:
   - source:
       type: git

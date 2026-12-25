@@ -100,6 +100,11 @@ owner counted two wires between the controller and the curtain, as on those curt
 - **Pictures travel over Wi-Fi** as WLED's DRGB packets, which ESPHome's effect `wled` receives. One packet holds all 400
   LEDs.
 - **Curtain Studio gets a second kind of connection** next to Bluetooth. Curtains that are not rebuilt work as before.
+- **A new version stays after a restart** (`enable_ota_rollback: false`). By default, ESPHome brings back the old version if the board
+  restarts within a minute of an update. The owner's board gets its power from the curtain's controller. On 2026-12-25, it lost power a
+  few seconds after each update, so every update was undone. The board was already mounted, and USB must not be connected together with
+  that supply. We suspect that the voltage drops when the curtain gets power, but nobody has measured it. Safe mode still protects the
+  board: after ten failed starts, it accepts updates without lighting the curtain.
 - **The first try happens without Curtain Studio** (`tools/try_by_wire.py`). We change the integration only after the
   owner's curtain has shown the pictures.
 
@@ -110,6 +115,7 @@ owner counted two wires between the controller and the curtain, as on those curt
 | WLED with a patch for this curtain | Built first, on the same day. It would be a second system to look after next to ESPHome, and every update would mean building it again. |
 | Our own firmware | ESPHome already has Wi-Fi, updates, the connection to Home Assistant and the picture receiver. |
 | ESPHome's own LED strip driver, without a component | It can produce the bits, but not the two bytes that start every picture. |
+| Confirm a new version from an automation at start (`safe_mode.mark_successful`) | It also resets the count of failed starts, so safe mode would never start. |
 | Drive the controller's own transistor instead of adding one | It saves the MOSFET, but a tiny resistor has to come off the board. It stays an alternative in `firmware/esphome/README.md`. |
 | Faster timing, up to 34 pictures a second | It worked on one curtain. The slower timing leaves more margin, and 15 to 17 pictures a second already look smooth on the preview page. |
 

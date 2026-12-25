@@ -10,8 +10,10 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 HERE = Path(__file__).parent
+FIRMWARE = HERE.parent / "firmware" / "esphome"
 FRAME = 2 + 1200 + 1
 COMPILER = shutil.which("c++")
 
@@ -151,3 +153,11 @@ def test_a_1_can_have_breaks_of_its_own(probe: Path, zero: int, one: int) -> Non
 def test_0_brings_the_automatic_breaks_back(probe: Path) -> None:
     automatic, back = (run(probe, *first, "show 300", "run 40000")[12000:] for first in ([], ["onebreak 100", "onebreak 0"]))
     assert set(automatic) == set(back)
+
+
+def test_an_update_stays_when_the_board_restarts() -> None:
+    """2026-12-25: a board on the curtain's own supply lost power right after each update, and ESPHome brought the old version back every time.
+    The board was already mounted, so USB was no way out."""
+    settings = yaml.safe_load((FIRMWARE / "curtain.yaml").read_text())
+    assert settings["esp32"]["framework"]["advanced"]["enable_ota_rollback"] is False
+    assert "safe_mode" not in settings  # ESPHome's own protection stays as it is

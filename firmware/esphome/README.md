@@ -180,11 +180,21 @@ Then play a song from the list the preview page uses. This one needs the test en
 
 ## After an update
 
-Leave the board's power on for two minutes after every update, and the curtain dark. If the board restarts or loses power in
-the first minute, it goes back to the previous version. New settings or sliders are then missing.
+Before you install an update, switch the curtain off in Home Assistant. When the board restarts, the curtain gets power at the same
+moment. If the board is powered from L+, this can make it restart once more; a dark curtain may prevent it.
 
-To check, open *Logs* in ESPHome Device Builder. `OTA rollback detected!` means that the board went back. If the board gets its
-power from L+, use USB for the update (see [Power the board](#power-the-board)), then install again.
+The update stays installed either way. By default, ESPHome goes back to the previous version if the board restarts within the first
+minute, but `curtain.yaml` turns this off.
+
+To check the update:
+
+1. Open the board's device page in Home Assistant and see when the installed version was built.
+2. If it still shows the old time, open *Logs* in ESPHome Device Builder. `OTA rollback detected!` means that the board went back to the
+   previous version.
+3. In that case, make sure that your own configuration does not set `enable_ota_rollback: true`, then install the update again.
+
+If the board fails to start ten times in a row, ESPHome starts it in safe mode for five minutes. The curtain stays dark, but you can still
+update the board over Wi-Fi. Then the board tries to start normally again.
 
 ## Tuning
 
