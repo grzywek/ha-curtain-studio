@@ -108,3 +108,12 @@ def test_the_distance_counts_along_the_strands_and_not_down_them() -> None:
     [far] = wired.as_bright_as_fits([left], by_wire.strands)
     [near] = wired.as_bright_as_fits([by_wire.mirrored(left)], by_wire.strands)
     assert far[0] < 0.5 * max(near)
+
+
+def test_pictures_follow_each_other_as_fast_as_the_device_can_send_them() -> None:
+    """2026-12-25: a song with a dark cover was made brighter, but its pictures still followed each other as fast as the darker ones."""
+    grey = [(0.3, 0.5, 0.4)] * 400
+    shown = wired.song(lambda _t: grey, moves.Rhythm([]), 0, 10, 150, bytes, bytes)
+    gap = (shown[-1][0] - shown[0][0]) / (len(shown) - 1)
+    longest = max(wired.on_the_way(picture) for _, picture in shown)
+    assert longest < gap < longest + 0.005

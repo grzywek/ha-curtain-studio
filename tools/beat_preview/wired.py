@@ -27,6 +27,7 @@ ZERO_S, ONE_S = 3.5e-6, 12.0e-6  # one bit, in the timing of firmware/esphome (s
 FRAME_BITS = 16 + PIXELS * 24 + 8  # a header, the LEDs and a few bits to end with
 PAUSE_S = 50e-6
 MOST_LOAD = 68_000  # with the default boost of 1.5
+TOP_LEVEL = 104  # what the device makes of 255, with 750 mA and a boost of 1.5
 SPARE_S = 0.004  # what Wi-Fi and the ESP32 may take on top; an assumption, not measured
 
 BASE = 0.66  # the lightest part of the cover shines this bright, which leaves room for what the beat does
@@ -154,6 +155,11 @@ def levels(light: list[Colour], top: int = TOP) -> Levels:
     return bytes(out)
 
 
+def on_the_way(picture: Levels) -> float:
+    """How long the device sends it, in seconds. It sends the LEDs' levels, which have fewer 1s than the values."""
+    return seconds(bytes(int(v * TOP_LEVEL / 255 + 0.5) for v in picture))
+
+
 def load(picture: Levels) -> float:
     """What a picture asks of the curtain, given strand by strand from the cable. Above MOST_LOAD, the device dims all of it."""
     strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]
@@ -169,13 +175,29 @@ def as_bright_as_fits(pictures: list[Levels], strands: Callable[[Levels], Levels
 
 
 def play(
-    style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float, top: int = TOP
+    style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float, top: int = TOP, gap: float | None = None
 ) -> Iterator[tuple[float, Levels]]:
     """The pictures from `start` to `end`, each with the second it is complete on the curtain. One is on every beat."""
-    longest = max(seconds(levels(style(start + (end - start) * k / 60))) for k in range(60))
-    # Some headroom for a picture lighter than those looked at.
-    for t in moments(rhythm, start, end, longest * 1.05 + SPARE_S):
+    if gap is None:
+        # Some headroom for a picture lighter than those looked at.
+        gap = max(seconds(levels(style(start + (end - start) * k / 60))) for k in range(60)) * 1.05 + SPARE_S
+    for t in moments(rhythm, start, end, gap):
         yield t, levels(style(t), top)
+
+
+def song(
+    style: Callable[[float], list[Colour]], rhythm: Rhythm, start: float, end: float, top: int, place: Callable[[Levels], Levels], strands: Callable[[Levels], Levels]
+) -> list[tuple[float, Levels]]:
+    """The pictures for a real curtain: at one brightness for the whole song, and as many a second as the device can send.
+
+    `place` turns a picture for the curtain it is for, `strands` puts it in the order in which it is sent."""
+    gap = None
+    shown: list[tuple[float, Levels]] = []
+    for _ in range(2):  # the second time with the pace of the slowest picture
+        played = list(play(style, rhythm, start, end, top, gap))
+        shown = list(zip((t for t, _ in played), as_bright_as_fits([place(p) for _, p in played], strands), strict=True))
+        gap = max(on_the_way(p) for _, p in shown) + SPARE_S
+    return shown
 
 
 def _turned(colour: Colour, light: float, warm: float) -> Colour:
