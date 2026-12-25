@@ -32,8 +32,8 @@ timing.
 - **Keep the sum within 102,000.** Above that, the device dims the whole picture: an accent darkens the background and the
   curtain seems to pump. All LEDs in one pure colour just fit at 255; all white fits up to 85. Changing
   `curtain_max_current` makes the curtain brighter or darker, but this limit stays the same.
-- Always use the full 0 to 255. The device converts it to LED levels: 255 becomes level 52 with 600 mA (one level is about 5
-  steps of your value) and level 97 with 1000 mA.
+- Always use the full 0 to 255. The device converts it to LED levels: 255 becomes level 69 with the living-room
+  curtain's 750 mA, so one level is about 4 steps of your value.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
 - Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
   there, and below about 5 only some of the LEDs light up.
@@ -41,7 +41,7 @@ timing.
 
 ## Time
 
-- A picture takes 40 ms (dark) to about 60 ms (bright) to reach the curtain. The movements in `tools/beat_preview` reach 16
+- A picture takes 40 ms (dark) to about 70 ms (all white) to reach the curtain. The movements in `tools/beat_preview` reach 16
   to 20 pictures a second.
 - Send each picture about 60 ms before its beat, so that it is complete in time. The exact lead has to be tuned with sound.
 - Give every accent at least two pictures, about 130 ms. If you send faster than the curtain can keep up, it shows only the

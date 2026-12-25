@@ -5,6 +5,8 @@
     <path d="M250 170 H330" stroke="#2f6fd2"/>
     <path d="M400 170 H760" stroke="#2f6fd2" stroke-dasharray="0"/>
     <path d="M590 170 V330" stroke="#2f6fd2"/>
+    <path d="M660 110 V140" stroke="#d23b2f"/>
+    <path d="M660 140 V170" stroke="#2f6fd2"/>
     <path d="M250 230 H290 V560 H590" stroke="#222222"/>
     <path d="M590 430 V560" stroke="#222222"/>
     <path d="M590 560 H840 V500" stroke="#222222"/>
@@ -17,6 +19,10 @@
   <g fill="#222222"><circle cx="590" cy="560" r="7"/><circle cx="622" cy="560" r="7"/></g>
   <circle cx="622" cy="380" r="7" fill="#d99a1c"/>
   <circle cx="590" cy="170" r="7" fill="#2f6fd2"/>
+  <circle cx="660" cy="170" r="7" fill="#2f6fd2"/>
+  <circle cx="660" cy="110" r="7" fill="#d23b2f"/>
+  <rect x="649" y="122" width="22" height="36" rx="3" fill="#1b1b1b"/>
+  <rect x="649" y="127" width="22" height="6" fill="#e8e8e8"/>
   <g fill="#f3f3f1" stroke="#555555" stroke-width="2">
     <rect x="40" y="60" width="210" height="210" rx="10"/>
     <rect x="760" y="60" width="200" height="150" rx="10"/>
@@ -40,11 +46,12 @@
     <text x="640" y="352" font-size="14">gate (module: TRIG)</text>
     <text x="670" y="386" text-anchor="middle" font-size="14">100 Ω</text>
     <text x="646" y="496" font-size="14">10 kΩ</text>
+    <text x="680" y="146" font-size="14">diode</text>
     <text x="860" y="466" text-anchor="middle" font-weight="bold">LOLIN S3</text>
     <text x="860" y="488" text-anchor="middle" font-size="14">power by USB</text>
     <text x="722" y="462" text-anchor="end" font-size="14">GPIO 4</text>
     <text x="852" y="530" font-size="14">GND</text>
     <text x="300" y="585" font-size="14">shared ground</text>
-    <text x="40" y="622" font-size="14">A module already has both resistors: GPIO 4 goes straight to TRIG.</text>
+    <text x="40" y="622" font-size="14">A module already has both resistors: GPIO 4 goes straight to TRIG. The diode's stripe is on the L+ side.</text>
   </g>
 </svg>

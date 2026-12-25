@@ -37,6 +37,14 @@ owner counted two wires between the controller and the curtain, as on those curt
   colours, most likely because the 5 V gave way.
 - **A 1 and a 0 have the power on for the same share of their time.** Otherwise the brightness would change with the data
   of each picture.
+- **A fast diode sits across the curtain's two wires, at the MOSFET.** Without it, the first LEDs of the first strand went dark
+  above a current limit of 400 mA: about one more LED for every extra 50 mA. The colour of those LEDs did not matter. What
+  counted was the current of the whole curtain, especially the current to the far strands.
+  - **Cause:** the long wires act as coils. When the MOSFET cuts the power, the current keeps flowing for a moment and pulls
+    the voltage at the first LEDs below zero. This was calculated, and the diode's effect fits it.
+  - **Result:** with four 1N4148, all LEDs worked up to 750 mA. One went dark at 800 mA and two at 1000 mA. Breaks of 1.5 µs and
+    of 2.5 µs worked equally well at 750 mA, so the shorter ones stay: they give more pictures and more light.
+  - **What did not help:** a longer pause between pictures, and longer breaks at the start of a picture only.
 - **Pictures travel over Wi-Fi** as WLED's DRGB packets, which ESPHome's effect `wled` receives. One packet holds all 400
   LEDs.
 - **Curtain Studio gets a second kind of connection** next to Bluetooth. Curtains that are not rebuilt work as before.
@@ -68,21 +76,6 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- Why do the first LEDs of the first strand go dark when the curtain gets bright? On the owner's curtain, all LEDs work up to
-  a current limit of 400 mA. Above that, about one more goes dark for every 50 mA, from the top down.
-  - **What it does not depend on** (tried on the curtain): the LEDs' own colour and brightness, the length of the pause
-    between pictures, and longer breaks at the start of a picture. The first strand works fine alone.
-  - **What it depends on:** the current of the whole curtain, and which strands it flows to. When the same total current went
-    mostly to the ten farthest strands, 7 LEDs went dark instead of 3.
-  - **Probable cause:** the curtain's long wires act as coils. When the MOSFET cuts the power, current to the far strands
-    keeps flowing for a moment. It pulls the voltage at the first LEDs below zero, which resets their chips. A rough
-    calculation gave dark LEDs in the same place and at similar currents. It also gave some at the lower ends of the strands,
-    which the owner does not see. The curtain's own controller switches more slowly (510 Ω at the gate), which probably
-    avoids the problem.
-  - **Next, not yet tried:** add a Schottky diode from the MOSFET's drain (anode) to L+ (cathode), and lengthen the breaks in
-    the signal to about 2.5 µs (slider *breaks* in `firmware/esphome/tuning.yaml`). In the calculation, the diode keeps the
-    voltage from dropping below zero, and the longer breaks keep the signal readable with it.
-- How much current can the curtain's controller supply? We can't tell yet, because the first LEDs go dark before it reaches
-  its limit. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
+- How much current can the curtain's controller supply? At least the 750 mA of the setting; nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
   makes the 5 V (marked CACBE, unknown) looks like a 2 to 3 A type.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

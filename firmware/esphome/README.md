@@ -11,6 +11,8 @@ It works only with curtains that have **two** wires between the controller and t
   - Use: a module with AOD4184A transistors, or a single IRLZ44N or AO3400 (a tiny surface-mount part). Others have driven this curtain with these.
   - Do not buy: modules with an optocoupler (too slow), or an IRF520 or IRFZ44N (rated for about 10 V at the gate). If you already have the red module with an IRF520, see below.
 - **Resistors of 100 Ω and 10 kΩ**, only for a single MOSFET. The AOD4184A module has its own.
+- **A fast diode** across the curtain's two wires: one Schottky diode for at least 1 A and 20 V (1N5819, 1N5822, SS34), or four
+  1N4148 side by side. A 1N4001 or 1N4007 is too slow. Without the diode, the first LEDs go dark when the curtain gets bright.
 - **A two-pole connector**, so you can reconnect the curtain to its own controller.
 
 ### The common red "MOS Module"
@@ -105,6 +107,13 @@ Cut the curtain's **L1−** wire a few centimetres from the controller. Then con
 | the controller's **GND** (the supply's minus) and the board's **GND** | source | VIN− and the GND next to TRIG |
 | the board's **GPIO 4** | gate, through 100 Ω | TRIG, directly |
 | the MOSFET's gate | GND, through 10 kΩ | already on the module |
+| the diode's end **without** the stripe | drain | OUT− or VOUT− |
+| the diode's end **with** the stripe | the controller's L+ | the controller's L+ |
+
+**Warning:** Check the stripe before you switch on. A diode the wrong way round shorts the 5 V.
+
+If the curtain shows random colours with the diode, make the breaks in the signal longer: set `curtain_breaks: 2.5us` in your
+device's file, under `substitutions:`.
 
 Leave the curtain's **L+** wire and its supply as they are.
 
@@ -147,7 +156,7 @@ The curtain should show red, green, blue, white and an F.
 |---|---|
 | nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
 | wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `curtain_max_current`. If L+ is fine and you use the red module, replace its transistor. |
-| the first LEDs of the first strand stay dark | Set `curtain_max_current` to 400 mA (see [Brightness](#brightness)). |
+| the first LEDs of the first strand stay dark | Add the diode (see [Wire](#wire)), or set `curtain_max_current` to 400 mA. |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
 Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
@@ -171,10 +180,10 @@ Two sliders in Home Assistant let you adjust the signal and the current limit wh
 
 | Slider | What it does |
 |---|---|
-| breaks | Sets how long the power is off in each bit. Longer breaks mean fewer pictures a second and less light. Leave it at 1.5 µs unless you are testing. |
+| breaks | Sets how long the power is off in each bit. Start with 1.5 µs. Longer breaks help against random colours with the diode, but mean fewer pictures a second and less light. |
 | current limit | Does the same as `curtain_max_current`. |
 
-After a restart, both sliders return to their configured values. When you find a current limit that works, save it in
+After a restart, both sliders return to their configured values. When you find good ones, save them in `curtain_breaks` and
 `curtain_max_current`.
 
 ## Brightness
@@ -187,14 +196,14 @@ The default, 600 mA, is close to what the original controller needs for white. W
 need almost 7 A. To make the curtain brighter, add the setting to your device's file:
 
     substitutions:
-      curtain_max_current: 800mA
+      curtain_max_current: 750mA
 
-Raise it by 200 mA at a time. After each step, light the whole curtain white at 100 % and check that:
+Raise it by 50 mA at a time. After each step, light the whole curtain white at 100 % and check that:
 
 - L+, measured against GND on the controller, stays above 4.75 V.
 - After ten minutes, the controller is not too hot to touch.
-- The colours are right. Random colours mean that the 5 V has dropped.
+- The colours are right. Random colours mean that the 5 V has dropped or, with the diode, that the breaks are too short.
+- The first LEDs of the first strand are lit.
 
-If a check fails, go back one step. The one controller tried so far (adapter 12 V, 9 W) gave 400 mA without trouble. Above that,
-the first LEDs went dark in white, one more for every 50 mA. If you see this with the default of 600 mA,
-set 400 mA. The curtain's long wires are the probable cause ([ADR 013](../../docs/adr/013-a-curtain-by-wire.md)).
+If a check fails, go back one step. Only one curtain has been tried so far (adapter 12 V, 9 W). Everything was right up to
+400 mA without the diode and up to 750 mA with four 1N4148. With them, one LED went dark at 800 mA and two at 1000 mA.

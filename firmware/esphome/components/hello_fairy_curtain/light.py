@@ -9,6 +9,7 @@ from esphome.const import CONF_MAX_CURRENT, CONF_NUMBER, CONF_OUTPUT_ID, CONF_PI
 DEPENDENCIES = ["esp32"]
 
 LEDS = 400
+CONF_BREAKS = "breaks"
 
 hello_fairy_curtain_ns = cg.esphome_ns.namespace("hello_fairy_curtain")
 HelloFairyCurtain = hello_fairy_curtain_ns.class_("HelloFairyCurtain", light.AddressableLight)
@@ -22,6 +23,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Required(CONF_PIN): pins.internal_gpio_output_pin_schema,
             # What the curtain may take from its 5 V. More makes it brighter, if the supply can give it (README.md).
             cv.Optional(CONF_MAX_CURRENT, default="600mA"): cv.All(cv.current, cv.Range(min=0.2, max=7.0)),
+            # How long the power is off in a 0. A diode across the curtain's wires may need more (README.md).
+            cv.Optional(CONF_BREAKS, default="1.5us"): cv.All(
+                cv.positive_time_period_nanoseconds,
+                cv.Range(min=cv.TimePeriod(nanoseconds=1500), max=cv.TimePeriod(nanoseconds=5000)),
+            ),
             # The signal must not pause while Wi-Fi is busy, so the chip reads it from memory by itself.
             cv.Optional(CONF_USE_DMA, default=True): cv.boolean,
             cv.Optional(CONF_RMT_SYMBOLS, default=1024): cv.int_range(min=48),
@@ -42,4 +48,5 @@ async def to_code(config):
     cg.add(var.set_pin(config[CONF_PIN][CONF_NUMBER]))
     cg.add(var.set_rmt(config[CONF_RMT_SYMBOLS], config[CONF_USE_DMA]))
     cg.add(var.set_max_current(round(config[CONF_MAX_CURRENT] * 1000)))
+    cg.add(var.set_break(config[CONF_BREAKS].total_nanoseconds / 1000))
     cg.add(var.set_led_data(light.static_led_buffer(config[CONF_OUTPUT_ID], LEDS, 3)))

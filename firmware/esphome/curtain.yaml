@@ -14,6 +14,7 @@ substitutions:
   curtain_name: Curtain
   curtain_pin: GPIO4  # to the MOSFET's gate
   curtain_max_current: 600mA  # what the curtain may take; more is brighter, if the supply can give it (README.md)
+  curtain_breaks: 1.5us  # longer if the diode at the MOSFET leads to random colours (README.md)
 
 esphome:
   min_version: 2026.12.0  # before it, the receiver for pictures (wled) worked only with the Arduino framework
@@ -39,6 +40,7 @@ light:
     name: ${curtain_name}
     pin: ${curtain_pin}
     max_current: ${curtain_max_current}
+    breaks: ${curtain_breaks}
     gamma_correct: 1.0  # the pictures already hold the light each LED should give
     restore_mode: ALWAYS_OFF
     effects:
