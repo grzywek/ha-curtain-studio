@@ -58,12 +58,28 @@ owner counted two wires between the controller and the curtain, as on those curt
 
   The component weights each strand by its position cubed, the simplest rule that fits all four rows. A square, tried first,
   left one LED dark. We don't know why a cube fits. Our wire calculation is wrong here: it predicts no dark LEDs with the diodes.
-- **A second pair of wires to the far end is supported** (`curtain_feeds: 2`). It halves the distance to the last strand. By the
-  rule above, no strand then needs dimming. The owner added the pair on 2026-12-25; its limits are still to be measured.
+- **A second pair of wires to the far end lets the curtain be brighter** (`curtain_feeds: 2`). It halves the distance to the last strand.
+  On 2026-12-25, the owner added the pair and tested it with the diodes and the shorter breaks described below:
+
+  | White strands | Result |
+  |---|---|
+  | all 20 | all LEDs lit at 850 mA; from 900 mA, the whole curtain flickered |
+  | 9 to 13 | all LEDs lit at 850 mA; not tried above |
+  | 16 to 20 | all LEDs lit at 500 mA; at 600 mA, one LED blinked; at 800 or 850 mA, three were dark |
+
+  Weighting each strand by the cube of its distance fits these results, too, so the same rule applies with the shorter distances. From
+  900 mA, the whole curtain flickers, so we suspect the 5 V supply rather than the wires. Nobody has measured it.
 - **The times with power can be set** (`curtain_zero_power`, `curtain_one_power`). With the defaults, the LEDs are lit only
-  about half of the time. Better times could be breaks of 0.6 µs in a 0, with 3.5 µs of power in a 0 and 5.6 µs in a 1. By calculation,
-  they give about 37 % more light at the same level, and 21 instead of 18 pictures a second. The defaults stay until the owner has
-  tried other times.
+  about half of the time. The owner's curtain now uses breaks of 0.8 µs, 3.5 µs of power in a 0 and 6.5 µs in a 1. By calculation, this gives
+  about 36 % more light at the same level. The rate depends less on the picture: 16 to 24 pictures a second instead of 13 to 30.
+  The owner found it clearly brighter.
+  - **Limits found, with one rainbow at 750 mA:** in a 1, 5.9 µs worked. At 5.6 µs, a few LEDs flickered; at 5.3 µs, most did. In a 0, up to
+    4.2 µs worked, the highest possible setting. Breaks of 0.5 µs worked.
+  - **Why there is a margin:** with breaks of 0.6 µs and 6.2 µs in a 1, another picture at 850 mA turned into random colours. They stayed
+    after the old times were restored, and came back after the curtain's supply had been unplugged for a moment. A few minutes later
+    they were gone. We don't know the cause.
+  - **Check:** seven demanding animations (fast stripes, a white bar, a checkerboard, sudden white, white edges, plasma, falling drops) ran
+    without a fault at 800 mA. The defaults stay the same because these times have been tried only with the second pair of wires.
 - **The brightness slider sets a share of the current.** At first, it changed the colours before the current was limited. White
   needs the most current, so it stayed equally bright from 100 % down to about 16 %. Now a curtain at 50 % brightness may take half
   of the current for its LEDs, and every colour gets darker over the whole slider.
@@ -112,6 +128,6 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- How much current can the curtain's controller supply? At least the 750 mA of the setting; nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
+- How much current can the curtain's controller supply? At least 850 mA for a few minutes; from 900 mA, the curtain flickers. Nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
   makes the 5 V (marked CACBE, unknown) looks like a 2 to 3 A type.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

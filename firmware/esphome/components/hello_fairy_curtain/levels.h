@@ -19,14 +19,14 @@ static constexpr size_t STRAND_BYTES = COLOR_BYTES / STRANDS;
 // The first LEDs go dark when the strands far from the cable take too much current. With four 1N4148 at the MOSFET, all LEDs
 // were right up to 750 mA with the whole curtain white, 1000 mA with strands 2 to 6 lit and 750 mA with 9 to 13, but only up
 // to 370 mA with 16 to 20; at 416 mA, one LED was dark (the owner's curtain, 2026-12-25). A strand that counts by the cube of its
-// place fits all four. This is the mean of 1 to 20 cubed, so a curtain lit all over counts as it is.
-static constexpr float MEAN_CUBE = 2205;
+// way fits all four, when it is divided by the mean of all strands, so that a curtain lit all over counts as it is. With a second
+// pair of wires, the same rule fits, too: 850 mA with the whole curtain or 9 to 13, and 500 mA with 16 to 20 (one LED blinked at 600).
 
 /// Turns the light's colours into the levels the curtain gets, within the current it may take.
 ///
 /// Without a boost, a colour of 255 becomes the level at which all LEDs in pure red, green or blue take the whole current.
 /// Most pictures need less, so the boost makes every LED that many times as bright. A picture that needs more than the whole
-/// current is dimmed as a whole. So is one with too much light far from the cable (MEAN_CUBE). What is left over between two levels decides how many LEDs get
+/// current is dimmed as a whole. So is one with too much light far from the cable (way_). What is left over between two levels decides how many LEDs get
 /// the higher one. They are spread over the curtain and always the same, so a slow change passes from LED to LED, and a still picture is still.
 class Levels {
  public:
@@ -36,9 +36,11 @@ class Levels {
   /// as long as the curtain's own cable.
   void set_feeds(uint8_t feeds) {
     this->feeds_ = feeds;
+    this->mean_cube_ = 0;
     for (size_t strand = 0; strand < STRANDS; strand++) {
       const float place = strand + 1;
       this->way_[strand] = feeds == 1 ? place : place * (2 * STRANDS - place) / (2 * STRANDS);
+      this->mean_cube_ += this->way_[strand] * this->way_[strand] * this->way_[strand] / STRANDS;
     }
   }
   uint8_t feeds() const { return this->feeds_; }
@@ -72,7 +74,7 @@ class Levels {
       ways += light * way;
       cubes += light * way * way * way;
     }
-    const uint32_t scale = std::min(this->full_, this->scale_(std::max<uint32_t>(sum, cubes / MEAN_CUBE), brightness));
+    const uint32_t scale = std::min(this->full_, this->scale_(std::max<uint32_t>(sum, cubes / this->mean_cube_), brightness));
     for (size_t i = 0; i < COLOR_BYTES; i++) {
       levels[i] = (colors[i] * scale + (uint32_t(threshold_(i / 3, i % 3)) << 8)) >> 16;
       lit += levels[i];
@@ -91,6 +93,7 @@ class Levels {
 
   uint8_t feeds_{1};
   float way_[STRANDS];
+  float mean_cube_{0};
   uint32_t max_current_{0};
   float boost_{1};
   uint64_t most_{0};

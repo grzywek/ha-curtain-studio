@@ -37,7 +37,8 @@ timing.
   curtain's 750 mA, so one level is about 2.5 steps of your value.
 - **Light far from the cable counts more.** The device dims a picture whose light is mostly in the far strands. Otherwise the
   first LEDs of the strand next to the cable go dark. When only the 5 farthest strands are lit, they get less than half of the
-  current that the whole curtain would get. `fits()` below takes this into account.
+  current that the whole curtain would get. `fits()` below takes this into account. With a second pair of wires at the far end
+  (`curtain_feeds: "2"`, as in the living room), they get more than half.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
 - Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
   there, and below about 5 only some of the LEDs light up.
@@ -110,7 +111,7 @@ Helper functions:
         v = c / 255
         return round(255 * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4))
 
-    def fits(picture: bytes) -> bool:  # with the default boost of 1.5
+    def fits(picture: bytes) -> bool:  # with the default boost of 1.5 and one pair of wires
         strands = [sum(picture[n * 60 : n * 60 + 60]) for n in range(20)]  # the first is next to the cable
         far = sum(light * (n + 1) ** 3 for n, light in enumerate(strands)) / 2205  # the mean of 1 to 20 cubed
         return max(sum(strands), far) <= 68_000

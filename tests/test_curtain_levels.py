@@ -141,6 +141,10 @@ def test_strands_far_from_the_cable_get_the_current_that_keeps_the_first_leds_li
     assert least <= current(levels) <= most
 
 
-def test_with_power_at_both_ends_no_strand_is_far(probe: Path) -> None:
-    [levels] = run(probe, 750, [(255, 255, 255)], boost=1.5, lit=100, first=300, feeds=2)
-    assert 740 <= current(levels) <= 755
+@pytest.mark.parametrize(("strands", "least", "most"), [((1, 20), 790, 805), ((9, 13), 760, 805), ((1, 10), 790, 805), ((16, 20), 450, 500)])
+def test_with_power_at_both_ends_the_far_strands_get_more(probe: Path, strands: tuple[int, int], least: int, most: int) -> None:
+    """2026-12-25, with a second pair of wires: all LEDs were lit at 850 mA with the whole curtain or strands 9 to 13 white, and at 500 mA with
+    16 to 20. There, one blinked at 600 mA."""
+    first, last = strands
+    [levels] = run(probe, 800, [(255, 255, 255)], boost=1.5, lit=(last - first + 1) * 20, first=(first - 1) * 20, feeds=2)
+    assert least <= current(levels) <= most
