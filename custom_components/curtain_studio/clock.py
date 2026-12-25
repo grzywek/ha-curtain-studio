@@ -40,7 +40,7 @@ PAUSED_STATES = ("paused", "buffering")
 
 
 class TimeSource:
-    """Monotonic seconds, the wall clock and sleeping. Shows use only this."""
+    """Monotonic seconds, the wall clock, sleeping and calculations that take time. Shows use only this."""
 
     def now(self) -> float:
         return time.monotonic()
@@ -50,6 +50,10 @@ class TimeSource:
 
     async def sleep(self, seconds: float) -> None:
         await asyncio.sleep(max(0.0, seconds))
+
+    async def work(self, func: Callable[..., Any], *args: Any) -> Any:
+        """Run a calculation in a thread, so it does not hold up Home Assistant."""
+        return await asyncio.get_running_loop().run_in_executor(None, func, *args)
 
     async def wait(self, events: list[asyncio.Event], timeout: float | None) -> bool:
         """Sleep `timeout` seconds (None = no limit) unless one of `events` is set first.

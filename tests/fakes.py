@@ -36,6 +36,14 @@ class FakeTime(TimeSource):
         self._utc0 = datetime(2026, 12, 11, 20, 0, tzinfo=UTC)
         self._sleepers: list[tuple[float, int, asyncio.Future]] = []
         self._seq = 0
+        self.work_s = 0.0  # what a calculation takes: more than nothing for a slow computer
+
+    async def work(self, func: Any, *args: Any) -> Any:
+        """Calculate at once, and let `work_s` of virtual time pass."""
+        result = func(*args)
+        if self.work_s:
+            await self.sleep(self.work_s)
+        return result
 
     def now(self) -> float:
         return self._now

@@ -20,7 +20,7 @@ from custom_components.curtain_studio.ground import (
     WARM_LIGHT,
     Ground,
     _linear,
-    _whites,
+    white_mix,
 )
 from custom_components.curtain_studio.protocol import PIXELS_PER_MESSAGE
 from custom_components.curtain_studio.sources import preview_action, thumbnail, validate_action
@@ -84,7 +84,7 @@ def test_the_paler_a_colour_the_more_white_leds_it_gets() -> None:
 @pytest.mark.parametrize("colour", [(230, 217, 185), (175, 128, 101), (160, 170, 152), (90, 130, 190), (222, 130, 145), (9, 200, 3)])
 def test_the_mix_adds_up_to_the_colour(colour: tuple[int, int, int]) -> None:
     light = [_linear(v / 255) for v in colour]
-    warm, cool, rest = _whites(tuple(light))
+    warm, cool, rest = white_mix(tuple(light))
     assert warm >= 0 and cool >= 0 and min(rest) == pytest.approx(0, abs=1e-6)
     assert [warm * w + cool + r for w, r in zip(WARM_LIGHT, rest, strict=True)] == pytest.approx([v / max(light) for v in light])
 

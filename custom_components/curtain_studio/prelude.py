@@ -2,6 +2,12 @@
 
 The scene runs as soon as the player has a position. Markers add movement to
 the continuous paths, so learning the rhythm doesn't restart an animation.
+
+These pictures are for a curtain on Bluetooth: one colour byte for each LED, and few changes from one to the next. A curtain
+by wire gets the same scenes in full colour (prelude_rgb.py). The action is the same for both. Its optional `palette` holds
+five colours (scene_colors.py) in place of the scene's own.
+
+An LED on Bluetooth cannot fade. So a new look, and new colours, come LED by LED in a scattered order.
 """
 
 from __future__ import annotations
@@ -12,12 +18,20 @@ from typing import Any
 from zlib import crc32
 
 from .const import OFF, PIXELS, WARM_WHITE, WHITE, WIDTH
+from .ground import TURNS
 from .protocol import PIXELS_PER_MESSAGE
+from .scene_colors import byte_table, validate_palette
 
 ABSTRACT = ("prism", "drift", "vortex", "resonance", "shear", "spectrum", "kaleidoscope", "cascade")
 SCENES = ("butterfly", "saturn", "highway", "ribbons")
 STYLES = (*ABSTRACT, *SCENES)
 CHOICES = ("auto", *STYLES)
+
+ARRIVE_S = 1.5  # a new look takes over the LEDs in this time
+RECOLOUR_S = 0.8  # another palette does
+RANK = [0.0] * PIXELS  # when an LED's turn comes, as a share of that time
+for _place, _led in enumerate(TURNS):
+    RANK[_led] = _place / PIXELS
 
 
 def select_style(style: str, song: dict[str, Any]) -> str:
@@ -40,6 +54,7 @@ def validate(action: dict[str, Any]) -> None:
             or any(type(t) not in (int, float) or not 0 <= t <= 10800 for t in times)
         ):
             raise ValueError(f"Invalid opening scene {field}")
+    validate_palette(action.get("palette"))
 
 
 class Canvas:
@@ -322,8 +337,26 @@ class Prelude:
         self.rate = action.get("rate", 1)
         self.times = sorted(set(action.get("times", [])))
         self.strong = sorted(set(action.get("strong", [])))
+        self.palette = action.get("palette")
+        self._table = self._table_before = byte_table(self.style, self.palette)
+        self._recoloured_at: float | None = None
+        self._arrived_at: float | None = None
 
-    def frame(self, position: float, previous: list[int] | None = None) -> list[int]:
+    def arrive(self, now: float) -> None:
+        """The scene replaces another look: from `now` on, its LEDs join in one by one."""
+        self._arrived_at = now
+
+    def wear(self, palette: list[str] | None, now: float) -> None:
+        """Change to another palette within RECOLOUR_S. The movement goes on."""
+        if palette == self.palette:
+            return
+        self.palette, self._table_before, self._table = palette, self._table, byte_table(self.style, palette)
+        self._recoloured_at = now
+
+    def frame(self, position: float, previous: list[int] | None = None, now: float = 0.0) -> list[int]:
+        """The picture at a position in the song. After `previous`, it changes no more LEDs than fit in one message.
+
+        `now` (any clock) is for the changes of `arrive` and `wear`."""
         t = max(0.0, position) * self.rate
 
         def pulse(times: list[float], length: float) -> float:
@@ -332,12 +365,26 @@ class Prelude:
 
         stage = Canvas()
         getattr(stage, self.style)(t, pulse(self.times, 0.38), pulse(self.strong, 0.68))
-        target = stage.frame
+        target = [self._table[c] for c in stage.frame]
+        if self._recoloured_at is not None:
+            done = (now - self._recoloured_at) / RECOLOUR_S
+            if done < 1:
+                target = [c if RANK[i] < done else self._table_before[stage.frame[i]] for i, c in enumerate(target)]
+            else:
+                self._recoloured_at = None
         if previous is None:
             return target
+        arrived = 1.0 if self._arrived_at is None else (now - self._arrived_at) / ARRIVE_S
+        if arrived < 1:
+            target = [c if RANK[i] < arrived else previous[i] for i, c in enumerate(target)]
         changed = [i for i, c in enumerate(target) if c != previous[i]]
         if len(changed) <= PIXELS_PER_MESSAGE:
             return target
+        if arrived < 1:
+            out = previous.copy()
+            for i in sorted(changed, key=RANK.__getitem__)[:PIXELS_PER_MESSAGE]:
+                out[i] = target[i]
+            return out
         # Preserve left/right pairs for the butterfly, including during a seek.
         if self.style == "kaleidoscope":
             # Keep each group of four or eight reflections together even when the frame is full.

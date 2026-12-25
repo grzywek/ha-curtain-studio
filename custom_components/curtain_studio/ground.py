@@ -99,6 +99,11 @@ class Ground:
             raise ValueError(f"the ground's rgb has {len(raw)} bytes, {width}×{height} needs {width * height * 3}")
         return cls(width, height, raw)
 
+    @property
+    def pixels(self) -> bytes:
+        """The picture itself: red, green and blue of every cell (sRGB), from the top left."""
+        return self._rgb
+
     def look(self) -> dict[str, Any]:
         """The action that shows this ground (sources.py)."""
         return {"type": "ground", "width": self.width, "height": self.height, "rgb": base64.b64encode(self._rgb).decode()}
@@ -174,7 +179,7 @@ class Ground:
         jumps = max(1, int(JUMPS_PER_S * gone + 1e-6))
         out, target = list(shown), self.frame(at)
         moves = []
-        for i in _TURNS:
+        for i in TURNS:
             now, then = shown[i], target[i]
             if now == then:
                 continue
@@ -215,7 +220,7 @@ class Ground:
             return 0.0, 0, 0.0, 0.0
         # The eye's own scale, so half as light looks half lit.
         lit = DARKEST + (LIGHTEST - DARKEST) * (light / self._lightest) ** (1 / 2.2)
-        warm, cool, rest = _whites(colour)
+        warm, cool, rest = white_mix(colour)
         whites = (warm + cool) / (warm + cool + max(rest))
         warm = warm / (warm + cool) if whites else 0.0
         coloured = _share(1 - whites, NEAR_COOL + (NEAR_WARM - NEAR_COOL) * warm, FULL)
@@ -227,7 +232,7 @@ class Ground:
         return lit * (WHITES + (1 - WHITES) * coloured), hue_to_byte(hue), coloured, warm
 
 
-def _whites(colour: tuple[float, float, float]) -> tuple[float, float, tuple[float, float, float]]:
+def white_mix(colour: tuple[float, float, float]) -> tuple[float, float, tuple[float, float, float]]:
     """A colour (in light) as a mix: so much warm white, so much cool white, and the pure hue that is left.
 
     Of all the mixes it is the one with the least left over. That is always one in which a colour's red, green or
@@ -262,7 +267,7 @@ def _scatter_kinds(x: int, y: int) -> float:
 
 
 # The order LEDs get their turn in to go on or off: spread over the curtain, not from its top.
-_TURNS = [i * 163 % PIXELS for i in range(PIXELS)]
+TURNS = [i * 163 % PIXELS for i in range(PIXELS)]
 
 
 def _linear(v: float) -> float:

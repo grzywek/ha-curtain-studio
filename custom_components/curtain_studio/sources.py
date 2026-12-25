@@ -14,7 +14,8 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "live",      "template": "{{ ... }}", "mode": "auto", "interval": 30, ...}
   {"type": "effect",    "effect": "fire", "params": {...}}
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
-  {"type": "prelude",   "style": "saturn"}  a scene that follows the song position
+  {"type": "prelude",   "style": "saturn", "palette": ["#rrggbb" × 5]}  a scene that follows the song position (prelude.py;
+                        by wire prelude_rgb.py), in its own colours or those of `palette` (scene_colors.py)
   {"type": "ground",    "width": 64, "height": 36, "rgb": "<base64>"}   a small picture's colours, flowing (ground.py)
   {"type": "item",      "id": "<library item id>"}
   {"type": "playlist",  "id": "<playlist id>"}      (handled by the engine)
@@ -48,6 +49,7 @@ from .effects import make_effect, simulate_movement
 from .ground import CHANGE_S, FRAME_S, Ground
 from .home import home_source, preview_home, render_screen, validate_home
 from .prelude import Prelude, validate as validate_prelude
+from .prelude_rgb import FRAME_S as RGB_FRAME_S, Board, PreludeRGB
 from .render import (
     CLOCK_STYLES,
     SECONDS_MODES,
@@ -82,6 +84,8 @@ class Show(NamedTuple):
     size: tuple[int, int] = (WIDTH, HEIGHT)
     # Where it goes on the curtain (view.py); CurtainEngine.source sets it.
     place: dict[str, Any] | None = None
+    # By wire: how long the last picture takes to fade into this one. None: a fade that is under way goes on.
+    fade: float | None = None
 
 
 def _color(value: Any, default: int | str) -> int | str:
@@ -182,12 +186,19 @@ async def action_source(
     time_source: TimeSource = REAL_TIME,
     shown: Frame | None = None,
     position: Callable[[], float] | None = None,
+    palette: Callable[[], list[str] | None] | None = None,
+    goes_on: bool = False,
+    rgb: Board | None = None,
 ) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
     (used inside playlists and schedules, where time decides when it ends).
 
     `canvas` is the size text should be drawn at (a curtain's visible area); pictures stay 20×20. `shown` is the
-    picture on the curtain now, for a look that grows out of it."""
+    picture on the curtain now, for a look that grows out of it.
+
+    For a song's scene: `position` is where the song is, `palette` its colours now (they can arrive after the scene has
+    started), and `goes_on` says that the curtain shows this same scene already. `rgb` is the board of a curtain by
+    wire: the scene is drawn in full colour for it."""
     t = action.get("type")
     if t == "picture":
         yield Show(validate_frame(action["frame"]), None, _movement(action.get("movement")), _speed(action.get("speed")))
@@ -237,12 +248,22 @@ async def action_source(
             yield Show(effect.next(), effect.interval)
 
     if t == "prelude":
-        scene = Prelude(action)
+        if palette is not None:
+            action = {**action, "palette": palette()}
+        scene = Prelude(action) if rgb is None else PreludeRGB(action, rgb)
         began = time_source.now()
+        if rgb is None and shown is not None and not goes_on:
+            scene.arrive(began)
         while True:
-            at = position() if position is not None else time_source.now() - began
-            shown = scene.frame(at, shown)
-            yield Show(shown, FRAME_S)
+            now = time_source.now()
+            at = position() if position is not None else now - began
+            if palette is not None:
+                scene.wear(palette(), now)
+            if rgb is None:
+                shown = scene.frame(at, shown, now)
+                yield Show(shown, FRAME_S)
+            else:
+                yield Show(await time_source.work(scene.frame, at, now), RGB_FRAME_S)
 
     if t == "ground":
         # Drawn for the moment it is shown, so the colours flow equally fast on a slow connection.
@@ -270,7 +291,9 @@ async def action_source(
 
     if t == "item":
         item = library(hass).item(action["id"])
-        async for step in action_source(hass, item["action"], repeat=repeat, canvas=canvas, time_source=time_source, shown=shown):
+        async for step in action_source(
+            hass, item["action"], repeat=repeat, canvas=canvas, time_source=time_source, shown=shown, position=position, rgb=rgb
+        ):
             yield step
         return
 
@@ -475,11 +498,13 @@ async def preview_action(
     *,
     view: CurtainView | None = None,
     place: dict[str, Any] | None = None,
+    rgb: Board | None = None,
 ) -> dict[str, Any]:
     """Frames + durations (ms) that show roughly what an action looks like.
 
     With a curtain's `view` the frames are what its LEDs would get (view.to_curtain), with `place`
-    over the action's own placement; without one they are the action's own pictures. The curtain's own
+    over the action's own placement; without one they are the action's own pictures. With `rgb`, the board of a
+    curtain by wire, a song's scene comes in full colour. The curtain's own
     scenes and music cannot be previewed (native: True).
     """
     action = validate_action(hass, action)
@@ -516,6 +541,14 @@ async def preview_action(
             "type": t,
             "placed": placed,
         }
+    if t == "prelude" and rgb is not None:
+
+        def scenes() -> list[Frame]:
+            scene = PreludeRGB(action, rgb)
+            return [put(scene.frame(k * RGB_FRAME_S))[0] for k in range(count)]
+
+        frames = await REAL_TIME.work(scenes)
+        return {"frames": frames, "durations": [round(RGB_FRAME_S * 1000)] * count, "native": False, "streamed": True, "type": t, "placed": placed}
     if t == "prelude":
         scene = Prelude(action)
         previous = None
