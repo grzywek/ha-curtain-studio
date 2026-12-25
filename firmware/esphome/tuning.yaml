@@ -1,22 +1,33 @@
-# Two sliders in Home Assistant for trying out a curtain while it is lit. Use them next to curtain.yaml:
+# Sliders in Home Assistant for trying out a curtain while it is lit. Use them next to curtain.yaml:
 #
 #       files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
 #
-# A restart brings back the values from the configuration, so write good ones into curtain_max_current and curtain_pause afterwards.
+# A restart brings back the values from the configuration, so write a good current into curtain_max_current afterwards.
 
 number:
   - platform: template
-    name: ${curtain_name} signal pause
+    name: ${curtain_name} start breaks
     entity_category: config
     unit_of_measurement: µs
     mode: slider
-    min_value: 50
-    max_value: 3000
-    step: 50
+    min_value: 1.5  # as in the rest of the picture
+    max_value: 14
+    step: 0.5
     update_interval: 1s
-    lambda: return id(curtain_output).get_pause();
+    lambda: return id(curtain_output).get_start_cut();
     set_action:
-      - lambda: id(curtain_output).set_pause(x);
+      - lambda: id(curtain_output).set_start_cut(x);
+  - platform: template
+    name: ${curtain_name} start LEDs
+    entity_category: config
+    mode: slider
+    min_value: 0
+    max_value: 40
+    step: 1
+    update_interval: 1s
+    lambda: return id(curtain_output).get_start_leds();
+    set_action:
+      - lambda: id(curtain_output).set_start_leds(x);
   - platform: template
     name: ${curtain_name} current limit
     entity_category: config

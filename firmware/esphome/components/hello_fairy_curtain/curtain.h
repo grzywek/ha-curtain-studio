@@ -31,7 +31,7 @@ class HelloFairyCurtain final : public light::AddressableLight {
     this->rmt_symbols_ = symbols;
     this->use_dma_ = use_dma;
   }
-  // These two may change while the curtain is lit (tuning.yaml).
+  // These may change while the curtain is lit (tuning.yaml).
   void set_max_current(uint32_t ma) {
     this->levels_.set_max_current(ma);
     if (this->state_parent_ != nullptr)  // not set yet when the configuration sets the current
@@ -40,6 +40,10 @@ class HelloFairyCurtain final : public light::AddressableLight {
   uint32_t get_max_current() const { return this->levels_.max_current(); }
   void set_pause(uint32_t us) { this->stream_.set_pause(us); }
   uint32_t get_pause() const { return this->stream_.pause(); }
+  void set_start_cut(float us) { this->stream_.set_start(us * (STEPS_PER_SECOND / 1000000), this->stream_.start_leds()); }
+  float get_start_cut() const { return this->stream_.start_cut() / float(STEPS_PER_SECOND / 1000000); }
+  void set_start_leds(uint16_t leds) { this->stream_.set_start(this->stream_.start_cut(), leds); }
+  uint16_t get_start_leds() const { return this->stream_.start_leds(); }
   void set_led_data(uint8_t *data) { this->pixels_.set_buffer(data, LEDS); }
 
  protected:

@@ -36,7 +36,7 @@ def frames(symbols: list[tuple[int, int]]) -> list[bytes]:
     pictures, bits = [], []
     for cut, power in symbols:
         if cut == 0:
-            assert power == 10000, "the 5 V needs a moment before the next data, and a longer rest would flicker"
+            assert 300 < power <= 500, "the pause must be seen (30 us), and a longer one makes the curtain flicker"
             pictures.append(bits)
             bits = []
             continue
@@ -66,7 +66,7 @@ def test_the_power_is_on_for_the_same_share_whatever_the_picture_holds(probe: Pa
         return on / (on + sum(cut for cut, _power in symbols))
 
     shares = [share(level) for level in (0, 1, 16, 31, 255)]
-    assert max(shares) - min(shares) < 0.01  # the pause is a larger part of a dark picture, which takes less time
+    assert max(shares) - min(shares) < 0.003
     assert 0.6 < shares[0] < 0.65
 
 
@@ -91,3 +91,17 @@ def test_a_picture_on_its_way_is_never_cut_or_mixed(probe: Path) -> None:
     seen = frames([(int(a), int(b)) for a, b in (line.split() for line in out.splitlines() if line != "busy")])
     assert [p[2:5] for p in seen[1:3]] == [picture(300)[:3], picture(400)[:3]]
     assert all(len(p) == FRAME for p in seen[:4])
+
+
+@pytest.mark.parametrize("leds", [0, 5])
+def test_the_curtain_takes_little_current_before_the_first_led(probe: Path, leds: int) -> None:
+    """2026-12-25: the first LEDs stayed dark from 450 mA on, one more for every 50 mA. The pause pulls the 5 V down."""
+    symbols = run(probe, f"start {leds}", "show 300", "run 40000")
+    pauses = [i for i, (cut, _power) in enumerate(symbols) if cut == 0]
+    picture_bits = symbols[pauses[1] + 1 : pauses[2]]
+    slow = 16 + leds * 24
+    assert all(cut == 100 for cut, _power in picture_bits[:slow])
+    assert all(cut < 40 for cut, _power in picture_bits[slow:])
+    header = picture_bits[:16]
+    assert sum(power for _cut, power in header) / sum(map(sum, header)) < 0.25
+    assert sum(map(sum, header)) >= 2000  # 0.2 ms to recover

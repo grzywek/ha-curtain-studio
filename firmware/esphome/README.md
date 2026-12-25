@@ -147,7 +147,7 @@ The curtain should show red, green, blue, white and an F.
 |---|---|
 | nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
 | wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `curtain_max_current`. If L+ is fine and you use the red module, replace its transistor. |
-| the first LEDs of the first strand stay dark | Add the sliders from [Tuning](#tuning). Raise the pause from 1000 µs step by step, up to 3000 µs. |
+| the first LEDs of the first strand stay dark | The 5 V is too weak for this brightness. Add the sliders from [Tuning](#tuning) and raise *start LEDs*, or lower the current limit. |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
 Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
@@ -164,16 +164,19 @@ power from L+, use USB for the update (see [Power the board](#power-the-board)),
 
 ## Tuning
 
-Two sliders in Home Assistant change the signal's pause and the current limit while the curtain is lit. To get them, add the
-second file to the package in your device's file:
+Three sliders in Home Assistant let you adjust the signal and the current limit while the curtain is lit. To get them, add
+`tuning.yaml` to the package in your device's file:
 
     files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
 
-After a restart, both sliders return to their configured values. To keep good ones, write them into your device's file:
+| Slider | What it does |
+|---|---|
+| start breaks | Sets the length of the breaks in the power at the start of each picture. Longer breaks help the 5 V recover. |
+| start LEDs | Sets how many LEDs, counted from the first, also get these breaks. Raise it only as far as needed. |
+| current limit | Does the same as `curtain_max_current`. |
 
-    substitutions:
-      curtain_pause: 1500us
-      curtain_max_current: 800mA
+After a restart, all three return to their configured values. When you find a current limit that works, save it in
+`curtain_max_current`.
 
 ## Brightness
 
@@ -193,10 +196,6 @@ Raise it by 200 mA at a time. After each step, light the whole curtain white at 
 - After ten minutes, the controller is not too hot to touch.
 - The colours are right. Random colours mean that the 5 V has dropped.
 
-If a check fails, go back one step. With an adapter marked 12 V, 9 W, do not go above:
-
-- 1000 mA for the curtain alone
-- 800 mA if the ESP32 board gets its power from L+ too
-
-These limits are calculated, not measured. A weaker adapter needs lower ones. For more current, the curtain needs a separate
-5 V supply.
+If a check fails, go back one step. The one controller tried so far (adapter 12 V, 9 W) gave 400 mA without trouble. Above that,
+the first LEDs went dark in white, one more for every 50 mA. If that happens with the default, set 400 mA. For a much brighter
+curtain, use a separate 5 V supply.

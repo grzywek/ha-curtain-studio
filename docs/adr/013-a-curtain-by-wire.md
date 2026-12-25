@@ -68,20 +68,24 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- How much current can the curtain's controller supply? About 1 A on average for the curtain. This is calculated, not measured.
-  - **Adapter:** the owner's is marked 12 V, 9 W. With 85 % efficiency and a fifth kept in reserve, it gives 1.2 A at 5 V.
-  - **5 V chip:** it is marked CACBE, which no source explains. Its two resistors (73.2 and 10 kilohms) give 5 V only with a
-    0.6 V reference. The chips of this size we found with that reference are made for 2 to 3 A.
-  - **Curtain:** it draws current in pulses of 1.6 A for an average of 1 A. The adapter has to give the average, the chip
-    the pulses. The default stays at 0.6 A, because other adapters may be weaker.
-  - **ESP32:** if the controller powers it too, it briefly draws up to about 0.4 A. That leaves 0.8 A for the curtain.
-- Why do the first LEDs of the owner's curtain stay dark? In white, three were dark at 100 % brightness, two at 50 % and none
-  at 7 %. The first two had worked with the curtain's own controller.
-  - **Probable cause:** when a new picture starts, all LEDs light up together and the 5 V drops for a moment. The first
-    LEDs receive their data at that same moment.
-  - **Never tested:** in each 1 bit for the first 12 LEDs, 12 µs of power instead of 6.5 µs. It was removed because it seemed
-    not to help, but the board had already gone back to the version without it. Try it again if the pause does not help.
-  - **Change, not yet tried on the curtain:** the pause before each picture is now 1 ms instead of 50 µs. The slider
-    in `firmware/esphome/tuning.yaml` changes it while the curtain is lit.
-  - **If that does not help:** try a capacitor of 470 to 1000 µF between L+ and GND.
+- How much current can the curtain's controller supply? About 400 mA on the owner's curtain, which is less than its parts
+  suggest. The adapter (12 V, 9 W) would be enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip
+  that makes the 5 V (marked CACBE, unknown) looks like one for 2 to 3 A. Dark LEDs at the start of the first strand, in white:
+
+  | Current limit | Dark LEDs |
+  |---|---|
+  | up to 400 mA | none |
+  | 450 mA | 1 |
+  | 500 mA | 2 |
+  | 600 mA | 4 |
+  | 700 mA | 5 |
+  | 800 mA | about 8 |
+
+  - **Probable cause:** in the pause between two pictures, the power is on all the time instead of 62 % of it. The curtain takes
+    more current, the 5 V drops, and the first LEDs receive their data before it recovers. A pause of 50 µs and one of 1 ms
+    gave the same dark LEDs, and the longer one flickered.
+  - **Change, not yet tried on the curtain:** the header of each picture now has breaks of 10 µs, so the power is on for only a
+    fifth of the time for 0.2 ms. A slider in `firmware/esphome/tuning.yaml` extends this to the first LEDs.
+  - **If that does not help:** add a capacitor of 470 to 1000 µF between L+ and GND, or use a separate 5 V supply for the
+    curtain and the ESP32. The separate supply also makes the curtain brighter.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?
