@@ -10,7 +10,7 @@ It works only with curtains that have **two** wires between the controller and t
 - **A MOSFET that a 3.3 V pin can switch.** The curtain takes less than 1 A here.
   - Use: a module with AOD4184A transistors, or a single IRLZ44N or AO3400 (a tiny surface-mount part). Others have driven this curtain with these.
   - Do not buy: modules with an optocoupler (too slow), or an IRF520 or IRFZ44N (rated for about 10 V at the gate). If you already have the red module with an IRF520, see below.
-- **Resistors of 100 Ω and 10 kΩ**, only for a single MOSFET. The AOD4184A module has them.
+- **Resistors of 100 Ω and 10 kΩ**, only for a single MOSFET. The AOD4184A module has its own.
 - **A two-pole connector**, so you can reconnect the curtain to its own controller.
 
 ### The common red "MOS Module"
@@ -69,7 +69,10 @@ To use another pin or name, add `substitutions:` with `curtain_pin` or `curtain_
 
 ## Wire
 
-**First unplug the curtain's supply and the board.** Never connect a board pin to L1− or L+: they carry 5 V.
+**First unplug the curtain's supply and the board.**
+
+- Never connect a board pin to L1− or L+. They carry 5 V.
+- Connect nothing to the controller's **VIN** pad. It carries the adapter's voltage: 13 V on another owner's KR-026-R1 controller. The VIN− terminal on the MOSFET module is a different connection.
 
 ![How the controller, the curtain, the MOSFET and the board are connected](wiring.svg)
 
@@ -77,12 +80,12 @@ Cut the curtain's **L1−** wire a few centimetres from the controller. Then con
 
 | From | To, single MOSFET | To, module (for the red one, use the table above) |
 |---|---|---|
-| the curtain's side of the **L1−** wire | drain | OUT− |
+| the curtain's side of the **L1−** wire | drain | OUT− or VOUT− |
 | the controller's **GND** (the supply's minus) and the board's **GND** | source | VIN− and the GND next to TRIG |
 | the board's **GPIO 4** | gate, through 100 Ω | TRIG, directly |
 | the MOSFET's gate | GND, through 10 kΩ | already on the module |
 
-Leave the curtain's **L+** wire and its supply as they are. Power the board by USB.
+Leave the curtain's **L+** wire and its supply as they are. Power the board by USB from its own charger. The controller makes the 5 V on L+, and nobody has measured how much current it can give.
 
 **Without a MOSFET:** remove the resistor marked `511` from the controller, then connect GPIO 4 through 510 Ω to the pad that leads to the transistor's gate. The board's GND still goes to the controller's GND. You cut nothing, but the soldering is fine work.
 
@@ -99,11 +102,11 @@ The curtain should show red, green, blue, white and an F.
 | What you see | What to do |
 |---|---|
 | nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
-| wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V, and a stronger supply fixed it. If L+ is fine and you use the red module, replace its transistor. |
+| wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `max_current_ma`. If L+ is fine and you use the red module, replace its transistor. |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
 Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
 
     PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
 
-ESPHome keeps the curtain under 0.6 A (`max_current_ma`). Keep that limit unless you know how much the supply can deliver: all LEDs at full white would need almost 7 A.
+ESPHome keeps the curtain under 0.6 A (`max_current_ma`). Keep that limit unless you know how much current the controller can give: all LEDs at full white would need almost 7 A.
