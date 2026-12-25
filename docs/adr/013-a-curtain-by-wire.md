@@ -75,11 +75,12 @@ owner counted two wires between the controller and the curtain, as on those curt
   - **Curtain:** it draws current in pulses of 1.6 A for an average of 1 A. The adapter has to give the average, the chip
     the pulses. The default stays at 0.6 A, because other adapters may be weaker.
   - **ESP32:** if the controller powers it too, it briefly draws up to about 0.4 A. That leaves 0.8 A for the curtain.
-- Why did the first three LEDs of the owner's curtain stay dark in blue and white? The first two had worked with the
-  curtain's own controller; the third was not checked.
-  - **Probable cause:** in the pause between two pictures the curtain takes more current, so the 5 V drops for a moment,
-    just before these LEDs receive their data. They then read a 1 as a 0.
-  - **Change, not yet tried on the curtain:** in a 1 for the first 12 LEDs, the power is on for 12 µs instead of 6.5 µs.
-    Twelve leaves room for a brighter curtain.
+- Why do the first LEDs of the owner's curtain stay dark? In white, three were dark at 100 % brightness, two at 50 % and none
+  at 7 %. The first two had worked with the curtain's own controller.
+  - **Probable cause:** when a new picture starts, all LEDs light up together and the 5 V drops for a moment. The first
+    LEDs receive their data at that same moment.
+  - **Tried without success:** in each 1 bit for the first 12 LEDs, 12 µs of power instead of 6.5 µs. This was removed.
+  - **Change, not yet tried on the curtain:** the pause before each picture is now 1 ms instead of 50 µs. The slider
+    in `firmware/esphome/tuning.yaml` changes it while the curtain is lit.
   - **If that does not help:** try a capacitor of 470 to 1000 µF between L+ and GND.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

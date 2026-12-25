@@ -147,11 +147,25 @@ The curtain should show red, green, blue, white and an F.
 |---|---|
 | nothing | Try a plain colour from Home Assistant, without the effect. If that stays dark too, check the shared GND, then the MOSFET's pins. |
 | wrong or jumping colours | Measure L+ while the curtain is lit. It should stay near 5 V: another curtain of this type failed at 4.3 V. If it drops, lower `curtain_max_current`. If L+ is fine and you use the red module, replace its transistor. |
+| the first LEDs of the first strand stay dark | Add the sliders from [Tuning](#tuning). Raise the pause from 1000 µs step by step, up to 3000 µs. |
 | the F is mirrored | Add `--mirror` to this command and to the one that plays a song. |
 
 Then play a song from the list the preview page uses. This one needs the test environment from `CLAUDE.md`:
 
     PYTHONPATH=. .venv/bin/python tools/try_by_wire.py --curtain ADDRESS --songs tools/beat_preview/local/songs.json --song 1 --style waves
+
+## Tuning
+
+Two sliders in Home Assistant change the signal's pause and the current limit while the curtain is lit. To get them, add the
+second file to the package in your device's file:
+
+    files: [firmware/esphome/curtain.yaml, firmware/esphome/tuning.yaml]
+
+After a restart, both sliders return to their configured values. To keep good ones, write them into your device's file:
+
+    substitutions:
+      curtain_pause: 1500us
+      curtain_max_current: 800mA
 
 ## Brightness
 

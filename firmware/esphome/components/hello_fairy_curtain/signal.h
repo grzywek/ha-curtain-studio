@@ -25,14 +25,12 @@ struct Bit {
 static constexpr Bit ZERO{15, 25};
 static constexpr Bit ONE{39, 65};
 static_assert(ZERO.cut * ONE.power == ONE.cut * ZERO.power, "both bits must be on for the same share of their time");
-/// The first LEDs of a picture get a 1 that is almost twice as long. On the owner's curtain the first three read a 1 as a
-/// 0: they stayed dark or flickered. Their data follows the pause, in which the curtain takes more current, so the 5 V is
-/// probably still recovering. A 1 may last up to 17.6 us.
-static constexpr Bit FIRST_ONE{72, 120};
-static constexpr size_t FIRST_BYTES = HEADER_BYTES + 12 * 3;
-static_assert(ZERO.cut * FIRST_ONE.power == FIRST_ONE.cut * ZERO.power, "and so must the first ones");
-// The curtain takes a picture as finished after 30 us of power.
-static constexpr uint16_t PAUSE = 500;
+// The curtain takes a picture as finished after 30 us of power. The pause is longer because the more current the owner's
+// curtain took, the more of its first LEDs stayed dark (up to three). Probably all LEDs light up together with a new
+// picture, and the 5 V needs a moment before the next data can be read.
+static constexpr uint32_t PAUSE_US = 1000;
+static constexpr uint32_t MIN_PAUSE_US = 40;
+static constexpr uint32_t MAX_PAUSE_US = 6000;
 
 /// Sends the picture again and again, without a gap. A curtain at rest takes more than twice the current of one that is
 /// receiving, and is as much brighter, so a signal that stops makes it flicker and can pull its 5 V down.
@@ -44,8 +42,7 @@ template<typename Symbol> class Stream {
   Stream() {
     this->bits_[0] = symbol_(1, ZERO.cut, ZERO.power);
     this->bits_[1] = symbol_(1, ONE.cut, ONE.power);
-    this->first_one_ = symbol_(1, FIRST_ONE.cut, FIRST_ONE.power);
-    this->pause_ = symbol_(0, PAUSE / 2, PAUSE / 2);
+    this->set_pause(PAUSE_US);
     this->frames_[0][1] = this->frames_[1][1] = 0x01;
   }
 
@@ -55,6 +52,13 @@ template<typename Symbol> class Stream {
   /// Where to write the next picture's colours, while ready().
   uint8_t *colors() { return this->frames_[this->front_ ^ 1] + HEADER_BYTES; }
   void show() { this->waiting_.store(true, std::memory_order_release); }
+  /// The time with power between two pictures. It may change while the signal runs: a symbol is written in one piece.
+  void set_pause(uint32_t us) {
+    this->pause_us_ = us < MIN_PAUSE_US ? MIN_PAUSE_US : us > MAX_PAUSE_US ? MAX_PAUSE_US : us;
+    const uint16_t half = this->pause_us_ * (STEPS_PER_SECOND / 1000000) / 2;
+    this->pause_ = symbol_(0, half, half);
+  }
+  uint32_t pause() const { return this->pause_us_; }
   /// How many times a picture was sent.
   uint32_t passes() const { return this->passes_.load(std::memory_order_relaxed); }
   /// Begin with a whole picture. Only while nothing is being sent.
@@ -85,10 +89,9 @@ template<typename Symbol> class Stream {
         this->passes_.store(this->passes_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
         continue;
       }
-      const Symbol &one = this->position_ < FIRST_BYTES ? this->first_one_ : this->bits_[1];
       const uint8_t byte = this->frames_[this->front_][this->position_++];
       for (uint8_t mask = 0x80; mask != 0; mask >>= 1)
-        symbols[used++] = (byte & mask) != 0 ? one : this->bits_[0];
+        symbols[used++] = this->bits_[(byte & mask) != 0];
     }
     return used;
   }
@@ -104,8 +107,8 @@ template<typename Symbol> class Stream {
   }
 
   Symbol bits_[2];
-  Symbol first_one_;
   Symbol pause_;
+  uint32_t pause_us_{0};
   size_t position_{0};
   bool repeating_{false};
   uint8_t front_{0};

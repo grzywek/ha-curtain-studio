@@ -17,7 +17,7 @@ timing.
 | Total light | the sum of all 1200 values is **at most 102,000**; aim for 50,000 to 70,000 |
 | Background | brightest colour of an LED from 25 to 90 |
 | Accents | up to 255 on a few LEDs |
-| Flashes | at most 3 a second, and not the whole curtain |
+| Flashes of large areas | at most 3 a second, for safety (see below) |
 
 ## Colour
 
@@ -41,7 +41,7 @@ timing.
 
 ## Time
 
-- A picture takes 39 ms (dark) to about 60 ms (bright) to reach the curtain. The movements in `tools/beat_preview` reach 16
+- A picture takes 40 ms (dark) to about 60 ms (bright) to reach the curtain. The movements in `tools/beat_preview` reach 16
   to 20 pictures a second.
 - Send each picture about 60 ms before its beat, so that it is complete in time. The exact lead has to be tuned with sound.
 - Give every accent at least two pictures, about 130 ms. If you send faster than the curtain can keep up, it shows only the
@@ -59,6 +59,16 @@ These are starting values to check on the curtain:
 - Fade every edge over two or more LEDs. A hard edge jumps from strand to strand.
 - On a beat, brighten within one picture and fade out over 300 to 500 ms.
 - Keep slow changes running all the time and let the beat add to them. A curtain that stops between beats looks broken.
+
+## Flashes
+
+Large areas may flash at most 3 times a second. Faster flashing can trigger seizures in people with photosensitive epilepsy.
+The curtain itself could flash faster; the limit comes from the accessibility guidelines
+([WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)). The shows in Curtain Studio
+follow it too.
+
+The limit applies when more than a quarter of the central field of vision flashes together. From 3 m away, that field is a
+circle about half a metre wide. Single LEDs scattered over the curtain may sparkle faster.
 
 ## What the owner wants
 

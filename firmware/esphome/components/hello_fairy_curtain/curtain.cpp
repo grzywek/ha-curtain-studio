@@ -88,8 +88,9 @@ void HelloFairyCurtain::dump_config() {
                 "Hello Fairy curtain:\n"
                 "  Pin: %u\n"
                 "  LEDs: %u\n"
-                "  Highest level: %u of 255",
-                this->pin_, LEDS, this->levels_.top());
+                "  Highest level: %u of 255\n"
+                "  Pause: %u us",
+                this->pin_, LEDS, this->levels_.top(), static_cast<unsigned>(this->stream_.pause()));
 }
 
 }  // namespace esphome::hello_fairy_curtain

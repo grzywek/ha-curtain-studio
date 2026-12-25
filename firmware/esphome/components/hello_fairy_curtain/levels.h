@@ -23,10 +23,12 @@ static constexpr uint32_t DARK_MA = 130;
 class Levels {
  public:
   void set_max_current(uint32_t ma) {
+    this->max_current_ = ma;
     // The levels of all LEDs together that this current is enough for
     this->most_ = uint64_t(ma > DARK_MA ? ma - DARK_MA : 0) * 1000 * 255 / COLOR_UA;
     this->full_ = this->scale_(LEDS * 255);
   }
+  uint32_t max_current() const { return this->max_current_; }
   /// The level a colour of 255 gets when the picture is not dimmed.
   uint8_t top() const { return (255 * this->full_) >> 16; }
 
@@ -47,6 +49,7 @@ class Levels {
   /// 193/256 and 146/256 spread the LEDs evenly for any share (the R2 sequence). The three colours change on different LEDs.
   static uint8_t threshold_(size_t led, size_t color) { return (led / 20) * 193 + (led % 20) * 146 + color * 85; }
 
+  uint32_t max_current_{0};
   uint64_t most_{0};
   uint32_t full_{0};
 };
