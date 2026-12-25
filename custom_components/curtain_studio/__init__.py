@@ -61,7 +61,7 @@ from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
-VERSION = "2.15.0"
+VERSION = "2.16.0"
 PLATFORMS = [
     Platform.BUTTON,
     Platform.LIGHT,
