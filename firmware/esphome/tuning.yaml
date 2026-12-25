@@ -4,8 +4,10 @@
 #
 # A restart brings back the values from the configuration, so write the good ones into the substitutions afterwards.
 
+# Each slider looks at the curtain's value once a second and reports it only when it has changed. Otherwise it would fill the log.
 number:
   - platform: template
+    id: curtain_breaks_slider
     name: ${curtain_name} breaks
     entity_category: config
     unit_of_measurement: µs
@@ -14,10 +16,15 @@ number:
     max_value: 5
     step: 0.1
     update_interval: 1s
-    lambda: return id(curtain_output).get_break();
+    lambda: |-
+      const float now = id(curtain_output).get_break();
+      if (id(curtain_breaks_slider).has_state() && id(curtain_breaks_slider).state == now)
+        return {};
+      return now;
     set_action:
       - lambda: id(curtain_output).set_break(x);
   - platform: template
+    id: curtain_one_breaks_slider
     name: ${curtain_name} breaks in a 1
     entity_category: config
     unit_of_measurement: µs
@@ -26,10 +33,15 @@ number:
     max_value: 10
     step: 0.1
     update_interval: 1s
-    lambda: return id(curtain_output).get_one_break();
+    lambda: |-
+      const float now = id(curtain_output).get_one_break();
+      if (id(curtain_one_breaks_slider).has_state() && id(curtain_one_breaks_slider).state == now)
+        return {};
+      return now;
     set_action:
       - lambda: id(curtain_output).set_one_break(x);
   - platform: template
+    id: curtain_boost_slider
     name: ${curtain_name} LED boost
     entity_category: config
     mode: slider
@@ -37,10 +49,15 @@ number:
     max_value: 3
     step: 0.1
     update_interval: 1s
-    lambda: return id(curtain_output).get_boost();
+    lambda: |-
+      const float now = id(curtain_output).get_boost();
+      if (id(curtain_boost_slider).has_state() && id(curtain_boost_slider).state == now)
+        return {};
+      return now;
     set_action:
       - lambda: id(curtain_output).set_boost(x);
   - platform: template
+    id: curtain_current_slider
     name: ${curtain_name} current limit
     entity_category: config
     unit_of_measurement: mA
@@ -49,6 +66,10 @@ number:
     max_value: 1000  # for an adapter with 12 V, 9 W (README.md)
     step: 50
     update_interval: 1s
-    lambda: return id(curtain_output).get_max_current();
+    lambda: |-
+      const float now = id(curtain_output).get_max_current();
+      if (id(curtain_current_slider).has_state() && id(curtain_current_slider).state == now)
+        return {};
+      return now;
     set_action:
       - lambda: id(curtain_output).set_max_current(x);
