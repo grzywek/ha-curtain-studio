@@ -63,7 +63,7 @@ from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 from .ws_choreography import CHOREOGRAPHY_WS
 
 _LOGGER = logging.getLogger(__name__)
-VERSION = "2.16.0"
+VERSION = "2.17.0"
 PLATFORMS = [
     Platform.BUTTON,
     Platform.LIGHT,
