@@ -158,6 +158,15 @@ On 2026-12-25 the owner set a test to choose the model that will design choreogr
   - **Colours:** 3 to 13 shades are lit at a time, up from about 2 in the second round. The rules check found no scene in only red and white.
   - **Usage per song (average of two):** Sonnet took 9 minutes and 1.95 USD at list price, and Opus 10 minutes and 3.33 USD at list price. Astra took 7 minutes, Luna 5 and Terra 3. Together, the six GPT runs used 30 % of the owner's five-hour limit.
   - **Words in time:** in some songs, the analysis had placed a few lines up to 36 s off. It now looks for such lines again, close to their times in the synced lyrics.
+- **Result (2026-12-27):** Opus is recommended, but the owner has not decided yet. He rated the third round before learning which model was behind each number. Terra and Luna got 1 star for each song and are out. The averages cover all ten songs from the three rounds:
+
+  | Model | Average stars | Stars in the third round | Usage per song |
+  |---|---|---|---|
+  | Opus | 4.1 | 4 and 5 | 3.33 USD at list price |
+  | Astra | 4.0 | 5 and 3 | 10 to 14 % of the five-hour ChatGPT limit; list price not known |
+  | Sonnet | 3.6 | 3 and 4 | 1.95 USD at list price |
+
+  Opus has the best average, and the owner called two of its choreographies gorgeous. The three models in the table run on subscriptions he already pays for.
 - **What is recorded:** tokens, time, list price, what the rules check found and the owner's verdict. The cheapest model he accepts becomes the default.
 - **Where:** `trials/` in `curtain-studio-worker`. The songs, results and films stay out of git.
 
