@@ -135,10 +135,12 @@ On 2026-12-25 the owner set a test to choose the model that will design choreogr
 - **The cover:** when designing for one song, the model also sees its cover. It may use the colours or mood, or ignore them, because many covers are dull. The cover of *Niby nic* fits its song well.
 - **Universal ones are adjustable:** each has a few parameters, always including the share of the cover's colours.
 - **The brief** describes the owner's taste and the sharp lines he approved on the curtain. It includes no finished choreography, so that the models do not copy one.
-- **Judging:** a page on the Mac plays all four versions of a song at once, in step with its sound. Numbers replace the model names. The owner gives stars and notes, and can show one version on the real curtain.
+- **Judging:** a page on the owner's home server plays every model's choreography for a song at once, in step with its sound. It shows numbers instead of model names, so that the owner judges without knowing who made what. The owner gives stars and notes, and can show one version on the real curtain.
 - **Second round (2026-12-26):** after the first round, the owner found it hard to choose: the best versions got similar ratings. Many of all versions were too literal, childish or colourful for him.
   - **Models:** three continue; the one with the lowest ratings is out. Their names stay hidden until he has judged this round.
-  - **Songs:** each model designs *Balans* and the piano version of *Tam słońce, gdzie my*.
+  - **Songs:** each model designs choreographies for five songs.
+    - The first two are *Balans* and the piano version of *Tam słońce, gdzie my*.
+    - After rating those, the owner added *Home*, *Scarlett* and *Nauka tęsknoty* to check whether his ratings stay consistent.
   - **New brief:** first an idea for the whole song, then the drawing.
   - **Rules check:** it now also measures whether movement follows the beat, how much is blurred, and whether the room ever gets dark, because these numbers matched the owner's ratings.
   - **Curtain:** it now gets corrected light, so that it looks like the judging page (`docs/curtain-by-wire-pictures.md`, *Colour*).
