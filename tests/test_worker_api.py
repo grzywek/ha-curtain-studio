@@ -122,7 +122,8 @@ async def test_a_whole_job_from_lease_to_dossier(hass: HomeAssistant, worker, ha
     response = await worker.client.get(f"{API}/jobs/next", headers=worker.headers())
     assert response.status == 200
     body = await response.json()
-    assert set(body) == {"job_id", "song", "lyrics", "audio", "relay_beats", "palette", "lease_s"}
+    assert set(body) == {"job_id", "key", "cover", "song", "lyrics", "audio", "relay_beats", "palette", "lease_s"}
+    assert body["key"] == KEY and body["cover"] is None
     assert body["lease_s"] == LEASE_S == 1800
     assert body["song"] == SONG and body["lyrics"] == LYRICS
     assert body["audio"]["format"] == "wav_u8_mono" and body["audio"]["sample_rate"] == 44100

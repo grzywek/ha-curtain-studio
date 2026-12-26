@@ -108,7 +108,7 @@ class WiredEngine(CurtainEngine):
                 kind = library(self.hass).item(action["id"])["action"].get("type")
             except ValueError:
                 return False  # the source says what is wrong
-        return kind in ("effect", "animation", "gallery", "prelude", "ground")
+        return kind in ("effect", "animation", "gallery", "prelude", "ground", "choreography")
 
     def _shown(self, place: dict[str, Any] | None) -> Frame | None:
         # Looks grow out of a picture of colour bytes only.

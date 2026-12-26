@@ -13,8 +13,9 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   loads `tabs_home.js`) and `tabs_manage.js`; the module URL carries a hash of the files, so browsers load
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
-  `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.dossiers` and one
-  `curtain_studio.dossier.<key>` per song). Song recordings for the worker: `.cache/curtain_studio/capture/`.
+  `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
+  `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `.cache/curtain_studio/capture/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
 
@@ -70,6 +71,9 @@ through HACS.
 - Scenes by wire (docs/adr/015): `prelude_rgb.py` draws the same scenes in full colour (`engine.board()` picks it), checked against
   the approved prototype's pictures in `tests/fixtures/prelude_rgb.json` (`tools/prelude_reference.mjs` makes them). `scene_colors.py`
   puts the cover's colours into a scene's palette. Fades and the beat light by wire live in `WiredLink`; `runner.py` decides when.
+- Songs' own choreographies (docs/adr/016, `docs/choreography-format.md`): `choreography.py` reads the file, keeps the files and the
+  owner's requests (`Choreographies`) and finds the one for a track; `worker_api.py` hands requests to the worker and takes the files;
+  `ws_choreography.py` the panel's commands; `sources.py` plays the action type `choreography`; `autoshow.py` puts it in the scene's place.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
@@ -133,6 +137,10 @@ through HACS.
   compared in constant time; that token opens nothing else. Recorded audio stays in `.cache/curtain_studio/capture/`
   and is deleted after a result, a failure or 7 days. `docs/dossier.schema.json` and `dossier.DOSSIER_SCHEMA` change
   together; `tests/test_dossier.py` checks the example and its mutations. Test lyrics are invented.
+- A choreography is requested by the owner, song by song, and designed once per request: each design uses up his paid limit. Nothing
+  in Home Assistant may ask for one or repeat one by itself (docs/adr/016).
+- `tests/fixtures/choreography/example.csch` is written by the worker (`tests/contract/make_choreography_example.py` there). When the
+  format changes, take a new one from it: a file made here would only prove that this side agrees with itself.
 - The backdrop API (`/api/curtain_studio/backdrop/v1`) has its own key under the same rules as the worker's token. Its
   show is timed in wall-clock seconds (position / rate). A curtain that something else took during a song stays with
   it until the next song; a curtain that was off when the app took it is switched off at the end.

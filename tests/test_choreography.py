@@ -1,0 +1,399 @@
+"""Songs' own choreographies (docs/adr/016): the file, the requests, the worker's API and the panel's commands.
+
+`fixtures/choreography/example.csch` was written by the worker itself. It is the contract between the two programs. Songs are invented."""
+
+from __future__ import annotations
+
+import json
+import random
+import zlib
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+
+from custom_components.curtain_studio.choreography import (
+    FPS,
+    LEASE_S,
+    MAX_FILE_BYTES,
+    PICTURE_BYTES,
+    Choreographies,
+    ChoreographyError,
+    picture_at,
+    read_file,
+    song_key,
+)
+from custom_components.curtain_studio.clock import Track
+from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.dossier import DossierStore, dossier_key
+from custom_components.curtain_studio.worker_api import API, WORKER_VIEWS, WorkerQueue
+from custom_components.curtain_studio.ws_choreography import CHOREOGRAPHY_WS
+
+from .fakes import FakeTime
+from .test_worker_api import KEY, SONG, WORKER, add_job, example
+
+EXAMPLE = Path(__file__).parent / "fixtures" / "choreography" / "example.csch"
+OTHER = {"title": "Other Song", "artist": "Test Artist", "duration": 20.0, "uris": ["spotify://track/other"]}
+
+
+def picture_of(n: int) -> bytes:
+    """A picture that says its own number."""
+    return bytes((n // 256, n % 256, 7)) * 400
+
+
+def file(song: dict[str, Any] = SONG, *, body: bytes | None = None, version: int = 1, **header: Any) -> bytes:
+    count = round(song["duration"] * FPS)
+    head = {
+        "song": {k: song[k] for k in ("title", "artist", "duration", "uris")}, "pictures": count, "strongest": 4.0, "made": "2026-12-26T12:00:00+01:00",
+        "by": "curtain-studio-worker 0.1.0", "designer": "a model", "idea": "A line walks down.", **header,
+    }
+    text = json.dumps({k: v for k, v in head.items() if v is not None}).encode()
+    packed = zlib.compress(b"".join(map(picture_of, range(count))) if body is None else body)
+    return b"CSCH" + bytes((version,)) + len(text).to_bytes(4, "big") + text + packed
+
+
+def track(song: dict[str, Any] = SONG, **changes: Any) -> Track:
+    return Track(**{"content_id": song["uris"][0] if song["uris"] else "", "title": song["title"], "artist": song["artist"], "album": "",
+                    "duration": song["duration"], **changes})
+
+
+@pytest.fixture
+async def desk(hass: HomeAssistant, hass_storage, hass_client_no_auth, tmp_path):
+    """The store with the worker's HTTP API in front of it. Time is virtual."""
+    time = FakeTime()
+    dossiers = DossierStore(hass)
+    await dossiers.async_load()
+    store = Choreographies(hass, dossiers, time, directory=str(tmp_path / "choreographies"))
+    await store.async_load()
+    queue = WorkerQueue(hass, dossiers, time, directory=str(tmp_path / "capture"), choreographies=store)
+    await queue.async_load()
+    hass.data.setdefault(DOMAIN, {}).update(worker=queue, choreographies=store, dossiers=dossiers)
+    assert await async_setup_component(hass, "http", {})
+    assert await async_setup_component(hass, "websocket_api", {})
+    for view in WORKER_VIEWS:
+        hass.http.register_view(view())
+    for command in CHOREOGRAPHY_WS:
+        websocket_api.async_register_command(hass, command)
+    client = await hass_client_no_auth()
+    return SimpleNamespace(
+        time=time, dossiers=dossiers, store=store, queue=queue, client=client, dir=tmp_path / "choreographies",
+        headers={"Authorization": f"Bearer {queue.token}", "X-Worker": WORKER},
+    )
+
+
+async def analysed(desk, song: dict[str, Any] = SONG) -> None:
+    dossier = example()
+    dossier["song"] = {**dossier["song"], **song}
+    await desk.dossiers.async_save(dossier_key(song["uris"]), dossier)
+
+
+# ------------------------------------------------------------------ the file
+def test_the_workers_own_file_can_be_read() -> None:
+    header, pictures = read_file(EXAMPLE.read_bytes())
+    assert header["song"] == {"title": "Example Song", "artist": "Example Artist", "duration": 4.5, "uris": ["example://track/1"]}
+    assert header["pictures"] == 68 == len(pictures) / PICTURE_BYTES
+    assert header["strongest"] == 2.0 and "zasłonie" in header["idea"]
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        (b"", "not a choreography file"),
+        (b"RIFF" + bytes(40), "not a choreography file"),
+        (file(version=2), "version 2"),
+        (file()[:30], "cut off"),
+        (file(strongest=None), "strongest"),
+        (file(made="yesterday"), "made is not a time"),
+        (file(body=b"".join(map(picture_of, range(269)))), "holds another number"),
+        (file(body=b"".join(map(picture_of, range(271)))), "holds another number"),
+        (file(body=bytes(50_000_000)), "holds another number"),
+        (file()[:-20], "holds another number"),
+        (file({**SONG, "duration": 1000.0}, body=b""), "duration"),
+        (file({**SONG, "title": ""}), "title"),
+    ],
+)
+def test_a_wrong_file_is_refused_with_the_reason(data: bytes, why: str) -> None:
+    with pytest.raises(ChoreographyError, match=why):
+        read_file(data)
+
+
+def test_the_number_of_pictures_has_to_fit_the_song() -> None:
+    song = {**SONG, "duration": 18.04}  # 270.6 pictures
+    for count, fits in ((269, False), (270, True), (271, True), (272, True), (273, False)):
+        data = file(song, body=bytes(count * PICTURE_BYTES), pictures=count)
+        if fits:
+            assert read_file(data)[0]["pictures"] == count
+        else:
+            with pytest.raises(ChoreographyError, match="does not fit"):
+                read_file(data)
+
+
+def test_unknown_fields_are_ignored() -> None:
+    assert "future" not in read_file(file(future=1))[0]
+
+
+def test_the_nearest_picture_belongs_to_a_moment() -> None:
+    pictures = b"".join(map(picture_of, range(300)))
+    for position, n in ((0, 0), (0.03, 0), (0.04, 1), (10, 150), (10.03, 150), (10.04, 151), (-3, 0), (99, 299)):
+        assert bytes(picture_at(pictures, position)) == picture_of(n), position
+
+
+# ------------------------------------------------------------------ which song
+@pytest.mark.parametrize(
+    ("playing", "found"),
+    [
+        ({}, True),
+        ({"title": "Something else"}, True),  # the URI says it
+        ({"content_id": "tidal://track/9"}, True),
+        ({"content_id": "tidal://track/9", "duration": 19.9}, True),
+        ({"content_id": "tidal://track/9", "duration": 20.1}, False),  # another recording
+        ({"content_id": "tidal://track/9", "duration": None}, False),
+        ({"content_id": "tidal://track/9", "title": "test  SONG!"}, True),
+        ({"content_id": "tidal://track/9", "title": "Test Song (Live)"}, False),
+        ({"content_id": "tidal://track/9", "artist": "Test Artist, Someone"}, True),
+        ({"content_id": "tidal://track/9", "artist": "Someone"}, False),
+        ({"content_id": "", "title": "", "artist": "", "duration": 18.0}, False),
+    ],
+)
+async def test_a_choreography_belongs_to_one_recording(desk, playing: dict[str, Any], found: bool) -> None:
+    key = await desk.store.store(file())
+    assert desk.store.find(track(**playing)) == (key if found else None)
+
+
+async def test_a_choreography_without_a_uri_plays_for_the_same_recording(desk) -> None:
+    """The four songs the owner approved were made from files, before Music Assistant knew them."""
+    song = {**SONG, "uris": []}
+    key = await desk.store.store(file(song))
+    assert key == song_key(song) and desk.store.find(track()) == key
+    await desk.time.advance(1)
+    own = await desk.store.store(file())  # made for this very track: it comes first, and stays so
+    await desk.time.advance(1)
+    await desk.store.store(file(song))
+    assert own == KEY and desk.store.find(track()) == own
+
+
+# ------------------------------------------------------------------ requests
+async def test_a_request_waits_for_the_analysis(desk) -> None:
+    key = await desk.store.request(SONG, "  calmer  ")
+    assert key == KEY and desk.store.line(key) == "Waiting for you to play the song from start to end."
+    assert await desk.store.next(WORKER) is None
+    await analysed(desk)
+    assert desk.store.line(key) == "Waiting for the worker."
+    got = await desk.store.next(WORKER)
+    assert got == {"key": KEY, "song": {k: SONG[k] for k in ("title", "artist", "duration", "uris")}, "note": "calmer", "lease_s": LEASE_S}
+    assert desk.store.line(key).startswith("Being designed")
+    assert await desk.store.next(WORKER) is None
+
+
+async def test_the_oldest_request_comes_first(desk) -> None:
+    await analysed(desk)
+    await analysed(desk, OTHER)
+    await desk.store.request(OTHER)
+    await desk.time.advance(5)
+    await desk.store.request(SONG)
+    assert [(await desk.store.next(WORKER))["key"] for _ in range(2)] == [dossier_key(OTHER["uris"]), KEY]
+
+
+async def test_a_design_is_tried_once(desk) -> None:
+    """Every design uses up the owner's paid limit, so a lost one is not started again by itself."""
+    await analysed(desk)
+    await desk.store.request(SONG)
+    await desk.store.next(WORKER)
+    await desk.time.advance(LEASE_S - 1)
+    assert await desk.store.next(WORKER) is None and desk.store.line(KEY).startswith("Being designed")
+    await desk.time.advance(2)
+    assert await desk.store.next(WORKER) is None
+    assert desk.store.line(KEY) == "Not made: The worker sent no choreography within 3 hours. Check that it runs, then try again."
+    await desk.store.request_again(KEY)  # only he can
+    assert (await desk.store.next(WORKER))["key"] == KEY
+    await desk.store.fail(KEY, "The lines were blurred.")
+    assert await desk.store.next(WORKER) is None and desk.store.line(KEY) == "Not made: The lines were blurred."
+
+
+async def test_a_second_request_for_the_same_song_is_refused(desk) -> None:
+    await desk.store.request(SONG)
+    with pytest.raises(ValueError, match="already asked for"):
+        await desk.store.request(SONG)
+
+
+@pytest.mark.parametrize(("change", "why"), [({"title": ""}, "title or length"), ({"duration": None}, "title or length"), ({"duration": 901.0}, "15 minutes")])
+async def test_a_song_that_cannot_get_one_is_refused_at_once(desk, change: dict[str, Any], why: str) -> None:
+    with pytest.raises(ValueError, match=why):
+        await desk.store.request({**SONG, **change})
+    assert desk.store.songs == {}
+
+
+async def test_the_old_choreography_stays_until_the_new_one_arrives(desk) -> None:
+    await desk.store.store(file(idea="The first."))
+    await analysed(desk)
+    await desk.store.request_again(KEY, "More red.")
+    assert desk.store.find(track()) == KEY
+    await desk.store.next(WORKER)
+    await desk.store.fail(KEY, "No.")
+    assert desk.store.find(track()) == KEY and desk.store.songs[KEY]["made"]["idea"] == "The first."
+    await desk.store.switch(KEY, False)
+    assert desk.store.find(track()) is None and desk.store.line(KEY) == "Not made: No."
+    await desk.store.store(file(idea="The second."))
+    assert desk.store.find(track()) == KEY and desk.store.songs[KEY]["made"]["idea"] == "The second."
+    assert desk.store.line(KEY) == "Plays with the song."
+
+
+async def test_a_request_can_be_taken_back(desk) -> None:
+    await analysed(desk)
+    await desk.store.request(SONG)
+    await desk.store.cancel(KEY)
+    assert await desk.store.next(WORKER) is None and desk.store.songs == {}
+    await desk.store.request(SONG)
+    await desk.store.next(WORKER)
+    await desk.store.cancel(KEY)
+    assert await desk.store.store(file()) == KEY  # it was under way and is paid for
+    assert desk.store.find(track()) == KEY
+
+
+async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> None:
+    await analysed(desk)
+    assert desk.queue.blocked(KEY) == "This song already has a dossier."
+    await desk.store.request(SONG)
+    await desk.store.next(WORKER)
+    assert await desk.store.fail(KEY, "no measurements", record_again=True)
+    assert desk.store.line(KEY) == "Waiting for you to play the song again from start to end. The worker lost its measurements."
+    assert await desk.store.next(WORKER) is None
+    assert desk.queue.blocked(KEY) is None
+    job = await add_job(desk.queue)
+    await desk.queue.next_job(WORKER)
+    await desk.queue.result(job["job_id"], {**example(), "song": {**example()["song"], "uris": SONG["uris"]}})
+    assert desk.queue.blocked(KEY) == "This song already has a dossier."
+    assert (await desk.store.next(WORKER))["key"] == KEY
+
+
+async def test_everything_is_there_after_a_restart(hass: HomeAssistant, desk) -> None:
+    await desk.store.store(file())
+    await desk.store.request(OTHER, "blue")
+    again = Choreographies(hass, desk.dossiers, desk.time, directory=str(desk.dir))
+    await again.async_load()
+    assert again.songs == desk.store.songs
+    assert bytes(picture_at(await again.pictures(KEY), 2.0)) == picture_of(30)
+
+
+async def test_a_lost_file_is_reported(hass: HomeAssistant, desk) -> None:
+    await desk.store.store(file())
+    again = Choreographies(hass, desk.dossiers, desk.time, directory=str(desk.dir))
+    await again.async_load()
+    (desk.dir / f"{KEY}.csch").unlink()
+    with pytest.raises(ChoreographyError, match="cannot be read"):
+        await again.pictures(KEY)
+
+
+async def test_only_the_last_two_songs_stay_in_memory(desk) -> None:
+    for k in range(4):
+        await desk.store.store(file({**SONG, "uris": [f"spotify://track/{k}"]}))
+    assert len(desk.store._pictures) == 2
+
+
+# ------------------------------------------------------------------ the worker's API
+@pytest.mark.parametrize(("method", "path"), [
+    ("get", "choreographies/next"), ("post", "choreographies"), ("post", f"choreographies/{KEY}/fail"), ("get", "jobs/none/cover"),
+])
+async def test_every_request_needs_the_token(desk, method: str, path: str) -> None:
+    response = await getattr(desk.client, method)(f"{API}/{path}", headers={"Authorization": "Bearer wrong", "X-Worker": WORKER})
+    assert response.status == 401
+
+
+async def test_from_a_request_to_the_choreography(desk) -> None:
+    url = f"{API}/choreographies"
+    assert (await desk.client.get(f"{url}/next", headers=desk.headers)).status == 204
+    await analysed(desk)
+    await desk.store.request(SONG)
+    response = await desk.client.get(f"{url}/next", headers=desk.headers)
+    assert response.status == 200 and (await response.json())["key"] == KEY
+    wrong = await desk.client.post(url, headers=desk.headers, data=file()[:-20])
+    assert wrong.status == 400 and "another number" in (await wrong.json())["errors"][0]
+    assert desk.store.find(track()) is None and not list(desk.dir.glob("*"))
+    right = await desk.client.post(url, headers=desk.headers, data=file())
+    assert right.status == 200 and await right.json() == {"stored": KEY}
+    assert (desk.dir / f"{KEY}.csch").read_bytes() == file() and [p.name for p in desk.dir.iterdir()] == [f"{KEY}.csch"]
+
+
+async def test_a_file_of_a_long_song_gets_through(desk) -> None:
+    """Home Assistant's own limit for a request is 16 MB; a choreography may have 12."""
+    noise = random.Random(1).randbytes(120 * FPS * PICTURE_BYTES)
+    song = {**SONG, "duration": 120.0}
+    data = file(song, body=noise)
+    assert len(data) > 2_000_000
+    response = await desk.client.post(f"{API}/choreographies", headers=desk.headers, data=data)
+    assert response.status == 200, await response.text()
+    big = await desk.client.post(f"{API}/choreographies", headers=desk.headers, data=bytes(MAX_FILE_BYTES + 1))
+    assert big.status == 413
+
+
+async def test_the_worker_says_why_there_is_none(desk) -> None:
+    url = f"{API}/choreographies/{KEY}/fail"
+    assert (await desk.client.post(url, headers=desk.headers, json={"reason": "x"})).status == 404
+    await analysed(desk)
+    await desk.store.request(SONG)
+    for body in ({}, {"reason": 5}, {"reason": "x", "record_again": "yes"}, []):
+        assert (await desk.client.post(url, headers=desk.headers, json=body)).status == 400
+    assert (await desk.client.post(url, headers=desk.headers, json={"reason": "Too bright.", "record_again": False})).status == 200
+    assert desk.store.line(KEY) == "Not made: Too bright."
+
+
+async def test_a_job_brings_the_cover(desk) -> None:
+    job = await desk.queue.add_job(
+        song=dict(SONG), lyrics={"lrc": None, "plain": None, "language": None}, samples=bytes(4410), sample_rate=44100, start_s=0.0,
+        relay_beats=[], palette={"colours": [], "source": "relay"}, cover=b"a picture",
+    )
+    body = await (await desk.client.get(f"{API}/jobs/next", headers=desk.headers)).json()
+    assert body["key"] == KEY and body["cover"] == {"url": f"{API}/jobs/{job['job_id']}/cover"}
+    response = await desk.client.get(body["cover"]["url"], headers=desk.headers)
+    assert response.status == 200 and await response.read() == b"a picture"
+    kept = Path(desk.queue.dir)
+    await desk.queue.prune()
+    assert len(list(kept.iterdir())) == 2  # the recording and the cover
+    await desk.queue.fail(job["job_id"], "broken")
+    while desk.queue.data["jobs"]:
+        await desk.queue.next_job(WORKER)
+        await desk.queue.fail(job["job_id"], "broken")
+    assert not list(kept.iterdir())
+    assert (await desk.client.get(body["cover"]["url"], headers=desk.headers)).status == 404
+
+
+# ------------------------------------------------------------------ the panel's commands
+async def test_the_latest_song_is_on_top(desk) -> None:
+    """The times come from two programs in different time zones, so they are compared as moments."""
+    await analysed(desk)
+    desk.dossiers.index[KEY]["created"] = "2026-12-11T20:59:00+01:00"  # a minute before the request, which was at 20:00 UTC
+    await desk.store.request(OTHER)
+    third = {**SONG, "title": "Third", "uris": ["spotify://track/3"]}
+    await desk.time.advance(5)
+    await desk.store.store(file(third))
+    assert [s["title"] for s in desk.store.status()] == ["Third", "Other Song", "Test Song"]
+
+
+async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) -> None:
+    client = await hass_ws_client(hass)
+
+    async def ask(command: str, **fields: Any) -> Any:
+        await client.send_json_auto_id({"type": f"curtain_studio/choreographies{command}", **fields})
+        reply = await client.receive_json()
+        return reply["result"] if reply["success"] else reply["error"]["message"]
+
+    assert await ask("") == {"songs": []}
+    assert "does not know this song" in await ask("/request", song_key="nothing")
+    assert "song_key or media_player" in await ask("/request")
+    await analysed(desk)
+    (song,) = (await ask(""))["songs"]
+    assert (song["key"], song["title"], song["line"], song["analysed"], song["made"], song["request"]) == (KEY, "Test Song", "Analysed. It has no choreography yet.", True, None, None)
+    assert await ask("/request", song_key=KEY, note="More red.") == {"key": KEY, "line": "Waiting for the worker."}
+    (song,) = (await ask(""))["songs"]
+    assert song["request"]["note"] == "More red." and song["request"]["state"] == "waiting"
+    assert await ask("/cancel", song_key=KEY) == {}
+    assert "does not know" in await ask("/switch", song_key=KEY, on=False)
+    await desk.store.store(file())
+    assert await ask("/switch", song_key=KEY, on=False) == {}
+    (song,) = (await ask(""))["songs"]
+    assert song["on"] is False and song["line"] == "Switched off." and song["made"]["designer"] == "a model"
+    assert "does not exist" in await ask("/request", media_player="media_player.nobody")

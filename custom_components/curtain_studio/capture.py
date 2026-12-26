@@ -17,7 +17,7 @@ the MilkDrop Visualizer relay for that player. A SongCapture records the song fr
   has a dossier, waits for the worker, or used its attempts is not captured (WorkerQueue.blocked).
 
 A complete capture becomes a WorkerQueue job with the song and the lyrics from Music Assistant (``ma.fetch_song``),
-the relay's beats as song positions, and the palette. Time is read only through the TimeSource.
+the relay's beats as song positions, the palette, and the album cover, which a designer of choreographies sees. Time is read only through the TimeSource.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .clock import REAL_TIME, MediaClock, TimeSource, Track
+from .cover import CoverMissing, player_cover
 from .dossier import dossier_key
 from .ma import MusicAssistantMissing, fetch_song, parse_uri
 from .milkdrop import FATAL, WAVE_SAMPLES, RelayBeat, RelaySession
@@ -129,6 +130,7 @@ class SongCapture:
     info: dict[str, Any] | None = None
     info_error: str | None = None
     info_task: asyncio.Task | None = None
+    cover: bytes | None = None
     skipped: str | None = None
     reported: bool = False
     holes: int = 0
@@ -413,7 +415,7 @@ class PlayerCapture:
 
     async def _fetch(self, song: SongCapture) -> None:
         try:
-            song.info = await fetch_song(self.hass, self.player)
+            song.info = await fetch_song(self.hass, self.player, lookup_lyrics=True)
         except MusicAssistantMissing as err:
             song.info_error = str(err)
             song.drop(f"Music Assistant could not say which song plays: {err}")
@@ -427,6 +429,15 @@ class PlayerCapture:
             return
         if not song.duration:
             song.duration = song.info["song"]["duration"]
+        try:
+            cover = await player_cover(self.hass, self.player)
+        except CoverMissing as err:
+            _LOGGER.info("Curtain Studio: no cover for %s: %s", song.name, err)
+        except Exception as err:  # noqa: BLE001 - whatever the player's integration raises; the song is recorded without it
+            _LOGGER.warning("Curtain Studio could not read the cover of %s: %s", song.name, err)
+        else:
+            if song is self.song:  # otherwise it is the next song's
+                song.cover = cover
 
     @callback
     def _clock_event(self, song: SongCapture, kind: str) -> None:
@@ -477,6 +488,7 @@ class PlayerCapture:
             start_s=result.start_s,
             relay_beats=result.relay_beats,
             palette=palette_from(self.palette),
+            cover=song.cover,
         )
         notes = []
         if result.holes:

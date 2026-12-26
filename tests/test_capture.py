@@ -22,6 +22,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from homeassistant.components.media_player import DOMAIN as MEDIA_PLAYER
 from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio.autoshow import AutoShows
@@ -210,6 +211,72 @@ async def test_a_whole_song_becomes_a_job(stage) -> None:
     assert beats[0] == {"t": 0.5, "downbeat": True} and beats[1] == {"t": 1.0, "downbeat": False}
     assert job["palette"] == {"colours": ["#c8285a", "#0a14f0"], "source": "relay"}
     assert status(stage)["state"] == "queued"
+
+
+def show_cover(hass: HomeAssistant, answer: Any) -> None:
+    """Home Assistant's media player with this answer for its picture."""
+    entity = SimpleNamespace(async_get_media_image=answer)
+    hass.data[MEDIA_PLAYER] = SimpleNamespace(get_entity=lambda _entity_id: entity)
+
+
+async def record(stage, image: Any) -> dict[str, Any]:
+    show_cover(stage.hass, image)
+    try:
+        await start_song(stage)
+        await feed(stage, 0, DURATION * RATE + 3 * FRAME, stage.time.now())
+        await finish(stage)
+    finally:
+        stage.hass.data.pop(MEDIA_PLAYER, None)
+    return only_job(stage)
+
+
+async def test_the_album_cover_goes_with_the_recording(stage) -> None:
+    """A designer of choreographies sees the cover (docs/adr/016)."""
+
+    async def image() -> tuple[bytes, str]:
+        return b"a cover", "image/jpeg"
+
+    job = await record(stage, image)
+    assert (stage.dir / job["cover"]).read_bytes() == b"a cover"
+    assert stage.queue.cover_path(job["job_id"]) == stage.dir / job["cover"]
+
+
+async def test_a_cover_that_cannot_be_read_does_not_cost_the_recording(stage) -> None:
+    async def image() -> tuple[bytes, str]:
+        raise OSError("the cover's server is gone")
+
+    job = await record(stage, image)
+    assert job["cover"] is None and (stage.dir / job["audio"]["file"]).exists()
+
+
+async def test_a_cover_that_comes_after_its_song_is_not_used(stage) -> None:
+    """By then the player shows the next song's cover."""
+    late = asyncio.Event()
+
+    async def image() -> tuple[bytes, str]:
+        await late.wait()
+        return b"the next song's cover", "image/jpeg"
+
+    show_cover(stage.hass, image)
+    try:
+        await start_song(stage)
+        await feed(stage, 0, DURATION * RATE + 3 * FRAME, stage.time.now())
+        player_state(stage.hass, stage.time, stage.track, state="idle")
+        stage.manager.player_idle(MA_PLAYER)
+        late.set()
+        await stage.manager.drain()
+    finally:
+        stage.hass.data.pop(MEDIA_PLAYER, None)
+    assert only_job(stage)["cover"] is None
+
+
+async def test_lyrics_that_music_assistant_does_not_have_are_looked_up(stage) -> None:
+    stage.track["metadata"].update(lyrics=None, lrc_lyrics=None)
+    stage.mass.lyrics[stage.track["uri"]] = "[00:01.00]Looked up"
+    await start_song(stage)
+    await feed(stage, 0, DURATION * RATE + 3 * FRAME, stage.time.now())
+    await finish(stage)
+    assert only_job(stage)["lyrics"]["lrc"] == "[00:01.00]Looked up"
 
 
 async def test_frames_of_the_song_before_play_was_reported_are_kept(stage) -> None:

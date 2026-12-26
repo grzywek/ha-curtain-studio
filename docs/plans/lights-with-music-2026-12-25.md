@@ -31,18 +31,20 @@ When a song starts in Music Assistant or Wokal, the curtain moves with it at onc
 - **Why no fourth repository:** the worker already exists for this purpose, and a choreography needs its analysis.
 - **Why the firmware stays here:** the owner's ESP32 fetches it from this repository, and the garage curtain will too.
 
-### A choreography is a recording of pictures
+### A choreography is a file of pictures
+
+`docs/adr/016` has the decisions in detail and `docs/choreography-format.md` the file.
 
 The worker draws the whole song in advance. Home Assistant only plays the pictures, following the player's position.
 
 - **Any idea is possible.** An AI model writes a drawing program, which runs in a sandbox on the Mac. No library of shapes limits the result. Home Assistant never runs generated code.
 - **The preview is exact.** The panel, the curtain and Wokal show the same pictures.
-- **The file is small.** Four minutes at 15 pictures a second take 0.5 to 1.7 MB compressed (measured with Codex's prototypes of the twelve animations).
+- **The file is small.** Four minutes at 15 pictures a second take 0.2 to 0.8 MB compressed (measured with the 15 choreographies of the second model test).
 - **Playing it takes little computing power.** This matters because the owner's Home Assistant runs on two slow cores and has no numpy.
 
 The file holds:
 
-- a header: format version, song, recording, pictures a second, the load it was made for (see *Rules*), who made it and with which model
+- a header: format version, song, who made it and with which model, what the designer says about it
 - the pictures: linear RGB, 20 × 20, from the top left as the audience sees them
 
 Mirroring and the current limit are settings of the curtain, so they are not in the file. The drawing program stays in the worker's repository, so the choreography can be changed later.
@@ -92,7 +94,7 @@ The owner then films the start and the end of one long song. The two films show 
 | 7 | **The playlist**: a song on the owner's playlist gets its choreography automatically | 6 | A song added to the playlist has a choreography the next day. It plays without his approval once the check passes. In the panel he can reject it, which brings back the ready animation, or ask for another one. |
 | 8 | **Wokal**: its songs get choreographies the same way and play them with Wokal's own clock | 9, 10 | A song sung in Wokal plays its choreography on the curtain. |
 
-### State on 2026-12-25
+### State on 2026-12-26
 
 | Slice | Done | Still missing |
 |---|---|---|
@@ -100,7 +102,9 @@ The owner then films the start and the end of one long song. The two films show 
 | **2** | Built and tested with a simulated curtain: full colour by wire, the cover's colours in three strengths, soft changes and the beat light. | A release, and the owner's look at it on the curtain. |
 | **3** | `tools/sync_from_film.py` measures the delay between sound and light. It was tested with made-up films. | Curtain Studio cannot yet flash the curtain at the times of the program's clicks. |
 | **5** | All four choreographies are in the worker's repository. The owner has them as films with sound. | He has not seen them on the curtain. |
-| **4, 6, 7, 8** | Not started. | Everything. |
+| **4** | Home Assistant takes choreographies, keeps them and plays them in place of the scene. The panel lists the songs with their state, a preview and a request button. Tested with a simulated curtain and Music Assistant. | A release, and a look at the curtain. |
+| **6** | The owner's test of the models is under way (*Which model designs*). In Home Assistant, the worker can fetch the owner's requests. | The worker's part, and the owner's choice. |
+| **7, 8** | Not started. | Everything. |
 
 Slice 5 needs nothing from Home Assistant and can run alongside slices 1 to 3. The garage curtain gets its own ESP32 later. Then only the kind of connection in its settings has to change.
 

@@ -10,6 +10,9 @@ the player starts a song:
 
 1. A show that already follows this song on the player (started with play_show) stays.
 2. A saved show whose song matches plays, on the auto-show fixtures if some are given.
+   A song without one that has its own choreography gets that on the curtains by wire, in place of the scene
+   (docs/adr/016). It then goes on like a scene: the steps below only add the lights in the room. A choreography
+   that arrives while its song plays starts at once.
 3. Otherwise, when drafts are on and Music Assistant has analysed the song, a rule-based
    draft (draft.py) is made for the auto-show fixtures and plays. It is not saved; the
    panel can save a draft.
@@ -44,6 +47,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, apply_exact_beats
+from .choreography import SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError
 from .clock import Track
 from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
@@ -70,8 +74,10 @@ LINES = {
     "fallback": "Showing the fallback look.",
     "cover": "Showing the album's colours.",
     "nothing": "No show for this song.",
+    "choreography": "Playing the song's own choreography.",
     "error": "Could not start a show.",
 }
+CHOREOGRAPHY_LABEL = "Own choreography"
 ACTION_PLUGIN = "Turn on the MilkDrop Visualizer plugin in Music Assistant (Settings → Plugins) for exact beats."
 ACTION_PLUGIN_FIRST_PLAY = "Turn on the MilkDrop Visualizer plugin in Music Assistant (Settings → Plugins) so a song gets a show on its first play."
 NO_BEATS_YET = "No beats arrived during this first play. The song will get a show from its next play."
@@ -117,8 +123,11 @@ class AutoShows:
         manager: ShowManager,
         relay: Callable[..., Awaitable[RelayBeats]] = collect_beats,
         capture: Any = None,
+        choreographies: Choreographies | None = None,
     ) -> None:
         self.hass = hass
+        self.choreographies = choreographies
+        self._own: dict[str, str] = {}  # players whose song plays its own choreography: its key
         self.capture = capture  # capture.CaptureManager: records each song for the analysis worker
         self.store = store
         self.manager = manager
@@ -133,12 +142,14 @@ class AutoShows:
         self._palette_notes: dict[str, str] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
+        self._unsub_arrived: CALLBACK_TYPE | None = None
         self._played_through: dict[str, str] = {}  # song key → when Curtain Studio saw it play to the end
 
     # ----------------------------------------------------------------- set-up
     @callback
     def start(self) -> None:
         self._unsub_signal = async_dispatcher_connect(self.hass, SIGNAL_SHOWS, self.refresh)
+        self._unsub_arrived = async_dispatcher_connect(self.hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
         self.refresh()
 
     @callback
@@ -166,10 +177,10 @@ class AutoShows:
             self._consider(player, self.hass.states.get(player))
 
     async def shutdown(self) -> None:
-        for unsub in (self._unsub_state, self._unsub_signal):
+        for unsub in (self._unsub_state, self._unsub_signal, self._unsub_arrived):
             if unsub is not None:
                 unsub()
-        self._unsub_state = self._unsub_signal = None
+        self._unsub_state = self._unsub_signal = self._unsub_arrived = None
         if self.capture is not None:
             await self.capture.shutdown()
         tasks = [*self._tasks.values(), *self._cover_tasks.values()]
@@ -241,12 +252,31 @@ class AutoShows:
         )
 
     @callback
+    def _choreography_changed(self, key: str) -> None:
+        """The song that plays now got a choreography, or the owner switched it on or off. That shows at once, at the same place in the song."""
+        for player in self._players:
+            state = self.hass.states.get(player)
+            track = Track.from_state(state)
+            if state is None or state.state not in ACTIVE or track is None or self.choreographies is None:
+                continue
+            song = song_key(track)
+            if song != self._keys.get(player) or key not in (self.choreographies.find(track), self._own.get(player)):
+                continue
+            if self._saved_show(track) is not None:
+                continue  # it comes before a choreography
+            self._cancel(player)
+            self._tasks[player] = self.hass.async_create_background_task(
+                self._run(player, track, song, again=True), name=f"curtain_studio choreography {player}"
+            )
+
+    @callback
     def _cancel(self, player: str) -> None:
         for task in (self._tasks.pop(player, None), self._cover_tasks.pop(player, None)):
             if task is not None and not task.done():
                 task.cancel()
         self._palettes.pop(player, None)
         self._palette_notes.pop(player, None)
+        self._own.pop(player, None)
 
     def _still(self, player: str, key: str) -> bool:
         """Whether the player still plays the song this run is for."""
@@ -268,6 +298,10 @@ class AutoShows:
         """One player's status: a short line, at most one action, and the details behind them."""
         if details is None:
             details = [extra["message"]] if extra.get("message") else []
+        if player in self._own and state not in ("idle", "preparing", "show", "error"):
+            # What the drafts say is about the lights in the room.
+            state, line, action = "choreography", None, None
+            extra["label"] = CHOREOGRAPHY_LABEL
         self.status[player] = {
             "state": state,
             "song": song,
@@ -279,14 +313,14 @@ class AutoShows:
         }
 
     # ------------------------------------------------------------------ work
-    async def _run(self, player: str, track: Track, key: str) -> None:
+    async def _run(self, player: str, track: Track, key: str, *, again: bool = False) -> None:
         cfg = self.store.auto_settings().get(player)
         if not cfg or not cfg["enabled"]:
             return
         song = track.describe()
         self._set(player, "preparing", song)
         try:
-            await self._decide(player, track, key, cfg, song)
+            await self._decide(player, track, key, cfg, song, again=again)
         except asyncio.CancelledError:
             raise
         except Exception as err:  # noqa: BLE001 - shown in the panel and logged; the next song tries again
@@ -303,8 +337,25 @@ class AutoShows:
         ]
         return max(found, key=lambda s: s.get("updated") or "") if found else None
 
-    async def _decide(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str) -> None:
-        following = [r for r in self.manager.running_on(player) if track_matches(r.show, track)]
+    async def _own_look(self, player: str, track: Track, cfg: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+        """The song's own choreography as a look, and why it cannot play although there is one."""
+        key = self.choreographies.find(track) if self.choreographies is not None else None
+        if key is None:
+            return None, ""
+        curtains = [fx for fx in self.manager.resolve_fixtures(cfg["fixtures"])[0] if fx.kind == KIND_CURTAIN]
+        if not any(fx.engine.capabilities["rgb"] for fx in curtains):
+            return None, "This song has its own choreography, but no curtain here is connected by wire."
+        try:
+            await self.choreographies.pictures(key)
+        except ChoreographyError as err:
+            _LOGGER.warning("Curtain Studio cannot play the choreography of %s: %s", track.describe(), err)
+            return None, f"The song's own choreography cannot play: {err}"
+        self._own[player] = key
+        return {"type": "choreography", "id": key}, ""
+
+    async def _decide(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str, *, again: bool = False) -> None:
+        # `again`: the song's choreography has changed, so the show that this class started for the song gives way.
+        following = [r for r in self.manager.running_on(player) if track_matches(r.show, track) and not (again and r.trigger == "auto")]
         if following:
             runner = following[0]
             self._set(player, "show", song, line="A show is already playing for this song.", show=runner.show["name"],
@@ -318,13 +369,21 @@ class AutoShows:
                       label=(saved.get("origin") or {}).get("label", ""))
             return
 
-        # Open the selected scene before the first Music Assistant request.
+        # Open the choreography or the selected scene before the first Music Assistant request.
+        own, own_note = await self._own_look(player, track, cfg)
+        if not self._still(player, key):
+            return
         look = cfg["fallback"] or {}
-        if look.get("type") == "prelude":
-            style = select_style(look.get("style", "auto"), song_of(track))
-            cfg = {**cfg, "fallback": {"type": "prelude", "style": style}}
-            cover = await self._start_fallback(player, track, cfg, "Opening scene")
-            cover_note = ""
+        if own is not None or look.get("type") == "prelude":
+            # A curtain on Bluetooth shows the scene also when the song has a choreography, in the same colours.
+            style = select_style(look.get("style", "auto") if look.get("type") == "prelude" else "auto", song_of(track))
+            if own is not None:
+                cfg = {**cfg, "fallback": {**own, "style": style}}
+                cover = await self._start_fallback(player, track, cfg, "The song has its own choreography.", CHOREOGRAPHY_LABEL)
+            else:
+                cfg = {**cfg, "fallback": {"type": "prelude", "style": style}}
+                cover = await self._start_fallback(player, track, cfg, "Opening scene")
+            cover_note = own_note
             strength = self.store.settings().get("scene_colours", OWN)
             if cover is not None and strength != OWN:
                 self._cover_tasks[player] = self.hass.async_create_background_task(
@@ -332,6 +391,7 @@ class AutoShows:
                 )
         else:
             cover, cover_note = await self._start_cover(player, track, key, cfg)
+            cover_note = " ".join(filter(None, (own_note, cover_note)))
         if not self._still(player, key):
             return
         why, action = "Drafts are off for this player.", None
@@ -471,14 +531,14 @@ class AutoShows:
 
     async def _stand_in(self, player: str, track: Track, cfg: dict[str, Any], why: str, cover: str | None) -> tuple[str, dict[str, Any]]:
         """What the curtains show without a show for the song: its state, and the name and label for the status."""
-        if (cfg["fallback"] or {}).get("type") == "prelude":
+        if (cfg["fallback"] or {}).get("type") in ("prelude", "choreography"):
             return ("fallback", {"show": cover, "label": FALLBACK_LABEL}) if cover else ("nothing", {})
         if cover is not None:
             return "cover", {"show": cover, "label": COVER_LABEL}
         name = await self._start_fallback(player, track, cfg, why)
         return ("fallback", {"show": name, "label": FALLBACK_LABEL}) if name else ("nothing", {})
 
-    async def _start_fallback(self, player: str, track: Track, cfg: dict[str, Any], why: str) -> str | None:
+    async def _start_fallback(self, player: str, track: Track, cfg: dict[str, Any], why: str, label: str = FALLBACK_LABEL) -> str | None:
         """Put the fallback look on the auto-show curtains while the song plays; its show's name, or None."""
         look = cfg["fallback"]
         if look is None:
@@ -486,6 +546,6 @@ class AutoShows:
         curtains = [fx for fx in self.manager.resolve_fixtures(cfg["fixtures"])[0] if fx.kind == KIND_CURTAIN]
         if not curtains:
             return None
-        show = normalize_show(self.hass, fallback_show(song_of(track), look, curtains, why or "no show for this song"))
+        show = normalize_show(self.hass, fallback_show(song_of(track), look, curtains, why or "no show for this song", label=label))
         await self.manager.start(show, player, start="follow", trigger="auto")
         return show["name"]

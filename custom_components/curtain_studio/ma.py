@@ -241,12 +241,12 @@ async def music_list(hass: HomeAssistant, player: str, playlist: str = "", offse
     return {"items": items, "next": offset + size if len(result) > size else None}
 
 
-async def fetch_song(hass: HomeAssistant, player: str) -> dict[str, Any]:
+async def fetch_song(hass: HomeAssistant, player: str, *, lookup_lyrics: bool = False) -> dict[str, Any]:
     """The playing track's song block (dossier format) and its lyrics as Music Assistant stores them.
 
     ``{"song": {title, artist, album, duration, uris}, "lyrics": {"lrc", "plain", "language"}}``. The lyrics
-    are the track's ``metadata.lrc_lyrics`` and ``metadata.lyrics``, unchanged, or None; no lyrics provider
-    is asked. Music Assistant stores no language for lyrics, so ``language`` is None. Raises
+    are the track's ``metadata.lrc_lyrics`` and ``metadata.lyrics``, unchanged, or None. If it has none,
+    `lookup_lyrics` asks Music Assistant's lyrics providers. Music Assistant stores no language for lyrics, so ``language`` is None. Raises
     MusicAssistantMissing like fetch_playing()."""
     state = hass.states.get(player)
     if state is None:
@@ -269,6 +269,16 @@ async def fetch_song(hass: HomeAssistant, player: str) -> dict[str, Any]:
     def text(value: Any) -> str | None:
         return value if isinstance(value, str) and value.strip() else None
 
+    lrc, words = text(metadata.get("lrc_lyrics")), text(metadata.get("lyrics"))
+    if lookup_lyrics and not lrc and not words:
+        try:
+            found = await _send(mass, "metadata/get_track_lyrics", track=track)
+        except MusicAssistantMissing as err:
+            _LOGGER.warning("Curtain Studio: no lyrics for %s: %s", uri, err)
+        else:
+            if isinstance(found, list | tuple) and len(found) == 2:
+                words, lrc = text(found[0]), text(found[1])
+
     return {
         "song": {
             "title": str(track.get("name") or state.attributes.get("media_title") or "")[:200],
@@ -277,7 +287,7 @@ async def fetch_song(hass: HomeAssistant, player: str) -> dict[str, Any]:
             "duration": float(duration) if duration else None,
             "uris": _track_uris(uri, track),
         },
-        "lyrics": {"lrc": text(metadata.get("lrc_lyrics")), "plain": text(metadata.get("lyrics")), "language": None},
+        "lyrics": {"lrc": lrc, "plain": words, "language": None},
     }
 
 

@@ -16,6 +16,8 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
   {"type": "prelude",   "style": "saturn", "palette": ["#rrggbb" × 5]}  a scene that follows the song position (prelude.py;
                         by wire prelude_rgb.py), in its own colours or those of `palette` (scene_colors.py)
+  {"type": "choreography", "id": "<the song's key>", "style": "saturn"}  the song's own pictures (choreography.py);
+                        on Bluetooth the scene `style`
   {"type": "ground",    "width": 64, "height": 36, "rgb": "<base64>"}   a small picture's colours, flowing (ground.py)
   {"type": "item",      "id": "<library item id>"}
   {"type": "playlist",  "id": "<playlist id>"}      (handled by the engine)
@@ -42,6 +44,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.template import Template
 from homeassistant.util import dt as dt_util
 
+from .choreography import picture_at
 from .color import RAINBOW, parse_color
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN, HEIGHT, MOVEMENTS, OFF, WIDTH
@@ -68,7 +71,7 @@ if TYPE_CHECKING:
 
 ACTION_TYPES = (
     "picture", "animation", "text", "clock", "live", "effect", "gallery",
-    "scene", "music", "item", "playlist", "off", "home", "ground", "prelude",
+    "scene", "music", "item", "playlist", "off", "home", "ground", "prelude", "choreography",
 )
 MAX_ANIMATION_FRAMES = 300
 
@@ -160,6 +163,10 @@ def validate_action(hass: HomeAssistant | None, action: Any) -> dict[str, Any]:
         get_entry(action.get("id", ""))
     elif t == "prelude":
         validate_prelude(action)
+    elif t == "choreography":
+        validate_prelude(action)  # the scene that a curtain on Bluetooth shows instead
+        if hass is not None and not hass.data[DOMAIN]["choreographies"].has(str(action.get("id") or "")):
+            raise ValueError("this song has no choreography")
     elif t == "ground":
         Ground.from_dict(action)
     elif t == "scene":
@@ -247,7 +254,13 @@ async def action_source(
         while True:
             yield Show(effect.next(), effect.interval)
 
-    if t == "prelude":
+    if t == "choreography" and rgb is not None:
+        pictures = await hass.data[DOMAIN]["choreographies"].pictures(action["id"])
+        began = time_source.now()
+        while True:
+            yield Show(picture_at(pictures, position() if position is not None else time_source.now() - began), RGB_FRAME_S)
+
+    if t in ("prelude", "choreography"):
         if palette is not None:
             action = {**action, "palette": palette()}
         scene = Prelude(action) if rgb is None else PreludeRGB(action, rgb)
@@ -460,7 +473,7 @@ def thumbnail(hass: HomeAssistant | None, action: dict[str, Any]) -> Frame:
             for _ in range(8 if effect.kind == "live" else 0):
                 frame = effect.next()
             return frame
-        if t == "prelude":
+        if t in ("prelude", "choreography"):
             return Prelude(action).frame(0)
         if t == "ground":
             return Ground.from_dict(action).frame(0)
@@ -541,6 +554,12 @@ async def preview_action(
             "type": t,
             "placed": placed,
         }
+    if t == "choreography":
+        store = hass.data[DOMAIN]["choreographies"]
+        pictures, start = await store.pictures(action["id"]), store.songs[action["id"]]["made"]["strongest"]
+        # Every second picture, so that the few pictures of a preview show more of the song.
+        frames = await REAL_TIME.work(lambda: [put(picture_at(pictures, start + 2 * k * RGB_FRAME_S))[0] for k in range(count)])
+        return {"frames": frames, "durations": [round(2 * RGB_FRAME_S * 1000)] * count, "native": False, "streamed": True, "type": t, "placed": placed}
     if t == "prelude" and rgb is not None:
 
         def scenes() -> list[Frame]:

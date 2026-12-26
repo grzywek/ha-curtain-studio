@@ -18,6 +18,9 @@ be asleep or offline.
   deleted with its audio; that uses no attempt, because a missing worker is not the song's fault.
 - Songs are recorded only while a worker called within WORKER_SEEN_S, judged by the stored last-seen time, so an
   installation without a worker writes no audio. The first call of a worker turns recording on from the next song.
+- ``GET jobs/<id>/cover`` serves the album cover, if the song has one. ``jobs/next`` also gives the song's ``key``.
+- Choreographies (docs/adr/016, docs/choreography-format.md): ``GET choreographies/next`` leases the owner's oldest request,
+  ``POST choreographies`` takes the finished file, ``POST choreographies/<key>/fail`` says why there is none. choreography.py keeps them.
 - The audio lives in ``.cache/curtain_studio/capture/`` and is deleted after a result, a failure or KEEP_S.
   Files no job refers to are deleted by prune().
 
@@ -45,6 +48,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api_token import bearer_ok, new_token
+from .choreography import MAX_FILE_BYTES, Choreographies, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN
 from .dossier import DossierStore, dossier_key, validate_dossier
@@ -70,6 +74,11 @@ def describe(song: dict[str, Any]) -> str:
     if song.get("title") and song.get("artist"):
         return f"{song['artist']} – {song['title']}"
     return song.get("title") or (song.get("uris") or ["a song"])[0]
+
+
+def _write_cover(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
 
 
 def _write_wav(path: Path, samples: bytes, rate: int) -> None:
@@ -104,10 +113,12 @@ class WorkerQueue:
     """Jobs for the worker, the worker token, attempts per song and what the worker last did."""
 
     def __init__(
-        self, hass: HomeAssistant, dossiers: DossierStore, time_source: TimeSource = REAL_TIME, *, directory: str | None = None
+        self, hass: HomeAssistant, dossiers: DossierStore, time_source: TimeSource = REAL_TIME, *, directory: str | None = None,
+        choreographies: Choreographies | None = None,
     ) -> None:
         self.hass = hass
         self.dossiers = dossiers
+        self.choreographies = choreographies
         self.time = time_source
         self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
@@ -168,6 +179,9 @@ class WorkerQueue:
     def _path(self, job: dict[str, Any]) -> Path:
         return self.dir / job["audio"]["file"]
 
+    def _cover(self, job: dict[str, Any]) -> Path | None:
+        return self.dir / job["cover"] if job.get("cover") else None
+
     def _song(self, key: str, song: dict[str, Any]) -> dict[str, Any]:
         return self.data["songs"].setdefault(key, {"song": describe(song), "attempts": 0, "stopped": None})
 
@@ -175,7 +189,7 @@ class WorkerQueue:
         """Why the song with this dossier key is not captured, or None when it should be."""
         if key is None:
             return "The song has no URI to store its analysis under."
-        if self.dossiers.has(key):
+        if self.dossiers.has(key) and not (self.choreographies and self.choreographies.needs_recording(key)):
             return "This song already has a dossier."
         if any(j["key"] == key for j in self.data["jobs"]):
             return "This song is already waiting for the worker."
@@ -192,8 +206,9 @@ class WorkerQueue:
         start_s: float,
         relay_beats: list[dict[str, Any]],
         palette: dict[str, Any],
+        cover: bytes | None = None,
     ) -> dict[str, Any]:
-        """Write the capture's audio and queue it for the worker."""
+        """Write the capture's audio, and the album cover if there is one, and queue them for the worker."""
         key = dossier_key(song.get("uris") or [])
         job_id = uuid.uuid4().hex
         job = {
@@ -208,6 +223,7 @@ class WorkerQueue:
                 "duration_s": round(len(samples) / sample_rate, 4),
                 "file": f"{job_id}.wav",
             },
+            "cover": f"{job_id}.cover" if cover else None,
             "relay_beats": relay_beats,
             "palette": palette,
             "created": self._now().isoformat(),
@@ -216,6 +232,8 @@ class WorkerQueue:
             "worker": None,
         }
         await self.hass.async_add_executor_job(_write_wav, self._path(job), samples, sample_rate)
+        if cover:
+            await self.hass.async_add_executor_job(_write_cover, self._cover(job), cover)
         self.data["jobs"].append(job)
         self._song(key, song)
         self._note(song, f"Recorded {job['audio']['duration_s']:.0f} s; waiting for the worker.")
@@ -224,7 +242,9 @@ class WorkerQueue:
 
     async def _remove(self, job: dict[str, Any]) -> None:
         self.data["jobs"] = [j for j in self.data["jobs"] if j["job_id"] != job["job_id"]]
-        await self.hass.async_add_executor_job(_delete, self._path(job))
+        for path in (self._path(job), self._cover(job)):
+            if path is not None:
+                await self.hass.async_add_executor_job(_delete, path)
 
     async def _attempt_used(self, job: dict[str, Any], why: str) -> bool:
         """Count an attempt for the job's song; True when it was the last one (the job and its audio are gone)."""
@@ -256,7 +276,7 @@ class WorkerQueue:
                     job.update(state="waiting", lease_until=None, worker=None)
                     self._note(job["song"], f"{why} The job waits again.", error=True)
                 changed = True
-        keep = {j["audio"]["file"] for j in self.data["jobs"]}
+        keep = {name for j in self.data["jobs"] for name in (j["audio"]["file"], j.get("cover")) if name}
         swept = await self.hass.async_add_executor_job(_sweep, self.dir, keep)
         if swept:
             _LOGGER.info("Curtain Studio worker: deleted %d capture files no job refers to", len(swept))
@@ -277,6 +297,8 @@ class WorkerQueue:
         audio["url"] = f"{API}/jobs/{job['job_id']}/audio"
         return {
             "job_id": job["job_id"],
+            "key": job["key"],
+            "cover": {"url": f"{API}/jobs/{job['job_id']}/cover"} if job.get("cover") else None,
             "song": job["song"],
             "lyrics": job["lyrics"],
             "audio": audio,
@@ -288,6 +310,10 @@ class WorkerQueue:
     def audio_path(self, job_id: str) -> Path | None:
         job = self._job(job_id)
         return self._path(job) if job is not None else None
+
+    def cover_path(self, job_id: str) -> Path | None:
+        job = self._job(job_id)
+        return self._cover(job) if job is not None else None
 
     async def result(self, job_id: str, dossier: Any) -> tuple[int, dict[str, Any]]:
         """(HTTP status, body) for a posted dossier."""
@@ -303,6 +329,8 @@ class WorkerQueue:
         if errors:
             return HTTPStatus.BAD_REQUEST, {"errors": errors[:200]}
         await self.dossiers.async_save(job["key"], dossier)
+        if self.choreographies is not None:
+            await self.choreographies.recorded(job["key"])
         await self._remove(job)
         missing = ", ".join(m["item"] for m in dossier["missing"])
         self._note(job["song"], f"Dossier stored from {job['worker']}" + (f" (missing: {missing})." if missing else "."))
@@ -437,7 +465,80 @@ class JobFailView(_WorkerView):
         return self.json({"failed": job_id})
 
 
-WORKER_VIEWS = (JobsNextView, JobAudioView, JobResultView, JobFailView)
+class JobCoverView(_WorkerView):
+    url = API + "/jobs/{job_id}/cover"
+    name = "api:curtain_studio:worker:cover"
+
+    async def get(self, request: web.Request, job_id: str) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        path = queue.cover_path(job_id)
+        if path is None or not await request.app[KEY_HASS].async_add_executor_job(path.is_file):
+            return self.json_message("no such job, or no cover", HTTPStatus.NOT_FOUND)
+        return web.FileResponse(path, headers={"Content-Type": "application/octet-stream", "Cache-Control": "no-store"})
+
+
+class _ChoreographyView(_WorkerView):
+    async def _choreographies(self, request: web.Request) -> Choreographies | web.Response:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        if queue.choreographies is None:
+            return self.json_message("Curtain Studio is not ready", HTTPStatus.SERVICE_UNAVAILABLE)
+        return queue.choreographies
+
+
+class ChoreographyNextView(_ChoreographyView):
+    url = API + "/choreographies/next"
+    name = "api:curtain_studio:worker:choreography_next"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        wanted = await store.next(request["worker"])
+        return web.Response(status=HTTPStatus.NO_CONTENT) if wanted is None else self.json(wanted)
+
+
+class ChoreographyView(_ChoreographyView):
+    url = API + "/choreographies"
+    name = "api:curtain_studio:worker:choreography"
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        if (request.content_length or 0) > MAX_FILE_BYTES:
+            return self.json({"errors": [f"the file is larger than {MAX_FILE_BYTES // 1_000_000} MB"]}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        try:
+            return self.json({"stored": await store.store(await request.read())})
+        except ChoreographyError as err:
+            return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
+
+
+class ChoreographyFailView(_ChoreographyView):
+    url = API + "/choreographies/{key}/fail"
+    name = "api:curtain_studio:worker:choreography_fail"
+
+    async def post(self, request: web.Request, key: str) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not isinstance(body.get("reason"), str) or not isinstance(body.get("record_again", False), bool):
+            return self.json_message('the body must be {"reason": "...", "record_again": false}', HTTPStatus.BAD_REQUEST)
+        if not await store.fail(key, body["reason"], body.get("record_again", False)):
+            return self.json_message("nobody asked for this choreography", HTTPStatus.NOT_FOUND)
+        return self.json({"failed": key})
+
+
+WORKER_VIEWS = (
+    JobsNextView, JobAudioView, JobCoverView, JobResultView, JobFailView, ChoreographyNextView, ChoreographyView, ChoreographyFailView,
+)
 
 
 # ------------------------------------------------------------------ websocket

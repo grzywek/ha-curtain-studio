@@ -263,7 +263,7 @@ def _anchor(index: int, t: float, bars: list[float]) -> dict[str, Any]:
 
 def _opening_look(opening: dict[str, Any] | None, analysis: dict[str, Any], duration: float) -> dict[str, Any] | None:
     """Keep the original scene and add the measured rhythm when an auto draft is ready."""
-    if not opening or opening.get("type") != "prelude":
+    if not opening or opening.get("type") not in ("prelude", "choreography"):
         return None
     return {**opening, "times": beat_grid(analysis, 0, duration)[:MAX_BEATS], "strong": downbeats(analysis, 0, duration)[:MAX_BEATS]}
 
@@ -427,11 +427,13 @@ def calibration_show(
     return show, notes
 
 
-def fallback_show(song: dict[str, Any], look: dict[str, Any], curtains: list[CurtainFixture], why: str) -> dict[str, Any]:
-    """The auto shows' fallback: one look on the curtains while the song plays."""
+def fallback_show(
+    song: dict[str, Any], look: dict[str, Any], curtains: list[CurtainFixture], why: str, *, label: str = FALLBACK_LABEL,
+) -> dict[str, Any]:
+    """One look on the curtains while the song plays: the auto shows' fallback, or the song's own choreography."""
     return {
-        "name": f"{FALLBACK_LABEL}: {song.get('title') or 'song'}"[:80],
-        "origin": {"kind": "fallback", "label": FALLBACK_LABEL, "notes": [why[:300]]},
+        "name": f"{label}: {song.get('title') or 'song'}"[:80],
+        "origin": {"kind": "fallback", "label": label, "notes": [why[:300]]},
         "song": song,
         "analysis": {},
         "lanes": [

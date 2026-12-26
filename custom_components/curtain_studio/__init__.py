@@ -27,6 +27,7 @@ from .autoshow import AutoShows
 from .backdrop import BACKDROP_VIEWS, BACKDROP_WS, BackdropManager
 from .ble import CurtainLink
 from .capture import CaptureManager
+from .choreography import Choreographies
 from .clicktrack import ClickTrackView
 from .color import NAMED, RAINBOW, parse_color
 from .dossier import DossierStore
@@ -59,6 +60,7 @@ from .transport import NATIVE_SCENES
 from .wire import WiredLink, is_by_wire
 from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
+from .ws_choreography import CHOREOGRAPHY_WS
 
 _LOGGER = logging.getLogger(__name__)
 VERSION = "2.16.0"
@@ -792,24 +794,29 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     dossiers = DossierStore(hass)
     await dossiers.async_load()
     data["dossiers"] = dossiers
-    worker = WorkerQueue(hass, dossiers)
+    # Songs' own choreographies and the requests for them (docs/adr/016).
+    choreographies = Choreographies(hass, dossiers)
+    await choreographies.async_load()
+    data["choreographies"] = choreographies
+    worker = WorkerQueue(hass, dossiers, choreographies=choreographies)
     await worker.async_load()
     data["worker"] = worker
     capture = CaptureManager(hass, worker)
     data["capture"] = capture
-    auto_shows = AutoShows(hass, shows, show_manager, capture=capture)
+    auto_shows = AutoShows(hass, shows, show_manager, capture=capture, choreographies=choreographies)
     data["auto_shows"] = auto_shows
     # Another app's colours while it plays a song (docs/adr/010).
     backdrop = BackdropManager(hass, show_manager)
     await backdrop.async_load()
     data["backdrop"] = backdrop
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:
         # Leases that ran out, jobs older than 7 days and stray audio files (worker_api.py).
         await worker.prune()
+        await choreographies.prune()
 
     async def _start_scheduler(_event=None) -> None:
         scheduler.start()

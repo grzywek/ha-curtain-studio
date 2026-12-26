@@ -80,7 +80,8 @@ EPS = 1e-3
 PULSE_FALL_S = 0.2
 LOOK_FADE_S = 0.65  # the owner approved it on the curtain (2026-12-25)
 BETWEEN_S = 10.0  # a scene moves on that long after its song
-MOVES_ON = ("prelude", "ground")  # looks made for a song, which do so
+FOLLOWS = ("prelude", "choreography")  # looks whose pictures are for one moment of the song
+MOVES_ON = (*FOLLOWS, "ground")  # looks made for a song, which do so
 SAME_PLACE_S = 5.0  # a scene that is shown again this near to where it was goes on
 READY_S = 0.005
 BEAT_LIGHT_S = 2 / 15  # two pictures by wire: another length would hold up the picture after it
@@ -653,7 +654,7 @@ class CurtainWorker(LaneWorker):
             self.free = (self._stopped_at(), time.now())
         due = time.now() + FRAME_S
         await self._next_frame(None)
-        if self.by_wire and look == "prelude":
+        if self.by_wire and look in FOLLOWS:
             due = time.now() + self._until_drawing()
         await time.wait([self.wake, *self.stop_events()], due - time.now())
         self.wake.clear()
@@ -668,7 +669,7 @@ class CurtainWorker(LaneWorker):
     def _back_to_the_song(self) -> None:
         """The scene moved on without its song. It fades to where the song is."""
         gone, self.free = self._stopped_at(), None
-        if self.by_wire and abs(gone - self.now()) > GLIDE_LIMIT and self.shown is not None and self.cues[self.shown]["look"]["type"] == "prelude":
+        if self.by_wire and abs(gone - self.now()) > GLIDE_LIMIT and self.shown is not None and self.cues[self.shown]["look"]["type"] in FOLLOWS:
             self.fade = LOOK_FADE_S
         if self.next_due is not None:
             self.next_due = self.now()
@@ -813,14 +814,14 @@ class CurtainWorker(LaneWorker):
         Bluetooth also for its estimate, which counts the LEDs that differ from the picture on show."""
         look = self.cues[index]["look"]
         if self.prepared is not None:
-            old = look["type"] == "prelude" and self.runner.time.now() - self.prepared_at > PICTURE_S and (fresh or not self.by_wire)
+            old = look["type"] in FOLLOWS and self.runner.time.now() - self.prepared_at > PICTURE_S and (fresh or not self.by_wire)
             if self.prepared[0] == index and not old:
                 return self.prepared[1], self.prepared[2]
             await self._drop_prepared()
         # The engine's source: text drawn for the curtain's visible area, steps carrying their placement.
         source = self.engine.source(
             look, repeat=True, position=self._position,
-            palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] == "prelude" else None,
+            palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] in FOLLOWS else None,
             goes_on=self._goes_on(look),
         )
         try:
@@ -845,9 +846,11 @@ class CurtainWorker(LaneWorker):
     def _scene(self, look: dict[str, Any]) -> Any:
         """Which song's which scene a look is, or None if it is no song's scene."""
         track = self.runner.clock.track
-        if look["type"] != "prelude" or track is None:
+        if look["type"] not in FOLLOWS or track is None:
             return None
         song = track.content_id or (track.title.casefold(), track.artist.casefold())
+        if look["type"] == "choreography" and self.by_wire:
+            return self.runner.player, song, ("choreography", look["id"])
         return self.runner.player, song, select_style(look.get("style", "auto"), self.runner.show["song"])
 
     def _goes_on(self, look: dict[str, Any]) -> bool:
@@ -914,7 +917,7 @@ class CurtainWorker(LaneWorker):
         self._drop_old_light()
         await self._drop_leaving()
         old = self.cues[self.shown]["look"]["type"] if self.source is not None and self.shown is not None else None
-        if fade and self.source is not None and old == cue["look"]["type"] == "prelude":
+        if fade and self.source is not None and old in FOLLOWS and cue["look"]["type"] in FOLLOWS:
             # Both scenes move while one fades into the other.
             self.leaving, self.source = Leaving(self.source, self.level, self.runner.time.now() + fade), None
         await self._close_source()
@@ -951,7 +954,7 @@ class CurtainWorker(LaneWorker):
 
         By wire, a scene's pictures leave one slot after another, and drawing starts early enough for the next slot. Counted
         from `due`, a picture that once had to wait for its slot would make all that follow wait as well."""
-        if self.by_wire and look.get("type") == "prelude":
+        if self.by_wire and look.get("type") in FOLLOWS:
             return self.now() + self._until_drawing()
         return due + hold
 
@@ -1049,7 +1052,7 @@ class CurtainWorker(LaneWorker):
         async def work() -> None:
             source = self.engine.source(
                 look, repeat=True, position=lambda: at + time.now() + self.engine.sends_in() - begun + self.engine.ahead,
-                palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] == "prelude" else None, goes_on=True,
+                palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] in FOLLOWS else None, goes_on=True,
             )
             stopping = self.engine.stopping
             try:
@@ -1059,7 +1062,7 @@ class CurtainWorker(LaneWorker):
                     hold = step.hold or 0.0
                     due = time.now() + hold
                     await self.engine.send(step.frame, brightness=self.level, size=step.size, place=step.place, hold=hold)
-                    scene_by_wire = self.by_wire and look["type"] == "prelude"
+                    scene_by_wire = self.by_wire and look["type"] in FOLLOWS
                     if await time.wait([stopping], self._until_drawing() if scene_by_wire else due - time.now()):
                         return
             finally:
