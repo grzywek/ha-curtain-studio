@@ -681,18 +681,32 @@ To set values by hand, open *Advanced* in the same section. It has each light's 
 
 **Capture.** *Capture Music Assistant data* downloads a JSON file with Music Assistant's answers about the playing song. The file keeps the lyrics' timestamps and leaves out the words. It also records the player's reported position for 15 seconds. Attach it to a bug report: it lets Curtain Studio be tested against your Music Assistant version, and it shows how often the player reports its position.
 
-**Recordings for the analysis worker.** This feature is still being built. The worker and the designed shows come in later releases (`docs/plans/custom-shows-2026-12-13.md`).
+**A song's own choreography.** A curtain connected by wire can play a choreography made for one song: finished pictures, 15 a second, from start to end. An AI model designs it, and Curtain Studio plays it instead of the song's scene. You need the analysis worker, a separate program for your computer that is not published yet.
+
+1. Open *Music → Songs & shows*, choose the player and press *Ask for the playing song*. You can add a wish, for example "calmer, more blue".
+2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
+3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
+
+From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list on the same page shows the progress of each song. There you can preview a choreography, switch it off or ask for a new one. The old one stays until the new one arrives.
+
+- The worker starts the AI program you use on your computer, such as Claude Code or Codex. That program sends its provider a description of the song (beats, parts, chords, lyrics) and the album cover. The recording stays with you.
+- Each design uses part of your AI plan's limit. The worker makes only what you ask for and tries each request once. If a design fails, the list says why, and you decide whether to try again.
+- If you have saved a show for the song, the show plays instead of the choreography. Lights in the room keep the show that Curtain Studio drafts from the beats.
+- A curtain on Bluetooth shows the song's scene instead.
+- The files are in `curtain_studio/choreographies/` in your config folder (`docs/choreography-format.md`).
+
+**Recordings for the analysis worker.** You need this part only if you use the analysis worker, which is not published yet (`docs/plans/custom-shows-2026-12-13.md`).
 
 When a song plays for the first time on an auto-show player, Curtain Studio records it from the MilkDrop Visualizer plugin. It saves the audio as the plugin sends it (mono, 8 bits), the beats and the album palette. Curtain Studio keeps its connection to the plugin open while the player plays, so the first seconds of the next song are not missed.
 
 - The recording must start within the first 2 seconds of the song and continue to within 2 seconds of its end. Pausing is fine.
 - A seek discards the recording. So does a gap of more than a second, when audio is missing while the song plays on. The song is recorded again the next time it plays.
-- Songs that already have an analysis are not recorded again.
+- Songs that are already analysed are recorded again only if you asked for a choreography and the worker no longer has the song's data.
 - Curtain Studio records songs and writes audio files only if an analysis worker has called Home Assistant in the last 7 days, so an installation without a worker does not fill up with recordings nothing analyses. As soon as a worker calls, for the first time or after a longer break, recording starts with the next song. *Settings → Auto shows → Worker* tells you when songs are not recorded for this reason.
 
 Each recording becomes a job for the analysis worker, a separate program on your network. The worker fetches jobs from Home Assistant. Home Assistant does not contact the worker.
 
-A job contains the song, its lyrics from Music Assistant, the beats and the palette. The audio is a WAV file in `.cache/curtain_studio/capture/` in your config folder. Curtain Studio deletes it when the worker returns a result or reports a failure. If no worker finishes the job, the file is deleted 7 days after the recording.
+A job contains the song, its lyrics, the album cover, the beats and the palette. If Music Assistant has no lyrics for the song, Curtain Studio asks it to look them up. The audio is a WAV file in `.cache/curtain_studio/capture/` in your config folder. The cover is next to it. Curtain Studio deletes both when the worker returns a result or reports a failure. If no worker finishes the job, they are deleted 7 days after the recording.
 
 Each song gets three attempts. The worker uses up an attempt when it:
 - reports a failure for the song, or
@@ -713,6 +727,8 @@ The token works only for this API. It gives no access to the rest of Home Assist
 | `POST jobs/<job_id>/result` | Accepts the song dossier (`docs/dossier.schema.json`). 200 when it is stored. 400 with `errors` when it is invalid; the worker may send a corrected dossier until its lease ends. 409 when the lease has expired. |
 | `POST jobs/<job_id>/fail` | Accepts `{"reason": "…"}`. The reason appears in *Settings → Auto shows → Worker*. |
 
+The requests for choreographies and covers are in `docs/choreography-format.md`.
+
 | Websocket command | What it does |
 |---|---|
 | `curtain_studio/shows/settings/save` with `auto: {media_player.x: {enabled, fixtures, draft, fallback}}` | Saves the auto-show settings for a player. `draft` turns rule-based drafts on or off; `fallback` is a curtain look or `null`. |
@@ -721,6 +737,9 @@ The token works only for this API. It gives no access to the rest of Home Assist
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/worker/token`, `curtain_studio/worker/renew_token` | Returns the worker token, or replaces it with a new one first. Admins only. |
 | `curtain_studio/worker/status` | Returns the last worker seen, the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
+| `curtain_studio/choreographies` | Lists the songs that are analysed, requested or have a choreography, and shows the progress of each. |
+| `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
+| `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |
 | `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. If the player is muted, `start` unmutes it first. It returns `unmuted`, and `unmute_error`, which is `null` unless the player refused. |
 | `curtain_studio/calibration/click/volume` (`media_player`, `volume` 0–100) | Unmutes the player and sets its volume in per cent. Returns `volume` and `unmuted`. |
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |

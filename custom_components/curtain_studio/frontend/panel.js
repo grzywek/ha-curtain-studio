@@ -632,7 +632,7 @@ class CurtainStudioPanel extends HTMLElement {
       if (res.native) {
         this.stopPreview();
         if (!this._inShow()) this._pill("Plays on the curtain only", true);
-      } else this._previewFrames(res.frames, res.durations, { streamed: action.type === "prelude" ? false : res.streamed, label });
+      } else this._previewFrames(res.frames, res.durations, { streamed: ["prelude", "choreography"].includes(action.type) ? false : res.streamed, label });
       return res;
     } catch (e) {
       if (serial === this._pv) this._pill(e.message || "Preview failed", true);

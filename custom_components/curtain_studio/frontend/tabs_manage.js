@@ -1876,6 +1876,10 @@ class MusicTab extends Tab {
           <button class="act" id="mu_use">Save selection</button></div>
         <p id="mu_note" class="hint" role="status"></p><div id="mu_tracks"></div>
         <button id="mu_more" class="act hide">More tracks</button>
+        <h3>Songs with their own choreography</h3>
+        <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit, so the worker makes only the ones you ask for. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
+        <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
+        <div id="mu_own"></div>
         <div id="mu_rows"></div>
         <div id="mu_cues"></div>
       </section>`;
@@ -1905,7 +1909,8 @@ class MusicTab extends Tab {
     this.$("#mu_playlist").onchange = () => this.tracks();
     this.$("#mu_use").onclick = () => this.tracks(0, true);
     this.$("#mu_more").onclick = () => this.tracks(this.nextPage);
-    this.$("#mu_use").hidden = !this.app.isAdmin;
+    this.$("#mu_use").hidden = this.$("#mu_make").hidden = !this.app.isAdmin;
+    this.$("#mu_make").onclick = () => this.ask({ media_player: this.$("#mu_player").value }, "Choreography for the playing song");
     this.app.on((event) => {
       if (event === "curtain" && this.app.current === this && this.style) this.preview(this.style);
     });
@@ -2002,10 +2007,10 @@ class MusicTab extends Tab {
     const state = this.$("#mu_state");
     state.textContent = "Loading songs…";
     this.$("#mu_cues").replaceChildren();
-    const results = await Promise.allSettled(["shows", "worker/status", "backdrop/status", "shows/settings"].map((path) =>
+    const results = await Promise.allSettled(["shows", "worker/status", "backdrop/status", "shows/settings", "choreographies"].map((path) =>
       this.app.ws({type:"curtain_studio/" + path}, {quiet:true})));
     if (serial !== this.serial) return;
-    const [library, worker, wokal, settings] = results.map((r) => r.value);
+    const [library, worker, wokal, settings, own] = results.map((r) => r.value);
     const failed = results.filter((r) => r.status === "rejected").length;
     state.textContent = failed ? "Some sources are unavailable. Try refreshing." : "Updated " + new Date().toLocaleTimeString();
     const text = (s) => [s?.artist, s?.title].filter(Boolean).join(" – ");
@@ -2021,14 +2026,69 @@ class MusicTab extends Tab {
     this.playlists(this.selected?.uri || "");
     const recent = wokal?.recent || (wokal?.session ? [wokal.session] : []);
     const jobs = (worker?.jobs || []).map((j) => row(j.song, j.state === "leased" ? "Analysing" : "Queued"));
-    const analysed = (worker?.analysed || []).map((s) => row(text(s), "Analysis ready"));
     this.$("#mu_rows").innerHTML =
       `<h3>Saved shows</h3>${shows.map((s, i) => row(text(s.song) || s.name, s.name, i)).join("") || empty(library)}
       <h3>Wokal · recent songs</h3>${recent.map((s) => row(text(s), s.duration ? fmtTime(s.duration) : "")).join("") || empty(wokal)}
-      <h3>Music Assistant · analysis</h3>${jobs.concat(analysed).join("") || empty(worker)}`;
+      ${jobs.length ? `<h3>Recorded, waiting for the analysis</h3>${jobs.join("")}` : ""}`;
+    this.own(own);
     this.$$("[data-show]").forEach((btn) => {
       btn.onclick = () => this.scenes(shows[Number(btn.dataset.show)]);
     });
+  }
+  /** The songs that are analysed, asked for or have a choreography, with what the owner can do with each. */
+  own(list) {
+    const box = this.$("#mu_own");
+    box.replaceChildren();
+    if (!list?.songs.length) {
+      box.innerHTML = `<p class="hint">${list ? "No songs yet." : "Unavailable"}</p>`;
+      return;
+    }
+    for (const song of list.songs) {
+      const name = [song.artist, song.title].filter(Boolean).join(" – ");
+      const busy = ["waiting", "working"].includes(song.request?.state);
+      const line = document.createElement("div");
+      line.className = "row";
+      line.style.cssText = "border-bottom:1px solid var(--divider-color);padding:10px 0";
+      line.innerHTML = `<div style="flex:1;min-width:160px;overflow-wrap:anywhere">${esc(name)}<div class="hint">${esc(song.line)}</div>${
+        song.made?.idea ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea)}</div></details>` : ""}</div>`;
+      const buttons = document.createElement("div");
+      buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:8px";
+      const button = (label, act) => {
+        const btn = document.createElement("button");
+        btn.className = "act";
+        btn.textContent = label;
+        btn.onclick = act;
+        buttons.append(btn);
+      };
+      if (song.made) button("Preview", () => this.app.previewAction({ type: "choreography", id: song.key }, { count: 150, label: name }));
+      if (this.app.isAdmin) {
+        if (song.made) button(song.on ? "Switch off" : "Switch on", () => this.change("switch", { song_key: song.key, on: !song.on }));
+        if (song.request?.state === "waiting") button("Cancel request", () => this.change("cancel", { song_key: song.key }));
+        if (!busy) button(song.made ? "Ask for a new one" : song.request ? "Try again" : "Ask for choreography", () => this.ask({ song_key: song.key }, name));
+      }
+      line.append(buttons);
+      box.append(line);
+    }
+  }
+  /** Ask for a choreography. It costs part of the owner's AI limit, so a dialog comes first. */
+  async ask(which, name) {
+    if (which.media_player === "") return this.app.toast("Pick a media player first.", true);
+    const wish = await dialog(this.app.shadowRoot, {
+      heading: name,
+      body: "The worker designs one version, using part of your AI plan's limit. If the song already has a choreography, it stays until the new one arrives.",
+      fields: [{ key: "note", label: "Your wish (optional), for example: calmer, more blue", value: "", maxlength: 300 }],
+      ok: "Ask for choreography",
+    });
+    if (wish) await this.change("request", { ...which, note: wish.note });
+  }
+  async change(what, fields) {
+    try {
+      const res = await this.app.ws({ type: "curtain_studio/choreographies/" + what, ...fields });
+      if (res.line) this.app.toast(res.line);
+    } catch {
+      return;  // the page has shown why
+    }
+    this.refresh();
   }
   async scenes(info) {
     const serial = ++this.serial;

@@ -43,6 +43,15 @@ const only = new URLSearchParams(location.search).get("only");  // ?only=wired: 
 const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
+const made = { made: now(), designer: "a model", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
+data.songs = [  // every state a song's own choreography can have
+  { key: "k1", title: "Test Song", artist: "Test Artist", analysed: true, on: true, made, request: null, line: "Plays with the song." },
+  { key: "k2", title: "Second Song", artist: "Test Artist", analysed: true, on: false, made, request: null, line: "Switched off." },
+  { key: "k3", title: "Third Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "working" }, line: "Being designed. This takes about 10 minutes." },
+  { key: "k4", title: "Fourth Song", artist: "Test Artist", analysed: false, on: true, made: null, request: { state: "waiting" }, line: "Waiting for you to play the song from start to end." },
+  { key: "k5", title: "Fifth Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "failed" }, line: "Not made: The lines were blurred." },
+  { key: "k6", title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", analysed: true, on: true, made: null, request: null, line: "Analysed. It has no choreography yet." },
+];
 window.calls = [];
 window.reply = {};
 window.subs = {};
@@ -68,6 +77,23 @@ const answers = {
              worker: null, duration_s: 214.5, attempts: 1 }],
     songs: {}, last_error: null, recent: [], dossiers: 1, captures: {},
   }),
+  "curtain_studio/choreographies": () => ({ songs: data.songs }),
+  "curtain_studio/choreographies/request": (msg) => {
+    const line = "Waiting for you to play the song from start to end.";
+    let song = data.songs.find((s) => s.key === msg.song_key);
+    if (!song) data.songs.unshift((song = { key: "new", title: "Playing Song", artist: "Test Artist", analysed: false, on: true, made: null }));
+    Object.assign(song, { request: { state: "waiting", note: msg.note, reason: null }, line });
+    return { key: song.key, line };
+  },
+  "curtain_studio/choreographies/cancel": (msg) => {
+    const song = data.songs.find((s) => s.key === msg.song_key);
+    Object.assign(song, { request: null, line: song.made ? "Plays with the song." : "Analysed. It has no choreography yet." });
+    return {};
+  },
+  "curtain_studio/choreographies/switch": (msg) => {
+    Object.assign(data.songs.find((s) => s.key === msg.song_key), { on: msg.on, line: msg.on ? "Plays with the song." : "Switched off." });
+    return {};
+  },
   "curtain_studio/backdrop/status": () => ({
     app: { name: "Wokal 0.15.0 (iPad)", seen: now() },
     curtains: [{ id: "AA", name: "Home curtain", available: true, pulses: false }, { id: "BB", name: "Garage curtain", available: true, pulses: false }],

@@ -570,7 +570,7 @@ export function dialog(root, { heading, body = "", fields = [], ok = "OK", dange
                   .join("")}</select></div>`
               : f.type === "number"
                 ? `<div style="margin-top:12px"><div class="lbl" style="margin-bottom:4px">${esc(f.label)}</div><input type="number" data-k="${f.key}" value="${esc(f.value ?? "")}" min="${f.min ?? ""}" max="${f.max ?? ""}"></div>`
-                : `<div style="margin-top:12px"><div class="lbl" style="margin-bottom:4px">${esc(f.label)}</div><input type="text" data-k="${f.key}" value="${esc(f.value ?? "")}" maxlength="80"></div>`,
+                : `<div style="margin-top:12px"><div class="lbl" style="margin-bottom:4px">${esc(f.label)}</div><input type="text" data-k="${f.key}" value="${esc(f.value ?? "")}" maxlength="${f.maxlength ?? 80}"></div>`,
         )
         .join("")}
       <div class="btns"><button class="sec" data-r="0">Cancel</button><button class="${danger ? "warn" : "act"}" data-r="1">${esc(ok)}</button></div></div>`;
