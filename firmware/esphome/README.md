@@ -224,7 +224,8 @@ After a restart, the sliders return to their configured values. To keep values y
 ## Brightness
 
 `curtain_max_current` sets how much current the curtain may use at 100 % brightness. The brightness slider in Home Assistant sets
-a share of it, so every colour gets darker over the whole slider.
+a share of it, so every colour dims over the slider's full range. In the last few percent, the brightness drops in coarse steps:
+a white curtain turns off at about 2 %, other colours at 1 % or less. This avoids coloured specks while the light fades in or out.
 
 At 100 %, an all-white curtain uses the whole current. White needs three times as much as red, green or blue for the same
 level, so its LEDs run at a lower level.

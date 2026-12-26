@@ -22,12 +22,18 @@ static constexpr size_t STRAND_BYTES = COLOR_BYTES / STRANDS;
 // way fits all four, when it is divided by the mean of all strands, so that a curtain lit all over counts as it is. With a second
 // pair of wires, the same rule fits, too: 850 mA with the whole curtain or 9 to 13, and 500 mA with 16 to 20 (one LED blinked at 600).
 
+// An LED whose brightest colour gets fewer levels than this is faint. With colours spread between two levels there, a fade began and ended
+// with coloured specks: of a white curtain, some LEDs had only their red, others only their green or blue (the owner's curtain, 2026-12-26).
+static constexpr uint32_t FAINT = 4;
+
 /// Turns the light's colours into the levels the curtain gets, within the current it may take.
 ///
 /// Without a boost, a colour of 255 becomes the level at which all LEDs in pure red, green or blue take the whole current.
 /// Most pictures need less, so the boost makes every LED that many times as bright. A picture that needs more than the whole
 /// current is dimmed as a whole. So is one with too much light far from the cable (way_). What is left over between two levels decides how many LEDs get
 /// the higher one. They are spread over the curtain and always the same, so a slow change passes from LED to LED, and a still picture is still.
+/// The three colours of an LED go up together, so white stays white. Faint LEDs are not spread: each colour gets the nearest level, so LEDs
+/// of one colour look alike and go dark together.
 class Levels {
  public:
   Levels() { this->set_feeds(1); }
@@ -75,9 +81,14 @@ class Levels {
       cubes += light * way * way * way;
     }
     const uint32_t scale = std::min(this->full_, this->scale_(std::max<uint32_t>(sum, cubes / this->mean_cube_), brightness));
-    for (size_t i = 0; i < COLOR_BYTES; i++) {
-      levels[i] = (colors[i] * scale + (uint32_t(threshold_(i / 3, i % 3)) << 8)) >> 16;
-      lit += levels[i];
+    for (size_t led = 0; led < LEDS; led++) {
+      const uint8_t *color = colors + led * 3;
+      const bool faint = std::max({color[0], color[1], color[2]}) * scale < FAINT << 16;
+      const uint32_t rounding = faint ? 1 << 15 : uint32_t(threshold_(led)) << 8;
+      for (size_t i = 0; i < 3; i++) {
+        levels[led * 3 + i] = (color[i] * scale + rounding) >> 16;
+        lit += levels[led * 3 + i];
+      }
     }
     return sum == 0 ? 0 : (DARK_MA + lit * (COLOR_UA / 255e3f)) / 1000 * ways / sum;
   }
@@ -88,8 +99,8 @@ class Levels {
   uint32_t scale_(uint32_t sum, float share = 1) const {
     return sum == 0 ? 65536 : uint32_t(std::min<float>(65536, this->most_ * share * 65536 / sum));
   }
-  /// 193/256 and 146/256 spread the LEDs evenly for any share (the R2 sequence). The three colours change on different LEDs.
-  static uint8_t threshold_(size_t led, size_t color) { return (led / 20) * 193 + (led % 20) * 146 + color * 85; }
+  /// 193/256 and 146/256 spread the LEDs evenly for any share (the R2 sequence).
+  static uint8_t threshold_(size_t led) { return (led / 20) * 193 + (led % 20) * 146; }
 
   uint8_t feeds_{1};
   float way_[STRANDS];

@@ -127,8 +127,12 @@ owner counted two wires between the controller and the curtain, as on those curt
   Studio's own effects stay, and ESPHome adds a few.
 - At the default 600 mA and boost, red, green and blue have only about 80 levels each. To make fades smooth, the component rounds
   neighbouring LEDs differently, so they change at different moments. The first version rounded all LEDs alike: fades had a
-  fine flicker, a dimmed pink turned red, and the curtain went out at 2 % brightness. The downside is that neighbouring
-  LEDs can differ in colour in a very dim picture.
+  fine flicker, a dimmed pink turned red, and the curtain went out at 2 % brightness.
+- Below level 4 of the LED's 255, all LEDs of the same colour are rounded to the same, nearest level. When they were rounded
+  differently there too, every fade showed coloured specks, because a white LED had only some of its three colours lit (seen on
+  2026-12-26). Now the whole curtain takes its last steps together: a white curtain goes dark at about 2 % brightness, other
+  colours at 1 % or less. The owner prefers this to specks. The downside is that very dim pictures have only a few steps of brightness.
+- At every level, the three colours of an LED round together, so white has no tint.
 - One setting, `curtain_max_current`, limits how bright the curtain gets. If a picture needs more current, the component dims it.
 - The component needs ESPHome 2026.12 or later and an ESP32-S3. ESPHome changes its internal interfaces now and then, so
   an update may need a change in the component.

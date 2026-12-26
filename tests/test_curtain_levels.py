@@ -37,8 +37,8 @@ def current(levels: list[int]) -> float:
 def test_a_slow_fade_passes_from_led_to_led(probe: Path) -> None:
     """2026-12-25: with 31 levels for the whole curtain at once, a change of colour flickered finely."""
     fade = run(probe, 600, [(v, 0, 0) for v in range(256)])
-    reds = [levels[0::3] for levels in fade]
-    for v, (before, after) in enumerate(itertools.pairwise(reds), 1):
+    reds = [levels[0::3] for levels in fade[20:]]  # below 4 levels, all LEDs change together
+    for v, (before, after) in enumerate(itertools.pairwise(reds), 21):
         assert sum(a != b for a, b in zip(before, after, strict=True)) <= 0.25 * 400
         assert all(0 <= b - a <= 1 for a, b in zip(before, after, strict=True))
         assert max(after) - min(after) <= 1
@@ -46,11 +46,11 @@ def test_a_slow_fade_passes_from_led_to_led(probe: Path) -> None:
 
 
 def test_the_leds_that_go_first_are_spread_over_the_curtain(probe: Path) -> None:
-    [levels] = run(probe, 600, [(8, 0, 0)])  # 1.65 levels
+    [levels] = run(probe, 600, [(27, 0, 0)])  # 5.57 levels
     reds = levels[0::3]
     for x, y in itertools.product(range(0, 20, 5), repeat=2):
-        higher = sum(reds[(x + dx) * 20 + y + dy] == 2 for dx in range(5) for dy in range(5))
-        assert 13 <= higher <= 19
+        higher = sum(reds[(x + dx) * 20 + y + dy] == 6 for dx in range(5) for dy in range(5))
+        assert 11 <= higher <= 17
 
 
 @pytest.mark.parametrize("boost", [1, 1.5, 3])
@@ -89,8 +89,28 @@ def test_a_dim_colour_stays_lit_and_keeps_its_hue(probe: Path) -> None:
 def test_a_dim_change_of_colour_never_goes_dark(probe: Path) -> None:
     """2026-12-25: at 3 % brightness, the curtain went out on the way from one colour to another."""
     for levels in run(probe, 600, [(8 - v, v, 0) for v in range(9)]):
-        assert sum(r + g > 0 for r, g in zip(levels[0::3], levels[1::3], strict=True)) > 0.8 * 400
-        assert sum(levels) / 400 == pytest.approx(8 * 52.57 / 255, abs=0.05)
+        assert all(r + g > 0 for r, g in zip(levels[0::3], levels[1::3], strict=True))
+        assert sum(levels) / 400 == pytest.approx(8 * 52.57 / 255, abs=0.7)  # 1 or 2 whole levels
+
+
+COLOURS = [(255, 255, 255), (255, 150, 60), (255, 120, 0), (255, 40, 90), (120, 0, 255), (0, 255, 200)]
+
+
+@pytest.mark.parametrize("colour", COLOURS)
+def test_a_fade_has_no_coloured_specks(probe: Path, colour: tuple[int, int, int]) -> None:
+    """2026-12-26: switching the light on or off showed coloured dots before the colour. A white LED had only some of its three colours."""
+    for percent in range(1, 31):
+        [levels] = run(probe, 800, [colour], boost=1.5, brightness=percent / 100)
+        leds = set(zip(levels[0::3], levels[1::3], levels[2::3], strict=True))
+        if max(map(max, leds)) < 4:
+            assert len(leds) == 1, f"at {percent} %, LEDs of one colour differ: {leds}"
+        if colour == (255, 255, 255):
+            assert all(r == g == b for r, g, b in leds)
+
+
+def test_a_white_curtain_goes_dark_at_once(probe: Path) -> None:
+    one, three = (run(probe, 800, [(255, 255, 255)], boost=1.5, brightness=percent / 100)[0] for percent in (1, 3))
+    assert set(one) == {0} and set(three) == {1}
 
 
 def test_the_boost_makes_leds_brighter_while_the_rest_is_dark(probe: Path) -> None:
@@ -115,9 +135,11 @@ def test_the_boost_ends_at_the_leds_full_level(probe: Path) -> None:
 def test_the_brightness_works_from_the_top_to_the_bottom(probe: Path, colour: tuple[int, int, int], boost: float) -> None:
     """2026-12-25: a white curtain stayed as bright from 100 % down to 16 %, because the current was the limit all the way."""
     full = sum(run(probe, 750, [colour], boost)[0])
-    for percent in (80, 50, 20, 10, 5):
+    for percent in (80, 50, 20):
         [levels] = run(probe, 750, [colour], boost, brightness=percent / 100)
         assert sum(levels) / full == pytest.approx(percent / 100, rel=0.05)
+    dim = [sum(run(probe, 750, [colour], boost, brightness=percent / 100)[0]) for percent in (20, 15, 10, 5)]
+    assert dim == sorted(set(dim), reverse=True) and dim[-1] > 0  # whole levels, so not exactly in proportion
 
 
 def test_the_load_is_the_current_times_the_way_to_the_light(probe: Path) -> None:

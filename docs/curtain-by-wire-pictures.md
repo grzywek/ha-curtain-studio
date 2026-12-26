@@ -45,8 +45,8 @@ seen from the front. Sync with sound and the actual display rate still need to b
   (`curtain_feeds: "2"`, as in the living room), they get more than half.
 - Check the sum in the finished picture, after rounding.
 - Do not add your own dithering. Neighbouring LEDs already round differently, which keeps slow fades smooth.
-- Use values below about 25 only for "almost dark", not for a colour people should recognise. Neighbours can differ in hue
-  there, and below about 5 only some of the LEDs light up.
+- Use values below about 10 only for "almost dark", and give a colour that people should recognise more light. Below 10 there are
+  only four steps of brightness, and the hue is rough. An LED stays dark if its highest value of red, green and blue is 1 or less.
 - Keep the curtain's light in Home Assistant at 100 %. The slider scales everything you send.
 
 ## Time
