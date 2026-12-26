@@ -154,7 +154,10 @@ On 2026-12-25 the owner set a test to choose the model that will design choreogr
   - no scenes in only red and white, because they look like the Polish flag; the rules check refuses them
   - a check of every scene for ugly associations, such as lights that fly between two mouths and look like spitting
   - a second attempt by the model at the two weakest scenes of each song
-- **Third round:** the same three models get the third brief, for the songs with the weakest second versions. It starts when the owner agrees. If the ratings are close again, the cheapest model becomes the default.
+- **Third round (2026-12-27):** five models work from the third brief: Sonnet, Opus and Astra from the second round, plus GPT-6.1 Terra and GPT-6 Luna. The owner chose two songs, *Total Błękit* and *I Was Made For Lovin' You*. All ten choreographies are on the judging page. If the ratings are close again, the cheapest model becomes the default.
+  - **Colours:** 3 to 13 shades are lit at a time, up from about 2 in the second round. The rules check found no scene in only red and white.
+  - **Usage per song (average of two):** Sonnet took 9 minutes and 1.95 USD at list price, and Opus 10 minutes and 3.33 USD at list price. Astra took 7 minutes, Luna 5 and Terra 3. Together, the six GPT runs used 30 % of the owner's five-hour limit.
+  - **Words in time:** in some songs, the analysis had placed a few lines up to 36 s off. It now looks for such lines again, close to their times in the synced lyrics.
 - **What is recorded:** tokens, time, list price, what the rules check found and the owner's verdict. The cheapest model he accepts becomes the default.
 - **Where:** `trials/` in `curtain-studio-worker`. The songs, results and films stay out of git.
 
