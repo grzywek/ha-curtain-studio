@@ -36,6 +36,14 @@ The writer checks two rules, and Curtain Studio does not check them again:
 
 Curtain Studio refuses a file if its header is wrong, its pictures do not match the header or the song is longer than 15 minutes. All fields above are required; numbers may have decimals, except `pictures`. It ignores unknown fields.
 
+Further limits:
+
+- The whole file has at most 12 MB.
+- Title and artist have at most 300 characters each, `by` 200 and `designer` 100. The title cannot be empty.
+- `uris` has at most 20 entries of 500 characters each.
+
+Curtain Studio keeps a file under the song's key, the one that the song's analysis has too: the first 16 hexadecimal digits of the SHA-1 of its first URI that does not begin with `library://`. A song without URIs gets a key made from its title, artist and length.
+
 ## The worker's requests
 
 These requests are part of the worker API, version 1 (`/api/curtain_studio/worker/v1`), and need its token. `worker_api.py` describes the older ones.
@@ -45,7 +53,7 @@ These requests are part of the worker API, version 1 (`/api/curtain_studio/worke
 | `GET jobs/next` | also returns `key`, which identifies the song in the requests about choreographies, and `cover`: `{"url"}` or null |
 | `GET jobs/<id>/cover` | returns the album cover as an image file |
 | `GET choreographies/next` | returns the oldest request whose song is analysed: `{"key", "song", "note", "lease_s"}`, or 204 if there is none. `note` is the owner's wish for this version. The worker has `lease_s` seconds; after that the request counts as failed. |
-| `POST choreographies` | sends a choreography file as the body. Returns 200 with `{"stored": key}`, or 400 with `{"errors": [...]}` |
-| `POST choreographies/<key>/fail` | sends `{"reason", "record_again"}`. `record_again` is true if the song's measurements are missing; Home Assistant then records the song on its next play. |
+| `POST choreographies` | sends a choreography file as the body. Returns 200 with `{"stored": key}`, 400 with `{"errors": [...]}`, or 413 if the file is too large |
+| `POST choreographies/<key>/fail` | sends `{"reason", "record_again"}`. `record_again` is true if the song's measurements are missing; Home Assistant then records the song on its next play. Returns 404 if nobody waits for this choreography. |
 
 A choreography is also accepted without a request, for example one made by hand.

@@ -103,7 +103,7 @@ The owner then films the start and the end of one long song. The two films show 
 | **3** | `tools/sync_from_film.py` measures the delay between sound and light. It was tested with made-up films. | Curtain Studio cannot yet flash the curtain at the times of the program's clicks. |
 | **5** | All four choreographies are in the worker's repository. The owner has them as films with sound. | He has not seen them on the curtain. |
 | **4** | Home Assistant takes choreographies, keeps them and plays them in place of the scene. The panel lists the songs with their state, a preview and a request button. Tested with a simulated curtain and Music Assistant. | A release, and a look at the curtain. |
-| **6** | The owner's test of the models is under way (*Which model designs*). In Home Assistant, the worker can fetch the owner's requests. | The worker's part, and the owner's choice. |
+| **6** | The worker fetches the owner's requests, designs from the recording's measurements, checks the result and sends it. Tested with a stand-in for the AI program. | The owner's choice of the model (*Which model designs*), and a first design for a song that Home Assistant recorded. |
 | **7, 8** | Not started. | Everything. |
 
 Slice 5 needs nothing from Home Assistant and can run alongside slices 1 to 3. The garage curtain gets its own ESP32 later. Then only the kind of connection in its settings has to change.

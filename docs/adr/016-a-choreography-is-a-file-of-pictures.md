@@ -46,7 +46,7 @@ Limits:
 
 ### What the worker keeps
 
-- **It keeps a song's measurements.** The sound is deleted, as before. A designer works from these measurements: the description of the song, its loudness in 8 bands, its parts and the picture of its album cover. A new version needs no new recording.
+- **It keeps a song's measurements.** The sound is deleted, as before. A designer works from these measurements: the description of the song, its loudness in three bands, its parts and the picture of its album cover. A new version needs no new recording.
 - **If the measurements are gone, the worker says so.** Home Assistant then records the song again on its next play.
 
 ## Rejected
