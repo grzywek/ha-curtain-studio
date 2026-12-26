@@ -23,6 +23,11 @@ seen from the front. Sync with sound and the actual display rate still need to b
 - Any mix works: pale, dark, and white next to a saturated colour.
 - Convert sRGB colours (covers, CSS) to linear light first. Otherwise dark and medium tones look too bright and pale.
 - Calculate fades on the perceived scale: `value = 255 * p ** 2.2`. The eye sees 22 % of the light as about half as bright.
+- **A drawing looks darker on a screen than on the curtain.** With the same linear values, half of full light looks like two
+  thirds on the curtain, and a tenth looks like a quarter. The owner compared four drawings with the LEDs on 2026-12-26.
+  - Pictures judged on a screen: before sending, multiply all three colours of an LED by `(top / 255) ** 0.77`, where `top` is
+    the largest of the three. Its hue stays, and its brightness is raised to the power of 1.77.
+  - Pictures approved on the curtain need no correction.
 - White is mixed from the three colours and has not been tuned on this curtain. Start with 15 parts of red, 10 of green and
   15 of blue in linear light, as the original controller does. For warm white, lower blue and tune it by eye.
 
