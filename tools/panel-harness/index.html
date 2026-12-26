@@ -75,7 +75,8 @@ const answers = {
     waiting: 1, leased: 0,
     jobs: [{ job_id: "j1", song: "Test Artist – Test Song", state: "waiting", created: now(), lease_until: null,
              worker: null, duration_s: 214.5, attempts: 1 }],
-    songs: {}, last_error: null, recent: [], dossiers: 1, captures: {},
+    songs: {}, last_error: null, recent: [], dossiers: 1,
+    captures: { "media_player.a26_2": { state: "recording", song: "Test Artist – Playing Song", line: "Recording the song for the worker…", details: [] } },
   }),
   "curtain_studio/choreographies": () => ({ songs: data.songs }),
   "curtain_studio/choreographies/request": (msg) => {

@@ -119,6 +119,8 @@ class WorkerQueue:
         self.hass = hass
         self.dossiers = dossiers
         self.choreographies = choreographies
+        if choreographies is not None:
+            choreographies.recordings = self
         self.time = time_source
         self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
@@ -195,6 +197,19 @@ class WorkerQueue:
             return "This song is already waiting for the worker."
         stopped = (self.data["songs"].get(key) or {}).get("stopped")
         return stopped or None
+
+    def step(self, key: str) -> str | None:
+        """How far the recording of a song has got that somebody waits for, or None before there is one."""
+        job = next((j for j in self.data["jobs"] if j["key"] == key), None)
+        if job is not None:
+            return "Analysing the song." if job["state"] == "leased" else "Recorded. Waiting for the worker to analyse it."
+        return (self.data["songs"].get(key) or {}).get("stopped") or None
+
+    async def try_again(self, key: str) -> None:
+        """The owner asked for this song, so it gets its attempts back."""
+        if (self.data["songs"].get(key) or {}).get("stopped"):
+            del self.data["songs"][key]
+            await self._save()
 
     async def add_job(
         self,

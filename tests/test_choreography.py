@@ -270,6 +270,24 @@ async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> Non
     assert (await desk.store.next(WORKER))["key"] == KEY
 
 
+async def test_the_list_says_how_far_the_recording_is(desk) -> None:
+    await desk.store.request(SONG)
+    job = await add_job(desk.queue)
+    assert desk.store.line(KEY) == "Recorded. Waiting for the worker to analyse it."
+    await desk.queue.next_job(WORKER)
+    assert desk.store.line(KEY) == "Analysing the song."
+    await desk.queue.fail(job["job_id"], "The words did not fit.")
+    assert desk.store.line(KEY) == "Waiting for you to play the song from start to end."
+    for _ in range(2):
+        job = await add_job(desk.queue)
+        await desk.queue.next_job(WORKER)
+        await desk.queue.fail(job["job_id"], "The words did not fit.")
+    assert "stopped trying after 3 attempts" in desk.store.line(KEY) and desk.queue.blocked(KEY)
+    await desk.store.cancel(KEY)
+    await desk.store.request(SONG)  # he wants it: the song may be recorded again
+    assert desk.queue.blocked(KEY) is None and desk.store.line(KEY) == "Waiting for you to play the song from start to end."
+
+
 async def test_everything_is_there_after_a_restart(hass: HomeAssistant, desk) -> None:
     await desk.store.store(file())
     await desk.store.request(OTHER, "blue")

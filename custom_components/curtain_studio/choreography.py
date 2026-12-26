@@ -161,6 +161,7 @@ class Choreographies:
         self.songs: dict[str, dict[str, Any]] = {}
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
         self._reading = asyncio.Lock()
+        self.recordings: Any = None  # worker_api.WorkerQueue: what became of a song's recording
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -231,6 +232,8 @@ class Choreographies:
         entry = self.songs.setdefault(key, {"song": _song(song), "on": True, "made": None, "request": None})
         if (entry["request"] or {}).get("state") in ("waiting", "working"):
             raise ValueError("You have already asked for a choreography for this song.")
+        if self.recordings is not None:
+            await self.recordings.try_again(key)
         entry["request"] = {
             "state": "waiting", "asked": self.time.utcnow().isoformat(), "note": note.strip()[:MAX_NOTE], "worker": None, "lease_until": None,
             "reason": None, "record_again": False,
@@ -338,6 +341,8 @@ class Choreographies:
         request, made = (entry or {}).get("request"), (entry or {}).get("made")
         if request and request["state"] == "working":
             return "Being designed. This takes about 10 minutes."
+        if request and request["state"] == "waiting" and (step := self.recordings.step(key) if self.recordings is not None else None):
+            return step
         if request and request["state"] == "waiting":
             if request["record_again"]:
                 return "Waiting for you to play the song again from start to end. The worker lost its measurements."

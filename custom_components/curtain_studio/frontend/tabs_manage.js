@@ -1879,6 +1879,7 @@ class MusicTab extends Tab {
         <h3>Songs with their own choreography</h3>
         <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit, so the worker makes only the ones you ask for. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
+        <p class="hint" id="mu_rec" role="status"></p>
         <div id="mu_own"></div>
         <div id="mu_rows"></div>
         <div id="mu_cues"></div>
@@ -1905,7 +1906,7 @@ class MusicTab extends Tab {
     this.$("#mu_bpm").onchange = () => this.preview(this.style || "prism");
     this.$("#mu_live").onclick = () => this.hide();
     this.$("#mu_refresh").onclick = () => this.refresh();
-    this.$("#mu_player").onchange = () => this.playlists();
+    this.$("#mu_player").onchange = () => { this.playlists(); this.recording(); };
     this.$("#mu_playlist").onchange = () => this.tracks();
     this.$("#mu_use").onclick = () => this.tracks(0, true);
     this.$("#mu_more").onclick = () => this.tracks(this.nextPage);
@@ -2031,9 +2032,19 @@ class MusicTab extends Tab {
       <h3>Wokal · recent songs</h3>${recent.map((s) => row(text(s), s.duration ? fmtTime(s.duration) : "")).join("") || empty(wokal)}
       ${jobs.length ? `<h3>Recorded, waiting for the analysis</h3>${jobs.join("")}` : ""}`;
     this.own(own);
+    this.worker = worker;
+    this.recording();
     this.$$("[data-show]").forEach((btn) => {
       btn.onclick = () => this.scenes(shows[Number(btn.dataset.show)]);
     });
+  }
+  /** What the recording of the chosen player's songs does: a requested song needs one. */
+  recording() {
+    const player = this.$("#mu_player").value, st = this.worker;
+    const now = st?.captures?.[player];
+    this.$("#mu_rec").textContent = !st || !player ? "" : st.recording_note
+      || (now ? (now.song ? now.song + ": " : "") + now.line + (now.details?.length ? " " + now.details[0] : "")
+        : "Songs on this player are not recorded, because auto shows are off for it. Turn them on in Settings.");
   }
   /** The songs that are analysed, asked for or have a choreography, with what the owner can do with each. */
   own(list) {
