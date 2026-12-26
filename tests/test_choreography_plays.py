@@ -195,7 +195,9 @@ async def test_a_song_with_its_own_choreography_plays_it(hass: HomeAssistant, st
     await start_song(hass, stage)
     status = await settle(stage, "choreography")
     assert status["line"] == "Playing the song's own choreography." and status["action"] is None
+    (runner,) = stage.manager.runners.values()
     await stage.time.run_until(stage.started + 6)
+    assert list(stage.manager.runners.values()) == [runner] and stage.mass.calls == []  # no draft follows that would start it again
     assert abs(number(stage.board.rows()) / FPS - (stage.board.times[-1] - stage.started + stage.engine.ahead)) < 1 / FPS
 
 

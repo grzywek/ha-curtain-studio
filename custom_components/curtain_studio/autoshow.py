@@ -380,6 +380,10 @@ class AutoShows:
             if own is not None:
                 cfg = {**cfg, "fallback": {**own, "style": style}}
                 cover = await self._start_fallback(player, track, cfg, "The song has its own choreography.", CHOREOGRAPHY_LABEL)
+                fixtures = self.manager.resolve_fixtures(cfg["fixtures"])[0]
+                if all(fx.kind == KIND_CURTAIN and fx.engine.capabilities["rgb"] for fx in fixtures):
+                    self._set(player, "choreography", song, show=cover)  # nothing is left that beats or the cover's colours would change
+                    return
             else:
                 cfg = {**cfg, "fallback": {"type": "prelude", "style": style}}
                 cover = await self._start_fallback(player, track, cfg, "Opening scene")

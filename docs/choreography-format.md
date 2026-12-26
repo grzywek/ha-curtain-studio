@@ -42,7 +42,7 @@ Further limits:
 - Title and artist have at most 300 characters each, `by` 200 and `designer` 100. The title cannot be empty.
 - `uris` has at most 20 entries of 500 characters each.
 
-Curtain Studio keeps a file under the song's key, the one that the song's analysis has too: the first 16 hexadecimal digits of the SHA-1 of its first URI that does not begin with `library://`. A song without URIs gets a key made from its title, artist and length.
+Curtain Studio keeps a file under the song's key, the one that the song's analysis has too: the first 16 hexadecimal digits of the SHA-1 of its first URI that does not begin with `library://` (or simply the first, if all do). A song without URIs gets a key made from its title, artist and length.
 
 ## The worker's requests
 
