@@ -148,6 +148,13 @@ On 2026-12-25 the owner set a test to choose the model that will design choreogr
   - **New brief:** first an idea for the whole song, then the drawing.
   - **Rules check:** it now also measures whether movement follows the beat, how much is blurred, and whether the room ever gets dark, because these numbers matched the owner's ratings.
   - **Curtain:** it now gets corrected light, so that it looks like the judging page (`docs/curtain-by-wire-pictures.md`, *Colour*).
+- **Result of the second round (2026-12-26):** no model stands out. Over the five songs, the three models averaged 3.6, 3.6 and 3.8 of 5 stars. Ratings differed more between songs than between models. For *Home* and *Nauka tęsknoty*, the owner could not pick a favourite, because every version had better and worse moments.
+- **What the second brief got wrong:** it asked for only two to four colours. As a result, every object had one flat colour, and about two shades were lit at a time. All three models made *Home* and *Nauka tęsknoty* in amber, blue and white. The third brief asks for:
+  - a whole palette for each song, with shades that change inside the shapes
+  - no scenes in only red and white, because they look like the Polish flag; the rules check refuses them
+  - a check of every scene for ugly associations, such as lights that fly between two mouths and look like spitting
+  - a second attempt by the model at the two weakest scenes of each song
+- **Third round:** the same three models get the third brief, for the songs with the weakest second versions. It starts when the owner agrees. If the ratings are close again, the cheapest model becomes the default.
 - **What is recorded:** tokens, time, list price, what the rules check found and the owner's verdict. The cheapest model he accepts becomes the default.
 - **Where:** `trials/` in `curtain-studio-worker`. The songs, results and films stay out of git.
 
