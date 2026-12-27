@@ -399,7 +399,7 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
         reply = await client.receive_json()
         return reply["result"] if reply["success"] else reply["error"]["message"]
 
-    assert await ask("") == {"songs": []}
+    assert await ask("") == {"songs": [], "universal": [], "playing": None}
     assert "does not know this song" in await ask("/request", song_key="nothing")
     assert "song_key or media_player" in await ask("/request")
     await analysed(desk)

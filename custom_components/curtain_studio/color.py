@@ -56,6 +56,15 @@ def linear(value: float) -> float:
     return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
 
 
+def screen(value: float) -> float:
+    """The sRGB value of a light, both 0 to 1."""
+    return value * 12.92 if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055
+
+
+# What a screen shows for a light of 0 to 255, for bytes.translate. The panel has the same table for its previews (frontend/ui.js, SCREEN).
+ON_SCREEN = bytes(round(255 * screen(v / 255)) for v in range(256))
+
+
 # ------------------------------------------------------------------ a curtain by wire (docs/adr/014)
 # Red, green and blue of an LED together, as linear light. 400 LEDs like this are what the board shows without dimming the
 # picture (docs/curtain-by-wire-pictures.md), so a curtain lit all over keeps its brightness.
