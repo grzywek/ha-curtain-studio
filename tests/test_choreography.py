@@ -21,8 +21,10 @@ from custom_components.curtain_studio.choreography import (
     LEASE_S,
     MAX_FILE_BYTES,
     PICTURE_BYTES,
+    STORE_KEY,
     Choreographies,
     ChoreographyError,
+    bar_times,
     picture_at,
     read_file,
     song_key,
@@ -97,6 +99,7 @@ def test_the_workers_own_file_can_be_read() -> None:
     assert header["song"] == {"title": "Example Song", "artist": "Example Artist", "duration": 4.5, "uris": ["example://track/1"]}
     assert header["pictures"] == 68 == len(pictures) / PICTURE_BYTES
     assert header["strongest"] == 2.0 and "zasłonie" in header["idea"]
+    assert header["beats"]["times"] == [0.25 + 0.5 * n for n in range(9)] and bar_times(header) == [0.25, 2.25, 4.25]
 
 
 @pytest.mark.parametrize(
@@ -295,6 +298,40 @@ async def test_everything_is_there_after_a_restart(hass: HomeAssistant, desk) ->
     await again.async_load()
     assert again.songs == desk.store.songs
     assert bytes(picture_at(await again.pictures(KEY), 2.0)) == picture_of(30)
+
+
+def stored_by_2_17(song: dict[str, Any] = SONG, **fields: Any) -> dict[str, Any]:
+    """An entry as 2.17.0 wrote it: these four fields and no more."""
+    made = {
+        "stored": "2026-12-26T11:05:00+00:00", "bytes": 9000, "made": "2026-12-26T12:00:00+01:00", "by": "curtain-studio-worker 0.1.0", "designer": "a model",
+        "idea": "A line walks down.", "strongest": 4.0, "pictures": round(song["duration"] * FPS),
+    }
+    return {"song": {k: song[k] for k in ("title", "artist", "duration", "uris")}, "on": True, "made": made, "request": None, **fields}
+
+
+def request_of_2_17(**fields: Any) -> dict[str, Any]:
+    return {"state": "waiting", "asked": "2026-12-26T10:00:00+00:00", "note": "calmer", "worker": None, "lease_until": None, "reason": None,
+            "record_again": False, **fields}
+
+
+async def test_what_2_17_stored_is_still_there(hass: HomeAssistant, desk, hass_storage) -> None:
+    """Its entries have no universal, pick or picked, its requests do not say who asked, and there is nothing beside the songs."""
+    await analysed(desk, OTHER)
+    third, fourth = ({**SONG, "title": t, "uris": [f"spotify://track/{t}"]} for t in ("third", "fourth"))
+    songs = {
+        KEY: stored_by_2_17(on=False),
+        dossier_key(OTHER["uris"]): stored_by_2_17(OTHER, made=None, request=request_of_2_17()),
+        dossier_key(third["uris"]): stored_by_2_17(third, request=request_of_2_17(state="failed", reason="The lines were blurred.")),
+        dossier_key(fourth["uris"]): stored_by_2_17(fourth),
+    }
+    hass_storage[STORE_KEY] = {"version": 1, "minor_version": 1, "key": STORE_KEY, "data": {"songs": songs}}
+    again = Choreographies(hass, desk.dossiers, desk.time, directory=str(desk.dir))
+    await again.async_load()
+    assert {k: {f: e[f] for f in ("song", "on", "made", "request")} for k, e in again.songs.items()} == songs
+    assert [again.find(track(s)).id for s in (SONG, OTHER, third, fourth)] == [None, None, dossier_key(third["uris"]), dossier_key(fourth["uris"])]
+    assert again.line(KEY) == "Switched off." and again.line(dossier_key(third["uris"])) == "Not made: The lines were blurred."
+    assert len(again.status()) == 4
+    assert (await again.next(WORKER))["note"] == "calmer"  # his own request: no limit holds it back
 
 
 async def test_a_lost_file_is_reported(hass: HomeAssistant, desk) -> None:

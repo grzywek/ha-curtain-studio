@@ -9,7 +9,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio.autoshow import AutoShows
-from custom_components.curtain_studio.choreography import FPS, Choreographies, song_key
+from custom_components.curtain_studio.choreography import FPS, STORE_KEY, Choreographies, read_file, song_key
 from custom_components.curtain_studio.clock import Track
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.dossier import DossierStore
@@ -23,7 +23,7 @@ from .conftest import HOME
 from .fakes import SONG, FakeScenes, set_player
 from .ma_fakes import MA_PLAYER, SPOTIFY_ID, SPOTIFY_INSTANCE, FakeMass, add_music_assistant, set_ma_player, track, unload_music_assistant
 from .test_autoshow import curve
-from .test_choreography import file, picture_of
+from .test_choreography import file, picture_of, stored_by_2_17
 from .test_runner import CABINET, rig as air, run_out  # noqa: F401 - a fixture
 from .test_wired_player import play_show, rig as wired  # noqa: F401 - a fixture
 from .wire_fakes import BOARD
@@ -199,6 +199,23 @@ async def test_a_song_with_its_own_choreography_plays_it(hass: HomeAssistant, st
     (runner,) = stage.manager.runners.values()
     await stage.time.run_until(stage.started + 6)
     assert list(stage.manager.runners.values()) == [runner] and stage.mass.calls == []  # no draft follows that would start it again
+    assert abs(number(stage.board.rows()) / FPS - (stage.board.times[-1] - stage.started + stage.engine.ahead)) < 1 / FPS
+
+
+async def test_a_choreography_that_2_17_stored_plays(hass: HomeAssistant, stage, hass_storage) -> None:
+    """Its store has four fields for a song, and its files have no beats."""
+    song = song_of(track())
+    data = file(song)
+    assert "beats" not in read_file(data)[0]
+    old, key = stage.choreographies, song_key(song)
+    hass_storage[STORE_KEY] = {"version": 1, "minor_version": 1, "key": STORE_KEY, "data": {"songs": {key: stored_by_2_17(song)}}}
+    (old.dir / f"{key}.csch").write_bytes(data)
+    store = Choreographies(hass, old.dossiers, stage.time, directory=str(old.dir))
+    await store.async_load()
+    stage.auto.choreographies = hass.data[DOMAIN]["choreographies"] = store
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    await stage.time.run_until(stage.started + 6)
     assert abs(number(stage.board.rows()) / FPS - (stage.board.times[-1] - stage.started + stage.engine.ahead)) < 1 / FPS
 
 
