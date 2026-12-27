@@ -850,6 +850,8 @@ Wokal is a singing app. It projects lyrics over a background in the colours of t
 
 If a song has a choreography, curtains connected by wire play it instead of that look, following Wokal's position and tempo. Curtain Studio recognises the song by its title, artist and length, so each recording gets the choreography made for it. To keep the look from *Settings → Wokal* for a song, choose its scene in Curtain Studio's *Music* tab.
 
+An app can also ask which colours the choreography shows and when they change (`GET colours`). It can then use them for its own background, so the screen behind the lyrics matches the curtain. Wokal doesn't do this yet.
+
 Good to know:
 - **Brightness:** the curtain keeps the brightness you set. If it is too bright behind you, turn it down.
 - **Smoothness:** the faster the *Speed profile* in *Settings*, the smoother the colours flow. *Max* reaches up to 10 pictures per second, *Fast* only 1 or 2.

@@ -16,6 +16,12 @@ key is made here, shown in the panel and opens only these views (api_token.py).
 - ``POST position``  ``{"session", "position", "playing"}`` at every start, pause, jump and loop, and every
   few seconds in between. 409 when Curtain Studio does not know the session: send the song again.
 - ``POST end``       ``{"session"}``: the song was closed.
+- ``GET colours?session=<session>``  the colours of the choreography that plays with the open song: ``{"session", "choreography",
+  "colours": [{"at", "colours", "light"}, ...]}`` (choreography_colours.py), for the app's own picture and whatever else is in the room.
+  Without a choreography, ``choreography`` is null and the list empty. 409 as above.
+
+The answers to ``song`` and ``position`` have ``choreography``: an id that changes when other colours belong to the song, or null. The app asks for
+the colours when it reads another id than before.
 
 Times are seconds of the song. `rate` is how many of them pass in a second; the show is built in seconds of
 the clock on the wall (`position / rate`), as the runner needs it.
@@ -50,6 +56,7 @@ from homeassistant.helpers.storage import Store
 
 from .api_token import bearer_ok, new_token
 from .choreography import SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
+from .choreography_colours import colours_of
 from .clock import REAL_TIME, PushedClock, TimeSource, Track
 from .const import DOMAIN
 from .fixtures import CurtainFixture
@@ -185,6 +192,8 @@ class Session:
         self.clock = clock
         self.runner: ShowRunner | None = None
         self.choreography: str | None = None  # the one that plays
+        self.edition: str | None = None  # which file it is
+        self.colours: list[dict[str, Any]] | None = None  # its colours, once the app has asked
         self.missing: list[str] = []
         self.was_off: set[str] = set()
         self.seen = now
@@ -268,6 +277,8 @@ class BackdropManager:
             before, self.session = self.session, session
             self.last_app = {"name": data["app"], "seen": self.time.utcnow().isoformat()}
             same = before is not None and before.id == session.id and before.data["curtains"] == data["curtains"]
+            if same:
+                session.choreography, session.edition, session.colours = before.choreography, before.edition, before.colours
             if same and self._taken(before):
                 # Only its tempo or beats changed: whoever took the curtain keeps it until the next song.
                 session.runner, session.was_off = before.runner, before.was_off
@@ -329,6 +340,9 @@ class BackdropManager:
         scene = settings.get("wokal_scene", "ground")
         palette = await self.hass.async_add_executor_job(scene_colours, session.data, scene, settings.get("scene_colours", OWN))
         session.choreography, opens = await self._choreography(session, fixtures)
+        edition = self.choreographies.edition(session.choreography) if session.choreography and self.choreographies else None
+        if edition != session.edition:
+            session.edition, session.colours = edition, None
         show = build_show(self.hass, session.data, fixtures, scene, palette, session.choreography, opens)
         by_id = {fx.id: fx for fx in fixtures}
         lanes: list[Any] = [(ln, by_id[ln["fixtures"][0]]) for ln in show["lanes"]]
@@ -346,6 +360,20 @@ class BackdropManager:
             except ChoreographyError as err:
                 _LOGGER.warning("Curtain Studio cannot play the choreography of %s: %s", track.describe(), err)
         return None, []
+
+    async def colours(self, session_id: str) -> dict[str, Any]:
+        """The colours of the choreography on the curtain, for what the app shows itself."""
+        while (edition := self.report(session := self._known(session_id))["choreography"]) is not None:
+            if session.colours is not None:
+                return {"session": session.id, "choreography": edition, "colours": session.colours}
+            try:
+                pictures = await self.choreographies.pictures(session.choreography)
+            except ChoreographyError as err:
+                raise HomeAssistantError(f"The choreography cannot be read: {err}") from err
+            found = await self.hass.async_add_executor_job(colours_of, pictures)
+            if session.edition == edition:  # else another one took its place meanwhile
+                session.colours = found
+        return {"session": session.id, "choreography": None, "colours": []}
 
     @callback
     def _choreography_changed(self, key: str | None, change: str) -> None:
@@ -436,7 +464,8 @@ class BackdropManager:
             state, detail = "failed", "; ".join(runner.errors[-2:])
         else:
             state, detail = "taken", runner.reason or ""
-        return {"session": session.id, "state": state, "detail": detail, "pulses": False}
+        return {"session": session.id, "state": state, "detail": detail, "pulses": False,
+                "choreography": session.edition if state == "showing" else None}
 
     def status(self) -> dict[str, Any]:
         session = self.session
@@ -520,7 +549,23 @@ class BackdropEndView(_BackdropView):
         return await self._run(request, END_SCHEMA, "end")
 
 
-BACKDROP_VIEWS = (BackdropView, BackdropSongView, BackdropPositionView, BackdropEndView)
+class BackdropColoursView(_BackdropView):
+    url = API + "/colours"
+    name = "api:curtain_studio:backdrop:colours"
+
+    async def get(self, request: web.Request) -> web.Response:
+        manager = self._manager(request)
+        if isinstance(manager, web.Response):
+            return manager
+        try:
+            return self.json(await manager.colours(request.query.get("session", "")))
+        except UnknownSession as err:
+            return self.json_message(str(err), HTTPStatus.CONFLICT)
+        except HomeAssistantError as err:
+            return self.json_message(str(err), HTTPStatus.SERVICE_UNAVAILABLE)
+
+
+BACKDROP_VIEWS = (BackdropView, BackdropSongView, BackdropPositionView, BackdropEndView, BackdropColoursView)
 
 
 # ------------------------------------------------------------------ websocket

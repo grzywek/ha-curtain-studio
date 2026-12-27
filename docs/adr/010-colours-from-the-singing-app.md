@@ -72,6 +72,11 @@ Limits of the curtain:
 - **A song that has a choreography plays it (2026-12-27).** The owner asked why the curtain doesn't change when he plays a song in Wokal. That song had a choreography, but the session didn't look for it and showed the flowing colours for 17 minutes. `BackdropManager` now asks `Choreographies.find`, as auto shows do, so what the owner picked for a song in the panel applies here too. Curtains on Bluetooth keep the colours or the scene.
   - Wokal leaves the version out of the title, so titles are matched without it. The length tells the recordings apart.
   - Nothing corrects the device's sound delay yet. Over Bluetooth or AirPlay, the pictures would come before the sound.
+- **The app can get the colours of the choreography (2026-12-27).** The owner wants the projector, the curtain and the room to match. While a choreography plays, the app's own background would stand out, because its colours come from the cover.
+  - `choreography_colours.py` reads the colours from the choreography's stored pictures. For each stretch of the song, it returns up to four colours, the brightness and the time the stretch begins. It works for every choreography, including those made before this decision.
+  - A colour change counts only if about 40 % of the light changes hue and stays that way for 2 seconds. Otherwise, flashes and moving shapes would make the screen behind the lyrics flicker.
+  - The app gets the colours with `GET colours`. The field `choreography` in the answers to `song` and `position` has another value when it has to ask again.
+  - The lamps in the room will use the same list (docs/adr/019).
 
 ## Rejected options
 

@@ -312,6 +312,10 @@ class Choreographies:
     def has(self, choreography: str) -> bool:
         return bool(self._facts(choreography))
 
+    def edition(self, choreography: str) -> str:
+        """A text that is another one for every file: a song's own choreography keeps its id when it is designed again."""
+        return f"{choreography}@{(self._facts(choreography) or {}).get('stored', '')}"
+
     def strongest(self, choreography: str) -> float:
         """The second of the song at which a short preview starts."""
         return (self._facts(choreography) or {}).get("strongest", 0.0)
