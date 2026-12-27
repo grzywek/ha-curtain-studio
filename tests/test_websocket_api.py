@@ -211,9 +211,11 @@ async def test_music_playlist_read_only_metadata_and_selection(hass, rig, hass_w
     mass = AsyncMock()
     monkeypatch.setattr(ma, "find_client", lambda h, p: mass)
     mass.send_command.side_effect = [
-        [{"item_id": 7, "name": "Shows"}],
+        [{"item_id": 7, "name": "Shows", "is_editable": True}],
         [{"uri": "sample://track/42", "name": "Song", "artists": [{"name": "Band"}], "metadata": {"lyrics": "omitted"}},
          {"media_type": "podcast_episode", "name": "Episode"}],
+        {"item_id": 7, "name": "Shows", "is_editable": True, "provider_mappings": [{"provider_instance": "sample"}]},
+        [{"instance_id": "sample", "available": True, "supported_features": ["playlist_tracks_edit"]}],
     ]
     for handler in SHOW_WS:
         websocket_api.async_register_command(hass, handler)
@@ -224,10 +226,10 @@ async def test_music_playlist_read_only_metadata_and_selection(hass, rig, hass_w
         return await client.receive_json()
 
     uri = "library://playlist/7"
-    assert (await request())["result"]["items"] == [{"title": "Shows", "uri": uri}]
+    assert (await request())["result"]["items"] == [{"title": "Shows", "uri": uri, "editable": True}]
     assert not (await request(playlist="sample://track/42", remember=True))["success"]
     tracks = (await request(playlist=uri, remember=True))["result"]["items"]
     assert tracks == [{"title": "Song", "artist": "Band", "duration": None, "uris": ["sample://track/42"], "analysed": False}]
     await client.send_json_auto_id({"type": "curtain_studio/shows/settings/save", "wokal_scene": "auto"})
     assert (await client.receive_json())["result"]["music_list"] == {"player": PLAYER, "uri": uri}
-    assert mass.send_command.await_count == 2
+    assert mass.send_command.await_count == 4  # the last two: can songs be added to it

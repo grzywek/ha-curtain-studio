@@ -16,7 +16,7 @@ from .calibrate import ANSWERS, ClickSession, OffsetSearch, tap_delay
 from .clicktrack import BEATS_PER_BAR, BPM, SECONDS, click_analysis, click_url, ensure_click_track
 from .const import DOMAIN
 from .draft import calibration_show, make_draft
-from .ma import analyse_with_beats, capture, fetch_playing, music_list
+from .ma import analyse_with_beats, capture, check_editable, fetch_playing, music_list
 from .plan import compile_show
 from .showmodel import MAX_OFFSET_MS, normalize_show
 from .ws import _guard
@@ -186,7 +186,11 @@ async def ws_music_list(hass, connection, msg):
         raise ValueError("Only an administrator can change the show playlist")
     result = await music_list(hass, player, playlist, msg["offset"])
     if msg["remember"]:
+        if playlist:
+            await check_editable(hass, player, playlist)  # songs are added to it (docs/adr/018)
         await store.save_settings({"music_list": {"player": player, "uri": playlist} if playlist else {}})
+        if (plays := hass.data[DOMAIN].get("plays")) is not None:
+            await plays.playlist_changed()
     dossiers = hass.data[DOMAIN].get("dossiers")
     ready = {uri for entry in dossiers.index.values() for uri in entry.get("song", {}).get("uris", [])} if dossiers else set()
     for item in result["items"]:

@@ -22,6 +22,15 @@ Home Assistant's integration from 2026.10 to 2026.12):
   lists the loaded providers. Smart Fades (``domain: "smart_fades"``, an ``audio_analysis`` provider) is
   optional in 2.10 (``"builtin": false``), and it is the only one that stores the energy curve and the
   beats. Without it no song is ever analysed.
+- ``music/playlists/playlist_tracks`` returns a playlist's items (``controllers/music/media/playlists.py``). In 2.10
+  it takes no ``limit`` or ``offset``, ignores them without a word and answers with everything. From 2.11 on it
+  returns 500 items unless ``limit`` is 0. The answer comes from a cache that is hours old at times;
+  ``force_refresh`` reads the playlist anew. If the playlist's provider is not loaded, the answer is an empty list.
+- ``music/playlists/add_playlist_tracks`` (``db_playlist_id``, ``uris``) takes a library playlist only and answers
+  before anything is added: it returns a background task, which ``tasks/get`` follows. The task fails if the playlist
+  is not editable. It leaves out songs that are on the playlist already (by URI or by the provider's id) and looks for
+  the song at the playlist's provider if it comes from another one. If it finds none, it adds nothing and still ends
+  with ``success``, so only the playlist says whether the song is on it.
 
 Music Assistant analyses a streamed track while it plays (its Smart Fades analysis), so the
 analysis exists after the track's first play through Music Assistant. Beat positions are
@@ -72,7 +81,7 @@ class MusicAssistantMissing(ServiceValidationError):
     """What is missing to read the playing song from Music Assistant, said exactly.
 
     reason: unknown_player, nothing_playing, not_a_track, not_set_up, not_ma_player,
-    refused, no_smart_fades, not_analysed, no_tempo, unusable.
+    refused, no_answer, no_smart_fades, not_analysed, no_tempo, unusable, not_editable.
     """
 
     def __init__(self, reason: str, message: str) -> None:
@@ -195,8 +204,12 @@ def find_client(hass: HomeAssistant, player: str) -> Any:
 async def _send(mass: Any, command: str, **args: Any) -> Any:
     try:
         return await mass.send_command(command, **args)
-    except asyncio.CancelledError:
-        raise
+    except asyncio.CancelledError as err:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling():
+            raise
+        # The client cancels the answers it waits for when it loses its connection. Nobody stopped this task.
+        raise MusicAssistantMissing("no_answer", f"The connection to Music Assistant broke before it answered {command}.") from err
     except Exception as err:  # noqa: BLE001 - the client raises its own error types; each is reported
         raise MusicAssistantMissing("refused", f"Music Assistant did not respond to {command}: {err}") from err
 
@@ -210,35 +223,123 @@ def _track_uris(uri: str, track: dict[str, Any]) -> list[str]:
     return [u for u in dict.fromkeys(uris) if u][:MAX_URIS]
 
 
+def _playlist_id(uri: str) -> str:
+    parsed = parse_uri(uri)
+    if not parsed or parsed[:2] != ("library", "playlist") or not parsed[2].isdigit():
+        raise ValueError("Choose a Music Assistant library playlist")
+    return parsed[2]
+
+
+async def _playlist_items(mass: Any, uri: str, *, fresh: bool) -> list[dict[str, Any]]:
+    """Everything on a playlist. Raises instead of giving a part of it."""
+    result = await _send(mass, "music/playlists/playlist_tracks", item_id=_playlist_id(uri),
+                         provider_instance_id_or_domain="library", force_refresh=fresh, limit=0)
+    if not isinstance(result, list) or not all(isinstance(item, dict) for item in result):
+        raise ValueError("Unexpected playlist response from Music Assistant")
+    return result
+
+
+def _playlist_song(item: dict[str, Any]) -> dict[str, Any]:
+    uri = str(item.get("uri") or "")
+    if not uri and item.get("provider") and item.get("item_id"):
+        uri = f"{item['provider']}://track/{item['item_id']}"
+    return {"title": item.get("name", ""), "artist": _names(item.get("artists")), "uris": _track_uris(uri, item), "duration": item.get("duration")}
+
+
 async def music_list(hass: HomeAssistant, player: str, playlist: str = "", offset: int = 0) -> dict[str, Any]:
-    """Page through the MA library or one of its playlists. Only request metadata."""
+    """Page through the MA library's playlists or the tracks on one of them. Only request metadata."""
     mass = find_client(hass, player)
     size = 100
     if playlist:
-        parsed = parse_uri(playlist)
-        if not parsed or parsed[:2] != ("library", "playlist") or not parsed[2].isdigit():
-            raise ValueError("Choose a Music Assistant library playlist")
-        result = await _send(mass, "music/playlists/playlist_tracks", item_id=parsed[2],
-                             provider_instance_id_or_domain="library", limit=size + 1, offset=offset)
-    else:
-        result = await _send(mass, "music/playlists/library_items", limit=size + 1, offset=offset)
+        found = (await _playlist_items(mass, playlist, fresh=False))[offset:]
+        items = [_playlist_song(item) for item in found[:size] if item.get("media_type", "track") == "track"]
+        return {"items": items, "next": offset + size if len(found) > size else None}
+    result = await _send(mass, "music/playlists/library_items", limit=size + 1, offset=offset)
     if not isinstance(result, list):
         raise ValueError("Unexpected playlist response from Music Assistant")
     items = []
     for item in result[:size]:
-        if not isinstance(item, dict):
-            continue
-        if not playlist:
-            key = str(item.get("item_id", ""))
-            if key.isdigit():
-                items.append({"title": item.get("name", ""), "uri": f"library://playlist/{key}"})
-        elif item.get("media_type", "track") == "track":
-            uri = str(item.get("uri") or "")
-            if not uri and item.get("provider") and item.get("item_id"):
-                uri = f"{item['provider']}://track/{item['item_id']}"
-            items.append({"title": item.get("name", ""), "artist": _names(item.get("artists")),
-                          "uris": _track_uris(uri, item), "duration": item.get("duration")})
+        key = str(item.get("item_id", "")) if isinstance(item, dict) else ""
+        if key.isdigit():
+            items.append({"title": item.get("name", ""), "uri": f"library://playlist/{key}", "editable": item.get("is_editable") is True})
     return {"items": items, "next": offset + size if len(result) > size else None}
+
+
+EDIT_FEATURE = "playlist_tracks_edit"
+TASK_DONE = ("success", "partial_success", "failed", "cancelled")
+TASK_WAIT_S = 45.0  # how long an add may take before its result counts as unknown
+
+
+async def _playlist_provider(mass: Any, playlist: dict[str, Any]) -> dict[str, Any]:
+    """The loaded provider that a playlist lives on. Raises MusicAssistantMissing when it is not there."""
+    mappings = {m.get("provider_instance") for m in playlist.get("provider_mappings") or [] if isinstance(m, dict)}
+    providers = [p for p in await _send(mass, "providers") or [] if isinstance(p, dict) and p.get("instance_id") in mappings]
+    found = next((p for p in providers if p.get("available")), None)
+    if found is None:
+        name = providers[0].get("name") if providers else "its music service"
+        raise MusicAssistantMissing("refused", f"Can't read the playlist “{playlist.get('name', '')}”, because {name} is not available in Music Assistant.")
+    return found
+
+
+async def _playlist(mass: Any, uri: str) -> dict[str, Any]:
+    found = await _send(mass, "music/playlists/get", item_id=_playlist_id(uri), provider_instance_id_or_domain="library")
+    if not isinstance(found, dict):
+        raise MusicAssistantMissing("refused", "Music Assistant does not have this playlist any more.")
+    return found
+
+
+async def check_editable(hass: HomeAssistant, player: str, uri: str) -> str:
+    """The playlist's name when Music Assistant can add songs to it. Raises MusicAssistantMissing with the reason."""
+    mass = find_client(hass, player)
+    playlist = await _playlist(mass, uri)
+    provider = await _playlist_provider(mass, playlist)
+    name = str(playlist.get("name") or "")
+    if playlist.get("is_editable") is not True or EDIT_FEATURE not in (provider.get("supported_features") or []):
+        raise MusicAssistantMissing("not_editable", f"Music Assistant can't change the playlist “{name}”.")
+    return name
+
+
+async def playlist_songs(hass: HomeAssistant, player: str, uri: str) -> list[dict[str, Any]]:
+    """Every song on a playlist, read anew. Raises when Music Assistant cannot give all of them."""
+    mass = find_client(hass, player)
+    items = await _playlist_items(mass, uri, fresh=True)
+    if not items:
+        # Without the playlist's provider Music Assistant answers with an empty list. That is not an empty playlist.
+        await _playlist_provider(mass, await _playlist(mass, uri))
+    return [_playlist_song(item) for item in items if item.get("media_type", "track") == "track"]
+
+
+async def add_to_playlist(hass: HomeAssistant, player: str, uri: str, track_uri: str, time_source: TimeSource = REAL_TIME) -> str | None:
+    """Ask Music Assistant to add a track, and wait for its background task. Returns why the task failed, or None.
+
+    None does not mean that the song is on the playlist: read it again (see the module's notes). Raises
+    MusicAssistantMissing when the request was refused or its answer or the task's end is not known."""
+    mass = find_client(hass, player)
+    task = await _send(mass, "music/playlists/add_playlist_tracks", db_playlist_id=_playlist_id(uri), uris=[track_uri])
+    if not isinstance(task, dict) or not task.get("id"):
+        return None  # a server from before the background tasks: it answered after adding
+    until = time_source.now() + TASK_WAIT_S
+    while task.get("status") not in TASK_DONE:
+        if time_source.now() >= until:
+            raise MusicAssistantMissing("no_answer", f"Music Assistant has not finished adding the song within {TASK_WAIT_S:.0f} s.")
+        await time_source.sleep(1.0)
+        task = await _send(mass, "tasks/get", task_id=task["id"])
+        if not isinstance(task, dict):
+            raise MusicAssistantMissing("no_answer", "Music Assistant did not say whether it added the song.")
+    if task["status"] in ("failed", "cancelled"):
+        return str(task.get("last_error") or f"The task was {task['status']}.")
+    return "; ".join(str(m) for m in task.get("failure_messages") or []) or None
+
+
+async def fetch_track(hass: HomeAssistant, player: str, uri: str) -> dict[str, Any]:
+    """The song block (see fetch_song) of a track that `player`'s Music Assistant knows, whether or not it plays."""
+    parsed = parse_uri(uri)
+    if parsed is None or parsed[1] != "track":
+        raise MusicAssistantMissing("not_a_track", f"{uri or 'This song'} is not a Music Assistant track.")
+    track = await _send(find_client(hass, player), "music/tracks/get", item_id=parsed[2], provider_instance_id_or_domain=parsed[0])
+    if not isinstance(track, dict):
+        raise MusicAssistantMissing("refused", f"Music Assistant returned no track for {uri}.")
+    return {**_playlist_song(track), "uris": _track_uris(uri, track)}
 
 
 async def fetch_song(hass: HomeAssistant, player: str, *, lookup_lyrics: bool = False) -> dict[str, Any]:

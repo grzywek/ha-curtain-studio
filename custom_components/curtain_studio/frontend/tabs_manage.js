@@ -1887,12 +1887,23 @@ class MusicTab extends Tab {
         <h3>Universal choreographies</h3>
         <p class="hint">These go with any song. The worker on your computer draws them for every analysed song, without using your AI plan's limit. If a song has no choreography of its own, Automatic picks one of these and keeps it for that song. Any you switch off won't play.</p>
         <div id="mu_universal"></div>
-        <h3>Music Assistant · full choreography</h3>
+        <h3>Playlist for songs you play often</h3>
+        <p class="hint">Music Assistant adds the songs, so they also appear on this playlist in your music service.</p>
         <div class="row"><select id="mu_player" aria-label="Music Assistant player"></select>
-          <select id="mu_playlist" aria-label="Source playlist"></select>
-          <button class="act" id="mu_use">Save selection</button></div>
-        <p id="mu_note" class="hint" role="status"></p><div id="mu_tracks"></div>
-        <button id="mu_more" class="act hide">More tracks</button>
+          <select id="mu_playlist" aria-label="Playlist"></select>
+          <button class="act" id="mu_use">Use this playlist</button></div>
+        <p id="mu_note" class="hint" role="status"></p>
+        <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_add">Add songs that are played often</label></div>
+        <div class="row"><span class="lbl">After</span><input type="number" id="pl_plays" min="2" max="20" aria-label="Number of plays">
+          <span class="lbl">plays in the last</span><select id="pl_days" aria-label="Period"><option value="7">7 days</option><option value="30">30 days</option></select></div>
+        <p class="hint">A play counts after half of the song or 4 minutes, whichever comes first, on speakers with auto shows. If you remove a song from the playlist, it won't be added again.</p>
+        <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_choreo">Create choreographies for songs on this playlist</label></div>
+        <div class="row"><span class="lbl">At most</span><input type="number" id="pl_perday" min="1" max="10" aria-label="Choreographies a day"><span class="lbl">a day</span></div>
+        <p class="hint">Each choreography uses part of your AI plan's limit. Curtain Studio asks once for each song. After that, you can ask again in the list below.</p>
+        <div class="row"><button class="act" id="pl_now"><ha-icon icon="mdi:playlist-plus"></ha-icon>Add the playing song</button></div>
+        <div id="pl_state"></div>
+        <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
+          <button id="mu_more" class="act hide">More songs</button></details>
         <h3>Songs and their choreographies</h3>
         <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit, so the worker makes only the ones you ask for. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
@@ -1927,7 +1938,15 @@ class MusicTab extends Tab {
     this.$("#mu_playlist").onchange = () => this.tracks();
     this.$("#mu_use").onclick = () => this.tracks(0, true);
     this.$("#mu_more").onclick = () => this.tracks(this.nextPage);
-    this.$("#mu_use").hidden = this.$("#mu_make").hidden = !this.app.isAdmin;
+    this.$("#mu_use").hidden = this.$("#mu_make").hidden = this.$("#pl_now").hidden = !this.app.isAdmin;
+    const set = (id, key, value) => (this.$(id).onchange = (ev) => this.often({ [key]: value(ev.target) }));
+    set("#pl_add", "add", (box) => box.checked);
+    const within = (box) => Math.min(Number(box.max), Math.max(Number(box.min), Math.round(Number(box.value))));
+    set("#pl_plays", "plays", within);
+    set("#pl_days", "days", (box) => Number(box.value));
+    set("#pl_choreo", "choreographies", (box) => box.checked);
+    set("#pl_perday", "per_day", within);
+    this.$("#pl_now").onclick = () => this.addPlaying();
     this.$("#mu_player").addEventListener("change", () => this.playing());
     this.$("#mu_on").onchange = (ev) => {
       this.$("#mu_player").value = ev.target.value;
@@ -1977,18 +1996,24 @@ class MusicTab extends Tab {
     note.textContent = player ? "Reading playlists…" : "No Music Assistant player available.";
     if (!player) return;
     try {
-      let offset = 0;
+      let offset = 0, fixed = "";
       do {
         const res = await this.app.ws({type:"curtain_studio/music/list", media_player:player, offset}, {quiet:true});
         if (request !== this.listRequest) return;
-        for (const p of res.items) select.add(new Option(p.title, p.uri));
+        for (const p of res.items) {
+          if (p.editable) select.add(new Option(p.title, p.uri));
+          else if (p.uri === selected) fixed = p.title;
+        }
         offset = res.next;
       } while (offset != null);
       this.$("#mu_use").disabled = false;
       select.value = selected;
       if (selected && !select.value) {
-        note.textContent = "The saved playlist is missing. Choose another or clear the selection.";
         select.value = "";
+        this.useButton();
+        note.textContent = fixed
+          ? `Music Assistant can't change the playlist “${fixed}”. Choose another one.`
+          : "Your playlist is no longer in Music Assistant. Choose another one.";
         return;
       }
       this.tracks();
@@ -2001,17 +2026,22 @@ class MusicTab extends Tab {
     const note = this.$("#mu_note"), rows = this.$("#mu_tracks");
     const request = ++this.listRequest;
     if (!offset) rows.replaceChildren();
+    this.useButton();
     this.$("#mu_more").classList.add("hide");
-    note.textContent = "Choose a playlist of songs for full choreography.";
+    note.textContent = "Choose a playlist. The list shows those Music Assistant can change.";
     if (!player || (!playlist && !remember)) return;
     note.textContent = "Loading…";
     try {
       const res = await this.app.ws({type:"curtain_studio/music/list", media_player:player, playlist, offset, remember}, {quiet:true});
       if (request !== this.listRequest) return;
-      if (remember) this.selected = {player, uri:playlist};
-      if (!playlist) { note.textContent = "Selection cleared."; return; }
+      if (remember) {
+        this.selected = {player, uri:playlist};
+        this.useButton();
+        this.often();
+      }
+      if (!playlist) { note.textContent = "No playlist in use, so no songs are added."; return; }
       const saved = this.selected?.player === player && this.selected?.uri === playlist;
-      note.textContent = (saved ? "Saved playlist" : "Preview only") + " · Refresh to see changes. Listing tracks does not start generation.";
+      note.textContent = saved ? "In use." : "Not in use yet. Press “Use this playlist”.";
       for (const song of res.items) {
         const line = document.createElement("p");
         const match = this.shows.find(s => s.song?.uris?.some(u => song.uris.includes(u)));
@@ -2021,12 +2051,66 @@ class MusicTab extends Tab {
       }
       this.nextPage = res.next;
       this.$("#mu_more").classList.toggle("hide", res.next == null);
-      if (!rows.children.length && res.next == null) note.textContent += " No tracks.";
+      if (!rows.children.length && res.next == null) rows.textContent = "No songs yet.";
     } catch (e) {
       if (request === this.listRequest) note.textContent = e.message || "Could not read this playlist.";
     }
   }
+  /** The button next to the playlists: it does something only when another one, or none, is chosen. */
+  useButton() {
+    const player = this.$("#mu_player").value, playlist = this.$("#mu_playlist").value, saved = this.selected?.uri || "";
+    this.$("#mu_use").textContent = playlist ? "Use this playlist" : "Stop using a playlist";
+    this.$("#mu_use").disabled = playlist === saved && (!playlist || player === this.selected.player);
+  }
+  /** Save what changed about songs that are played often, if anything, and show how it stands. */
+  async often(changes = null) {
+    let status = null;
+    try {
+      status = await this.app.ws({ type: "curtain_studio/plays" + (changes ? "/settings" : ""), ...changes }, { quiet: !changes });
+    } catch {
+      if (changes) return this.often();  // the page has shown why; put the controls back
+    }
+    const { settings, playlist } = status || {};
+    const set = (id, value, on = true) => {
+      const box = this.$(id);
+      box[box.type === "checkbox" ? "checked" : "value"] = value ?? "";
+      box.disabled = !this.app.isAdmin || !status || !on;
+    };
+    set("#pl_add", settings?.add, !!playlist);
+    set("#pl_plays", settings?.plays);
+    set("#pl_days", settings?.days);
+    set("#pl_choreo", settings?.choreographies, !!playlist);
+    set("#pl_perday", settings?.per_day);
+    this.$("#pl_now").disabled = !playlist;
+    const box = this.$("#pl_state");
+    if (!status) {
+      box.innerHTML = `<p class="hint">Could not read the counted plays. Try refreshing.</p>`;
+      return;
+    }
+    const name = (s) => esc([s.artist, s.title].filter(Boolean).join(" – "));
+    const row = (s, what) => `<div class="row" style="border-bottom:1px solid var(--divider-color);padding:8px 0;margin:0">
+      <span style="flex:1;min-width:120px;overflow-wrap:anywhere">${name(s)}</span><span class="hint">${what}</span></div>`;
+    const plays = (s) => (s.plays >= settings.plays ? "Will be added on the next play" : `${s.plays} of ${settings.plays} plays`);
+    const { error, close, added } = status;
+    const more = status.added_count - added.length;
+    box.innerHTML = (error ? `<div class="errbar"><span style="overflow-wrap:anywhere">${error.song ? `<b>${esc(error.song)}</b><br>` : ""}${esc(error.message)} ${esc(error.action)}</span></div>` : "")
+      + (settings.choreographies && playlist ? `<p class="hint">Choreographies requested today: ${status.asked_today} of ${settings.per_day}</p>` : "")
+      + (close.length ? `<h4 style="margin:14px 0 4px">Played often lately</h4>${close.map((s) => row(s, plays(s))).join("")}` : "")
+      + (added.length ? `<h4 style="margin:14px 0 4px">Added</h4>${added.map((s) => row(s, new Date(s.at).toLocaleDateString())).join("")}${more ? `<p class="hint">and ${more} more</p>` : ""}` : "")
+      + (settings.add && playlist && !close.length && !added.length ? `<p class="hint">No songs added yet.</p>` : "");
+  }
+  async addPlaying() {
+    const btn = this.$("#pl_now"), player = this.$("#mu_player").value;
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    btn.disabled = true;  // Music Assistant may take a while
+    try {
+      this.app.toast((await this.app.ws({ type: "curtain_studio/plays/add", media_player: player })).line);
+      if (this.selected?.uri === this.$("#mu_playlist").value) this.tracks();
+    } catch { /* the page has shown why */ }
+    this.often();
+  }
   async refresh() {
+    this.often();
     this.listRequest = (this.listRequest || 0) + 1;
     const serial = this.serial = (this.serial || 0) + 1;
     const state = this.$("#mu_state");

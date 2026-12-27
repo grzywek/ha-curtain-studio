@@ -62,6 +62,7 @@ NEW = "new"  # the song got its own choreography, or the owner switched it on
 GONE = "gone"  # one cannot play any more: switched off, deleted or forgotten
 PICKED = "picked"  # the owner chose what plays with the song
 DRAWN = "drawn"  # a universal one was drawn or switched on; it takes the place of a scene only
+SIGNAL_REMOVED = f"{DOMAIN}_choreography_removed"  # the owner took a song's request or choreography away; carries the song (plays.py)
 LEASE_S = 3 * 3600
 SAME_LENGTH_S = 2.0  # two recordings of a song that differ by more are different ones
 KEPT = 2  # choreographies whose pictures stay in memory: this one and the one before
@@ -582,6 +583,7 @@ class Choreographies:
         entry["request"] = None
         self._drop_if_empty(key)
         await self._save()
+        async_dispatcher_send(self.hass, SIGNAL_REMOVED, entry["song"])
 
     async def switch(self, key: str, on: bool) -> None:
         entry = self._entry(key)
@@ -606,6 +608,7 @@ class Choreographies:
                 entry["pick"], entry["picked"] = None, self.time.utcnow().isoformat()
             self._forget_pictures(key)
             self._drop_if_empty(key)
+            async_dispatcher_send(self.hass, SIGNAL_REMOVED, entry["song"])  # before anything else runs: plays.py must not ask for it again
             await self._save()
         self._tell(key, GONE)
 

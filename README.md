@@ -133,7 +133,7 @@ Good to know:
 
 | Tab | What it does |
 | --- | --- |
-| Music | Preview eight abstract openings and four other scenes at different tempos. Choose a Music Assistant library playlist for full shows and refresh to read its tracks. This stores a reference and does not request generation. Inspect saved curtain cues, the analysis queue and the last 100 distinct songs opened in Wokal (artist, title and duration). |
+| Music | Preview eight abstract openings and four other scenes at different tempos. Choose a Music Assistant playlist for the songs you play often, and let its songs get their own choreography. Inspect saved curtain cues, the analysis queue and the last 100 distinct songs opened in Wokal (artist, title and duration). |
 | Effects | 53 animated effects with their settings and a live preview |
 | Gallery | Pictures and small animations, by category, with search |
 | Text | Static / scrolling / native text, colours, fonts |
@@ -690,7 +690,7 @@ To set values by hand, open *Advanced* in the same section. It has each light's 
 From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list on the same page shows the progress of each song. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
 
 - The worker starts the AI program you use on your computer, such as Claude Code or Codex. That program sends its provider a description of the song (beats, parts, chords, lyrics) and the album cover. The recording stays with you.
-- Each design uses part of your AI plan's limit. The worker makes only what you ask for and tries each request once. If a design fails, the list says why, and you decide whether to try again.
+- Each design uses part of your AI plan's limit. The worker makes only what you ask for, song by song or with a playlist (below), and tries each request once. If a design fails, the list says why, and you decide whether to try again.
 - If you have saved a show for the song, the show plays instead of the choreography. Lights in the room keep the show that Curtain Studio drafts from the beats.
 - A curtain on Bluetooth shows the song's scene instead.
 - The files are in `curtain_studio/choreographies/` in your config folder (`docs/choreography-format.md`).
@@ -712,6 +712,21 @@ Further down the page, you can preview each universal choreography and switch it
 - **Bluetooth:** a curtain on Bluetooth always shows the scene, because it is too slow for a choreography.
 
 **The beat light during a choreography.** The beat light needs to know the song's beats. They come from the choreography's file, the worker's analysis or Music Assistant. If none of these has them, *Settings → Auto shows* says so next to the switch.
+
+**A playlist for songs you play often.** Curtain Studio can add the songs you play often to a playlist, for example one called *Curtain Studio*. It can also ask for a choreography for each song on that playlist. Both are off until you turn them on in *Music → Songs & shows*.
+
+1. Choose the player and the playlist, and press *Use this playlist*. The list shows only playlists that Music Assistant can change.
+2. Turn on *Add songs that are played often*. Set the number of plays (2 to 20) and the period (the last 7 or 30 days). The default is 3 plays in 30 days.
+3. If you want choreographies, turn on *Create choreographies for songs on this playlist*. Set how many Curtain Studio may ask for in a day (1 to 10, 2 by default). Each one uses part of your AI plan's limit.
+
+To add a song at once, press *Add the playing song* while it plays. The page also shows which songs were added, which are close to the number of plays, and why a song could not be added.
+
+- **What counts as a play:** half of the song or 4 minutes of listening, whichever comes first. Skipped parts do not count. Plays count only on players with auto shows, and only while *Add songs that are played often* is on. Different recordings count together if title and artist match.
+- **Your music service:** Music Assistant adds the song, so it appears on the playlist there too. If the song is already there, nothing changes. If you remove it, Curtain Studio does not add it again, unless you press *Add the playing song*.
+- **If adding fails:** Curtain Studio tries again the next time the song plays. It checks the playlist before each try, so a song is not added twice.
+- **When choreographies are requested:** Curtain Studio looks for songs without one when Home Assistant starts, after each song, and when you turn the setting on. Songs that the worker has already analysed come first. For the others, the request waits until you play the song from start to end.
+- **One automatic request per song:** if the design fails, or you cancel or delete it, only you can ask again.
+- **What is stored:** Curtain Studio keeps the times of your plays for 30 days in Home Assistant's `.storage`, with the song's title, artist and URI. It keeps the list of songs it added or asked for without a time limit, so that it does not repeat them.
 
 **Recordings for the analysis worker.** You need this part only if you use the analysis worker, which is not published yet (`docs/plans/custom-shows-2026-12-13.md`).
 
@@ -762,6 +777,10 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/choreographies/pick` (`song_key` or `media_player`, `pick`) | Chooses what plays with a song: `null` for Automatic, `"own"`, `"scene"` or the id of a universal choreography. Admins only. |
 | `curtain_studio/choreographies/universal/switch` (`universal_id`, `on`) | Switches a universal choreography on or off for all songs. Admins only. |
 | `curtain_studio/choreographies/pictures` (`song_key`, optional `universal_id`, `start`, `count` up to 450) | Returns pictures of a choreography for a preview: red, green and blue as a screen shows them, compressed with zlib, as base64. |
+| `curtain_studio/plays` | Returns the settings for songs that are played often, the songs that were added or are close to the number of plays, the choreographies requested today and the last error. |
+| `curtain_studio/plays/settings` (`add`, `plays`, `days`, `choreographies`, `per_day`) | Changes only the settings you send. Admins only. |
+| `curtain_studio/plays/add` (`media_player`) | Adds the song now playing on a player to the playlist. Admins only. |
+| `curtain_studio/music/list` (`media_player`, optional `playlist`, `offset`, `remember`) | Lists the library's playlists and whether Music Assistant can change them, or the songs on one playlist. With `remember`, it saves the playlist as the one to add songs to, or clears that choice if `playlist` is empty. Admins only for `remember`. |
 | `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. If the player is muted, `start` unmutes it first. It returns `unmuted`, and `unmute_error`, which is `null` unless the player refused. |
 | `curtain_studio/calibration/click/volume` (`media_player`, `volume` 0–100) | Unmutes the player and sets its volume in per cent. Returns `volume` and `unmuted`. |
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |

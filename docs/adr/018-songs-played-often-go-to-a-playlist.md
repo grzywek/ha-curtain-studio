@@ -1,6 +1,6 @@
 # 018: Songs that are played often go to a playlist
 
-Date: 2026-12-27. Status: accepted, in progress.
+Date: 2026-12-27. Status: accepted. Built and tested with a simulated Music Assistant. It has not run with a real one yet.
 
 ## Context
 

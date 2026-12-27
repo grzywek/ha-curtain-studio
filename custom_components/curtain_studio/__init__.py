@@ -49,6 +49,7 @@ from .font import FONTS
 from .gallery import CATEGORIES
 from .library import Library
 from .player import CurtainEngine, curtain_device
+from .plays import Plays
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
 from .runner import ShowManager
 from .scheduler import Scheduler
@@ -61,6 +62,7 @@ from .wire import WiredLink, is_by_wire
 from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 from .ws_choreography import CHOREOGRAPHY_WS
+from .ws_plays import PLAYS_WS
 
 _LOGGER = logging.getLogger(__name__)
 VERSION = "2.17.0"
@@ -803,14 +805,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["worker"] = worker
     capture = CaptureManager(hass, worker)
     data["capture"] = capture
-    auto_shows = AutoShows(hass, shows, show_manager, capture=capture, choreographies=choreographies)
+    # Songs played often go to a playlist, and its songs can get their own choreography (docs/adr/018).
+    plays = Plays(hass, shows, choreographies)
+    await plays.async_load()
+    data["plays"] = plays
+    auto_shows = AutoShows(hass, shows, show_manager, capture=capture, choreographies=choreographies, plays=plays)
     data["auto_shows"] = auto_shows
     # Another app's colours while it plays a song (docs/adr/010).
     backdrop = BackdropManager(hass, show_manager)
     await backdrop.async_load()
     data["backdrop"] = backdrop
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:
@@ -824,6 +830,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         async_track_time_interval(hass, _prune_worker_jobs, timedelta(hours=1), cancel_on_shutdown=True)
         # Auto shows wait for Home Assistant to start, so Music Assistant and its players are there.
         auto_shows.start()
+        plays.start()
 
     if hass.state is CoreState.running:
         await _start_scheduler()
@@ -835,6 +842,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
         await backdrop.shutdown()
         await auto_shows.shutdown()
+        await plays.shutdown()
         await show_manager.shutdown()
 
     hass.bus.async_listen_once("homeassistant_stop", _stop_shows)
