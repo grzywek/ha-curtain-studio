@@ -692,7 +692,7 @@ From then on, the choreography plays whenever you play this recording of the son
 - A curtain on Bluetooth shows the song's scene instead.
 - The files are in `curtain_studio/choreographies/` in your config folder (`docs/choreography-format.md`).
 
-**Universal choreographies.** The worker can also have choreographies that go with any song. A song without its own choreography then plays a universal one instead of its scene. For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit. The first time a song plays, you still see the scene, because the song is not analysed yet.
+**Universal choreographies.** The worker can also have choreographies that go with any song. A song without its own choreography then plays a universal one instead of its scene. For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit. The first time a song plays, you still see the scene, because the song is not analysed yet. To have it analysed, play it from start to end in Music Assistant. Curtain Studio can't record songs that you play from the Spotify app.
 
 *Music → Songs & shows* starts with the song that is playing. Choose what plays with it:
 

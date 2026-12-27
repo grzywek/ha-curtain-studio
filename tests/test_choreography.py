@@ -182,7 +182,7 @@ async def test_a_choreography_without_a_uri_plays_for_the_same_recording(desk) -
 # ------------------------------------------------------------------ requests
 async def test_a_request_waits_for_the_analysis(desk) -> None:
     key = await desk.store.request(SONG, "  calmer  ")
-    assert key == KEY and desk.store.line(key) == "Waiting for you to play the song from start to end."
+    assert key == KEY and desk.store.line(key) == "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
     assert await desk.store.next(WORKER) is None
     await analysed(desk)
     assert desk.store.line(key) == "Waiting for the worker."
@@ -263,7 +263,7 @@ async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> Non
     await desk.store.request(SONG)
     await desk.store.next(WORKER)
     assert await desk.store.fail(KEY, "no measurements", record_again=True)
-    assert desk.store.line(KEY) == "Waiting for you to play the song again from start to end. The worker lost its measurements."
+    assert desk.store.line(KEY) == "Waiting for you to play the song again from start to end in Music Assistant, not in the Spotify app. The worker lost its measurements."
     assert await desk.store.next(WORKER) is None
     assert desk.queue.blocked(KEY) is None
     job = await add_job(desk.queue)
@@ -280,7 +280,7 @@ async def test_the_list_says_how_far_the_recording_is(desk) -> None:
     await desk.queue.next_job(WORKER)
     assert desk.store.line(KEY) == "Analysing the song."
     await desk.queue.fail(job["job_id"], "The words did not fit.")
-    assert desk.store.line(KEY) == "Waiting for you to play the song from start to end."
+    assert desk.store.line(KEY) == "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
     for _ in range(2):
         job = await add_job(desk.queue)
         await desk.queue.next_job(WORKER)
@@ -288,7 +288,7 @@ async def test_the_list_says_how_far_the_recording_is(desk) -> None:
     assert "stopped trying after 3 attempts" in desk.store.line(KEY) and desk.queue.blocked(KEY)
     await desk.store.cancel(KEY)
     await desk.store.request(SONG)  # he wants it: the song may be recorded again
-    assert desk.queue.blocked(KEY) is None and desk.store.line(KEY) == "Waiting for you to play the song from start to end."
+    assert desk.queue.blocked(KEY) is None and desk.store.line(KEY) == "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
 
 
 async def test_everything_is_there_after_a_restart(hass: HomeAssistant, desk) -> None:

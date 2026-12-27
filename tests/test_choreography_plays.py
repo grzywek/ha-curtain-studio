@@ -466,7 +466,7 @@ async def test_a_choice_that_cannot_play_is_explained(hass: HomeAssistant, stage
     await stage.choreographies.pick(key, "ember")
     await start_song(hass, stage)
     status = await settle(stage, "choreography")
-    assert status["details"] == ["Your choice for this song, “Ember”, can't play: This song isn't analysed yet. Play it from start to end."]
+    assert status["details"] == ["Your choice for this song, “Ember”, can't play: This song isn't analysed yet. Play it from start to end in Music Assistant, not in the Spotify app."]
     assert stage.auto.shows(MA_PLAYER) == "tide"
 
 
@@ -542,3 +542,12 @@ async def test_on_bluetooth_a_drawing_that_arrives_does_not_start_the_scene_agai
         await air.auto.shutdown()
         await run_out(air.time, air.manager.shutdown())
         unload_music_assistant(hass, entry)
+
+
+async def test_a_song_from_the_spotify_app_is_not_said_to_need_another_play_there(hass: HomeAssistant, stage) -> None:
+    """2026-12-27: the owner had played a song to its end from the Spotify app, and the panel told him to play it from start
+    to end. Such a song is never recorded, so it can't be analysed however often it plays there."""
+    await draw(stage, "tide")
+    playing_now = Track("", "Another Song", "Somebody", "", 200.0, "spotify_connect://audio_source/x")
+    reason = stage.choreographies.of_track(playing_now)["unavailable"]["tide"]
+    assert "in Music Assistant, not in the Spotify app" in reason

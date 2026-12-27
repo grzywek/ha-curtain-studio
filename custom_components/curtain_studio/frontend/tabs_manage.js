@@ -2003,7 +2003,7 @@ class MusicTab extends Tab {
         <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
           <button id="mu_more" class="act hide">More songs</button></details>
         <h3>Songs and their choreographies</h3>
-        <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on above. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
+        <p class="hint">Ask for a choreography, then play the song from start to end in Music Assistant, not in the Spotify app. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on above. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
         <p class="hint" id="mu_rec" role="status"></p>
         <div id="mu_own"></div>

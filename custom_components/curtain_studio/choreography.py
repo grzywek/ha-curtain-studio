@@ -364,7 +364,7 @@ class Choreographies:
             return ""
         analysed = [k for k in keys if self.dossiers.has(k)]
         if not analysed:
-            return "This song isn't analysed yet. Play it from start to end."
+            return "This song isn't analysed yet. Play it from start to end in Music Assistant, not in the Spotify app."
         failed = self.failed.get(f"{analysed[0]}:{pick}")
         if failed and failed["version"] == self.universal[pick]["version"]:
             return f"The worker couldn't draw it: {failed['reason']}"
@@ -879,17 +879,17 @@ class Choreographies:
             return step
         if request and request["state"] == "waiting":
             if request["record_again"]:
-                return "Waiting for you to play the song again from start to end. The worker lost its measurements."
+                return "Waiting for you to play the song again from start to end in Music Assistant, not in the Spotify app. The worker lost its measurements."
             if key in self._ready()[1]:
                 return "Today's playlist limit is reached. Waiting for another day."
-            return "Waiting for the worker." if self.dossiers.has(key) else "Waiting for you to play the song from start to end."
+            return "Waiting for the worker." if self.dossiers.has(key) else "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
         if request:
             return f"Not made: {request['reason']}"
         if made:
             if not entry["on"]:
                 return "Switched off."
             return "Plays with the song." if self.choice(key).plays == OWN else "Its own choreography is ready."
-        return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else "Not analysed yet. Play the song from start to end."
+        return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else "Not analysed yet. Play the song from start to end in Music Assistant, not in the Spotify app."
 
     def status(self) -> list[dict[str, Any]]:
         """Every song that is analysed, asked for or has a choreography; the latest first."""

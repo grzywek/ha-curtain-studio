@@ -703,7 +703,7 @@ async def test_switched_off_the_playlists_requests_wait(hass: HomeAssistant, des
     assert line(desk, "Song 1") == line(desk, "Song 9") == "Waiting: playlist choreographies are switched off."
     assert line(desk, first["song"]["title"]).startswith("Being designed")  # it is paid for
     await desk.plays.save_settings({"choreographies": True})
-    assert line(desk, "Song 9") == "Waiting for you to play the song from start to end."
+    assert line(desk, "Song 9") == "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
     assert await handed(desk) == ["Song 1"]
     # Without a playlist nothing is designed for it either.
     await next_day(desk)
