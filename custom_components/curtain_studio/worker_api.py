@@ -23,6 +23,8 @@ be asleep or offline.
   ``POST choreographies`` takes the finished file, ``POST choreographies/<key>/fail`` says why there is none. choreography.py keeps them.
 - Universal choreographies (docs/adr/017): ``POST universal/next`` takes the list of those the worker has and names the next drawing that is
   missing, ``POST universal`` takes the drawing, ``POST universal/<key>/fail`` says why there is none.
+- A stand-in (docs/adr/020) is a second worker that sends ``X-Worker-Role: stand-in``. It gets new work (the three ``next`` addresses) only
+  after STAND_IN_AFTER_S without a call from the main worker, and STAND_IN_LEASE_S for an analysis. What it began, it can always finish.
 - The audio lives in ``.cache/curtain_studio/capture/`` and is deleted after a result, a failure or KEEP_S.
   Files no job refers to are deleted by prune().
 
@@ -62,6 +64,8 @@ API = "/api/curtain_studio/worker/v1"
 STORE_KEY = f"{DOMAIN}.worker_jobs"
 STORE_VERSION = 1
 LEASE_S = 1800
+STAND_IN_AFTER_S = 3600  # the stand-in gets work when the main worker has not called for this long
+STAND_IN_LEASE_S = 4 * 3600  # without a graphics card, an analysis takes more than an hour
 KEEP_S = 7 * 86400
 MAX_ATTEMPTS = 3
 AUDIO_FORMAT = "wav_u8_mono"
@@ -69,6 +73,7 @@ MAX_REASON = 300
 RECENT = 10
 WORKER_SEEN_S = 7 * 86400  # songs are recorded only while a worker called within this long
 NO_WORKER = "No analysis worker has called in the last 7 days, so songs are not recorded."
+STAND_IN = "stand-in"  # the one value of the header X-Worker-Role; the main worker leaves it out
 SIGNAL_WORKER = f"{DOMAIN}_worker"
 
 
@@ -126,7 +131,7 @@ class WorkerQueue:
         self.time = time_source
         self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
-        self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, "worker": None, "last_error": None, "recent": []}
+        self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, "worker": None, "stand_in": None, "last_error": None, "recent": []}
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -134,7 +139,8 @@ class WorkerQueue:
             self.data["token"] = str(stored.get("token") or "")
             self.data["jobs"] = [j for j in stored.get("jobs") or [] if isinstance(j, dict) and j.get("job_id")]
             self.data["songs"] = {k: v for k, v in (stored.get("songs") or {}).items() if isinstance(v, dict)}
-            self.data["worker"] = stored.get("worker") if isinstance(stored.get("worker"), dict) else None
+            for who in ("worker", "stand_in"):
+                self.data[who] = stored.get(who) if isinstance(stored.get(who), dict) else None
             self.data["last_error"] = stored.get("last_error") if isinstance(stored.get("last_error"), dict) else None
             self.data["recent"] = [r for r in stored.get("recent") or [] if isinstance(r, dict)][-RECENT:]
         if not self.data["token"]:
@@ -155,15 +161,23 @@ class WorkerQueue:
         await self._save()
         return self.token
 
-    async def seen(self, worker: str) -> None:
+    async def seen(self, worker: str, stand_in: bool = False) -> None:
         """Remember the worker and when it called. A worker polls, so this is saved with a delay."""
-        self.data["worker"] = {"name": worker[:200], "seen": self._now().isoformat()}
+        self.data["stand_in" if stand_in else "worker"] = {"name": worker[:200], "seen": self._now().isoformat()}
         self._store.async_delay_save(lambda: self.data, 60)
 
+    def _called(self, who: str, within_s: float) -> bool:
+        """Whether the main worker ("worker") or the stand-in ("stand_in") called within so many seconds."""
+        seen = dt_util.parse_datetime((self.data[who] or {}).get("seen") or "")
+        return seen is not None and self._now() - seen < timedelta(seconds=within_s)
+
     def recording(self) -> bool:
-        """Whether songs are recorded: a worker called within WORKER_SEEN_S."""
-        seen = dt_util.parse_datetime((self.data["worker"] or {}).get("seen") or "")
-        return seen is not None and self._now() - seen < timedelta(seconds=WORKER_SEEN_S)
+        """Whether songs are recorded: a worker called within WORKER_SEEN_S, the main one or the stand-in."""
+        return self._called("worker", WORKER_SEEN_S) or self._called("stand_in", WORKER_SEEN_S)
+
+    def main_away(self) -> bool:
+        """Whether the stand-in gets work. Only Home Assistant hears from both workers, so the stand-in cannot know this itself."""
+        return not self._called("worker", STAND_IN_AFTER_S)
 
     # ------------------------------------------------------------------- time
     def _now(self) -> datetime:
@@ -246,6 +260,7 @@ class WorkerQueue:
             "created": self._now().isoformat(),
             "state": "waiting",
             "lease_until": None,
+            "lease_s": None,
             "worker": None,
         }
         await self.hass.async_add_executor_job(_write_wav, self._path(job), samples, sample_rate)
@@ -288,9 +303,9 @@ class WorkerQueue:
                 continue
             until = dt_util.parse_datetime(job["lease_until"]) if job["lease_until"] else None
             if job["state"] == "leased" and until is not None and now >= until:
-                why = f"{job['worker'] or 'The worker'} sent no result within {LEASE_S // 60} minutes."
+                why = f"{job['worker'] or 'The worker'} sent no result within {(job.get('lease_s') or LEASE_S) // 60} minutes."
                 if not await self._attempt_used(job, why):
-                    job.update(state="waiting", lease_until=None, worker=None)
+                    job.update(state="waiting", lease_until=None, lease_s=None, worker=None)
                     self._note(job["song"], f"{why} The job waits again.", error=True)
                 changed = True
         keep = {name for j in self.data["jobs"] for name in (j["audio"]["file"], j.get("cover")) if name}
@@ -300,14 +315,15 @@ class WorkerQueue:
         if changed:
             await self._save()
 
-    async def next_job(self, worker: str) -> dict[str, Any] | None:
+    async def next_job(self, worker: str, stand_in: bool = False) -> dict[str, Any] | None:
         """Lease the oldest waiting job to `worker`; its payload for the worker, or None."""
         await self.prune()
         waiting = [j for j in self.data["jobs"] if j["state"] == "waiting"]
         if not waiting:
             return None
         job = min(waiting, key=lambda j: j["created"])
-        job.update(state="leased", worker=worker[:200], lease_until=(self._now() + timedelta(seconds=LEASE_S)).isoformat())
+        lease_s = STAND_IN_LEASE_S if stand_in else LEASE_S
+        job.update(state="leased", worker=worker[:200], lease_s=lease_s, lease_until=(self._now() + timedelta(seconds=lease_s)).isoformat())
         self._note(job["song"], f"Leased to {worker}.")
         await self._save()
         audio = {k: v for k, v in job["audio"].items() if k != "file"}
@@ -321,7 +337,7 @@ class WorkerQueue:
             "audio": audio,
             "relay_beats": job["relay_beats"],
             "palette": job["palette"],
-            "lease_s": LEASE_S,
+            "lease_s": lease_s,
         }
 
     def audio_path(self, job_id: str) -> Path | None:
@@ -373,6 +389,8 @@ class WorkerQueue:
         recording = self.recording()
         return {
             "worker": dict(self.data["worker"]) if self.data["worker"] else None,
+            "stand_in": dict(self.data["stand_in"]) if self.data["stand_in"] else None,
+            "stand_in_working": self.main_away() and self._called("stand_in", STAND_IN_AFTER_S),
             "recording": recording,
             "recording_note": None if recording else NO_WORKER,
             "waiting": sum(1 for j in jobs if j["state"] == "waiting"),
@@ -397,7 +415,9 @@ class WorkerQueue:
 
 # ---------------------------------------------------------------------- views
 class _WorkerView(HomeAssistantView):
-    """Bearer token and X-Worker on every request; Home Assistant's own login is not used."""
+    """Bearer token and X-Worker on every request; Home Assistant's own login is not used.
+
+    ``_queue`` leaves in the request who calls (``worker``, ``stand_in``) and whether it is a stand-in that gets no new work now (``waits``)."""
 
     requires_auth = False
 
@@ -407,11 +427,15 @@ class _WorkerView(HomeAssistantView):
             return self.json_message("Curtain Studio is not ready", HTTPStatus.SERVICE_UNAVAILABLE)
         if not bearer_ok(request, queue.token):
             return self.json_message("invalid worker token", HTTPStatus.UNAUTHORIZED)
+        role = request.headers.get("X-Worker-Role")
+        if role not in (None, STAND_IN):
+            return self.json_message(f"X-Worker-Role is {STAND_IN}, or left out by the main worker", HTTPStatus.BAD_REQUEST)
         worker = request.headers.get("X-Worker", "").strip()
         if not worker:
             return self.json_message("X-Worker header missing (name version+commit)", HTTPStatus.BAD_REQUEST)
-        await queue.seen(worker)
-        request["worker"] = worker
+        stand_in = role == STAND_IN
+        await queue.seen(worker, stand_in)
+        request["worker"], request["stand_in"], request["waits"] = worker, stand_in, stand_in and not queue.main_away()
         return queue
 
 
@@ -423,10 +447,8 @@ class JobsNextView(_WorkerView):
         queue = await self._queue(request)
         if isinstance(queue, web.Response):
             return queue
-        job = await queue.next_job(request["worker"])
-        if job is None:
-            return web.Response(status=HTTPStatus.NO_CONTENT)
-        return self.json(job)
+        job = None if request["waits"] else await queue.next_job(request["worker"], request["stand_in"])
+        return web.Response(status=HTTPStatus.NO_CONTENT) if job is None else self.json(job)
 
 
 class JobAudioView(_WorkerView):
@@ -514,7 +536,7 @@ class ChoreographyNextView(_ChoreographyView):
         store = await self._choreographies(request)
         if isinstance(store, web.Response):
             return store
-        wanted = await store.next(request["worker"])
+        wanted = None if request["waits"] else await store.next(request["worker"])
         return web.Response(status=HTTPStatus.NO_CONTENT) if wanted is None else self.json(wanted)
 
 
@@ -542,6 +564,8 @@ class UniversalNextView(_ChoreographyView):
         store = await self._choreographies(request)
         if isinstance(store, web.Response):
             return store
+        if request["waits"]:
+            return web.Response(status=HTTPStatus.NO_CONTENT)
         try:
             body = await request.json()
         except ValueError:
@@ -549,7 +573,7 @@ class UniversalNextView(_ChoreographyView):
         if not isinstance(body, dict) or "pieces" not in body:
             return self.json({"errors": ['the body must be {"pieces": [...]}']}, HTTPStatus.BAD_REQUEST)
         try:
-            wanted = await store.universal_next(body["pieces"])
+            wanted = await store.universal_next(body["pieces"], stand_in=request["stand_in"])
         except ChoreographyError as err:
             return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
         return web.Response(status=HTTPStatus.NO_CONTENT) if wanted is None else self.json(wanted)
@@ -603,10 +627,15 @@ class ChoreographyFailView(_ChoreographyView):
             body = await request.json()
         except ValueError:
             body = None
-        if not isinstance(body, dict) or not isinstance(body.get("reason"), str) or not isinstance(body.get("record_again", False), bool):
-            return self.json_message('the body must be {"reason": "...", "record_again": false}', HTTPStatus.BAD_REQUEST)
-        if not await store.fail(key, body["reason"], body.get("record_again", False)):
-            return self.json_message("nobody asked for this choreography", HTTPStatus.NOT_FOUND)
+        flags = [body.get(k, False) for k in ("record_again", "give_back")] if isinstance(body, dict) else []
+        if not flags or not isinstance(body.get("reason"), str) or not all(isinstance(f, bool) for f in flags) or all(flags):
+            return self.json_message(
+                'the body must be {"reason": "...", "record_again": false, "give_back": false}, and only one of the two can be true', HTTPStatus.BAD_REQUEST
+            )
+        if not await store.fail(key, body["reason"], *flags):
+            return self.json_message(
+                "nobody is designing this choreography" if flags[1] else "nobody asked for this choreography", HTTPStatus.NOT_FOUND
+            )
         return self.json({"failed": key})
 
 

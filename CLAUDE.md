@@ -79,6 +79,7 @@ through HACS.
   with a track. `frontend/songs.js` has the card of the playing song and the preview of a whole song.
 - Beats for the beat light in auto shows: a choreography's own (its file's `beats`, else the dossier's bars), else the show's, else
   `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
+- A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`).
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
@@ -152,6 +153,8 @@ through HACS.
   Whatever takes a choreography or a request away from a song sends `SIGNAL_REMOVED`, or `plays.py` would ask for it again.
 - Pruning (`Choreographies.tidy`) deletes only drawings of universal choreographies, which cost nothing to make again. Only `delete`, on the
   owner's command, removes a song's own one. A file with `universal` in its header is refused at `POST choreographies`: it would replace it.
+- Only the main worker's list may change the universal choreographies (`_register`): drawings of what is missing from it are deleted, and a
+  stand-in may have other programs.
 - What plays changes during a song only for the owner's choice, his switch or his own choreography. A drawing that arrives replaces a scene only.
 - Music Assistant's `add_playlist_tracks` answers before it adds anything, and its task ends with "success" also when it added nothing.
   Only the playlist, read with `force_refresh`, says whether a song is on it. A failed read, or an empty one without the playlist's

@@ -745,19 +745,27 @@ A job contains the song, its lyrics, the album cover, the beats and the palette.
 
 Each song gets three attempts. The worker uses up an attempt when it:
 - reports a failure for the song, or
-- takes the job and sends no valid result within 30 minutes.
+- takes the job and sends no valid result within 30 minutes (4 hours for a stand-in, see below).
 
-After the third attempt, Curtain Studio stops trying and shows the reason in *Settings → Auto shows → Worker*. There you also find the worker's token, the last worker seen and the waiting jobs.
+After the third attempt, Curtain Studio stops trying and shows the reason in *Settings → Auto shows → Worker*. You also find the worker's token there, the last calls of the worker and the stand-in, and the waiting jobs.
 
-The worker has its own API under `/api/curtain_studio/worker/v1/`. Every request needs two headers:
+**A stand-in for the worker.** A stand-in is a second worker that takes over while the main one is away. Run it on another computer, such as a home server that is always on. It uses the same token and sends the header `X-Worker-Role: stand-in`. A worker without this header is the main one.
+
+- The stand-in gets new work only when the main worker has not called Home Assistant for an hour. If the main worker comes back, the stand-in still finishes what it has started.
+- It has 4 hours to analyse a song, because a computer without a graphics card needs more time. The main worker has 30 minutes.
+- The main worker's list decides which universal choreographies exist. The stand-in draws only those that both workers have in the same version.
+- If it cannot design a choreography now, for example because its credits have run out, it can give the request back (`give_back` in `docs/choreography-format.md`). The request then waits for a worker again and does not count towards the daily limit.
+
+The worker has its own API under `/api/curtain_studio/worker/v1/`. Every request needs the first two headers:
 - `Authorization: Bearer <token>`, with the token from *Settings → Auto shows → Worker*
 - `X-Worker: <name> <version>+<commit>`
+- `X-Worker-Role: stand-in`, only for a stand-in. Any other value returns 400.
 
 The token works only for this API. It gives no access to the rest of Home Assistant.
 
 | Request | Response |
 |---|---|
-| `GET jobs/next` | 204 if no job is waiting. Otherwise 200 with the job, which is then leased to the worker for 30 minutes. `audio.url` is a path on this server. |
+| `GET jobs/next` | 200 with the job, leased to the worker for `lease_s` seconds: 30 minutes, or 4 hours for a stand-in. `audio.url` is a path on this server. 204 if no job is waiting, or if a stand-in asks and the main worker has called in the last hour. |
 | `GET jobs/<job_id>/audio` | The recording as 8-bit unsigned mono WAV. |
 | `POST jobs/<job_id>/result` | Accepts the song dossier (`docs/dossier.schema.json`). 200 when it is stored. 400 with `errors` when it is invalid; the worker may send a corrected dossier until its lease ends. 409 when the lease has expired. |
 | `POST jobs/<job_id>/fail` | Accepts `{"reason": "…"}`. The reason appears in *Settings → Auto shows → Worker*. |
@@ -771,7 +779,7 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/shows/draft` (`media_player`, optional `fixtures`, `save`) | Makes a rule-based draft for the playing song. |
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/worker/token`, `curtain_studio/worker/renew_token` | Returns the worker token, or replaces it with a new one first. Admins only. |
-| `curtain_studio/worker/status` | Returns the last worker seen, the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
+| `curtain_studio/worker/status` | Returns the last call of the worker (`worker`) and of the stand-in (`stand_in`, `null` if there is none), whether the stand-in is taking the main worker's place now (`stand_in_working`), the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
 | `curtain_studio/choreographies` (optional `media_player`) | Lists universal choreographies, and songs that are analysed, requested or have a choreography. For each song, shows its progress and what plays with it. With `media_player`, also describes the song playing on that player. |
 | `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
 | `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |

@@ -236,7 +236,7 @@ class Choreographies:
     """The choreographies that are here, and the owner's requests for new ones.
 
     An entry per song: ``song``, ``on`` (the owner can switch the song's own choreography off), ``made`` (its file's facts, or None),
-    ``request`` (None, or its ``state``: waiting, working or failed, and ``by``: PLAYLIST or None for the owner), ``universal`` (the facts of its drawings, by universal id), ``pick``
+    ``request`` (None, or its ``state``: waiting, working or failed, and ``by``: PLAYLIST or None for the owner; ``handed`` when it counts in that list), ``universal`` (the facts of its drawings, by universal id), ``pick``
     (what the owner chose, see Choice) and ``picked`` (when).
 
     For all songs: ``universal`` (the choreographies that the worker has, and whether they are ``on``), ``played`` (when a song last
@@ -692,16 +692,27 @@ class Choreographies:
         if entry["request"].get("by") == PLAYLIST:  # saved below, before the worker gets it
             now = self.time.utcnow()
             self.handed = [t for t in self.handed if on_this_day([t], now)] + [now.isoformat()]
+            entry["request"]["handed"] = now.isoformat()  # its place in that list, for a worker that gives the request back
         entry["request"].update(state="working", worker=worker[:200], lease_until=(self.time.utcnow() + timedelta(seconds=LEASE_S)).isoformat())
         await self._save()
         return {"key": key, "song": entry["song"], "note": entry["request"]["note"], "lease_s": LEASE_S}
 
-    async def fail(self, key: str, reason: str, record_again: bool = False) -> bool:
-        """The worker could not make it. Without its measurements it has not tried, so the request waits for a new recording."""
+    async def fail(self, key: str, reason: str, record_again: bool = False, give_back: bool = False) -> bool:
+        """The worker could not make it. Without its measurements it has not tried, so the request waits for a new recording.
+
+        With `give_back` it has not tried either: the request waits as if nobody had taken it (docs/adr/020). A design whose time ran out has
+        failed, and only the owner asks for it again, so that is settled first."""
+        if give_back:
+            await self.prune()
         entry = self.songs.get(key)
-        if entry is None or not entry["request"]:
+        if entry is None or not entry["request"] or (give_back and entry["request"]["state"] != "working"):
             return False
-        if record_again:
+        if give_back:
+            entry["request"].update(state="waiting", worker=None, lease_until=None)
+            if (handed := entry["request"].pop("handed", None)) in self.handed:
+                self.handed.remove(handed)
+            _LOGGER.info("Curtain Studio: the worker gave back the request for %s: %s", entry["song"]["title"], reason.strip()[:MAX_REASON] or "no reason given")
+        elif record_again:
             entry["request"].update(state="waiting", record_again=True, worker=None, lease_until=None)
         else:
             entry["request"].update(state="failed", reason=reason.strip()[:MAX_REASON] or "The worker gave no reason.")
@@ -782,23 +793,28 @@ class Choreographies:
             return None
         return _song(song)
 
-    async def universal_next(self, pieces: Any) -> dict[str, Any] | None:
-        """The next drawing that is missing, for the worker: of the song that played last, one that is switched on. Raises ChoreographyError."""
+    async def universal_next(self, pieces: Any, *, stand_in: bool = False) -> dict[str, Any] | None:
+        """The next drawing that is missing, for the worker: of the song that played last, one that is switched on. Raises ChoreographyError.
+
+        A stand-in's list decides only what it can draw. What is missing from the main worker's list loses its drawings, and a stand-in may
+        have other programs (docs/adr/020)."""
         try:
             pieces = PIECES(pieces)
         except vol.Invalid as err:
             raise ChoreographyError(f"pieces is wrong: {err}") from err
         if len({p["id"] for p in pieces}) != len(pieces):
             raise ChoreographyError("pieces is wrong: an id is there twice")
-        await self._register(pieces)
-        await self.tidy()
+        if not stand_in:
+            await self._register(pieces)
+            await self.tidy()
+        offered = {p["id"]: p["version"] for p in pieces}
         for key in self._latest():
             if key in self._unfit or not self.dossiers.has(key):
                 continue
             drawn = (self.songs.get(key) or {}).get("universal", {})
             for uid, piece in self.universal.items():
                 there, failed = drawn.get(uid), self.failed.get(f"{key}:{uid}")
-                if not piece["on"] or piece["version"] in ((there or {}).get("version"), (failed or {}).get("version")):
+                if not piece["on"] or offered.get(uid) != piece["version"] or piece["version"] in ((there or {}).get("version"), (failed or {}).get("version")):
                     continue
                 song = await self._to_draw(key)
                 if song is None:
