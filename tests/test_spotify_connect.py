@@ -19,7 +19,7 @@ from custom_components.curtain_studio.choreography import same_recording
 from custom_components.curtain_studio.clock import Track, short_title
 from custom_components.curtain_studio.ma import MusicAssistantMissing, fetch_playing, fetch_song
 from custom_components.curtain_studio.showmodel import track_matches
-from custom_components.curtain_studio.ws_shows import ws_calibration_offset
+from custom_components.curtain_studio.ws_sync import ws_sync_delay
 
 from .conftest import HOME
 from .ma_fakes import MA_PLAYER, SPOTIFY_INSTANCE, FakeMass, add_music_assistant, provider_track, set_live_player, set_ma_player, unload_music_assistant
@@ -132,20 +132,22 @@ async def test_played_from_spotify_to_the_end_is_no_reason_to_ask_for_a_capture(
 
 
 # ----------------------------------------------------------------- the delay
-async def test_the_delay_for_spotify_connect_comes_on_top(hass: HomeAssistant, stage) -> None:  # noqa: F811
-    """The position is where Spotify is, and the speaker plays that sound later (about 1.2 s on the owner's)."""
+async def test_songs_from_spotify_connect_have_their_own_delay(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    """The position is where Spotify is, and the speaker plays that sound later (1 to 4 s on the owner's)."""
     await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK, "draft": False}}, "players": {MA_PLAYER: {"offset_ms": 50}}})
     set_live_player(hass, stage.time, SONG)
     await settle(hass, stage)
     runner = next(iter(stage.manager.runners.values()))
-    kind, result = await call_ws(hass, stage, ws_calibration_offset, media_player=MA_PLAYER, step_ms=1200, live=True)
-    assert (kind, result) == ("result", {"media_player": MA_PLAYER, "live_offset_ms": 1200})
+    assert runner.player_offset == pytest.approx(0.05)  # until it is set, the speaker's usual one
+    kind, result = await call_ws(hass, stage, ws_sync_delay, media_player=MA_PLAYER, live=True, delay_ms=1250)
+    assert (kind, result) == ("result", {"media_player": MA_PLAYER, "live": True, "delay_ms": 1250})
     assert runner.player_offset == pytest.approx(1.25)
-    await call_ws(hass, stage, ws_calibration_offset, media_player=MA_PLAYER, step_ms=10)
-    assert stage.store.settings()["players"][MA_PLAYER] == {"offset_ms": 60, "live_offset_ms": 1200}  # neither forgets the other
+    await call_ws(hass, stage, ws_sync_delay, media_player=MA_PLAYER, live=False, delay_ms=60)
+    assert stage.store.settings()["players"][MA_PLAYER] == {"offset_ms": 60, "live_delay_ms": 1250}  # neither changes the other
+    assert runner.player_offset == pytest.approx(1.25)
     set_ma_player(hass, stage.time, song())
     await stage.time.advance(0.1)
-    assert runner.speaker_delay == pytest.approx(0.06) and runner.player_offset == pytest.approx(0.06)  # a song from the queue
+    assert runner.player_offset == pytest.approx(0.06)  # a song from the queue
 
 
 # ------------------------------------------------------ Music Assistant's search

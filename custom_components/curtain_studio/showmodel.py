@@ -44,8 +44,9 @@ file or the owner. It may hold only a BPM, or nothing. Bars start at `bars`, els
 `first_downbeat` every `beats_per_bar` beats, else at the first beat.
 
 Settings, next to the shows:
-  players:  {media_player: {"offset_ms", "live_offset_ms"}}   the speaker's delay: the show runs that much later, and by
-            live_offset_ms more when the song comes from a live source such as Spotify Connect (docs/adr/021)
+  players:  {media_player: {"offset_ms", "live_delay_ms"}}   how much later than its reported position a song is heard on the
+            speaker: the show runs that much later. live_delay_ms is for songs from a live source such as Spotify Connect,
+            None until it is set, and offset_ms holds for them too (docs/adr/022)
   fixtures: {fixture id: {"offset_ms", "budget", "relay", "strobe_max_hz",
                           "strobe_warning_accepted", "brightness_packet", ...}}
             offset_ms is the fixture's reaction time: its commands go that much earlier.
@@ -604,9 +605,14 @@ def track_matches(show: dict[str, Any], track: Track | None) -> bool:
 # --------------------------------------------------------------------- settings
 def normalize_player_settings(raw: Any) -> dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
+    offset = int(_num(raw.get("offset_ms", 0), "player offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))
+    live = raw.get("live_delay_ms")
+    if live is None and raw.get("live_offset_ms"):
+        # 2.20.0 kept what came on top of the speaker's delay.
+        live = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, offset + int(_num(raw["live_offset_ms"], "Spotify Connect offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))))
     return {
-        "offset_ms": int(_num(raw.get("offset_ms", 0), "player offset", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
-        "live_offset_ms": int(_num(raw.get("live_offset_ms", 0), "Spotify Connect offset", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
+        "offset_ms": offset,
+        "live_delay_ms": None if live is None else int(_num(live, "Spotify Connect delay", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
     }
 
 
@@ -684,7 +690,9 @@ class ShowStore:
         settings = stored.get("settings")
         if isinstance(settings, dict):
             self.data["settings"] = {
-                "players": dict(settings.get("players") or {}),
+                # Those of 2.20.0 have `live_offset_ms`, which normalize_player_settings turns into live_delay_ms.
+                "players": {p: normalize_player_settings(v) if isinstance(v, dict) and "live_offset_ms" in v else v
+                            for p, v in (settings.get("players") or {}).items()},
                 "fixtures": dict(settings.get("fixtures") or {}),
                 "auto": dict(settings.get("auto") or {}),
                 "music_list": dict(settings["music_list"]) if isinstance(settings.get("music_list"), dict) else {},
@@ -754,9 +762,10 @@ class ShowStore:
     def player_offset(self, entity_id: str) -> float:
         return self.data["settings"]["players"].get(entity_id, {}).get("offset_ms", 0) / 1000.0
 
-    def live_offset(self, entity_id: str) -> float:
-        """How much later than usual the speaker plays the songs of a live source, whose position is where the source is."""
-        return self.data["settings"]["players"].get(entity_id, {}).get("live_offset_ms", 0) / 1000.0
+    def live_delay(self, entity_id: str) -> float | None:
+        """The speaker's delay for the songs of a live source, whose position is where the source is. None: not set, so the usual one."""
+        ms = self.data["settings"]["players"].get(entity_id, {}).get("live_delay_ms")
+        return None if ms is None else ms / 1000.0
 
     def fixture_settings(self, fixture_id: str) -> dict[str, Any]:
         stored = self.data["settings"]["fixtures"].get(fixture_id, {})

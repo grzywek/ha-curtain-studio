@@ -946,6 +946,8 @@ class ScheduleTab extends Tab {
 }
 
 // ==================================================================== Settings
+const TAPS = 6;  // calibrate.MIN_TAPS
+
 class SettingsTab extends Tab {
   static id = "settings";
   static label = "Settings";
@@ -1021,9 +1023,6 @@ class SettingsTab extends Tab {
       <div class="row"><label for="au_colours">Scene colours</label>
         <select id="au_colours"><option value="own">Colourful</option><option value="cover_light">Cover, light</option><option value="cover_medium">Cover, medium</option><option value="cover_strong">Cover, strong</option></select></div>
       <p class="hint">Works for <b>Abstract motion</b> and <b>Other scenes</b>, with Music Assistant or Wokal. <b>Colourful</b> keeps the scene's own colours. <b>Cover, light</b> takes the contrast and highlights from the album cover, <b>Cover, medium</b> also takes the main movement, and <b>Cover, strong</b> takes all five colours. If there is no cover or it has no colours, the scene keeps its own. Changes apply from the next song.</p>
-      <div class="row"><label><input type="checkbox" id="au_beat"> Beat light</label></div>
-      <p class="hint">Check that the light matches the sound: one white LED in the top left corner lights up on the first beat of every bar. You can switch this on or off during a show. On Bluetooth, it only works when the picture is still.</p>
-      <p class="hint" id="au_beat_note" role="status"></p>
       <details id="au_adv"><summary><b>Advanced</b></summary>
         <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
         <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
@@ -1033,31 +1032,29 @@ class SettingsTab extends Tab {
         <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
         <div id="au_res"></div>
       </details>
-      <p><b>Worker</b></p>
-      <p class="hint">The first time a song plays, Curtain Studio records it from the MilkDrop Visualizer relay. The analysis worker, a separate program on your network, signs in with this token, fetches the recording and sends back what it learned about the song. Curtain Studio deletes the recording when the worker is done, or after 7 days.</p>
-      <div class="row"><span class="lbl">Token</span><code id="wk_token" style="word-break:break-all">••••••••</code>
-        <button class="act" id="wk_show"><ha-icon icon="mdi:eye"></ha-icon>Show</button>
-        <button class="act" id="wk_renew"><ha-icon icon="mdi:refresh"></ha-icon>Renew</button></div>
-      <p class="hint" id="wk_seen"></p>
-      <ul class="hint" id="wk_queue"></ul>
-      <p class="hint" id="wk_error" style="color:var(--error-color)"></p>
-      <h3>Sync with the music</h3>
-      <p class="hint">Curtain Studio plays a 3-minute click track on the player above: 3 seconds of silence, then 120 clicks a minute, with every fourth click higher. The box flashes only on the high click, once every 2 seconds, and shows 1-2-3-4, one number per click.</p>
-      <div class="row"><button class="act" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
-        <button class="act" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button></div>
-      <div class="row"><span class="lbl">Volume</span><input type="range" id="ca_vol" min="0" max="100" step="1" value="0" style="flex:1;max-width:320px"><span class="lbl" id="ca_volv">–</span></div>
-      <div class="clickbox" id="ca_box"><span id="ca_count">–</span></div>
-      <p class="hint" id="ca_state"></p>
-      <p class="hint" id="ca_sound" style="color:var(--error-color)"></p>
-      <p><b>1. Speaker</b></p>
-      <p class="hint">Press Play click track. As soon as you hear the first click, tap the button or press Space. Keep tapping on every click for about 10 seconds.</p>
-      <div class="row"><button class="act" id="ca_tap" style="width:100%;justify-content:center;padding:22px;font-size:18px">Tap on the click</button></div>
-      <p class="hint" id="ca_tapres"></p>
-      <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_bminus">−1 beat</button><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button><button class="act" id="ca_bplus">+1 beat</button></div>
-      <p class="hint">Check by ear: the box should flash exactly on the high click. If it flashes one click before, press +1 beat. One click after, press −1 beat. Slightly before, press +10 ms. Slightly after, press −10 ms.</p>
-      <div class="row"><span class="lbl">Extra delay for Spotify Connect</span><button class="act" id="ca_l3">−100 ms</button><button class="act" id="ca_l2">−10 ms</button><span class="lbl" id="ca_live">0 ms</span><button class="act" id="ca_l1">+10 ms</button><button class="act" id="ca_l0">+100 ms</button></div>
-      <p class="hint">The speaker plays songs from the Spotify app later than Spotify reports. This delay is added to the speaker delay for those songs only. To set it, turn on the beat light. Then, in the Spotify app, play a song that you have already played to the end from Music Assistant. If the light comes before the beat, press +. If it comes after, press −. Changes apply to a running show right away.</p>
-      <p><b>2. Each device</b></p>
+      <h3 id="sy_top">Sync with the music</h3>
+      <p class="hint">Tap the button on every strong beat, about once every 2 seconds. After 6 taps, the lights follow the music.</p>
+      <p id="sy_song" role="status" style="margin:6px 0"></p>
+      <div id="ca_panel" class="hide">
+        <div class="clickbox" id="ca_box"><span id="ca_count">–</span></div>
+        <div class="slider"><span>Volume</span><input type="range" id="ca_vol" aria-label="Volume" min="0" max="100" step="1" value="0"><span id="ca_volv">–</span></div>
+      </div>
+      <button class="act tapbtn" id="sy_tap" disabled>Tap on the strong beat</button>
+      <p class="hint" id="sy_res" role="status"></p>
+      <p style="margin:12px 0 4px">The lights wait <b id="sy_val">0.00 s</b> for the sound.</p>
+      <div class="slider"><span>Earlier</span><input type="range" id="sy_delay" aria-label="How long the lights wait for the sound" min="0" max="5000" step="10" value="0" disabled><span>Later</span></div>
+      <div class="row"><button class="sec" id="sy_minus" disabled>One beat earlier</button><button class="sec" id="sy_plus" disabled>One beat later</button></div>
+      <div class="row"><label><input type="checkbox" id="au_beat"> Beat light</label></div>
+      <p class="hint">Turn this on to check the sync. One white LED in the top left corner of the curtain lights up on every strong beat. On Bluetooth, it only works while the picture is still.</p>
+      <p class="hint" id="au_beat_note" role="status"></p>
+      <details id="ca_det"><summary><b>Use a click track instead</b></summary>
+        <p class="hint">Use this if you have no song with known beats. The music stops, and after 3 seconds of silence, clicks play for 3 minutes. Tap the button above on the first click, then on every high click.</p>
+        <div class="row"><button class="sec" id="ca_start"><ha-icon icon="mdi:metronome"></ha-icon>Play click track</button>
+          <button class="sec" id="ca_stop"><ha-icon icon="mdi:stop"></ha-icon>Stop</button></div>
+        <p class="hint" id="ca_state"></p>
+        <p class="hint" id="ca_sound" style="color:var(--error-color)"></p>
+      </details>
+      <details id="sy_adv"><summary><b>One curtain or light is out of time</b></summary>
       <p class="hint">Pick a device and press Flash with the box. This also starts the click track if it is not playing. Hold the laptop next to the device and watch both flash every 2 seconds. Then press Device first, Box first or Together, depending on what you see. Each answer fine-tunes the device's timing, in smaller steps each time, until both flash together. It usually takes a few answers, rarely more than 10.</p>
       <div class="row"><select id="ca_dev"><option value="">Device…</option></select>
         <button class="act" id="ca_dstart"><ha-icon icon="mdi:flash"></ha-icon>Flash with the box</button>
@@ -1067,22 +1064,25 @@ class SettingsTab extends Tab {
         <button class="act" id="ca_atog" disabled style="flex:1;justify-content:center;padding:16px">Together</button>
         <button class="act" id="ca_abox" disabled style="flex:1;justify-content:center;padding:16px">Box first</button></div>
       <p class="hint" id="ca_dstate"></p>
-      <div class="row"><span class="lbl">Reacts after</span><button class="act" id="ca_dminus">−10 ms</button><span class="lbl" id="ca_doff">0 ms</span><button class="act" id="ca_dplus">+10 ms</button></div>
-      <details id="sy_adv"><summary><b>Advanced</b></summary>
-          <p><b>Light limits and manual delays</b></p>
+      <div class="slider"><span>Reacts after</span><input type="range" id="ca_dset" aria-label="How long the device needs to react" min="0" max="1500" step="10" value="0" disabled><span id="ca_doff">0 ms</span></div>
+        <p><b>Light limits</b></p>
         <p class="hint">A light can handle only so many commands per second. Pick a light, set <b>Commands/s</b> and press <b>Flash test</b>. The light flashes as fast as show accents would make it, then returns to its previous state. If it misses flashes or lags, lower the number and test again.</p>
-        <p class="hint"><b>Reacts after</b> is the time the light needs to change after a command. Shows send its commands that much earlier. Adjust it in 10 ms steps until the light changes on the beat.</p>
+        <p class="hint"><b>Reacts after</b> is the time the light needs to change after a command. Shows send its commands that much earlier. Adjust it until the light changes on the beat.</p>
         <div class="row"><select id="sh_light"><option value="">Light…</option></select>
           <span class="lbl">Commands/s</span><input type="number" id="sh_budget" min="0.5" max="50" step="0.5" value="4">
           <span class="lbl">Reacts after (ms)</span><input type="number" id="sh_loff" min="-5000" max="5000" step="10" value="0">
           <label><input type="checkbox" id="sh_relay"> Switched by a relay (on and off only)</label></div>
         <div class="row"><button class="act" id="sh_lsave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button><button class="act" id="sh_ltest"><ha-icon icon="mdi:flash"></ha-icon>Flash test</button></div>
         <p class="hint" id="sh_lres"></p>
-        <p class="hint">A speaker may play slightly later than its media player reports. Enter that delay, and shows on that player run that much later. Adjust it in 10 ms steps until the curtain and the lights change on the beat.</p>
-        <div class="row"><select id="sh_player"><option value="">Media player…</option></select>
-          <span class="lbl">Speaker delay (ms)</span><input type="number" id="sh_poff" min="-5000" max="5000" step="10" value="0">
-          <button class="act" id="sh_psave"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       </details>
+      <h3>Worker</h3>
+      <p class="hint">The first time a song plays, Curtain Studio records it from the MilkDrop Visualizer relay. The analysis worker, a separate program on your network, signs in with this token, fetches the recording and sends back what it learned about the song. Curtain Studio deletes the recording when the worker is done, or after 7 days.</p>
+      <div class="row"><span class="lbl">Token</span><code id="wk_token" style="word-break:break-all">••••••••</code>
+        <button class="act" id="wk_show"><ha-icon icon="mdi:eye"></ha-icon>Show</button>
+        <button class="act" id="wk_renew"><ha-icon icon="mdi:refresh"></ha-icon>Renew</button></div>
+      <p class="hint" id="wk_seen"></p>
+      <ul class="hint" id="wk_queue"></ul>
+      <p class="hint" id="wk_error" style="color:var(--error-color)"></p>
       <h3>Automations</h3>
       <p class="hint">Everything here is also available as actions for automations and scripts, for example:</p>
       <pre style="background:var(--secondary-background-color);padding:12px;border-radius:var(--fe-ctl-r);font-size:12px;overflow:auto">action: curtain_studio.play
@@ -1117,10 +1117,8 @@ data: { scene: 18, speed: 60 }</pre>
     this._btStatus();
     this._showWhatItCan();
     this.$("#sh_light").addEventListener("change", () => this._showLight());
-    this.$("#sh_player").addEventListener("change", () => this._showPlayer());
     this.$("#sh_lsave").addEventListener("click", () => this._saveLight());
     this.$("#sh_ltest").addEventListener("click", () => this._flashTest());
-    this.$("#sh_psave").addEventListener("click", () => this._savePlayer());
     this.$("#au_player").addEventListener("change", () => this._showAuto());
     this.$("#au_save").addEventListener("click", () => this._saveAuto());
     this.$("#au_try").addEventListener("click", () => this._tryDraft());
@@ -1151,27 +1149,29 @@ data: { scene: 18, speed: 60 }</pre>
       this.$("#ca_volv").textContent = `${ev.target.value} %`;
     });
     this.$("#ca_vol").addEventListener("change", (ev) => this._setVolume(Number(ev.target.value)));
-    this.$("#ca_minus").addEventListener("click", () => this._calStep(-10));
-    this.$("#ca_plus").addEventListener("click", () => this._calStep(10));
-    this.$("#ca_bminus").addEventListener("click", () => this._calStep(-this._beatMs()));
-    this.$("#ca_bplus").addEventListener("click", () => this._calStep(this._beatMs()));
-    [100, 10, -10, -100].forEach((ms, i) => this.$(`#ca_l${i}`).addEventListener("click", () => this._calLive(ms)));
-    this.$("#ca_tap").addEventListener("click", () => this._tap());
+    const tap = this.$("#sy_tap");
+    // On touching the button: a click comes only when the finger leaves it, about a tenth of a second later.
+    tap.addEventListener("pointerdown", (ev) => ev.button === 0 && this._tap());
+    tap.addEventListener("click", (ev) => ev.detail === 0 && this._tap());  // Enter, or a screen reader
+    this.$("#sy_delay").addEventListener("input", (ev) => this._dragDelay(Number(ev.target.value)));
+    this.$("#sy_delay").addEventListener("change", (ev) => this._setDelay(Number(ev.target.value)));
+    this.$("#sy_minus").addEventListener("click", () => this._setDelay(this._delay - this._sync.beat_ms));
+    this.$("#sy_plus").addEventListener("click", () => this._setDelay(this._delay + this._sync.beat_ms));
     this.$("#ca_dev").addEventListener("change", () => this._showDevOffset());
     this.$("#ca_adev").addEventListener("click", () => this._calAnswer("device_first"));
     this.$("#ca_atog").addEventListener("click", () => this._calAnswer("together"));
     this.$("#ca_abox").addEventListener("click", () => this._calAnswer("screen_first"));
     this.$("#ca_dstart").addEventListener("click", () => this._calDevice());
     this.$("#ca_dnext").addEventListener("click", () => this._calNextDevice());
-    this.$("#ca_dminus").addEventListener("click", () => this._calDevStep(-10));
-    this.$("#ca_dplus").addEventListener("click", () => this._calDevStep(10));
-    // Space taps on the beat while step 1 runs (not while typing in a field).
+    this.$("#ca_dset").addEventListener("input", (ev) => (this.$("#ca_doff").textContent = `${ev.target.value} ms`));
+    this.$("#ca_dset").addEventListener("change", (ev) => this._calDevSet(Number(ev.target.value)));
+    // Space taps while the owner is tapping, or right after the button was used (not while typing in a field).
     this._spaceTap = (ev) => {
-      if (ev.code !== "Space" || !this._tapArmed) return;
       const target = ev.composedPath()[0];
+      if (ev.code !== "Space" || !(this._tapArmed || this._taps?.length || target?.id === "sy_tap")) return;
       if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
       ev.preventDefault();
-      this._tap();
+      if (!ev.repeat) this._tap();
     };
     this._loadShowSettings();
   }
@@ -1204,9 +1204,17 @@ data: { scene: 18, speed: 60 }</pre>
       this._autoCover = ev.target.value === "inherit";
       this._autoFallback = this._autoCover ? null : actionFromKey(ev.target.value, this._autoFallback);
     });
-    this.$("#ca_off").textContent = `${this._show?.players?.[player]?.offset_ms ?? 0} ms`;
-    this.$("#ca_live").textContent = `${this._show?.players?.[player]?.live_offset_ms ?? 0} ms`;
+    this._pollSync();
     this._renderStatus();
+  }
+  /** Once the players are known, which on the first visit is after the page has opened. */
+  async _goToSync() {
+    const sel = this.$("#au_player");
+    if (!this._syncFor || !this._show) return;
+    if ([...sel.options].some((o) => o.value === this._syncFor)) sel.value = this._syncFor;
+    this._syncFor = null;
+    await this._showAuto();  // what it fills in above moves the section down
+    this.$("#sy_top").scrollIntoView({ block: "start" });
   }
   _autoFixtures() {
     return this.$$("#au_fx [data-fx]").filter((el) => el.checked).map((el) => el.dataset.fx);
@@ -1394,6 +1402,8 @@ data: { scene: 18, speed: 60 }</pre>
       this._taps = [];
       this._clkStarted = performance.now() / 1000;
       this._askReady(false);  // a new click track stops the device's flashes
+      this._dropTaps("");
+      this._pollSync();
       this.$("#ca_state").textContent = `Playing the click track (about ${Math.round(r.seconds / 60)} minutes).`;
       this._showSound(r);
       this._startClickLoop();
@@ -1425,7 +1435,6 @@ data: { scene: 18, speed: 60 }</pre>
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/click/state", media_player: this._clkPlayer }, { quiet: true });
       this._clk = { ...r, at: performance.now() / 1000 };
-      this.$("#ca_off").textContent = `${r.offset_ms} ms`;
       this._showSound(r);
       if (!r.active) this.$("#ca_state").textContent = "The click track has stopped. Press Play click track to restart it.";
     } catch {
@@ -1504,21 +1513,107 @@ data: { scene: 18, speed: 60 }</pre>
     box.className = count === 1 && since >= 0 && since < 0.15 ? "clickbox beat1" : "clickbox";
     this.$("#ca_count").textContent = String(count);
   }
+  // ------------------------------------------------------------ tapping along
+  /** What plays on the speaker, whether its strong beats are known, and the delay in use for it. */
+  async _pollSync() {
+    const player = this._autoPlayer();
+    let st = null;
+    if (player) {
+      try {
+        st = await this.app.ws({ type: "curtain_studio/sync/state", media_player: player }, { quiet: true });
+      } catch {
+        return;
+      }
+      if (player !== this._autoPlayer()) return;
+    }
+    if (["media_player", "song", "clicks", "live"].some((k) => st?.[k] !== this._sync?.[k])) {
+      this._dropTaps("");
+      this._movedAt = 0;  // the slider showed another delay
+    }
+    this._sync = st;
+    this._renderSync();
+  }
+  _renderSync() {
+    const st = this._sync;
+    const name = this.$("#au_player").selectedOptions[0]?.textContent || "";
+    let line = "First, pick the speaker under Auto shows.";
+    if (st?.clicks) line = "The click track is playing. Tap on every high click.";
+    else if (st?.song) {
+      line = `<b>${esc(st.song)}</b> on ${esc(name)}${st.live ? ", from the Spotify app" : ""}`;
+      if (st.looking) line += "<br>Finding the beats…";
+      else if (!st.beats) line += `<br>This song's beats aren't known, so you can't tap along. Play a song that has its own choreography or that you have played to the end from Music Assistant. Or move the slider by ear.${st.why ? ` <span class="hint">${esc(st.why)}</span>` : ""}`;
+    } else if (st) line = `Nothing is playing on ${esc(name)}. Start a song.`;
+    if (this.$("#sy_song").innerHTML !== line) this.$("#sy_song").innerHTML = line;
+    this.$("#ca_panel").classList.toggle("hide", !st?.clicks);
+    this.$("#sy_tap").disabled = !(st?.clicks || (st?.song && st.beats));
+    this.$("#sy_tap").textContent = st?.clicks ? "Tap on the high click" : "Tap on the strong beat";
+    for (const id of ["#sy_minus", "#sy_plus"]) this.$(id).disabled = !st?.beat_ms;
+    this.$("#sy_delay").disabled = !st;
+    if (st && !(performance.now() - this._movedAt < 3000)) this._showDelay(st.delay_ms);
+  }
+  _showDelay(ms) {
+    this._delay = ms;
+    const input = this.$("#sy_delay");
+    input.min = Math.min(0, ms);
+    input.value = ms;
+    this.$("#sy_val").textContent = `${(ms / 1000).toFixed(2)} s`;
+    if (this._clk) this._clk.offset_ms = ms;
+  }
+  /** While the slider moves, the running show follows, and nothing is saved yet. */
+  _dragDelay(ms) {
+    this._movedAt = performance.now();
+    this._showDelay(ms);
+    clearTimeout(this._dragTimer);
+    this._dragTimer = setTimeout(() => this._sendDelay(ms, false), 120);
+  }
+  _setDelay(ms) {
+    clearTimeout(this._dragTimer);
+    ms = Math.max(-5000, Math.min(5000, Math.round(ms)));
+    this._movedAt = performance.now();
+    this._showDelay(ms);
+    this.$("#sy_res").textContent = "";
+    this._sendDelay(ms, true);
+  }
+  async _sendDelay(ms, save) {
+    const player = this._autoPlayer();
+    if (!player || !this._sync) return;
+    try {
+      await this.app.ws({ type: "curtain_studio/sync/delay", media_player: player, live: this._sync.live, delay_ms: ms, save });
+    } catch {
+      this._movedAt = 0;  // the next look shows what is in use
+    }
+  }
+  _dropTaps(text) {
+    clearTimeout(this._tapTimer);
+    this._taps = [];
+    if (text !== null && this.$("#sy_res")) this.$("#sy_res").textContent = text;
+  }
   _tap() {
-    if (!this._tapArmed) return this.app.toast(this._clkPlayer ? "To tap again, press Play click track first. Your taps must start on the first click." : "Press Play click track first.", true);
     const now = performance.now() / 1000;
+    const st = this._sync;
+    if (this.$("#sy_tap").disabled || !st) return;
+    // Whoever is set and goes on tapping does not start a new round.
+    if (now < this._tapRest) {
+      this._tapRest = now + 3;
+      return;
+    }
+    if (st.clicks && !this._tapArmed) return this.app.toast("Press Play click track again. Your taps must start on the first click.", true);
     if (!this._taps?.length) {
       this._taps = [];
-      clearTimeout(this._tapTimer);
-      this._tapTimer = setTimeout(() => this._submitTaps(), 10000);
+      this._tapClock = this._clockOffset().catch(() => null);
     }
     this._taps.push(now);
-    this.$("#ca_tapres").textContent = `${this._taps.length} taps…`;
-    if (this._taps.length >= 40) this._submitTaps();
-  }
-  /** One beat of the click track, in ms. */
-  _beatMs() {
-    return Math.round(60000 / (this._clk?.bpm || 120));
+    clearTimeout(this._tapTimer);
+    this._tapTimer = setTimeout(() => {
+      const count = this._taps.length;
+      this._tapArmed = false;
+      const why = count < TAPS ? `You stopped after ${count} ${count === 1 ? "tap" : "taps"}.` : "Your taps were too uneven.";
+      this._dropTaps(`${why} ${st.clicks ? "Press Play click track again. " : ""}Tap ${TAPS} times in a row.`);
+    }, 5000);
+    const count = this._taps.length;
+    this.$("#sy_tap").animate?.([{ filter: "brightness(1.5)" }, { filter: "none" }], 180);
+    if (count < TAPS) this.$("#sy_res").textContent = `${count} of ${TAPS}`;
+    else if (!this._tapBusy) this._submitTaps();
   }
   /** The page's clock against the show clock: the ping with the shortest round trip wins. */
   async _clockOffset() {
@@ -1532,36 +1627,38 @@ data: { scene: 18, speed: 60 }</pre>
     return best.offset;
   }
   async _submitTaps() {
-    clearTimeout(this._tapTimer);
-    const taps = this._taps || [];
-    this._taps = [];
-    // Only the first round after Play starts on the first click, which gives the whole beats.
-    this._tapArmed = false;
-    const player = this._clkPlayer || this._autoPlayer();
-    if (!player || !taps.length) return;
-    const box = this.$("#ca_tapres");
-    box.textContent = "Checking the taps…";
+    const { clicks, live } = this._sync;
+    const player = clicks ? this._clkPlayer || this._autoPlayer() : this._autoPlayer();
+    const round = this._taps;
+    this._tapBusy = true;
     try {
-      this._clkOffset = await this._clockOffset();
-      const r = await this.app.ws({ type: "curtain_studio/calibration/taps", media_player: player, taps: taps.map((t) => t + this._clkOffset) }, { quiet: true });
-      if (!r.ok) {
-        box.textContent = r.message;
-        return;
+      const offset = await this._tapClock;
+      if (offset == null) throw new Error("Home Assistant did not answer. Tap again.");
+      // The click track needs its first tap, on the first click. In a song, the latest taps are the best.
+      const taps = (clicks ? round : round.slice(-16)).map((t) => t + offset);
+      const r = await this.app.ws(clicks ? { type: "curtain_studio/calibration/taps", media_player: player, taps }
+        : { type: "curtain_studio/sync/taps", media_player: player, live, taps }, { quiet: true });
+      if (round !== this._taps) return;  // another song, or the owner stopped
+      if (r.ok) {
+        const ms = clicks ? r.offset_ms : r.delay_ms;
+        this._movedAt = performance.now();
+        this._tapRest = performance.now() / 1000 + 3;
+        this._tapArmed = false;
+        this._showDelay(ms);
+        this._dropTaps(`Done. The lights now wait ${(ms / 1000).toFixed(2)} s for the sound.${r.per_bar > 1 ? " If they are still whole beats off, use the two buttons below." : ""}`);
+      } else if (r.more && round.length < 24) {
+        this.$("#sy_res").textContent = r.message;
+      } else {
+        this._tapArmed = false;
+        this._dropTaps(r.more ? "Your taps don't match this song's beats. Try another song, or move the slider by ear." : r.message);
       }
-      this._applySpeakerDelay(player, r.offset_ms);
-      const ignored = r.dropped ? ` ${r.dropped} of ${r.used + r.dropped} taps ignored.` : "";
-      box.textContent = `Speaker delay set to ${r.offset_ms} ms. Taps varied by ±${r.spread_ms} ms.${ignored}`;
     } catch (e) {
-      box.textContent = e.message || String(e);
+      if (round === this._taps) this._dropTaps(e.message || String(e));
+    } finally {
+      this._tapBusy = false;
     }
   }
-  _applySpeakerDelay(player, ms) {
-    this.$("#ca_off").textContent = `${ms} ms`;
-    if (this._clk) this._clk.offset_ms = ms;
-    if (this._show?.players) this._show.players[player] = { ...(this._show.players[player] || {}), offset_ms: ms };
-    if (this.$("#sh_player").value === player) this.$("#sh_poff").value = ms;
-  }
-  /** Step 2: every curtain and light, one at a time, flashes with the box; its own reaction time moves. */
+  /** Every curtain and light, one at a time, flashes with the box; its own reaction time moves. */
   _fillCalDevices() {
     const sel = this.$("#ca_dev");
     const keep = sel.value;
@@ -1580,7 +1677,15 @@ data: { scene: 18, speed: 60 }</pre>
   _showDevOffset() {
     this._askReady(false);  // the questions start again with Flash with the box
     const id = this.$("#ca_dev").value;
-    this.$("#ca_doff").textContent = `${this._show?.fixtures?.[id]?.offset_ms ?? 0} ms`;
+    this.$("#ca_dset").disabled = !id;
+    this._showReaction(this._show?.fixtures?.[id]?.offset_ms ?? 0);
+  }
+  _showReaction(ms) {
+    const input = this.$("#ca_dset");
+    input.min = Math.min(0, ms);
+    input.max = Math.max(1500, ms);
+    input.value = ms;
+    this.$("#ca_doff").textContent = `${ms} ms`;
   }
   async _calDevice() {
     const id = this.$("#ca_dev").value;
@@ -1619,7 +1724,7 @@ data: { scene: 18, speed: 60 }</pre>
     } catch {}
   }
   _setDevOffset(fixture, ms) {
-    this.$("#ca_doff").textContent = `${ms} ms`;
+    this._showReaction(ms);
     if (this._show) this._show.fixtures = { ...(this._show.fixtures || {}), [fixture]: { ...(this._show.fixtures?.[fixture] || {}), offset_ms: ms } };
     if (this.$("#sh_light").value === fixture) this.$("#sh_loff").value = ms;
   }
@@ -1630,11 +1735,11 @@ data: { scene: 18, speed: 60 }</pre>
     this._showDevOffset();
     this._calDevice();
   }
-  async _calDevStep(ms) {
+  async _calDevSet(ms) {
     const id = this.$("#ca_dev").value;
     if (!id) return this.app.toast("Pick a device first.", true);
     try {
-      const r = await this.app.ws({ type: "curtain_studio/calibration/fixture_offset", fixture: id, step_ms: ms });
+      const r = await this.app.ws({ type: "curtain_studio/calibration/fixture_offset", fixture: id, offset_ms: ms });
       this._setDevOffset(r.fixture, r.offset_ms);
     } catch {}
   }
@@ -1647,28 +1752,10 @@ data: { scene: 18, speed: 60 }</pre>
     if (!player) return;
     try {
       await this.app.ws({ type: "curtain_studio/calibration/click/stop", media_player: player });
-      this.$("#ca_state").textContent = "Stopped.";
     } catch {}
     this._clkPlayer = null;
-  }
-  async _calStep(ms) {
-    const player = this._clkPlayer || this._autoPlayer();
-    if (!player) return this.app.toast("Pick a media player first.", true);
-    try {
-      const r = await this.app.ws({ type: "curtain_studio/calibration/offset", media_player: player, step_ms: ms });
-      this._applySpeakerDelay(player, r.offset_ms);
-    } catch {}
-  }
-  /** The delay on top of the speaker's for songs from Spotify Connect. */
-  async _calLive(ms) {
-    const player = this._autoPlayer();
-    if (!player) return this.app.toast("Pick a media player first.", true);
-    try {
-      const r = await this.app.ws({ type: "curtain_studio/calibration/offset", media_player: player, step_ms: ms, live: true });
-      const players = { ...this._show?.players, [player]: { ...this._show?.players?.[player], live_offset_ms: r.live_offset_ms } };
-      this._show = { ...this._show, players };
-      this.$("#ca_live").textContent = `${r.live_offset_ms} ms`;
-    } catch {}
+    this._dropTaps("");
+    this._pollSync();
   }
   /** Settings that are the same for every player. They are saved as soon as they change. */
   async _saveForAll(change, done) {
@@ -1705,7 +1792,6 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#bd_scene").value = this._show.wokal_scene || "ground";
     this._showForAll();
     fill("#sh_light", this._show.available?.lights || [], "Light…");
-    fill("#sh_player", this._show.available?.players || [], "Media player…");
     fill("#au_player", this._show.available?.players || [], "Media player…");
     if (!this.$("#au_player").value) {
       // Start on a player whose auto shows are on.
@@ -1713,8 +1799,7 @@ data: { scene: 18, speed: 60 }</pre>
       if (on) this.$("#au_player").value = on[0];
     }
     this._showLight();
-    this._showPlayer();
-    this._showAuto();
+    await (this._syncFor ? this._goToSync() : this._showAuto());
     this._fillCalDevices();
     this._pollStatus();
   }
@@ -1724,9 +1809,6 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#sh_loff").value = f.offset_ms ?? 0;
     this.$("#sh_relay").checked = !!f.relay;
     this.$("#sh_lres").textContent = "";
-  }
-  _showPlayer() {
-    this.$("#sh_poff").value = this._show?.players?.[this.$("#sh_player").value]?.offset_ms ?? 0;
   }
   async _saveLight() {
     const light = this.$("#sh_light").value;
@@ -1763,17 +1845,6 @@ data: { scene: 18, speed: 60 }</pre>
     } finally {
       b.disabled = false;
     }
-  }
-  async _savePlayer() {
-    const player = this.$("#sh_player").value;
-    if (!player) return this.app.toast("Pick a media player first.", true);
-    try {
-      this._show = {
-        ...(await this.app.ws({ type: "curtain_studio/shows/settings/save", players: { [player]: { offset_ms: Number(this.$("#sh_poff").value) || 0 } } })),
-        available: this._show?.available,
-      };
-      this.app.toast("Speaker delay saved");
-    } catch {}
   }
   // Hardware check 3 of the music-shows plan: does one D0 packet dim a picture that is on show?
   async _btStatus() {
@@ -1830,18 +1901,27 @@ data: { scene: 18, speed: 60 }</pre>
       this._btStatus();
     }
   }
-  show() {
+  /** `sync`: a player. The page opens at Sync with the music, for that player. */
+  show({ sync } = {}) {
     this.app.stopPreview();
+    this._syncFor = sync;
+    this._goToSync();
     window.addEventListener("keydown", this._spaceTap);
     if (this._clkPlayer) this._startClickLoop();
     // What the auto shows are doing, while this tab is open.
     clearInterval(this._poll);
     this._poll = setInterval(() => (this.pane.isConnected ? this._pollStatus() : clearInterval(this._poll)), 5000);
+    clearInterval(this._syncPoll);
+    this._syncPoll = setInterval(() => (this.pane.isConnected ? this._pollSync() : clearInterval(this._syncPoll)), 2000);
     this._pollStatus();
+    this._pollSync();
   }
   hide() {
     clearInterval(this._poll);
     this._poll = null;
+    clearInterval(this._syncPoll);
+    this._syncPoll = null;
+    this._dropTaps("");
     window.removeEventListener("keydown", this._spaceTap);
     clearInterval(this._clkPoll);
     this._clkPoll = null;
@@ -2217,6 +2297,7 @@ class MusicTab extends Tab {
     this.now = now;
     const focus = box.contains(this.app.shadowRoot.activeElement) && this.app.shadowRoot.activeElement.dataset.pick;
     playingCard(box, now, this.universal, {
+      sync: () => this.app.openTab("settings", { sync: player }),
       player: this.$("#mu_player").selectedOptions[0]?.textContent,
       choose: this.app.isAdmin ? (pick) => this.pick({ media_player: player }, pick) : null,
       preview: (song) => this.previewSong(song),

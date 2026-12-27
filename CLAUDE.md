@@ -63,8 +63,11 @@ shows commit hashes in place of versions (2026-12-27).
   `draft.py` the rule-based draft, calibration and fallback shows; `autoshow.py` `AutoShows`, which starts a show
   when a song starts on a player. Tests fake Music Assistant 2.10.16 in `tests/ma_fakes.py`.
 - Songs from the Spotify app (docs/adr/021): `clock.Track.source` marks a live source; `ma._find` looks its song up by title, artist and length.
-- Sync with the music (docs/adr/007): `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio`
-  and serves that one file without a login (`ClickTrackView`); `calibrate.py` tap maths, `OffsetSearch` (a device's reaction time from "which lit up first?" answers) and `ClickSession`. The player lists show only Music Assistant players (`mass_player_type`).
+- Sync with the music (docs/adr/022, 007): the owner taps the strong beats of the song that plays (`ws_sync.py`, `calibrate.song_tap_delay`; its bars
+  from `AutoShows.bars_to_tap`), or moves a slider. A player has one whole delay for queue songs (`offset_ms`) and one for live sources (`live_delay_ms`).
+  `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio` and serves that one file without a login (`ClickTrackView`);
+  `calibrate.py` has the tap maths, `OffsetSearch` (a device's reaction time from "which lit up first?" answers) and `ClickSession`.
+  The player lists show only Music Assistant players (`mass_player_type`).
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;

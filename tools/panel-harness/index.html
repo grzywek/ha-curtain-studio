@@ -99,13 +99,32 @@ window.calls = [];
 window.reply = {};
 window.subs = {};
 const forAll = { scene_colours: "own", beat_light: false };  // show settings that are the same for every player
-const delays = { offset_ms: 510, live_offset_ms: 0 };
+const delays = { offset_ms: 510, live_delay_ms: null };
+// Sync with the music: ?song=none, looking or unknown shows the other states; the speaker is 1.35 s late.
+const songState = new URLSearchParams(location.search).get("song") || "known";
+let clicksPlay = false;
+const inUse = () => clicksPlay || delays.live_delay_ms == null ? delays.offset_ms : delays.live_delay_ms;
 const answers = {
-  "curtain_studio/calibration/offset": (msg) => {
-    const name = msg.live ? "live_offset_ms" : "offset_ms";
-    delays[name] = msg.offset_ms ?? delays[name] + msg.step_ms;
-    return { media_player: msg.media_player, [name]: delays[name] };
+  "curtain_studio/sync/state": (msg) => ({
+    media_player: msg.media_player, song: clicksPlay || songState === "none" ? null : "Test Artist – Test Song", playing: true, live: !clicksPlay, clicks: !!clicksPlay,
+    beats: !clicksPlay && songState === "known", looking: songState === "looking", why: songState === "unknown" ? "Music Assistant hasn't analysed this song." : "",
+    beat_ms: clicksPlay ? 500 : songState === "known" ? 508 : null, delay_ms: inUse(),
+  }),
+  "curtain_studio/sync/delay": (msg) => { if (msg.save !== false) delays[msg.live ? "live_delay_ms" : "offset_ms"] = msg.delay_ms; return msg; },
+  "curtain_studio/sync/taps": (msg) => {
+    const gaps = msg.taps.slice(1).map((t, i) => t - msg.taps[i]);
+    const uneven = Math.max(...gaps) - Math.min(...gaps) > 0.4;
+    if (!uneven) delays.live_delay_ms = 1350;
+    return { ok: !uneven, more: uneven, message: uneven ? "Your taps were too uneven (±140 ms). Keep tapping." : "", live: true, delay_ms: inUse(), per_bar: gaps[0] < 1 ? 4 : 1, beat_ms: 508 };
   },
+  "curtain_studio/calibration/fixture_offset": (msg) => ({ fixture: msg.fixture, offset_ms: msg.offset_ms }),
+  "curtain_studio/calibration/clock": () => ({ now: performance.now() / 1000 }),
+  "curtain_studio/calibration/click/start": () => { clicksPlay = performance.now() / 1000; return { seconds: 180, volume: 40, muted: false, player_state: "playing", unmuted: false, unmute_error: null }; },
+  "curtain_studio/calibration/click/stop": () => { clicksPlay = false; return {}; },
+  "curtain_studio/calibration/click/state": () => ({
+    now: performance.now() / 1000, position: performance.now() / 1000 - clicksPlay, playing: true, active: !!clicksPlay, offset_ms: delays.offset_ms, bpm: 120, beats_per_bar: 4,
+    first_beat: 3, last_beat: 179, fixtures: [], volume: 40, muted: false, player_state: "playing",
+  }),
   "curtain_studio/info": () => info,
   "curtain_studio/catalogue": () => data.catalogue,
   "curtain_studio/library/get": () => ({ items: [], playlists: [] }),

@@ -15,6 +15,7 @@ from custom_components.curtain_studio.calibrate import (
     DEVICE_FIRST,
     FIRST_STEP_MS,
     MIN_STEP_MS,
+    MIN_TAPS,
     REACTION_S,
     SCREEN_FIRST,
     TOGETHER,
@@ -92,13 +93,31 @@ def test_taps_far_from_the_rest_are_dropped() -> None:
 
 
 def test_taps_that_vary_too_much_set_nothing() -> None:
-    result = tap_delay(taps(0.5, jitter=0.07), CLICKS, MAX_DELAY_S)
-    assert not result.ok and "varied by" in result.message and result.spread_s > 0.05
+    result = tap_delay(taps(0.5, jitter=0.12), CLICKS, MAX_DELAY_S)
+    assert not result.ok and result.more  # further taps may still do
+
+
+def test_few_taps_must_be_closer_together_than_many() -> None:
+    few, many = (tap_delay(taps(0.5, jitter=0.065, count=n, seed=1), CLICKS, MAX_DELAY_S) for n in (7, 30))
+    assert not few.ok and few.more and "too uneven" in few.message
+    assert many.ok and many.delay_s == pytest.approx(0.5, abs=0.04)
 
 
 def test_too_few_taps() -> None:
     result = tap_delay(taps(0.1, count=5), CLICKS, MAX_DELAY_S)
-    assert not result.ok and "at least 8" in result.message
+    assert not result.ok and result.more and f"5 of {MIN_TAPS}" in result.message
+
+
+@pytest.mark.parametrize("delay", [0.15, 1.3, 2.3])
+def test_taps_on_the_high_clicks_only(delay: float) -> None:
+    """Incident (2026-12-27): the owner tapped the high click, as the flashing box suggests, "all the time". The panel stopped after 10
+    seconds and said "Tap at least 8 times. You tapped 6.", which nobody can do better at one tap every 2 seconds."""
+    rng = random.Random(5)
+    hits = [CLICKS[0] + delay + REACTION_S] + [c + delay + rng.gauss(0, 0.03) for c in CLICKS[4:24:4]]
+    assert len(hits) == 6 and hits[-1] - hits[0] < 10.5
+    result = tap_delay(hits, CLICKS, MAX_DELAY_S)
+    assert result.ok, result.message
+    assert result.delay_s == pytest.approx(delay, abs=0.05) and result.per_bar == 1
 
 
 def test_too_many_stray_taps() -> None:

@@ -278,7 +278,6 @@ async def ws_calibration_start(hass, connection, msg):
     {
         vol.Required("type"): "curtain_studio/calibration/offset",
         vol.Required("media_player"): str,
-        vol.Optional("live", default=False): bool,
         vol.Exclusive("step_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-1000, 1000)),
         vol.Exclusive("offset_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-MAX_OFFSET_MS, MAX_OFFSET_MS)),
     }
@@ -286,26 +285,21 @@ async def ws_calibration_start(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_calibration_offset(hass, connection, msg):
-    """Move a player's speaker delay (10 ms steps from the panel); a running show on it follows at once.
-
-    `live`: the delay that comes on top while the song comes from a live source such as Spotify Connect."""
+    """Move a player's speaker delay, by a step or to a value; a running show on it follows at once."""
     player = msg["media_player"]
     if not player.startswith("media_player."):
         raise ValueError(f"{player} is not a media player")
-    store, live = _store(hass), msg.get("live", False)
-    name = "live_offset_ms" if live else "offset_ms"
-    current = round((store.live_offset if live else store.player_offset)(player) * 1000)
     if "offset_ms" in msg:
         new = msg["offset_ms"]
     elif "step_ms" in msg:
-        new = current + msg["step_ms"]
+        new = round(_store(hass).player_offset(player) * 1000) + msg["step_ms"]
     else:
         raise ValueError("give step_ms or offset_ms")
     new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, new))
-    await store.save_settings({"players": {player: {name: new}}})
+    await _store(hass).save_settings({"players": {player: {"offset_ms": new}}})
     for runner in _manager(hass).running_on(player):
-        runner.set_player_offset(new / 1000.0, live=live)
-    return {"media_player": player, name: new}
+        runner.set_player_offset(new / 1000.0)
+    return {"media_player": player, "offset_ms": new}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/clock"})
@@ -327,7 +321,7 @@ async def ws_calibration_clock(hass, connection, msg):
 @_guard
 async def ws_calibration_taps(hass, connection, msg):
     """Set the speaker delay from taps on the click track (show-clock seconds): the first on the first click heard,
-    then steady taps on every click (calibrate.tap_delay)."""
+    then steady taps on every click or on the high ones (calibrate.tap_delay)."""
     player = msg["media_player"]
     session = _manager(hass).clicks.get(player)
     if session is None:
@@ -340,6 +334,7 @@ async def ws_calibration_taps(hass, connection, msg):
     out = {
         "ok": result.ok,
         "message": result.message,
+        "more": result.more,
         "used": result.used,
         "dropped": result.dropped,
         "spread_ms": round(result.spread_s * 1000) if result.spread_s is not None else None,
@@ -550,7 +545,7 @@ async def ws_click_stop(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_calibration_fixture_offset(hass, connection, msg):
-    """Move a light's (or curtain's) reaction time in 10 ms steps; a running show on it follows at once."""
+    """Move a light's (or curtain's) reaction time, by a step or to a value; a running show on it follows at once."""
     key = _fixture_key(msg["fixture"])
     current = _store(hass).fixture_settings(key)["offset_ms"]
     if "offset_ms" in msg:

@@ -20,7 +20,7 @@ A capture and the source code show what his Music Assistant 2.11.2 reports for s
 - **Titles are compared without Spotify's additions**, such as "- 2011 Remaster" or "(feat. …)", because Music Assistant stores these separately from the title. This applies only to songs from a live source. For a choreography, the length must also match within 2 s.
 - **Curtain Studio finds the song's address with Music Assistant's search** when it needs one: for the analysis, for the playlist and for a choreography that the owner asks for. Title, artist and length must match. If nothing matches, it says so and does not use the nearest result.
 - **An address from a search is not stored with a choreography that was sent by hand.** The song may be on several albums, so the match may be a different release. The choreography still plays, matched by title, artist and length.
-- **The delay has its own setting**, *Extra delay for Spotify Connect*, which is added to the speaker delay. It is 0 until the owner sets it, because it depends on the speaker.
+- **The delay has its own setting**, because these songs come later than those from the queue. In 2.20.0, it was added to the speaker delay. Since docs/adr/022, it is the whole delay, and the owner sets it by tapping along with a song.
 - **Such a song is not recorded for the worker**, and nothing waits for its beats. The panel says that the song has to be started once in Music Assistant, where it can be recorded and analysed.
 - **A play counts for the playlist** like any other (docs/adr/018).
 

@@ -379,6 +379,7 @@ canvas.grid { width:100%; aspect-ratio:1; display:block; border-radius:var(--fe-
 .clickbox { height:150px; border-radius:var(--fe-box-r); display:flex; align-items:center; justify-content:center; font-size:72px; font-weight:600;
   background: var(--secondary-background-color); color: var(--secondary-text-color); margin:8px 0; user-select:none; }
 .clickbox.beat1 { background:#ff5722; color:#fff; }
+button.act.tapbtn { width:100%; height:auto; min-height:88px; font-size:18px; white-space:normal; touch-action:manipulation; user-select:none; -webkit-user-select:none; }
 .now .what { flex:1; min-width:0; }
 .now .name { font-size:16px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .now .sub { font-size:12px; color: var(--secondary-text-color); }

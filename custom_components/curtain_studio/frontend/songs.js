@@ -55,9 +55,9 @@ export function choiceMenu(song, universal, name, choose) {
 
 /**
  * The card of the song that plays on a player. `now`: the answer of curtain_studio/choreographies for that player, or null.
- * `choose(pick)` changes what plays; without it the page is for looking only.
+ * `choose(pick)` changes what plays; without it the page is for looking only. `sync()` opens Sync with the music.
  */
-export function playingCard(box, now, universal, { player, choose, preview }) {
+export function playingCard(box, now, universal, { player, choose, preview, sync }) {
   box.replaceChildren();
   const text = (words, cls = "hint") => {
     const p = document.createElement("p");
@@ -101,6 +101,13 @@ export function playingCard(box, now, universal, { player, choose, preview }) {
   }
   box.append(group);
   if (!choose) text("Only an administrator can change what plays.");
+  if (now.auto && sync) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.innerHTML = `Lights out of time with the music? <button class="link">Tap along to fix it</button>`;
+    p.querySelector("button").onclick = sync;
+    box.append(p);
+  }
 }
 
 /** The universal choreographies: what each is, whether it is on, and a preview with a song that has it. */

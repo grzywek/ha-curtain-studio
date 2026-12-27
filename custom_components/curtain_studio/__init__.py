@@ -775,6 +775,7 @@ async def ws_play(hass: HomeAssistant, connection, msg) -> None:
 
 from .ws import EXTRA_WS  # noqa: E402
 from .ws_shows import SHOW_WS  # noqa: E402
+from .ws_sync import SYNC_WS  # noqa: E402
 
 
 # ------------------------------------------------------------------------------ setup
@@ -816,7 +817,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await backdrop.async_load()
     data["backdrop"] = backdrop
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:

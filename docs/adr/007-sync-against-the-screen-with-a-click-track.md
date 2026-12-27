@@ -1,6 +1,6 @@
 # 007: Music sync uses a click track, with the screen as the reference
 
-Date: 2026-12-12, amended the same day after the owner's first try (2.9.0). Status: accepted. Terms (fixture, offset) are defined in `docs/plans/music-shows-2026-12-11.md`.
+Date: 2026-12-12, amended the same day after the owner's first try (2.9.0). Status: accepted. Since docs/adr/022, the owner taps along with the song that plays, and this click track is the second choice. It now takes 6 taps, on every click or on the high ones, without a time limit, and sliders have replaced the 10 ms buttons. Terms (fixture, offset) are defined in `docs/plans/music-shows-2026-12-11.md`.
 
 ## Context
 

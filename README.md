@@ -547,12 +547,12 @@ Open *Settings → Lights and speakers in shows* to set these values for each li
 | **Reacts after** | Light | How long the light takes to react. Its commands are sent that much earlier. | `offset_ms` under `fixtures` |
 | **Switched by a relay** | Light | Shows only switch it on and off: no accents or fades, to spare the relay. | `relay` |
 | **Speaker delay** | Media player | How much later the speaker plays than the player reports. AirPlay, for example, buffers about 2 s. The show runs that much later, so the lights change when you hear the moment. | `offset_ms` under `players` |
-| **Extra delay for Spotify Connect** | Media player | Extra delay for songs played from the Spotify app, added to the speaker delay. Set it under *Sync with the music*. | `live_offset_ms` under `players` |
+| **Speaker delay for the Spotify app** | Media player | The same for songs played from the Spotify app through Spotify Connect, which come later. Until you set it, the speaker delay applies to them too. | `live_delay_ms` under `players` |
 
 **Flash test.** *Flash test* flashes the chosen light as fast as show accents would, within its budget and its flash cap. It then puts the light back as it was. If the light misses flashes or lags, lower its budget.
 
 **Websocket.** The command `curtain_studio/shows/settings/save` sets the same values. It also sets each fixture's flash cap (`strobe_max_hz`, see *Flashing* above), and a curtain's reaction offset and packet budget, which the page does not show. Name a fixture by the light's entity id or by the curtain's Bluetooth address.
-- `players: {media_player.kitchen: {offset_ms: 1800, live_offset_ms: 900}}`
+- `players: {media_player.kitchen: {offset_ms: 1800, live_delay_ms: 2700}}`
 - `fixtures: {light.cabinet: {offset_ms: 120, budget: 4, relay: false, strobe_max_hz: 3}}`
 
 **Brightness test.** *Settings → Brightness test* checks whether a curtain can change the brightness of the picture it shows after one brightness packet, without the picture being sent again.
@@ -581,7 +581,7 @@ An opening scene starts as soon as the player reports the song and its position,
 
 The scene starts without waiting for the cover. When the cover arrives, the colours change within a second and the movement continues. If the cover is missing or grey, the scene keeps its own colours, and *Details* under the player's status says why.
 
-**Beat light.** Use this to check that the light matches the sound. Turn it on in *Settings → Auto shows → Beat light*. One white LED in the top left corner of the visible area then lights for 0.13 s on the first beat of every bar.
+**Beat light.** Use this to check that the light matches the sound. Turn it on in *Settings → Sync with the music → Beat light*. One white LED in the top left corner of the visible area then lights for 0.13 s on the first beat of every bar.
 
 - It uses the delays you set for the speaker and the curtain.
 - It works in every show that knows its beats.
@@ -606,11 +606,7 @@ The show ends when the song ends, another song starts or the player stops. The l
 **Songs from the Spotify app.** With Music Assistant's *Spotify Connect* plugin, its players appear as speakers in the Spotify app. Shows, scenes, cover colours and choreographies follow these songs too. Their plays also count towards the playlist of songs that you play often. Two things differ from songs you start in Music Assistant:
 
 - **Beats and new choreographies.** Music Assistant doesn't analyse these songs or pass on their sound. To get a song's beats or a choreography for it, play it once to the end from Music Assistant. After that, both also work from the Spotify app.
-- **The sound comes later.** Music Assistant reports where Spotify is in the song, and the speaker can be up to a few seconds behind. To correct this:
-  1. Set the speaker delay first, with the click track (see *Sync with the music*).
-  2. Turn on *Settings → Auto shows → Beat light*.
-  3. In the Spotify app, play a song that you have already played to the end from Music Assistant.
-  4. Adjust *Extra delay for Spotify Connect* under *Sync with the music*: press *+* if the light comes before the beat, or *−* if it comes after.
+- **The sound comes later.** Music Assistant reports where Spotify is in the song, and the speaker can be up to a few seconds behind. While such a song plays, tap along with it once (see *Sync with the music*).
 
 If the speaker repeats a few seconds of a song, it ran out of audio to play. From then on, the lights will be ahead of the music. To help prevent this, try one of these speaker settings in Music Assistant:
 
@@ -645,54 +641,38 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 - The brightness pulses on every beat, most strongly on downbeats. If a fixture's budget (see *Limits per light*) does not allow two commands per beat, only downbeats pulse. On a curtain, the pulses pause for the bar before the next look while that look uploads.
 - Lights take the album art's colours and pulse the same way.
 
-**Sync with the music.** *Settings → Sync with the music* sets the delays in two steps. This screen is the reference. First, pick the auto-show player.
+**Sync with the music.** A speaker plays a little later than its player reports, so the lights have to wait for it. To set this delay:
 
-Press *Play click track*. Curtain Studio plays a 3-minute click track on that player through Music Assistant: 3 seconds of silence, then 120 clicks a minute. The first beat of each bar has a higher, louder click. The big box on the screen flashes only on the high click, once every 2 seconds, at the moment you should hear it. Between flashes it counts 1-2-3-4.
+1. Play a song on the speaker, from Music Assistant or the Spotify app. Curtain Studio must know its beats, so choose a song that has its own choreography or that you have played to the end from Music Assistant.
+2. On the song's card under *Music → Songs & shows*, press *Tap along to fix it*. You can also open *Settings → Sync with the music*.
+3. Tap the big button on every strong beat, the first of each bar, about once every 2 seconds. On a computer, you can press Space instead. After 6 even taps, the delay is set and saved. If your taps are uneven, keep going until they fit.
+4. To check the result, turn on *Beat light*. One white LED in the top left corner of the curtain lights up on every strong beat.
 
-If the player is muted, *Play click track* unmutes it first. Curtain Studio leaves it unmuted afterwards. To set the player's volume without leaving the page, use the *Volume* slider under the buttons. Moving the slider also unmutes the player.
+For small corrections, move the slider. The lights follow at once.
 
-Below the box, the panel shows what the player reports. While the click track plays, it shows the volume. If you may hear nothing, it tells you why:
-- the player is still muted (for example, because it refused to unmute)
-- the volume is 0 %
-- the player is not playing a few seconds after you press Play.
+Tapping can't show whether the speaker is a whole bar later still. If the pictures of a choreography change too early, press *One beat later* four times.
 
-1. **Speaker.** Tap the big button or press Space as soon as you hear the first click. Then keep tapping on every click for about 10 seconds.
+Curtain Studio keeps one delay for Music Assistant and another for the Spotify app. It adjusts the one that matches the song now playing.
 
-   Steady taps alone measure the delay only within one click: a speaker 1.2 s late would look 0.2 s late. So Curtain Studio combines two estimates:
-   - **First tap:** a rough delay. This is the moment of your first tap, minus the first click, minus a typical reaction time of 0.2 s. It tells how many whole clicks the speaker lags.
-   - **Steady taps:** the rest of the delay. Curtain Studio takes their median and ignores taps far from the others.
+**No song with known beats?** Choose *Use a click track instead*:
 
-   Curtain Studio sets no speaker delay and asks you to start again if:
-   - your first tap came before the first click could be heard, or so late that you must have missed the first click (Curtain Studio sets delays up to 5 s)
-   - your taps vary by more than ±50 ms
-   - the two estimates differ by more than 100 ms (a fifth of a click), so the number of whole clicks is uncertain
+1. Press *Play click track*. The music stops. After 3 seconds of silence, you hear 120 clicks a minute for 3 minutes. The first click of each bar is higher and louder, and the box on the screen flashes with it.
+2. Tap on the first click you hear, then on every high click. The first tap shows how many whole clicks the speaker lags. If you miss the first click, press *Play click track* again.
 
-   Each round of taps must start on the first click. To tap again, press *Play click track* again.
+*Play click track* also unmutes the player and leaves it unmuted. Use the *Volume* slider to set the player's volume. If there may be no sound, the panel says why: the player is still muted, its volume is 0 %, or it is not playing.
 
-   Then check by ear. The box should flash exactly when you hear the high click. If it doesn't:
+**Only one device out of time?** Use *One curtain or light is out of time* to set how long it needs to react:
 
-   | The box flashes | Press |
-   |---|---|
-   | on the click before the high one | *+1 beat* |
-   | on the click after the high one | *−1 beat* |
-   | slightly before you hear the high click | *+10 ms* |
-   | slightly after you hear the high click | *−10 ms* |
-2. **Each device.** Pick a curtain or a light and press *Flash with the box*. This also starts the click track if it is not playing. The device and the box flash together once every 2 seconds. Hold the laptop next to the device. Then use the buttons under the device to say which lit up first: *Device first* (named after the device), *Together* or *Box first*. The buttons stay greyed out until the device flashes.
+1. Pick the device and press *Flash with the box*. The device and the box flash together once every 2 seconds.
+2. Hold the laptop next to the device and say which lit up first: *Device first* (named after the device), *Together* or *Box first*. *Together* ends the questions. The other answers move the device's timing and save it.
 
-   Each answer moves the device's timing and saves it at once:
-   - by 160 ms at first
-   - by half as much each time the answer flips
-   - by twice as much from the third answer in a row the same way
+You can also move the *Reacts after* slider. Below it are the limits for each light and the flash test.
 
-   *Together* ends the questions. So does a flip at the smallest step (10 ms).
+During these flashes, a light that cannot dim switches on briefly once a bar. A light switched by a relay is left out, because the flashing would wear the relay out.
 
-   This sets the device's own reaction time. A curtain has one too, separate from the speaker delay. You can still adjust it by hand with *−10 ms* and *+10 ms*. Press *Next device* to move on.
-   - A light that cannot dim switches on briefly once a bar.
-   - A light switched by a relay is left out.
+**Click track file.** Music Assistant fetches the click track from Home Assistant's local URL. In Home Assistant, under *Settings → System → Network*, set a local URL that Music Assistant can reach.
 
-The click track is a WAV file of about 7.9 MB. Curtain Studio writes it to Home Assistant's cache folder the first time it is needed. It serves the file without a login at `/curtain_studio_click/click-120bpm-180s-lead3s.wav`, so the player can fetch it. No other file is served there. Music Assistant fetches it from Home Assistant's local URL, so set one under *Settings → System → Network* that Music Assistant can reach.
-
-To set values by hand, open *Advanced* in the same section. It has each light's budget and reaction time, the speaker delay and the flash test.
+The click track is a WAV file of about 7.9 MB. Curtain Studio saves it in Home Assistant's cache folder the first time it is needed. The file is available without a login at `/curtain_studio_click/click-120bpm-180s-lead3s.wav`, so the player can fetch it. No other file is served there.
 
 **A song that played to the end and still has no analysis.** Curtain Studio notices when a song played to its end but still has no analysis on its next play. Music Assistant should have analysed it, so the status tells you and asks for a capture. The capture helps find out why the analysis is missing.
 
@@ -728,7 +708,7 @@ Further down the page, you can preview each universal choreography and switch it
 - **Deletion:** a song's own choreography stays until you delete it.
 - **Bluetooth:** a curtain on Bluetooth always shows the scene, because it is too slow for a choreography.
 
-**The beat light during a choreography.** The beat light needs to know the song's beats. They come from the choreography's file, the worker's analysis or Music Assistant. If none of these has them, *Settings → Auto shows* says so next to the switch.
+**The beat light during a choreography.** The beat light needs to know the song's beats. They come from the choreography's file, the worker's analysis or Music Assistant. If none of these has them, *Settings → Sync with the music* says so next to the switch.
 
 **A playlist for songs you play often.** Curtain Studio can add the songs you play often to a playlist, for example one called *Curtain Studio*. It can also ask for a choreography for each song on that playlist. Both are off until you turn them on in *Music → Songs & shows*.
 
@@ -819,7 +799,10 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
 | `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
-| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Sets the speaker delay from taps on the click track: the first on the first click heard, then on every click. |
+| `curtain_studio/sync/state` (`media_player`) | Returns the song on a player, whether it comes from a live source such as Spotify Connect (`live`), whether its beats are known, and the delay in use. |
+| `curtain_studio/sync/taps` (`media_player`, `live`, `taps` in show-clock seconds) | Sets the delay from taps on the strong beats of the song that plays. If it returns `more`, further taps can still help. |
+| `curtain_studio/sync/delay` (`media_player`, `live`, `delay_ms`, optional `save`) | Sets the delay for songs from a live source or for all others. With `save: false`, it only moves the running show. |
+| `curtain_studio/calibration/clock`, `curtain_studio/calibration/taps` (`media_player`, `taps` in show-clock seconds) | Returns the show clock, and sets the speaker delay from taps on the click track: the first on the first click heard, then on every click or every high click. |
 | `curtain_studio/calibration/offset` (`media_player`, `step_ms` or `offset_ms`) | Sets the speaker delay. |
 | `curtain_studio/calibration/fixture_offset` (`fixture`, `step_ms` or `offset_ms`) | Sets a curtain's or a light's reaction time. A running show picks up the change at once. |
 | `curtain_studio/calibration/start` (`media_player`, optional `fixtures`) | Plays a calibration show on the song that is playing. The panel no longer uses it, and taps no longer work with it. |

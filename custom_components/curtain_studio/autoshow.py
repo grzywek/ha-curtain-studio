@@ -154,6 +154,7 @@ class AutoShows:
         # Per player: when its song's bars start, for the beat light, and the task that asks Music Assistant for them.
         self._bars: dict[str, list[float]] = {}
         self._beat_tasks: dict[str, asyncio.Task] = {}
+        self._tap_bars: dict[str, tuple[str, asyncio.Task]] = {}  # the song whose bars the owner taps to, and the search for them
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
         self._unsub_arrived: CALLBACK_TYPE | None = None
@@ -200,7 +201,9 @@ class AutoShows:
         self._unsub_state = self._unsub_signal = self._unsub_arrived = None
         if self.capture is not None:
             await self.capture.shutdown()
-        tasks = [*self._tasks.values(), *self._cover_tasks.values(), *self._beat_tasks.values()]
+        tasks = [*self._tasks.values(), *self._cover_tasks.values(), *self._beat_tasks.values(), *(task for _key, task in self._tap_bars.values())]
+        for _key, task in self._tap_bars.values():
+            task.cancel()
         for player in list(self._tasks):
             self._cancel(player)
         for task in tasks:
@@ -418,20 +421,7 @@ class AutoShows:
         """Beats for a show that has none, if the light needs them: from the worker's analysis, else from Music Assistant's."""
         if not self._without_beats(player):
             return
-        bars, why = await self.choreographies.analysed_bars(track) if self.choreographies is not None else [], ""
-        if not bars:
-            try:
-                playing = await fetch_playing(self.hass, player)
-                analysis, _beats = await analyse_with_beats(self.hass, playing, time_source=self.manager.time, relay=self.relay)
-                bars = downbeats(analysis, 0.0, (track.duration or MAX_SONG_S) + 1.0)
-                why = "" if bars else "Music Assistant's analysis has no beats."
-            except MusicAssistantMissing as err:
-                why = str(err)
-            except asyncio.CancelledError:
-                raise
-            except Exception as err:  # noqa: BLE001 - the show goes on without the light; the page says why
-                _LOGGER.warning("Curtain Studio could not find the beats of %s: %s", track.describe(), err, exc_info=True)
-                why = str(err)
+        bars, why = await self._read_bars(player, track)
         if not self._still(player, key):
             return
         for runner in self._without_beats(player):
@@ -439,6 +429,47 @@ class AutoShows:
                 runner.set_bars(bars)
             else:
                 runner.no_beats = why
+
+    async def _read_bars(self, player: str, track: Track) -> tuple[list[float], str]:
+        """When the bars of the song on a player start, or why nobody knows."""
+        if self.choreographies is not None and (bars := await self.choreographies.analysed_bars(track)):
+            return bars, ""
+        try:
+            playing = await fetch_playing(self.hass, player)
+            analysis, _beats = await analyse_with_beats(self.hass, playing, time_source=self.manager.time, relay=self.relay)
+            bars = downbeats(analysis, 0.0, (track.duration or MAX_SONG_S) + 1.0)
+            return bars, "" if bars else "Music Assistant's analysis has no beats."
+        except MusicAssistantMissing as err:
+            return [], str(err)
+        except asyncio.CancelledError:
+            raise
+        except Exception as err:  # noqa: BLE001 - the show goes on without the beats; the page says why
+            _LOGGER.warning("Curtain Studio could not find the beats of %s: %s", track.describe(), err, exc_info=True)
+            return [], str(err)
+
+    # --------------------------------------------------------- tapping along
+    @callback
+    def bars_to_tap(self, player: str) -> tuple[list[float], str, bool]:
+        """The bars of the song that plays, for the owner's taps (ws_sync.py), whether or not the beat light is on: the bars, why there
+        are none, and whether they are still being looked up. The first call for a song starts that."""
+        track = Track.from_state(self.hass.states.get(player))
+        key = song_key(track)
+        if track is None or not key:
+            return [], "", False
+        for runner in self.manager.running_on(player):
+            if runner.trigger != "calibration" and runner.downbeats:
+                return runner.downbeats, "", False
+        asked = self._tap_bars.get(player)
+        if asked is None or asked[0] != key:
+            if asked is not None:
+                asked[1].cancel()
+            task = self.hass.async_create_background_task(self._read_bars(player, track), name=f"curtain_studio bars {player}")
+            asked = self._tap_bars[player] = (key, task)
+        task = asked[1]
+        if not task.done():
+            return [], "", True
+        bars, why = task.result() if not task.cancelled() else ([], "")
+        return bars, why, False
 
     def _saved_show(self, track: Track) -> dict[str, Any] | None:
         """The most recently changed saved show made for this song (shows without a song never count)."""

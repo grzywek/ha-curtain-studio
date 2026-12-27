@@ -159,7 +159,7 @@ class ShowRunner:
         self.clock: SongClock = clock or MediaClock(hass, player, time_source)
         self.store = store
         self.speaker_delay = store.player_offset(player)
-        self.live_delay = store.live_offset(player)
+        self.live_delay = store.live_delay(player)
         self.state = "preparing"  # preparing, waiting, playing, paused, stopping, ended
         self.mode = "follow"
         self.reason: str | None = None
@@ -194,7 +194,9 @@ class ShowRunner:
     def player_offset(self) -> float:
         """How much later than the reported position the song is heard."""
         track = self.clock.track
-        return self.speaker_delay + (self.live_delay if track is not None and track.source else 0.0)
+        if self.live_delay is not None and track is not None and track.source:
+            return self.live_delay
+        return self.speaker_delay
 
     def lane_time(self, offset: float) -> float:
         """The song time a fixture with this offset acts on now."""
@@ -206,7 +208,7 @@ class ShowRunner:
 
     @callback
     def set_player_offset(self, seconds: float, *, live: bool = False) -> None:
-        """A new speaker delay, or a new one on top for live sources, while the show plays: every lane re-plans its next step."""
+        """A new speaker delay, or a new one for the songs of live sources, while the show plays: every lane re-plans its next step."""
         if live:
             self.live_delay = seconds
         else:

@@ -129,7 +129,7 @@ async def test_the_click_track_flow(hass: HomeAssistant, clicks) -> None:
     # hearing the first click, then on every click.
     session = rig.manager.clicks[PLAYER]
     kind, few = await call_ws(hass, rig, ws_calibration_taps, media_player=PLAYER, taps=[session.clock.mono_at(b) for b in beat_times()[4:7]])
-    assert kind == "result" and not few["ok"] and "Tap at least 8 times" in few["message"], few
+    assert kind == "result" and not few["ok"] and few["more"] and "3 of 6 taps" in few["message"], few
     assert rig.store.player_offset(PLAYER) == 0
     rng = random.Random(4)
     clicks = beat_times()
