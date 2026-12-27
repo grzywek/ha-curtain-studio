@@ -1001,7 +1001,7 @@ class SettingsTab extends Tab {
       <div class="row"><label for="bd_scene">Curtain look</label>
         <select id="bd_scene"><option value="ground">Projector colours</option>${[["Abstract motion", OPENINGS], ["Other scenes", SCENES]].map(([label,choices]) => `<optgroup label="${label}">${choices.map(([v,l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`).join("")}</select>
         <button class="act" id="bd_save">Save</button></div>
-      <p class="hint">Auto chooses an abstract pattern by artist and title. Wokal's beats or loud moments add accents. Changes apply from the next song.</p>
+      <p class="hint">If a song has a choreography, curtains connected by wire play it. Otherwise, they show the look you choose here. Auto picks an abstract pattern based on the artist and title. Beats or loud moments from Wokal add accents to it. Changes apply from the next song.</p>
       <p class="hint">While you sing with Wokal, your curtains can show the same colours as the background on the projector. The colours flow slowly across the curtains.<span data-needs="profiles"> The faster the <b>Speed profile</b> above, the smoother they look.</span> To connect, enter this address and key in Wokal's settings. The key only lets an app show colours on the curtains.</p>
       <div class="row"><span class="lbl">Address</span><code id="bd_url" style="word-break:break-all;user-select:all"></code></div>
       <div class="row"><span class="lbl">Key</span><code id="bd_token" style="word-break:break-all;user-select:all">••••••••</code>
@@ -1284,7 +1284,7 @@ data: { scene: 18, speed: 60 }</pre>
     const s = st.session;
     const song = s ? [s.artist, s.title].filter(Boolean).join(" – ") : "";
     const lines = {
-      showing: () => `${song}: on the curtain${s.playing ? "" : ", waiting for the song to play"}.`,
+      showing: () => `${song}: ${s.plays ? `its ${s.plays === "own" ? "own" : "universal"} choreography is ` : ""}on the curtain${s.playing ? "" : ", waiting for the song to play"}.`,
       taken: () => `${song}: the show was stopped, or something else was started on the curtain. Wokal's colours return with the next song.`,
       failed: () => `${song}: the curtain is not responding over Bluetooth. Curtain Studio keeps trying while the song is open.`,
       no_curtain: () => `${song}: the curtain chosen in Wokal is not set up here. Choose another in Wokal's settings.`,

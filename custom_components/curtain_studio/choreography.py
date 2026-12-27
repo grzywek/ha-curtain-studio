@@ -344,6 +344,19 @@ class Choreographies:
     def is_song(self, key: str, track: Track) -> bool:
         return any(key in keys for keys in self._matches(track))
 
+    def changes(self, track: Track, shown: str | None, key: str | None, change: str, by_wire: bool = True) -> bool:
+        """Whether what SIGNAL_CHOREOGRAPHY tells changes what plays with a track now. `shown`: the choreography that plays, or None."""
+        if change == GONE:
+            return shown is not None and not self.can_play(shown)
+        wanted = self.find(track).id
+        if change == NEW:
+            return wanted == key  # also when it plays already: this is another version of it
+        if not by_wire:
+            return False
+        if change == DRAWN:
+            return shown is None and wanted is not None
+        return self.is_song(key, track) and wanted != shown
+
     def _obstacle(self, keys: list[str], pick: str) -> str:
         """Why a choice cannot play for a song, or an empty text if it can."""
         if pick == SCENE:

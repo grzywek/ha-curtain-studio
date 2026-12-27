@@ -99,7 +99,7 @@ shows commit hashes in place of versions (2026-12-27).
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
   song) and the show it builds; `ground.py` turns a small picture into colours that flow over the curtain and grow out of
   the picture before (the action type `ground`); `clock.PushedClock` follows the position the app reports;
-  `ShowManager.start_pushed` runs the show; `api_token.py` the bearer keys of both HTTP APIs.
+  `ShowManager.start_pushed` runs the show; `api_token.py` the bearer keys of both HTTP APIs. A song with a choreography plays it there too.
 
 - A curtain by wire (docs/adr/013, in progress: `docs/plans/curtain-by-wire-2026-12-25.md`): `firmware/esphome/` has the ESPHome
   component and settings for its ESP32 (devices fetch them from the fork's `main`); `tools/try_by_wire.py` sends

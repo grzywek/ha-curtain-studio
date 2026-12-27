@@ -52,7 +52,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, apply_exact_beats
-from .choreography import DRAWN, GONE, NEW, OWN as OWN_CHOREOGRAPHY, SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
+from .choreography import OWN as OWN_CHOREOGRAPHY, SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
 from .clock import Track
 from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
@@ -288,7 +288,7 @@ class AutoShows:
             if state is None or state.state not in ACTIVE or track is None:
                 continue
             song = song_key(track)
-            if song != self._keys.get(player) or not self._changes(player, track, key, change):
+            if song != self._keys.get(player) or not self.choreographies.changes(track, self._shown.get(player), key, change, self.by_wire(player)):
                 continue
             if self._saved_show(track) is not None:
                 continue  # it comes before a choreography
@@ -296,20 +296,6 @@ class AutoShows:
             self._tasks[player] = self.hass.async_create_background_task(
                 self._run(player, track, song, again=True), name=f"curtain_studio choreography {player}"
             )
-
-    def _changes(self, player: str, track: Track, key: str | None, change: str) -> bool:
-        """Whether a change of the choreographies changes what plays on a player now."""
-        store, shown = self.choreographies, self._shown.get(player)
-        if change == GONE:
-            return shown is not None and not store.can_play(shown)
-        wanted = store.find(track).id
-        if change == NEW:
-            return wanted == key  # also when it plays already: this is another version of it
-        if not self.by_wire(player):
-            return False
-        if change == DRAWN:
-            return shown is None and wanted is not None
-        return store.is_song(key, track) and wanted != shown
 
     def by_wire(self, player: str) -> bool:
         """Whether a curtain of a player's auto shows can play a choreography."""

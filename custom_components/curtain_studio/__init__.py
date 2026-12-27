@@ -818,7 +818,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["live_beats"] = capture.ears = live_beats
     choreographies.records_live = lambda: bool(shows.listeners())
     # Another app's colours while it plays a song (docs/adr/010).
-    backdrop = BackdropManager(hass, show_manager)
+    backdrop = BackdropManager(hass, show_manager, choreographies=choreographies)
     await backdrop.async_load()
     data["backdrop"] = backdrop
     await _register_services(hass)

@@ -257,9 +257,9 @@ async def action_source(
 
     if t == "choreography" and rgb is not None:
         pictures = await hass.data[DOMAIN]["choreographies"].pictures(action["id"])
-        began = time_source.now()
+        began, rate = time_source.now(), action.get("rate", 1)
         while True:
-            yield Show(picture_at(pictures, position() if position is not None else time_source.now() - began), RGB_FRAME_S)
+            yield Show(picture_at(pictures, (position() if position is not None else time_source.now() - began) * rate), RGB_FRAME_S)
 
     if t in ("prelude", "choreography"):
         if palette is not None:

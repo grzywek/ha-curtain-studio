@@ -20,11 +20,14 @@ key is made here, shown in the panel and opens only these views (api_token.py).
 Times are seconds of the song. `rate` is how many of them pass in a second; the show is built in seconds of
 the clock on the wall (`position / rate`), as the runner needs it.
 
+A song that has a choreography plays it on curtains by wire, like a song on a media player (choreography.py). Wokal's titles leave out a
+recording's version, so title, artist and length say which song it is. The other curtains show the picture's colours or the chosen scene.
+
 The curtain keeps one brightness. It used to pulse with `beats`, and the owner found that the whole curtain
 blinking looked broken (docs/adr/010). Optional opening scenes use markers for motion at constant brightness.
 Every `pulses` in an answer is false. Both stay in v1 because Wokal sends the one and reads the other.
 
-A session is a show like any other (runner.py): one lane per curtain with one look, `ground` or `prelude` (sources.py).
+A session is a show like any other (runner.py): one lane per curtain with one look, `choreography`, `ground` or `prelude` (sources.py).
 It ends LINGER_S after the app closes the song, so that the next one takes over without a gap, or
 STALE_S after the app's last word. A curtain that was off when the session began is switched off again.
 """
@@ -40,11 +43,13 @@ import voluptuous as vol
 from aiohttp import web
 from homeassistant.components import websocket_api
 from homeassistant.components.http import KEY_HASS, HomeAssistantView
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.storage import Store
 
 from .api_token import bearer_ok, new_token
+from .choreography import SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
 from .clock import REAL_TIME, PushedClock, TimeSource, Track
 from .const import DOMAIN
 from .fixtures import CurtainFixture
@@ -140,11 +145,12 @@ def scene_colours(data: dict[str, Any], scene: str, strength: str) -> list[str] 
 
 def build_show(
     hass: HomeAssistant, data: dict[str, Any], fixtures: list[CurtainFixture], scene: str = "ground",
-    palette: list[str] | None = None,
+    palette: list[str] | None = None, choreography: str | None = None, opens: list[float] | None = None,
 ) -> dict[str, Any]:
-    """The session's show, validated like a saved one. `palette`: a scene's colours, if not its own (`scene_colours`).
+    """The session's show, validated like a saved one. `palette`: a scene's colours, if not its own (`scene_colours`). `choreography`: what
+    curtains by wire play instead, and `opens`, when its bars start in the song.
 
-    Only beats have a first one in each bar; loud moments (`onsets`) do not. So only those give the beat light its moments."""
+    The beat light follows the choreography's bars, else the app's beats. Loud moments (`onsets`) have no first one in each bar."""
     rate, song = data["rate"], data["song"]
     length = song["duration"] / rate
     marks = data.get("beats") or {}
@@ -155,7 +161,8 @@ def build_show(
         look = {"type": "prelude", "style": style, "rate": rate, "times": marks.get("times", []), "strong": marks.get("strong", [])}
         if palette is not None:
             look["palette"] = palette
-    bars = [t / rate for t in marks.get("strong", [])] if marks.get("source") == "beats" else []
+    own = {"type": "choreography", "id": choreography, "rate": rate} if choreography else look
+    bars = [t / rate for t in opens or (marks.get("strong", []) if marks.get("source") == "beats" else [])]
     return normalize_show(
         hass,
         {
@@ -163,7 +170,7 @@ def build_show(
             "song": {"title": song["title"], "artist": song["artist"], "duration": length},
             "origin": {"kind": "backdrop", "label": data["app"][:80]},
             "analysis": {"duration": length, "bars": [t for t in bars if t <= length]},
-            "lanes": [lane(fx, look) for fx in fixtures],
+            "lanes": [lane(fx, own if fx.engine.capabilities["rgb"] else look) for fx in fixtures],
         },
     )
 
@@ -177,6 +184,7 @@ class Session:
         self.id: str = data["session"]
         self.clock = clock
         self.runner: ShowRunner | None = None
+        self.choreography: str | None = None  # the one that plays
         self.missing: list[str] = []
         self.was_off: set[str] = set()
         self.seen = now
@@ -187,14 +195,24 @@ class Session:
     def rate(self) -> float:
         return self.data["rate"]
 
+    @property
+    def recording(self) -> Track:
+        """The song at its own tempo, to look up its choreography. With a `source`, a title counts without its version."""
+        song = self.data["song"]
+        return Track("", song["title"], song["artist"], "", song["duration"], SOURCE)
+
 
 class BackdropManager:
     """The app's key and its one session."""
 
-    def __init__(self, hass: HomeAssistant, shows: ShowManager, time_source: TimeSource = REAL_TIME) -> None:
+    def __init__(
+        self, hass: HomeAssistant, shows: ShowManager, time_source: TimeSource = REAL_TIME, *, choreographies: Choreographies | None = None
+    ) -> None:
         self.hass = hass
         self.shows = shows
         self.time = time_source
+        self.choreographies = choreographies
+        self._unsub = async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.recent: list[dict[str, Any]] = []
         self.token = ""
@@ -310,10 +328,37 @@ class BackdropManager:
         settings = self.shows.store.settings()
         scene = settings.get("wokal_scene", "ground")
         palette = await self.hass.async_add_executor_job(scene_colours, session.data, scene, settings.get("scene_colours", OWN))
-        show = build_show(self.hass, session.data, fixtures, scene, palette)
+        session.choreography, opens = await self._choreography(session, fixtures)
+        show = build_show(self.hass, session.data, fixtures, scene, palette, session.choreography, opens)
         by_id = {fx.id: fx for fx in fixtures}
         lanes: list[Any] = [(ln, by_id[ln["fixtures"][0]]) for ln in show["lanes"]]
         session.runner = await self.shows.start_pushed(show, SOURCE, session.clock, lanes)
+
+    async def _choreography(self, session: Session, fixtures: list[CurtainFixture]) -> tuple[str | None, list[float]]:
+        """The choreography that plays with the open song, and when its bars start."""
+        store, track = self.choreographies, session.recording
+        if store is None or not any(fx.engine.capabilities["rgb"] for fx in fixtures):
+            return None, []
+        store.try_again(track)
+        while (choice := store.find(track)).id is not None:  # one that cannot be read is left out the next time
+            try:
+                return choice.id, await store.bars(choice.id) or await store.analysed_bars(track)
+            except ChoreographyError as err:
+                _LOGGER.warning("Curtain Studio cannot play the choreography of %s: %s", track.describe(), err)
+        return None, []
+
+    @callback
+    def _choreography_changed(self, key: str | None, change: str) -> None:
+        session = self.session
+        if session is None or self.choreographies is None or not self.choreographies.changes(session.recording, session.choreography, key, change):
+            return
+        self.hass.async_create_background_task(self._again(session), name="curtain_studio backdrop choreography")
+
+    async def _again(self, session: Session) -> None:
+        """Another choreography plays with the open song, from the same place in it. Whoever took the curtain keeps it."""
+        async with self._lock:
+            if self.session is session and session.closing is None and session.runner is not None and not session.runner.done:
+                await self._launch(session, session)
 
     @staticmethod
     def _workers(session: Session) -> list[CurtainWorker]:
@@ -376,6 +421,7 @@ class BackdropManager:
             await self.time.wait([self._changed], left)
 
     async def shutdown(self) -> None:
+        self._unsub()
         await self._finish("Home Assistant is stopping")
 
     # ---------------------------------------------------------------- status
@@ -401,7 +447,7 @@ class BackdropManager:
             "session": None
             if session is None
             else {**self.report(session), "title": session.data["song"]["title"], "artist": session.data["song"]["artist"],
-                  "playing": session.clock.playing},
+                  "playing": session.clock.playing, "plays": what(session.choreography) if session.choreography else None},
         }
 
 

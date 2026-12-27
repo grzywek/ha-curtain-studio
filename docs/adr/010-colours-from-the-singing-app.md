@@ -69,6 +69,10 @@ Limits of the curtain:
   was on keeps the last picture, as after any show. Curtain Studio notes whether a curtain was off at the moment the
   app takes it, also when it is chosen during a song.
 
+- **A song that has a choreography plays it (2026-12-27).** The owner asked why the curtain doesn't change when he plays a song in Wokal. That song had a choreography, but the session didn't look for it and showed the flowing colours for 17 minutes. `BackdropManager` now asks `Choreographies.find`, as auto shows do, so what the owner picked for a song in the panel applies here too. Curtains on Bluetooth keep the colours or the scene.
+  - Wokal leaves the version out of the title, so titles are matched without it. The length tells the recordings apart.
+  - Nothing corrects the device's sound delay yet. Over Bluetooth or AirPlay, the pictures would come before the sound.
+
 ## Rejected options
 
 | Option | Why rejected |
