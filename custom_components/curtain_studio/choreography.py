@@ -47,6 +47,7 @@ MAX_REASON = 300
 STORE_KEY = f"{DOMAIN}.choreographies"
 STORE_VERSION = 1
 SIGNAL_CHOREOGRAPHY = f"{DOMAIN}_choreography"  # one was stored or switched on or off; carries its song's key
+SIGNAL_REMOVED = f"{DOMAIN}_choreography_removed"  # the owner took a song's request or choreography away; carries the song (plays.py)
 LEASE_S = 3 * 3600
 SAME_LENGTH_S = 2.0  # two recordings of a song that differ by more are different ones
 KEPT = 2  # songs whose pictures stay in memory: this one and the one before
@@ -257,6 +258,7 @@ class Choreographies:
         if not entry["made"]:
             del self.songs[key]
         await self._save()
+        async_dispatcher_send(self.hass, SIGNAL_REMOVED, entry["song"])
 
     async def switch(self, key: str, on: bool) -> None:
         entry = self._entry(key)

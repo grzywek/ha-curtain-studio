@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -74,6 +74,8 @@ through HACS.
 - Songs' own choreographies (docs/adr/016, `docs/choreography-format.md`): `choreography.py` reads the file, keeps the files and the
   owner's requests (`Choreographies`) and finds the one for a track; `worker_api.py` hands requests to the worker and takes the files;
   `ws_choreography.py` the panel's commands; `sources.py` plays the action type `choreography`; `autoshow.py` puts it in the scene's place.
+- Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
+  `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
@@ -138,7 +140,12 @@ through HACS.
   and is deleted after a result, a failure or 7 days. `docs/dossier.schema.json` and `dossier.DOSSIER_SCHEMA` change
   together; `tests/test_dossier.py` checks the example and its mutations. Test lyrics are invented.
 - A choreography is requested by the owner, song by song, and designed once per request: each design uses up his paid limit. Nothing
-  in Home Assistant may ask for one or repeat one by itself (docs/adr/016).
+  in Home Assistant may ask for one or repeat one by itself (docs/adr/016). The one exception is `plays.py` (docs/adr/018): with its
+  switch on, it asks for the songs on his playlist, once for each and at most `per_day` a day. It saves the attempt before the request.
+  Whatever takes a choreography or a request away from a song sends `SIGNAL_REMOVED`, or `plays.py` would ask for it again.
+- Music Assistant's `add_playlist_tracks` answers before it adds anything, and its task ends with "success" also when it added nothing.
+  Only the playlist, read with `force_refresh`, says whether a song is on it. A failed read, or an empty one without the playlist's
+  provider, is no answer: adding after it could put a song there twice.
 - `tests/fixtures/choreography/example.csch` is written by the worker (`tests/contract/make_choreography_example.py` there). When the
   format changes, take a new one from it: a file made here would only prove that this side agrees with itself.
 - The backdrop API (`/api/curtain_studio/backdrop/v1`) has its own key under the same rules as the worker's token. Its

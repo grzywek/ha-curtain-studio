@@ -124,10 +124,12 @@ class AutoShows:
         relay: Callable[..., Awaitable[RelayBeats]] = collect_beats,
         capture: Any = None,
         choreographies: Choreographies | None = None,
+        plays: Any = None,
     ) -> None:
         self.hass = hass
         self.choreographies = choreographies
         self._own: dict[str, str] = {}  # players whose song plays its own choreography: its key
+        self.plays = plays  # plays.Plays: counts what the players play (docs/adr/018)
         self.capture = capture  # capture.CaptureManager: records each song for the analysis worker
         self.store = store
         self.manager = manager
@@ -169,6 +171,8 @@ class AutoShows:
         self._players = players
         if self.capture is not None:
             self.capture.follow(players)
+        if self.plays is not None:
+            self.plays.follow(players)
         if players:
             self._unsub_state = async_track_state_change_event(self.hass, list(players), self._state_event)
         for player in sorted(new):
