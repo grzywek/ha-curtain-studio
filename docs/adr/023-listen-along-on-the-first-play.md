@@ -17,7 +17,7 @@ Curtain Studio knows a song's beats only after analysing it, and it analyses a s
 3. Curtain Studio moves the picture to these beats. Once a song is analysed, its own beats take over.
 4. When a song has played to the end, the worker has a recording to analyse. A second play from Music Assistant is no longer needed.
 
-AirPlay sends the sound about 2 seconds before it is heard. If the receiver also gets it that early, there is time to find the beats before they sound. This has to be measured.
+AirPlay sends the sound about 2 seconds before it is heard, so there is time to find the beats before they sound.
 
 ## What was measured
 
@@ -37,22 +37,22 @@ These results only compare the model with itself. Nobody has checked them by ear
 
 `trials/listen` in the worker's repository contains the silent speaker, the program that finds the beats and a page that flashes on them. It runs from an unpacked folder on the home server. Music Assistant found the speaker by itself.
 
-We tested it with a song sent from the same computer:
+**Test 1: a song sent from the same computer**
 
-- One round takes 0.3 to 0.6 seconds, at worst 1 second.
-- 94 to 98 % of the predicted beats were right.
+- **Speed:** one round takes 0.3 to 0.6 seconds, at worst 1 second.
+- **Beats:** 94 to 98 % of the predicted beats were right.
 
-In this test, the sound arrived only 0.2 seconds before it was heard.
+**Test 2: music from the Spotify app**, on the same day, after the owner added the silent speaker to the group
 
-Two questions remain until the owner adds the silent speaker to the group:
+- **Timing:** the sound arrives 1.7 seconds before it is heard.
+- **Fixed error:** the page flashed on the beat, but on the wrong beat of the bar. It ignored that the silent speaker hands the sound over 1.5 seconds early.
+- **Tempo:** in one song, the tempo was first read twice as fast as later on. Curtain Studio will have to keep one tempo within a song.
 
-- How early does Music Assistant send the sound?
-- Does the real speaker play as cleanly in a group?
+**Test 3: bar starts in the 12 recorded songs**, on the Mac. The page now applies the bar rules of the full analysis to the last 24 seconds. In 11 songs, 86 to 100 % of the bar starts were right. A ballad that changes its metre reached 75 %.
 
 ## Open questions
 
 - Does the A26 (the owner's living-room speaker) play as cleanly with a second member in its group?
-- How early does the receiver get the sound from Music Assistant?
 - How do the universal choreographies look with beats alone? The scenes need only the beats, but the choreographies also use the song's parts, chords and voice, which only the full analysis provides.
 
 ## Rejected
