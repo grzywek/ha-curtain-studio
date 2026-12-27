@@ -29,10 +29,10 @@ A choreography file holds the pictures of one song for a curtain of 20 × 20 LED
 | `designer` | the model that designed it, or an empty text |
 | `idea` | the designer's description, at most 4000 characters |
 
-The writer checks two rules, and Curtain Studio does not check them again:
+Curtain Studio does not check these two things, so they are up to the program that writes the file:
 
-- The load of every picture stays below 68,000 (`docs/curtain-by-wire-pictures.md`).
-- Large areas flash at most 3 times a second.
+- **Load:** it must stay below 68,000 for every picture (`docs/curtain-by-wire-pictures.md`).
+- **Flashes:** more than 3 flashes of a large area a second can trigger seizures in people with photosensitive epilepsy ([WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)). The program should limit such flashes, or let its user make an informed choice.
 
 Curtain Studio refuses a file if its header is wrong, its pictures do not match the header or the song is longer than 15 minutes. All fields above are required; numbers may have decimals, except `pictures`. It ignores unknown fields.
 
