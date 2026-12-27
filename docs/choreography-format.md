@@ -29,6 +29,8 @@ A choreography file holds the pictures of one song for a curtain of 20 × 20 LED
 | `designer` | the model that designed it, or an empty text |
 | `idea` | the designer's description, at most 4000 characters |
 
+A universal choreography (docs/adr/017) has one more field, `universal`: `{"id", "name", "version"}`. `id` matches `[a-z0-9-]{1,20}`, `name` has at most 60 characters and `version` at most 40.
+
 Curtain Studio does not check these two things, so they are up to the program that writes the file:
 
 - **Load:** it must stay below 68,000 for every picture (`docs/curtain-by-wire-pictures.md`).
@@ -55,5 +57,10 @@ These requests are part of the worker API, version 1 (`/api/curtain_studio/worke
 | `GET choreographies/next` | returns the oldest request whose song is analysed: `{"key", "song", "note", "lease_s"}`, or 204 if there is none. `note` is the owner's wish for this version. The worker has `lease_s` seconds; after that the request counts as failed. |
 | `POST choreographies` | sends a choreography file as the body. Returns 200 with `{"stored": key}`, 400 with `{"errors": [...]}`, or 413 if the file is too large |
 | `POST choreographies/<key>/fail` | sends `{"reason", "record_again"}`. `record_again` is true if the song's measurements are missing; Home Assistant then records the song on its next play. Returns 404 if nobody waits for this choreography. |
+| `POST universal/next` | sends `{"pieces": [{"id", "name", "version", "designer", "idea"}]}`, all universal choreographies that the worker has, at most 20. Returns the next one to draw, `{"key", "song", "id", "version"}`, or 204 if none is missing. Home Assistant forgets choreographies that are no longer named, and their files. |
+| `POST universal` | sends a file with `universal` in its header. Returns 200 with `{"stored": key, "id"}`, 400 with `{"errors": [...]}`, or 413 if the file is too large. The song's key is made from the header as above. |
+| `POST universal/<key>/fail` | sends `{"id", "version", "reason"}`. Home Assistant does not ask for this drawing again until the song is analysed again or the choreography has a new version. Returns 404 if it does not know the song or the choreography. |
+
+An older Curtain Studio answers 404 to all three `universal` requests. The worker then leaves them out.
 
 A choreography is also accepted without a request, for example one made by hand.

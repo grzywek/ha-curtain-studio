@@ -32,7 +32,7 @@ Limits:
 
 ### Who asks for one
 
-- **The owner asks for each song, in the panel.** Songs on a chosen playlist will follow later (slice 7 of `docs/plans/lights-with-music-2026-12-25.md`).
+- **The owner asks for each song, in the panel.** The one exception is a playlist whose songs he orders in advance (docs/adr/018).
 - **He can ask before the song is analysed.** The request then waits for the first full play.
 - **The worker tries each request once.** If the design fails or takes longer than 3 hours after it started, the panel shows the reason and the owner decides whether to ask again. Automatic retries would use up his limit without his knowledge.
 - **The last choreography stays until a new one arrives**, even when the owner asks for another version. He can switch it off, which brings back the scene.

@@ -1,0 +1,37 @@
+# 018: Songs that are played often go to a playlist
+
+Date: 2026-12-27. Status: accepted, in progress.
+
+## Context
+
+The owner keeps a playlist called *Curtain Studio* for songs that deserve their own choreography (slice 7 of `docs/plans/lights-with-music-2026-12-25.md`). He wants songs to be added automatically after a set number of plays within a week or a month.
+
+## Decisions
+
+### Counting
+
+- **Only songs on players with auto shows count**, because Curtain Studio sees no other plays.
+- **A play counts after half of the song or 4 minutes of listening**, whichever is less. Pausing is fine, but skipped parts do not count. Each start of a song counts at most once.
+- **Two recordings of one song count together** if title and artist match, ignoring case and punctuation.
+- **The period is the last 7 or 30 days**, counted back from now. With calendar weeks, the count would start again every Monday.
+- **Curtain Studio keeps the times of plays for 30 days**, with the song's title, artist and URI.
+
+### The playlist
+
+- **The setting is off until the owner chooses a playlist.** The default is 3 plays in 30 days; he can choose 2 to 20 plays.
+- **Music Assistant adds the song**, so it also appears in the playlist on Spotify. Curtain Studio first checks whether the song is already there.
+- **A song is added once.** If the owner removes it, it stays out.
+- **The panel shows** which songs were added, which are close to the required number of plays, and why adding a song failed. After a failure, Curtain Studio tries again the next time the song is played.
+- **A button adds the playing song at once.** It also shows whether Music Assistant may change the playlist.
+
+### Choreographies for the songs on the playlist
+
+- **A second switch, off by default, gives songs on this playlist their own choreography.** By switching it on, the owner requests these choreographies in advance. This is an exception from docs/adr/016, where he asks song by song.
+- **There is a daily limit, 2 by default** (1 to 10), because each choreography uses part of his AI limit.
+- **Each song gets one attempt.** If it fails, or if the owner deletes or cancels the choreography, only he can ask again.
+- **A song that is not analysed yet** waits for its next full play, as in docs/adr/016.
+
+## Rejected
+
+- **Music Assistant's own play counts:** they have no times, so they cannot show how often a song was played within a month.
+- **Counting every start:** songs skipped after a few seconds would reach the playlist.
