@@ -74,7 +74,7 @@ from .clock import Track
 from .color import RAINBOW, parse_color
 from .const import DOMAIN, MOVEMENTS
 from .prelude import CHOICES
-from .scene_colors import OWN, STRENGTHS
+from .scene_colors import COVER_SHARE, OWN, STRENGTHS
 from .sources import validate_action
 
 SIGNAL_SHOWS = f"{DOMAIN}_shows"
@@ -789,6 +789,11 @@ class ShowStore:
     # -------------------------------------------------------------- settings
     def settings(self) -> dict[str, Any]:
         return copy.deepcopy(self.data["settings"])
+
+    @property
+    def cover_share(self) -> float:
+        """How much of a universal choreography's colours comes from the album cover, by the owner's setting for the scenes' colours."""
+        return COVER_SHARE[self.data["settings"].get("scene_colours", OWN)]
 
     def player_offset(self, entity_id: str) -> float:
         return self.data["settings"]["players"].get(entity_id, {}).get("offset_ms", 0) / 1000.0

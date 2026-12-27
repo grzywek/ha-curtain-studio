@@ -22,7 +22,7 @@ be asleep or offline.
 - Choreographies (docs/adr/016, docs/choreography-format.md): ``GET choreographies/next`` leases the owner's oldest request,
   ``POST choreographies`` takes the finished file, ``POST choreographies/<key>/fail`` says why there is none. choreography.py keeps them.
 - Universal choreographies (docs/adr/017): ``POST universal/next`` takes the list of those the worker has and names the next drawing that is
-  missing, ``POST universal`` takes the drawing, ``POST universal/<key>/fail`` says why there is none.
+  missing (with ``cover``, how much of its colours comes from the album cover, for a worker that says ``"covers": true``), ``POST universal`` takes the drawing, ``POST universal/<key>/fail`` says why there is none.
 - A stand-in (docs/adr/020) is a second worker that sends ``X-Worker-Role: stand-in``. It gets new work (the three ``next`` addresses) only
   after STAND_IN_AFTER_S without a call from the main worker, and STAND_IN_LEASE_S for an analysis. What it began, it can always finish.
 - ``PUT songs/<key>`` takes a copy of a song's measurements and ``GET songs/<key>`` gives it out, so that both workers can work on a song.
@@ -578,7 +578,7 @@ class UniversalNextView(_ChoreographyView):
         if not isinstance(body, dict) or "pieces" not in body:
             return self.json({"errors": ['the body must be {"pieces": [...]}']}, HTTPStatus.BAD_REQUEST)
         try:
-            wanted = await store.universal_next(body["pieces"], stand_in=request["stand_in"])
+            wanted = await store.universal_next(body["pieces"], stand_in=request["stand_in"], covers=body.get("covers") is True)
         except ChoreographyError as err:
             return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
         return web.Response(status=HTTPStatus.NO_CONTENT) if wanted is None else self.json(wanted)

@@ -54,6 +54,7 @@ from homeassistant.util import dt as dt_util
 from .analysis import AnalysisError, apply_exact_beats
 from .choreography import OWN as OWN_CHOREOGRAPHY, SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
 from .clock import Track
+from .const import DOMAIN
 from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
 from .live_drawing import live_on
@@ -721,4 +722,6 @@ class AutoShows:
         show = normalize_show(self.hass, fallback_show(song_of(track), look, curtains, why or "no show for this song", label=label))
         await self.manager.start(show, player, start="follow", trigger="auto")
         self._give_beats(player)
+        if (ears := self.hass.data.get(DOMAIN, {}).get("live_beats")) is not None:
+            ears.begin(player)
         return show["name"]

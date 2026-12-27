@@ -1,22 +1,27 @@
-"""A universal choreography that is drawn while its song plays for the first time (docs/adr/025).
+"""A universal choreography that is drawn while its song plays for the first time (docs/adr/025 and 026).
 
 The worker draws the universal choreographies of a song after analysing it. Until then a listener (listening.py) that also draws can stand in: it
 hears the song, finds its beats, parts and chords as they come, and makes the pictures a moment before they are due.
 
 Such a listener's ``GET <address>/state`` has ``draws``: ``[{"id", "name"}, ...]``, the universal choreographies it can draw. ``POST
-<address>/pictures`` with ``{"id", "zero", "duration", "title", "artist", "colours"}`` starts one: ``zero`` is when the song's first second is
-heard, on the listener's clock, and ``colours`` are those of the album cover ("#rrggbb"). The answer goes on as long as the song and its sound:
+<address>/pictures`` with ``{"id", "zero", "duration", "title", "artist", "colours", "cover", "tag"}`` starts one: ``zero`` is when the song's first
+second is heard, on the listener's clock, ``colours`` are those of the album cover ("#rrggbb") and ``cover`` says how much they count, from 0 to 1.
+The answer goes on as long as the song and its sound:
 for each picture, a big-endian double that says when it is to be seen, on the same clock, and 1200 bytes of light as in a choreography's file
 (docs/choreography-format.md). If nothing can be drawn, it is an HTTP error with the reason as text.
 
-`LiveDrawings` asks for the pictures while an auto show plays a scene on a curtain by wire, and gives them to its show. `sources.py` fades from
-the scene to them, and back when none come any more. The owner's choice for a song and the switches of the universal choreographies count here too.
+While it draws, ``GET <address>/state`` may have ``drawings``: under the request's ``tag``, what the choreography hears now and what it does because of
+it. `report` takes the parts that the page Playing shows.
+
+`LiveDrawings` asks for the pictures as soon as an auto show plays a scene on a curtain by wire, and gives them to its show. `sources.py` keeps the
+curtain dark until the first one comes, for WAITS_S at most. When none come any more, it fades to the scene. The owner's choice for a song and the switches of the universal choreographies count here too.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import struct
 from collections import deque
 from collections.abc import AsyncIterator, Callable
@@ -27,7 +32,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .choreography import FPS, PICTURE_BYTES, Choreographies
+from .choreography import FPS, PICTURE_BYTES, Choreographies, diary
 from .clock import REAL_TIME, TimeSource, Track
 from .cover import CoverMissing, cover_hexes, player_cover
 from .runner import ShowManager, ShowRunner
@@ -42,23 +47,49 @@ FAR_S = 30.0  # a picture for a moment further away than this is a mistake
 JUMPED_S = 1.5  # the song is somewhere else than the drawing believes: it starts again from there
 AGAIN_S = 5.0  # before the next try, when a drawing has ended
 TRIES = 3  # for a song, as long as no picture came
-CONNECT_S, SILENT_S = 3.0, 20.0  # the first picture takes about 8 seconds: the listener has to find the beat
+WAITS_S = 4.0  # the scene stays away this long for the first picture
+CONNECT_S, SILENT_S = 3.0, 20.0  # an older choreography needs about 8 seconds for its first picture: it waits for the beat
 RECORD = struct.calcsize(">d") + PICTURE_BYTES
 
 Stream = Callable[[str, dict[str, Any]], AsyncIterator[bytes]]
 
 
+HEARD = ("loud", "energy", "bass", "middle", "high", "drums", "voice", "busy", "mood", "sure", "lift")
+
+
+def report(value: Any) -> dict[str, Any] | None:
+    """What a drawing says about itself, for the page Playing. The listener is another program, so only what has the right form gets through."""
+    if not isinstance(value, dict):
+        return None
+
+    def number(of: Any, key: str, most: float) -> float | None:
+        found = of.get(key) if isinstance(of, dict) else None
+        return round(min(most, max(0.0, float(found))), 2) if type(found) in (int, float) and found == found else None
+
+    heard = {key: number(value.get("heard"), key, 1.0) for key in HEARD}
+    return {
+        **diary(value), "does": str(value.get("does") or "")[:200], "at": number(value, "t", 36000), "since": number(value, "since", 36000) or 0.0,
+        "tempo": number(value, "tempo", 400), "every": 2 if value.get("every") == 2 else 1, "heard": {k: v for k, v in heard.items() if v is not None},
+        "pace": number(value.get("sets"), "pace", 10), "light": number(value.get("sets"), "light", 2),
+    }
+
+
 class Drawing:
     """The pictures of one song, as they come."""
 
-    def __init__(self, song: str, universal: str, name: str, zero: float) -> None:
+    def __init__(self, song: str, universal: str, name: str, zero: float, asked: float = 0.0) -> None:
         self.song, self.universal, self.name = song, universal, name
         self.zero = zero  # when the song's first second is (or would have been) heard, in monotonic seconds
         self.pictures: deque[tuple[float, bytes]] = deque(maxlen=4 * FPS)
         self.came = False
+        self.begins: float | None = None  # when its first picture is due
         self.tries = 1
         self.ended: float | None = None
         self.note = ""  # why it ended
+        self.asked = asked  # when, in monotonic seconds
+        self.tag = secrets.token_hex(8)  # its name in the listener's answers
+        self.colours: list[str] | None = None  # the album cover's; None: not read yet
+        self.report: dict[str, Any] | None = None
         self.task: asyncio.Task | None = None
 
     def at(self, moment: float) -> bytes | None:
@@ -68,6 +99,12 @@ class Drawing:
                 return picture if moment - due <= HOLDS_S else None
         return None
 
+    def awaited(self, now: float, moment: float) -> bool:
+        """Whether its first picture is still to come at a moment, and soon, so that no scene has to start before it."""
+        if self.begins is not None:
+            return now < self.asked + WAITS_S and moment < self.begins - 0.5 / FPS
+        return self.ended is None and now < self.asked + WAITS_S
+
     def take(self, record: bytes, ahead: float, now: float) -> None:
         due = struct.unpack(">d", record[:8])[0] - ahead
         if not abs(due - now) < FAR_S:  # also for "not a number"
@@ -75,6 +112,7 @@ class Drawing:
         if self.pictures and due <= self.pictures[-1][0]:
             return
         self.pictures.append((due, record[8:]))
+        self.begins = due if self.begins is None else self.begins
         self.came = True
 
 
@@ -86,6 +124,10 @@ class LiveDrawings:
         self.hass, self.manager, self.choreographies, self.time = hass, manager, choreographies, time_source
         self.stream = stream or self._stream
         self.now: dict[str, Drawing] = {}
+
+    def expects(self, listener: Player, track: Track) -> bool:
+        """Whether a song that starts now is going to be drawn."""
+        return bool(track.duration and listener.draws and self.choreographies is not None and self.choreographies.live_choice(track, listener.draws))
 
     @callback
     def follow(self, player: str, listener: Player) -> None:
@@ -105,15 +147,19 @@ class LiveDrawings:
         same = old is not None and (old.song, old.universal) == (song, wanted) and abs(zero - old.zero) < JUMPED_S
         if not same or (old.ended is not None and self.time.now() >= old.ended + AGAIN_S and (old.came or old.tries < TRIES)):
             self.rest(player)
-            drawing = self.now[player] = Drawing(song, wanted, self.choreographies.universal[wanted]["name"], zero)
+            drawing = self.now[player] = Drawing(song, wanted, self.choreographies.universal[wanted]["name"], zero, self.time.now())
             if same and not old.came:
                 drawing.tries = old.tries + 1
             drawing.task = self.hass.async_create_background_task(self._draw(player, listener, drawing, track), name=f"curtain_studio live drawing {player}")
+        now = self.now[player]
+        now.report = report(listener.drawings.get(now.tag)) or now.report
         for runner in runners:
-            runner.live = self.now[player]
+            runner.live = now
 
     @callback
     def rest(self, player: str) -> None:
+        for runner in self.manager.running_on(player):
+            runner.live_due = 0.0
         drawing = self.now.pop(player, None)
         if drawing is None:
             return
@@ -125,8 +171,9 @@ class LiveDrawings:
 
     async def _draw(self, player: str, listener: Player, drawing: Drawing, track: Track) -> None:
         try:
-            body = {"id": drawing.universal, "zero": drawing.zero + listener.ahead, "duration": track.duration, "title": track.title[:200],
-                    "artist": track.artist[:200], "colours": await self._colours(player)}
+            drawing.colours = await self._colours(player)
+            body = {"id": drawing.universal, "tag": drawing.tag, "cover": self.manager.store.cover_share, "zero": drawing.zero + listener.ahead, "duration": track.duration, "title": track.title[:200],
+                    "artist": track.artist[:200], "colours": drawing.colours}
             rest = b""
             async for part in self.stream(listener.address, body):
                 rest += part

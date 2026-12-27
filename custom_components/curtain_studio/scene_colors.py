@@ -37,6 +37,8 @@ STRENGTHS: dict[str, tuple[int, ...]] = {
     "cover_medium": (3, 2, 4),
     "cover_strong": (3, 2, 1, 4, 0),
 }
+# The same choice for a universal choreography: how much of its colours comes from the cover.
+COVER_SHARE = {OWN: 0.0, "cover_light": 0.33, "cover_medium": 0.67, "cover_strong": 1.0}
 PALETTES = {
     "prism": ("#4614ff", "#00dcff", "#ff145e", "#ff4800", "#ffc726"),
     "drift": ("#5122e8", "#008def", "#10ebc8", "#f029ac", "#86ffff"),

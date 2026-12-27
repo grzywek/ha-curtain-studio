@@ -1,6 +1,6 @@
 # 025: A listener draws universal choreographies while a song plays for the first time
 
-Date: 2026-12-27. Status: accepted. Tested with a simulated curtain, player and listener. Not seen on a real curtain yet.
+Date: 2026-12-27. Status: accepted. Tested with a simulated curtain, player and listener. Changed by 026: the drawing starts with the song.
 
 ## Context
 

@@ -14,7 +14,9 @@ from aiohttp.test_utils import TestServer
 from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio.choreography import FPS, SCENE as KEEP_THE_SCENE
-from custom_components.curtain_studio.live_drawing import AGAIN_S, TRIES, LiveDrawings
+from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.live_drawing import AGAIN_S, TRIES, WAITS_S, LiveDrawings, report
+from custom_components.curtain_studio.prelude_rgb import PreludeRGB
 from custom_components.curtain_studio.sources import LIVE_FADE_S
 from custom_components.curtain_studio.ws_choreography import playing
 
@@ -86,13 +88,70 @@ async def test_the_drawing_replaces_the_scene_and_fits_the_sound(hass: HomeAssis
     (asked,) = first.painter.asked
     assert (asked["title"], asked["artist"], asked["duration"]) == (track()["name"], track()["artists"][0]["name"], float(track()["duration"]))
     assert asked["zero"] - 1_798_000_000.0 - first.started == pytest.approx(delay_ms / 1000, abs=0.02)
-    await first.time.run_until(first.started + delay_ms / 1000 + 6)
-    assert second(first) is None  # still the scene
+    await first.time.run_until(first.started + 6)
+    assert second(first) is None and any(first.board.rows()[600:])  # an older choreography waits for the beat, and the scene is there
     await first.time.run_until(first.started + delay_ms / 1000 + 7 + LIVE_FADE_S + 1)
     for _ in range(5):
         await first.time.advance(1.3)
         shown = first.board.times[-1] - first.started + first.engine.ahead - delay_ms / 1000
         assert second(first) == pytest.approx(shown, abs=0.1)
+
+
+async def test_a_drawing_that_begins_with_the_song_needs_no_scene_before_it(hass: HomeAssistant, first, monkeypatch) -> None:
+    """The owner, 2026-12-27: the choreography has to start together with the song."""
+    first.painter.first = 0.3
+    hass.data.setdefault(DOMAIN, {})["live_beats"] = first.live
+    set_live_player(hass, first.time, track(bpm=None), position=5)
+    await first.time.advance(20)  # another song played before, so the listener is known
+    begun, scenes, frame = first.time.now(), [], PreludeRGB.frame
+    monkeypatch.setattr(PreludeRGB, "frame", lambda *args: scenes.append(args) or frame(*args))
+    set_live_player(hass, first.time, track(bpm=None, name="The next one"), position=0)
+    await first.time.advance(4)
+    (now,) = first.manager.runners.values()
+    assert first.painter.asked[-1]["title"] == "The next one" and now.live.asked < begun + 0.1  # at once, not with the listener's next answer
+    assert scenes == []
+    after = [first.board.rows(n) for n, at in enumerate(first.board.times) if at > begun + 1.6]
+    assert len(after) > 20 and all(d[600:] == picture_of(d[-3] * 256 + d[-2])[600:] for d in after)
+
+
+async def test_the_curtain_waits_dark_and_the_scene_comes_if_no_drawing_does(hass: HomeAssistant, first) -> None:
+    first.painter.first = 60.0
+    await spotify(hass, first)
+    lit = lambda: sum(first.board.rows()[600:])  # noqa: E731
+    await first.time.run_until(first.started + WAITS_S)
+    assert lit() == 0
+    await first.time.run_until(first.started + WAITS_S + LIVE_FADE_S + 1)
+    assert lit() > 1000
+
+
+@pytest.mark.parametrize(("setting", "share"), [("own", 0.0), ("cover_light", 0.33), ("cover_strong", 1.0)])
+async def test_the_covers_colours_count_as_much_as_the_owner_wants(hass: HomeAssistant, first, setting: str, share: float) -> None:
+    await first.store.save_settings({"scene_colours": setting})
+    await spotify(hass, first)
+    await first.time.advance(1)
+    assert first.painter.asked[0]["cover"] == share
+
+
+async def test_what_the_drawing_says_about_itself_reaches_the_show(hass: HomeAssistant, first) -> None:
+    listen, said = first.live.ask, {}
+
+    async def answer(address: str) -> dict[str, Any]:
+        return {**await listen(address), "drawings": said}
+
+    first.live.ask = answer
+    await spotify(hass, first)
+    await first.time.advance(1)
+    said[first.painter.asked[0]["tag"]] = {"variant": "four strands", "does": "2 of 4 strands", "events": [[0.0, "Started."]], "heard": {"loud": 0.5}}
+    said["another"] = {"variant": "not ours"}
+    await first.time.advance(1)
+    (now,) = first.manager.runners.values()
+    assert now.live.report["variant"] == "four strands" and now.live.report["heard"] == {"loud": 0.5}
+
+
+def test_only_what_has_the_right_form_gets_out_of_a_report() -> None:
+    assert report("text") is None and report(None) is None
+    odd = report({"variant": 7, "palette": ["#aabbcc", "red", 3], "events": [[1, "x" * 900], ["a", "b"], [2]], "heard": {"loud": "much", "bass": 7, "other": 1}, "tempo": float("nan"), "sets": []})
+    assert odd["palette"] == ["#aabbcc"] and [len(w) for _, w in odd["events"]] == [300] and odd["heard"] == {"bass": 1.0} and odd["tempo"] is None
 
 
 async def test_the_change_is_a_fade(hass: HomeAssistant, first) -> None:
@@ -181,8 +240,6 @@ async def test_when_the_player_stops_the_drawing_does_too(hass: HomeAssistant, f
 
 
 async def test_the_page_says_what_plays_and_what_can_be_chosen(hass: HomeAssistant, first) -> None:
-    from custom_components.curtain_studio.const import DOMAIN
-
     hass.data[DOMAIN].update(auto_shows=first.auto, show_manager=first.manager)
     await spotify(hass, first)
     now = playing(hass, MA_PLAYER)

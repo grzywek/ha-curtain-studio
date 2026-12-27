@@ -34,7 +34,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.json import json_loads
 
-from .clock import PLAYING, REAL_TIME, TimeSource
+from .clock import PLAYING, REAL_TIME, TimeSource, Track
 from .live_drawing import LiveDrawings
 from .runner import ShowManager
 from .showmodel import SIGNAL_SHOWS, ShowStore
@@ -85,6 +85,7 @@ class Player:
         self.lead: float | None = None
         self.keeps = 0.0  # seconds of sound that it keeps
         self.draws: list[str] = []  # the universal choreographies that it can draw
+        self.drawings: dict[str, Any] = {}  # what its drawings say about themselves (live_drawing.py, `report`)
         self.task: asyncio.Task | None = None
 
     def take(self, answer: dict[str, Any], asked: float, answered: float) -> None:
@@ -99,6 +100,7 @@ class Player:
         self.keeps = float(keeps) if isinstance(keeps, (int, float)) else 0.0
         draws = answer.get("draws")
         self.draws = [str(d["id"]) for d in draws[:20] if isinstance(d, dict) and "id" in d] if isinstance(draws, list) else []
+        self.drawings = found if isinstance(found := answer.get("drawings"), dict) else {}
         kept = [b for b in self.beats if answered - KEPT_S < b[0] < answered + FIXED_S]
         new = sorted((float(b["at"]) - ahead, bool(b["bar"])) for b in answer["beats"][:200]) if self.state == IN_TIME else []
         new = [b for b in new if answered < b[0] < answered + MAX_AHEAD_S]
@@ -134,6 +136,7 @@ class LiveBeats:
         self.fetch = fetch or self._fetch
         self.drawings = drawings or LiveDrawings(hass, manager)
         self.players: dict[str, Player] = {}
+        manager.expects_live = self._expects
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
 
@@ -193,6 +196,17 @@ class LiveBeats:
             one.task.cancel()
         one.task, one.beats, one.state, one.error = None, [], "", ""
         self.drawings.rest(player)
+
+    def _expects(self, player: str, track: Track) -> bool:
+        one = self.players.get(player)
+        return one is not None and bool(one.clocks) and not one.error and self.drawings.expects(one, track)
+
+    @callback
+    def begin(self, player: str) -> None:
+        """A show for a new song has started. Its drawing is asked for at once, not only with the listener's next answer."""
+        one = self.players.get(player)
+        if one is not None and one.clocks and not one.error:
+            self.drawings.follow(player, one)
 
     def has(self, player: str) -> bool:
         """Whether a listener is set for this player."""

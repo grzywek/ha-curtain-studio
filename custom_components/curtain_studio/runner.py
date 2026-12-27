@@ -36,7 +36,7 @@ import asyncio
 import bisect
 import logging
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
@@ -77,6 +77,7 @@ LATE_CURTAIN_S = 0.05
 LATE_LIGHT_S = 0.10
 STALE_ACCENT_S = 0.08  # an accent this late is skipped: a late flash is worse than none
 END_TAIL_S = 2.0
+LIVE_ASKED_S = 1.0  # a drawing for a new song is asked for within this time
 WAIT_FOR_TRACK_S = 30.0
 MAX_REPORTS = 100
 EPS = 1e-3
@@ -188,6 +189,7 @@ class ShowRunner:
         # Pictures that are drawn while the song plays, for the scene's place (live_drawing.py). Saved shows keep what their owner chose.
         self.takes_scene = trigger == "auto" and (show.get("origin") or {}).get("kind") in ("fallback", "rules")
         self.live: Drawing | None = None
+        self.live_due = 0.0  # until then (monotonic seconds), one is expected that nobody has asked for yet
         self.no_beats = ""  # why the show does not know the song's beats, when somebody has looked for them (autoshow.py)
         # The colours of the song's scene, once they are known (autoshow.py). They replace those in its look.
         self.palette = palette
@@ -276,10 +278,14 @@ class ShowRunner:
         return self.takes_scene and any(isinstance(w, CurtainWorker) and w.by_wire and w.look_type() == "prelude" for w in self.workers)
 
     def live_picture(self, t: float) -> bytes | None:
-        """The picture that was drawn for song time t, if one was. It is timed by the sound, like the beats above."""
-        if self.live is None or not self.takes_scene or not self.clock.playing:
+        """The picture that was drawn for song time t, if one was; an empty one while the first is still to come. It is timed by the sound, like
+        the beats above."""
+        if not self.takes_scene or not self.clock.playing:
             return None
-        return self.live.at(self.clock.mono_at(t + self.player_offset))
+        if self.live is None:
+            return b"" if self.time.now() < self.live_due else None
+        moment = self.clock.mono_at(t + self.player_offset)
+        return b"" if self.live.awaited(self.time.now(), moment) else self.live.at(moment)
 
     @property
     def beat_note(self) -> str | None:
@@ -1381,6 +1387,7 @@ class ShowManager:
 
     def __init__(self, hass: HomeAssistant, store: ShowStore, time_source: TimeSource = REAL_TIME) -> None:
         self.hass = hass
+        self.expects_live: Callable[[str, Track], bool] = lambda *_: False  # listening.py: whether a player's new song is going to be drawn while it plays
         self.store = store
         self.time = time_source
         self.runners: dict[str, ShowRunner] = {}
@@ -1558,6 +1565,8 @@ class ShowManager:
             self.hass, self, show, player, lanes, store=self.store, time_source=self.time, trigger=trigger, clock=clock,
             palette=palette,
         )
+        if live is None and track is not None and self.expects_live(player, track):
+            runner.live_due = self.time.now() + LIVE_ASKED_S
         runner.live = live  # a draft takes the place of the scene that the song began with, and its pictures go on
         self.runners[runner.id] = runner
         try:

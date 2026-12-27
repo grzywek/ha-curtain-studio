@@ -801,6 +801,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["dossiers"] = dossiers
     # Songs' own choreographies and the requests for them (docs/adr/016).
     choreographies = Choreographies(hass, dossiers)
+    choreographies.cover_share = lambda: shows.cover_share
     await choreographies.async_load()
     data["choreographies"] = choreographies
     worker = WorkerQueue(hass, dossiers, choreographies=choreographies)

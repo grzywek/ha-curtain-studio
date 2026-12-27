@@ -92,6 +92,25 @@ _UNIVERSAL = {
 }
 
 
+MAX_EVENTS = 200
+
+
+def diary(value: Any) -> dict[str, Any]:
+    """What a universal choreography heard and did because of it, from the worker or the listener, for the page Playing (docs/adr/026)."""
+    if not isinstance(value, dict):
+        raise vol.Invalid("a diary is an object")
+    events = value.get("events") if isinstance(value.get("events"), list) else []
+    palette = value.get("palette") if isinstance(value.get("palette"), list) else []
+    return {
+        "variant": str(value.get("variant") or "")[:200], "from_cover": value.get("from_cover") is True,
+        "palette": [c for c in palette[:12] if isinstance(c, str) and re.fullmatch(r"#[0-9a-f]{6}", c)],
+        "events": [
+            [round(float(e[0]), 1), str(e[1])[:300]] for e in events[:MAX_EVENTS]
+            if isinstance(e, list) and len(e) == 2 and type(e[0]) in (int, float) and 0 <= e[0] <= 2 * MAX_SONG_S
+        ],
+    }
+
+
 def _beats(value: Any) -> dict[str, list[Any]]:
     """The song's beats in seconds, and which of them start a bar."""
     if not isinstance(value, dict) or not isinstance(times := value.get("times"), list) or not isinstance(bars := value.get("bars"), list):
@@ -129,7 +148,8 @@ HEADER = vol.Schema(
         vol.Required("by"): vol.All(str, vol.Length(max=200)),
         vol.Required("designer"): vol.All(str, vol.Length(max=100)),
         vol.Required("idea"): vol.All(str, vol.Length(max=MAX_IDEA)),
-        vol.Optional("universal"): vol.Schema(_UNIVERSAL, extra=vol.REMOVE_EXTRA),
+        vol.Optional("universal"): vol.Schema(
+            {**_UNIVERSAL, vol.Optional("cover"): vol.All(vol.Any(int, float), vol.Range(min=0, max=1)), vol.Optional("diary"): diary}, extra=vol.REMOVE_EXTRA),
         vol.Optional("beats"): _beats,
     },
     extra=vol.REMOVE_EXTRA,
@@ -249,7 +269,9 @@ class Choreographies:
         self.moved: dict[str, str] = {}
         self.handed: list[str] = []
         self.playlist_limit: Callable[[], int] = lambda: 0  # plays.py: how many designs a day its requests get; 0 holds them all back
-        self._pictures: OrderedDict[str, tuple[bytes, list[float]]] = OrderedDict()  # by id: the pictures, and when the song's bars start
+        self.cover_share: Callable[[], float] | None = None  # how much of a universal choreography's colours comes from the cover; None: the worker decides
+        # By id: the pictures, when the song's bars start, and the diary of a universal choreography (`diary`), if its file has one.
+        self._pictures: OrderedDict[str, tuple[bytes, list[float], dict[str, Any] | None]] = OrderedDict()
         self._broken: dict[str, str] = {}  # songs whose own choreography could not be read, until they play again: why
         self._unfit: set[str] = set()  # analysed songs that no file can be made for
         self._files = asyncio.Lock()
@@ -464,8 +486,12 @@ class Choreographies:
         """When the song's bars start, as the choreography's file has it: empty in a file without beats. Raises ChoreographyError."""
         return (await self._read(choreography))[1]
 
-    async def _read(self, choreography: str) -> tuple[bytes, list[float]]:
-        """A choreography's pictures and bars. The last ones stay in memory.
+    async def diary(self, choreography: str) -> dict[str, Any] | None:
+        """What a universal choreography heard in this song and did because of it. None: its file does not say. Raises ChoreographyError."""
+        return (await self._read(choreography))[2]
+
+    async def _read(self, choreography: str) -> tuple[bytes, list[float], dict[str, Any] | None]:
+        """A choreography's pictures, bars and diary. The last ones stay in memory.
 
         One that cannot be read does not play. A drawing of a universal one is forgotten, so the worker draws it again."""
         choreography = self._home(choreography)
@@ -478,9 +504,9 @@ class Choreographies:
 
             path = self._path(choreography)
 
-            def read() -> tuple[bytes, list[float]]:
+            def read() -> tuple[bytes, list[float], dict[str, Any] | None]:
                 header, pictures = read_file(path.read_bytes())
-                return pictures, bar_times(header)
+                return pictures, bar_times(header), header.get("universal", {}).get("diary")
 
             try:
                 found = await self.hass.async_add_executor_job(read)
@@ -497,8 +523,8 @@ class Choreographies:
             self._remember(choreography, *found)
             return found
 
-    def _remember(self, choreography: str, pictures: bytes, bars: list[float]) -> None:
-        self._pictures[choreography] = (pictures, bars)
+    def _remember(self, choreography: str, pictures: bytes, bars: list[float], said: dict[str, Any] | None = None) -> None:
+        self._pictures[choreography] = (pictures, bars, said)
         self._pictures.move_to_end(choreography)
         while len(self._pictures) > KEPT:
             self._pictures.popitem(last=False)
@@ -829,8 +855,10 @@ class Choreographies:
             return None
         return _song(song)
 
-    async def universal_next(self, pieces: Any, *, stand_in: bool = False) -> dict[str, Any] | None:
+    async def universal_next(self, pieces: Any, *, stand_in: bool = False, covers: bool = False) -> dict[str, Any] | None:
         """The next drawing that is missing, for the worker: of the song that played last, one that is switched on. Raises ChoreographyError.
+
+        `covers`: the worker draws with as much of the cover's colours as the owner has chosen. A drawing with another share is missing too.
 
         A stand-in's list decides only what it can draw. What is missing from the main worker's list loses its drawings, and a stand-in may
         have other programs (docs/adr/020)."""
@@ -844,19 +872,21 @@ class Choreographies:
             await self._register(pieces)
             await self.tidy()
         offered = {p["id"]: p["version"] for p in pieces}
+        asked = {"cover": self.cover_share()} if covers and self.cover_share is not None else {}
         for key in self._latest():
             if key in self._unfit or not self.dossiers.has(key):
                 continue
             drawn = (self.songs.get(key) or {}).get("universal", {})
             for uid, piece in self.universal.items():
                 there, failed = drawn.get(uid), self.failed.get(f"{key}:{uid}")
-                if not piece["on"] or offered.get(uid) != piece["version"] or piece["version"] in ((there or {}).get("version"), (failed or {}).get("version")):
+                fresh = there is not None and there["version"] == piece["version"] and (not asked or there.get("cover") == asked["cover"])
+                if not piece["on"] or offered.get(uid) != piece["version"] or fresh or piece["version"] == (failed or {}).get("version"):
                     continue
                 song = await self._to_draw(key)
                 if song is None:
                     self._unfit.add(key)
                     break
-                return {"key": key, "song": song, "id": uid, "version": piece["version"]}
+                return {"key": key, "song": song, "id": uid, "version": piece["version"], **asked}
         return None
 
     async def universal_store(self, data: bytes) -> tuple[str, str]:
@@ -871,7 +901,8 @@ class Choreographies:
         async with self._files:
             await self.hass.async_add_executor_job(_write, self._path(f"{key}:{uid}"), data)
             self.songs.setdefault(key, _new_entry(header["song"]))["universal"][uid] = {
-                "version": version, "stored": self.time.utcnow().isoformat(), "bytes": len(data), **{k: header[k] for k in ("made", "strongest", "pictures")},
+                "version": version, "stored": self.time.utcnow().isoformat(), "bytes": len(data), "cover": header["universal"].get("cover"),
+                **{k: header[k] for k in ("made", "strongest", "pictures")},
             }
             self.failed.pop(f"{key}:{uid}", None)
             self._forget_pictures(f"{key}:{uid}")

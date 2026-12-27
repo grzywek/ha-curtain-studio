@@ -100,6 +100,24 @@ async def test_a_changed_program_is_drawn_again_and_its_old_drawing_plays_until_
     assert set(await desk.store.pictures(f"{KEY}:tide")) == {0}  # the new drawing, not the old one from memory
 
 
+async def test_the_covers_colours_are_drawn_as_strong_as_the_owner_wants(desk) -> None:  # noqa: F811
+    """His setting changed: the drawings with the old share are missing. A worker that knows nothing of it gets no endless work."""
+    share = [1.0]
+    desk.store.cover_share = lambda: share[0]
+    await analysed(desk)
+    assert "cover" not in await desk.store.universal_next([TIDE])
+    await desk.store.universal_store(drawing("tide"))
+    assert await desk.store.universal_next([TIDE]) is None
+    response = await desk.client.post(f"{API}/universal/next", headers=desk.headers, json={"pieces": [TIDE], "covers": True})
+    assert (await response.json())["cover"] == 1.0
+    coloured = {"id": "tide", "name": "Tide", "version": "1", "cover": 1.0, "diary": {"variant": "wide", "events": [[0, "Started."], ["x", 1]], "palette": ["#aabbcc", "no"]}}
+    await desk.store.universal_store(file(SONG, universal=coloured))
+    assert await desk.store.universal_next([TIDE], covers=True) is None
+    assert await desk.store.diary(f"{KEY}:tide") == {"variant": "wide", "from_cover": False, "palette": ["#aabbcc"], "events": [[0.0, "Started."]]}
+    share[0] = 0.33
+    assert (await desk.store.universal_next([TIDE], covers=True))["cover"] == 0.33
+
+
 async def test_choreographies_that_the_worker_does_not_name_any_more_are_forgotten(desk) -> None:  # noqa: F811
     await analysed(desk)
     await desk.store.store(file())
