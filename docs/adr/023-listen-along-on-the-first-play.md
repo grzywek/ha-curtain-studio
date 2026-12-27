@@ -17,7 +17,7 @@ Curtain Studio knows a song's beats only after analysing it. It analyses a song 
 3. Curtain Studio moves the picture to these beats. Once a song is analysed, its own beats take over.
 4. When a song has played to the end, the worker has a recording to analyse. A second play from Music Assistant is no longer needed.
 
-AirPlay sends the sound about 2 seconds before it is heard (1.7 seconds in the trial), which leaves time to find the beats.
+AirPlay sends the sound before it is heard: about 2 seconds ahead when a group starts together, and about 0.9 seconds ahead for a speaker that joins while music plays. This leaves time to find the beats.
 
 ## What was measured
 
@@ -58,6 +58,12 @@ These results only compare the model with itself. Nobody has checked them by ear
 - **Beats:** 152 to 154 of 157 were right within 60 ms in repeated runs, on average 1 to 19 ms before the sound.
 - **Start:** the first beats came about 2 seconds after the music started.
 - **Bar starts:** 32 of 40 were right. All 8 wrong ones were in the first 7 seconds, so the listener now waits that long before it names any.
+
+**Test 5: the owner's curtain with music from the Spotify app**, on the same day
+
+- **Fixed error:** the listener heard nothing when its silent speaker joined the group while music was playing, which is how Curtain Studio adds it. Music Assistant sends such a speaker the sound about 0.9 seconds ahead, but the speaker needed 1.6 seconds, so it dropped all the sound without reporting an error. It now needs 0.6 seconds.
+- **Beats with less time:** in two recordings, all beats were still right within 60 ms when the sound came 0.7 seconds ahead instead of 1.7.
+- **Result:** Curtain Studio added the speaker by itself, got the beats and reported *In time with the music*.
 
 ## How it is built
 
