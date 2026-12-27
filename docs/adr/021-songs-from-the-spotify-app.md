@@ -1,0 +1,35 @@
+# 021: Songs from the Spotify app
+
+Date: 2026-12-27. Status: accepted. Built and tested against the states of the owner's player; this version has not been tried on his curtain yet.
+
+## Context
+
+Music Assistant's *Spotify Connect* plugin makes its players appear as speakers in the Spotify app. The owner set it up on 2026-12-27, and his curtain showed "Fallback look: Spotify Connect" for every song.
+
+A capture and the source code show what his Music Assistant 2.11.2 reports for such a song:
+
+- **One address for every song**, `spotify_connect://audio_source/<player>`. Curtain Studio told songs apart by their address, so it saw a single endless song.
+- **Correct title, artist, album, length and cover.** The source gives its own name first, and the song's 0.3 s later.
+- **No queue and no Spotify id.** Music Assistant knows the id, but its API leaves it out.
+- **No sound and no beats.** The MilkDrop Visualizer relay reads only the queue's sound, and Smart Fades does not analyse live sources.
+- **Spotify's position, and not the speaker's.** On the owner's A26 (his living-room speaker) the sound came about 1.2 s later.
+
+## Decisions
+
+- **A live source's address is not a song's address.** `Track` keeps it in `source` and leaves `content_id` empty, so all code tells these songs apart by title and artist.
+- **Titles are compared without Spotify's additions**, such as "- 2011 Remaster" or "(feat. …)", because Music Assistant stores these separately from the title. This applies only to songs from a live source. For a choreography, the length must also match within 2 s.
+- **Curtain Studio finds the song's address with Music Assistant's search** when it needs one: for the analysis, for the playlist and for a choreography that the owner asks for. Title, artist and length must match. If nothing matches, it says so and does not use the nearest result.
+- **An address from a search is not stored with a choreography that was sent by hand.** The song may be on several albums, so the match may be a different release. The choreography still plays, matched by title, artist and length.
+- **The delay has its own setting**, *Extra delay for Spotify Connect*, which is added to the speaker delay. It is 0 until the owner sets it, because it depends on the speaker.
+- **Such a song is not recorded for the worker**, and nothing waits for its beats. The panel says that the song has to be started once in Music Assistant, where it can be recorded and analysed.
+- **A play counts for the playlist** like any other (docs/adr/018).
+
+## Rejected
+
+- **Reading the song from Home Assistant's Spotify integration.** It has the id, but it needs another sign-in and asks Spotify only every 30 s.
+- **A default delay of one second.** It would be wrong for most speakers, and a wrong delay looks like a fault in the show.
+
+## Consequences
+
+- If the speaker runs out of sound and repeats a part, it falls behind Spotify's position. The lights are then early until playback restarts. On the same day, the owner's A26 was 18 s behind after a few such moments. Curtain Studio cannot detect this, because Music Assistant does not report it.
+- The search can go when Music Assistant's API gives the Spotify id. The recording exception can go when its relay passes on the sound of live sources.

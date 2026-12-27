@@ -280,6 +280,12 @@ class FakeMass:
             if key not in self.tracks:
                 raise MusicAssistantError(f"Track {key[1]} not found on provider {key[0]}")
             return self.tracks[key]
+        if command == "music/search":
+            # SearchResults.to_dict(): full tracks. The search finds words anywhere, so other songs of the artist come too.
+            assert args["media_types"] == ["track"]
+            words = set(args["search_query"].casefold().split())
+            hits = [t for (provider, _id), t in self.tracks.items() if provider == t["provider"] and words & set(f"{t['name']} {t['artists'][0]['name']}".casefold().split())]
+            return {"artists": [], "albums": [], "genres": [], "tracks": hits[: args["limit"]], "playlists": [], "radio": [], "audiobooks": [], "podcasts": []}
         if command == "audio_analysis/wave_form":
             domain = self._domain(args["provider_instance_id_or_domain"])
             return self.waves.get((args["item_id"], domain)) if domain else None
@@ -343,4 +349,24 @@ def set_ma_player(
     if position is not None and t is not None:
         attrs["media_position"] = int(position)
         attrs["media_position_updated_at"] = time.utcnow()
+    hass.states.async_set(player, state, attrs)
+
+
+LIVE_SOURCE = "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1"
+
+
+def set_live_player(
+    hass: HomeAssistant, time: FakeTime, t: dict[str, Any] | None, *, state: str = "playing", position: float = 0.0, title: str = "", player: str = MA_PLAYER
+) -> None:
+    """The same player while a song comes from the Spotify app, as captured on Music Assistant 2.11.2: one address for every song and no
+    queue. Without a track, the source has only given its own name so far. `title`: Spotify's title, where Music Assistant's is another."""
+    attrs: dict[str, Any] = {
+        "friendly_name": "Living room A26", "mass_player_type": "player", "active_queue": None, "app_id": LIVE_SOURCE,
+        "media_content_id": LIVE_SOURCE, "media_content_type": "music", "media_title": "Spotify Connect",
+    }
+    if t is not None:
+        attrs.update(
+            media_title=title or t["name"], media_artist=t["artists"][0]["name"], media_album_name=t["album"]["name"], media_duration=t["duration"],
+            media_position=int(position), media_position_updated_at=time.utcnow(),
+        )
     hass.states.async_set(player, state, attrs)

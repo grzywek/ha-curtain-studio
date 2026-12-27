@@ -547,11 +547,12 @@ Open *Settings → Lights and speakers in shows* to set these values for each li
 | **Reacts after** | Light | How long the light takes to react. Its commands are sent that much earlier. | `offset_ms` under `fixtures` |
 | **Switched by a relay** | Light | Shows only switch it on and off: no accents or fades, to spare the relay. | `relay` |
 | **Speaker delay** | Media player | How much later the speaker plays than the player reports. AirPlay, for example, buffers about 2 s. The show runs that much later, so the lights change when you hear the moment. | `offset_ms` under `players` |
+| **Extra delay for Spotify Connect** | Media player | Extra delay for songs played from the Spotify app, added to the speaker delay. Set it under *Sync with the music*. | `live_offset_ms` under `players` |
 
 **Flash test.** *Flash test* flashes the chosen light as fast as show accents would, within its budget and its flash cap. It then puts the light back as it was. If the light misses flashes or lags, lower its budget.
 
 **Websocket.** The command `curtain_studio/shows/settings/save` sets the same values. It also sets each fixture's flash cap (`strobe_max_hz`, see *Flashing* above), and a curtain's reaction offset and packet budget, which the page does not show. Name a fixture by the light's entity id or by the curtain's Bluetooth address.
-- `players: {media_player.kitchen: {offset_ms: 1800}}`
+- `players: {media_player.kitchen: {offset_ms: 1800, live_offset_ms: 900}}`
 - `fixtures: {light.cabinet: {offset_ms: 120, budget: 4, relay: false, strobe_max_hz: 3}}`
 
 **Brightness test.** *Settings → Brightness test* checks whether a curtain can change the brightness of the picture it shows after one brightness packet, without the picture being sent again.
@@ -601,6 +602,17 @@ When a song starts on that player, Curtain Studio checks these cases in order:
 The status under the player is one line, such as *Waiting for beats (first play)…*. If you can do something about it, a second line tells you what, for example *Turn on the MilkDrop Visualizer plugin in Music Assistant*. *Details* shows the reasons. The drafts and the capture are under *Advanced*.
 
 The show ends when the song ends, another song starts or the player stops. The lights then return to how they were, the curtains keep their last look, and the schedule takes over again. An opening scene or the album's colours keep moving for up to 10 seconds before that, until the next show starts. Pausing the song pauses the show. Settings you change during a song apply from the next song, except the beat light.
+
+**Songs from the Spotify app.** With Music Assistant's *Spotify Connect* plugin, its players appear as speakers in the Spotify app. Shows, scenes, cover colours and choreographies follow these songs too. Their plays also count towards the playlist of songs that you play often. Two things differ from songs you start in Music Assistant:
+
+- **Beats and new choreographies.** Music Assistant doesn't analyse these songs or pass on their sound. To get a song's beats or a choreography for it, play it once to the end from Music Assistant. After that, both also work from the Spotify app.
+- **The sound comes later.** Music Assistant reports where Spotify is in the song, and the speaker can be up to a few seconds behind. To correct this:
+  1. Set the speaker delay first, with the click track (see *Sync with the music*).
+  2. Turn on *Settings → Auto shows → Beat light*.
+  3. In the Spotify app, play a song that you have already played to the end from Music Assistant.
+  4. Adjust *Extra delay for Spotify Connect* under *Sync with the music*: press *+* if the light comes before the beat, or *−* if it comes after.
+
+If the speaker repeats a few seconds of a song, it had no sound left to play, and the lights will be early from then on. In the speaker's settings in Music Assistant, set *Playback quality* to *Compressed*, then start the song again.
 
 **What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. Both come from its *Smart Fades* analysis, which is optional in 2.10. To turn it on in Music Assistant, go to *Settings → Providers → Smart Fades*. While it is off, no song gets analysed, and the status tells you so.
 

@@ -78,16 +78,33 @@ class TimeSource:
 
 REAL_TIME = TimeSource()
 
+LIVE_SOURCE = re.compile(r"^[A-Za-z0-9_.\-]+://audio_source/")  # what Music Assistant 2.11 reports for Spotify Connect and the like
+_ADDED = re.compile(r"\s+-\s.*$|\s*[(\[][^)\]]*[)\]]")  # "Song - 2011 Remaster", "Song (feat. Somebody)"
+
+
+def plain(text: str) -> str:
+    """Title or artist without what sources write differently: case, spaces, punctuation."""
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+def short_title(title: str) -> str:
+    """A title without its version and guests, which Music Assistant keeps apart from the title and Spotify does not."""
+    return _ADDED.sub("", title).strip() or title
+
 
 @dataclass(frozen=True)
 class Track:
-    """What a player says it plays."""
+    """What a player says it plays.
+
+    A live source (Spotify Connect, docs/adr/021) has one address for all its songs. It is kept in `source`, and `content_id` stays empty,
+    so everything tells such songs apart by title and artist."""
 
     content_id: str
     title: str
     artist: str
     album: str
     duration: float | None
+    source: str = ""
 
     @classmethod
     def from_state(cls, state: State | None) -> Track | None:
@@ -99,12 +116,15 @@ class Track:
             duration = float(duration) if duration is not None else None
         except (TypeError, ValueError):
             duration = None
+        address = str(a.get("media_content_id") or "")
+        live = LIVE_SOURCE.match(address) is not None
         return cls(
-            str(a.get("media_content_id") or ""),
+            "" if live else address,
             str(a.get("media_title") or ""),
             str(a.get("media_artist") or ""),
             str(a.get("media_album_name") or ""),
             duration,
+            address if live else "",
         )
 
     def same_song(self, other: Track | None) -> bool:
@@ -113,6 +133,15 @@ class Track:
         if self.content_id and other.content_id:
             return self.content_id == other.content_id
         return (self.title.casefold(), self.artist.casefold()) == (other.title.casefold(), other.artist.casefold())
+
+    def called(self, title: str, artist: str) -> bool:
+        """Whether a song goes by this title and artist, however its source writes them. A live source adds the version to the title."""
+        if not plain(title):
+            return False
+        if plain(self.title) != plain(title) and not (self.source and plain(short_title(self.title)) == plain(short_title(title))):
+            return False
+        mine, theirs = plain(self.artist), plain(artist)
+        return not mine or not theirs or theirs in mine or mine in theirs
 
     def has_uri(self, uris: Iterable[str]) -> bool:
         """Whether the player's content id has one of these URIs. It may stand anywhere in it, and may be a part that somebody typed. But an id

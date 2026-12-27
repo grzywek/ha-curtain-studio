@@ -67,6 +67,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STARTED = ("playing",)
 ACTIVE = ("playing", "paused", "buffering")
+LIVE_NAME_S = 1.5  # how long a live source may take to name its song (0.3 s for Spotify Connect, seen on 2026-12-27)
 LIVE_WAIT_S = 45.0  # how long a first play waits for the relay's beats
 
 LINES = {
@@ -89,6 +90,8 @@ ACTION_PLUGIN_FIRST_PLAY = "Turn on the MilkDrop Visualizer plugin in Music Assi
 NO_BEATS_YET = "No beats arrived during this first play. The song will get a show from its next play."
 NOT_ANALYSING = "Music Assistant is not analysing songs."
 PLAYED_NOT_ANALYSED = "Music Assistant has not analysed this song, even though it played to the end."
+LIVE_NOT_ANALYSED = "Music Assistant hasn't analysed this song, so its beats are unknown."
+ACTION_PLAY_FROM_MA = "To get the beats, start this song once in Music Assistant instead of the Spotify app and let it play to the end."
 ACTION_CAPTURE = "While the song plays, use Capture Music Assistant data (under Advanced), then send the file to help find the cause."
 ACTIONS = {
     "not_set_up": "Add the Music Assistant integration to Home Assistant.",
@@ -227,7 +230,10 @@ class AutoShows:
         is where the song was when it ended or the next one started."""
         if old is None or old.state != "playing":
             return
-        key = song_key(Track.from_state(old))
+        track = Track.from_state(old)
+        key = song_key(track)
+        if track is None or track.source:
+            return  # Music Assistant does not analyse the songs of a live source, so there is nothing to wonder about
         if not key or (new is not None and new.state in ACTIVE and song_key(Track.from_state(new)) == key):
             return
         a = old.attributes
@@ -367,6 +373,8 @@ class AutoShows:
             return
         song = track.describe()
         self._set(player, "preparing", song)
+        if track.source and not track.artist:  # it gives its own name first and the song's a moment later
+            await self.manager.time.sleep(LIVE_NAME_S)
         try:
             await self._adopt(player, track, key)
             if not self._still(player, key):
@@ -445,7 +453,7 @@ class AutoShows:
     async def _adopt(self, player: str, track: Track, key: str) -> None:
         """A choreography sent by hand has no URI. It takes on those of its song, which Music Assistant knows, when the song plays."""
         store = self.choreographies
-        if store is None or not store.without_uris(track):
+        if store is None or track.source or not store.without_uris(track):  # a live source's URI comes from a search, so it is no proof
             return
         uris = store.analysed_uris(track)
         if not uris:
@@ -611,6 +619,9 @@ class AutoShows:
         state, shown = await self._stand_in(player, track, cfg, why, cover)
         if reason == "no_smart_fades":
             self._set(player, state, song, line=NOT_ANALYSING, action=ACTIONS["no_smart_fades"], details=[why, cover_note], message=why, **shown)
+            return
+        if playing.live:  # nothing to wait for: neither the analysis nor the relay hears a live source
+            self._set(player, state, song, action=ACTION_PLAY_FROM_MA, details=[LIVE_NOT_ANALYSED, cover_note], message=LIVE_NOT_ANALYSED, **shown)
             return
         played = self._played_through.get(key)
         played_note = f"Curtain Studio saw this song play to the end at {played[:16].replace('T', ' ')} UTC." if played else ""

@@ -38,7 +38,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .clock import REAL_TIME, TimeSource, Track
+from .clock import REAL_TIME, TimeSource, Track, plain
 from .const import DOMAIN, PIXELS
 from .dossier import DossierStore, dossier_key
 
@@ -180,11 +180,6 @@ def picture_at(pictures: bytes, position: float) -> list[int]:
 
 
 # ------------------------------------------------------------------ which song
-def plain(text: str) -> str:
-    """Title or artist without what sources write differently: case, spaces, punctuation."""
-    return "".join(c for c in text.casefold() if c.isalnum())
-
-
 def song_key(song: dict[str, Any]) -> str:
     """The name of a song in the store: that of its analysis, or one made of title, artist and length for a song without a URI."""
     if (key := dossier_key(song.get("uris") or [])) is not None:
@@ -201,11 +196,7 @@ def on_this_day(times: Iterable[str], now: datetime) -> int:
 
 def same_recording(song: dict[str, Any], track: Track) -> bool:
     """Whether a player's track is the recording a choreography was made for, going by its title, artist and length."""
-    title, artist = plain(song["title"]), plain(song["artist"])
-    if not title or plain(track.title) != title:
-        return False
-    theirs = plain(track.artist)
-    if artist and theirs and artist not in theirs and theirs not in artist:
+    if not track.called(song["title"], song["artist"]):
         return False
     length = song.get("duration")
     return track.duration is not None and length is not None and abs(track.duration - length) <= SAME_LENGTH_S

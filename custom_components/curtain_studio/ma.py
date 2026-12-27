@@ -49,14 +49,14 @@ from typing import Any
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import __version__ as HA_VERSION
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant, State, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, analyse_music_assistant, apply_exact_beats
-from .clock import REAL_TIME, MediaClock, TimeSource
+from .clock import REAL_TIME, MediaClock, TimeSource, Track, plain, short_title
 from .milkdrop import RelayBeats, collect_beats
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ _LRC_LINE = re.compile(r"^\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\](.*)$")
 class MusicAssistantMissing(ServiceValidationError):
     """What is missing to read the playing song from Music Assistant, said exactly.
 
-    reason: unknown_player, nothing_playing, not_a_track, not_set_up, not_ma_player,
+    reason: unknown_player, nothing_playing, not_a_track, not_found, not_set_up, not_ma_player,
     refused, no_answer, no_smart_fades, not_analysed, no_tempo, unusable, not_editable.
     """
 
@@ -104,6 +104,7 @@ class PlayingTrack:
     uris: list[str] = field(default_factory=list)
     bpm: float | None = None
     musical_key: str | None = None
+    live: bool = False  # it comes from a live source, whose sound Music Assistant neither analyses nor passes on
     energy: list[float] | None = None
     energy_from: tuple[str, str] | None = None  # (item_id, provider) the curve came from
     tried: list[tuple[str, str]] = field(default_factory=list)
@@ -141,6 +142,7 @@ class PlayingTrack:
             "lyric_lines": len(self.lyrics),
             "lyrics_note": self.lyrics_note,
             "smart_fades": self.smart_fades,
+            "live": self.live,
         }
 
 
@@ -342,6 +344,53 @@ async def fetch_track(hass: HomeAssistant, player: str, uri: str) -> dict[str, A
     return {**_playlist_song(track), "uris": _track_uris(uri, track)}
 
 
+FOUND_LENGTH_S = 2.0  # a track whose length differs by more is another recording
+SEARCH_LIMIT = 25
+
+
+async def _find(mass: Any, wanted: Track, raw: dict[str, Any] | None = None) -> str:
+    """The URI of the track that a live source plays. Music Assistant's API tells only its title, artist, album and length (docs/adr/021).
+
+    Raises MusicAssistantMissing when no track fits all of them: another recording would have other beats."""
+    result = await _send(mass, "music/search", search_query=f"{wanted.artist} {short_title(wanted.title)}".strip(), media_types=["track"], limit=SEARCH_LIMIT)
+    if raw is not None:
+        raw["search"] = result
+    found = []
+    for item in (result.get("tracks") if isinstance(result, dict) else None) or []:
+        if not isinstance(item, dict) or not item.get("duration") or not (uri := _playlist_song(item)["uris"]):
+            continue
+        name, version, album = str(item.get("name") or ""), str(item.get("version") or ""), item.get("album")
+        if not wanted.called(name, _names(item.get("artists"))) or wanted.duration is None or abs(wanted.duration - item["duration"]) > FOUND_LENGTH_S:
+            continue
+        same_title = plain(f"{name}{version}") == plain(wanted.title)
+        same_album = isinstance(album, dict) and plain(str(album.get("name") or "")) == plain(wanted.album)
+        found.append((same_title, same_album, uri[0]))
+    if not found:
+        raise MusicAssistantMissing("not_found", f"Music Assistant couldn't find {wanted.describe()} with this length.")
+    return max(found, key=lambda f: f[:2])[2]
+
+
+async def _playing_uri(mass: Any, player: str, state: State, raw: dict[str, Any] | None = None) -> str:
+    """The URI of the track that a player plays, or MusicAssistantMissing if it plays something else."""
+    playing = Track.from_state(state)
+    if playing is not None and playing.source and playing.artist:
+        return await _find(mass, playing, raw)
+    uri = str(state.attributes.get("media_content_id") or "")
+    parsed = parse_uri(uri)
+    if parsed is None or parsed[1] != "track":
+        raise MusicAssistantMissing("not_a_track", f"{player} is playing {uri or 'something without an id'}, which is not a Music Assistant track.")
+    return uri
+
+
+async def known_track(hass: HomeAssistant, player: str, track: Track) -> Track:
+    """A live source's song as Music Assistant knows it, with its URI. Any other track stays as it is."""
+    if not track.source:
+        return track
+    mass = find_client(hass, player)
+    song = await fetch_track(hass, player, await _find(mass, track))
+    return Track(song["uris"][0], song["title"], song["artist"], track.album, song["duration"] or track.duration)
+
+
 async def fetch_song(hass: HomeAssistant, player: str, *, lookup_lyrics: bool = False) -> dict[str, Any]:
     """The playing track's song block (dossier format) and its lyrics as Music Assistant stores them.
 
@@ -355,11 +404,8 @@ async def fetch_song(hass: HomeAssistant, player: str, *, lookup_lyrics: bool = 
     mass = find_client(hass, player)
     if state.state not in ACTIVE_STATES:
         raise MusicAssistantMissing("nothing_playing", f"{player} is not playing anything.")
-    uri = str(state.attributes.get("media_content_id") or "")
-    parsed = parse_uri(uri)
-    if parsed is None or parsed[1] != "track":
-        raise MusicAssistantMissing("not_a_track", f"{player} is playing {uri or 'something without an id'}, which is not a Music Assistant track.")
-    provider, _media_type, item_id = parsed
+    uri = await _playing_uri(mass, player, state)
+    provider, _media_type, item_id = parse_uri(uri)
     track = await _send(mass, "music/tracks/get", item_id=item_id, provider_instance_id_or_domain=provider)
     if not isinstance(track, dict):
         raise MusicAssistantMissing("refused", f"Music Assistant returned no track for {uri}.")
@@ -408,11 +454,8 @@ async def fetch_playing(
     mass = find_client(hass, player)  # the most basic reason first: no Music Assistant, or not its player
     if state.state not in ACTIVE_STATES:
         raise MusicAssistantMissing("nothing_playing", f"{player} is not playing anything.")
-    uri = str(state.attributes.get("media_content_id") or "")
-    parsed = parse_uri(uri)
-    if parsed is None or parsed[1] != "track":
-        raise MusicAssistantMissing("not_a_track", f"{player} is playing {uri or 'something without an id'}, which is not a Music Assistant track.")
-    provider, _media_type, item_id = parsed
+    uri = await _playing_uri(mass, player, state, raw)
+    provider, _media_type, item_id = parse_uri(uri)
 
     streamdetails: dict[str, Any] | None = None
     queue_id = state.attributes.get(ATTR_ACTIVE_QUEUE)
@@ -439,6 +482,7 @@ async def fetch_playing(
         artist=_names(track.get("artists")) or str(state.attributes.get("media_artist") or ""),
         album=str(album.get("name") or "") if isinstance(album, dict) else str(state.attributes.get("media_album_name") or ""),
         duration=float(duration) if duration else None,
+        live=bool(Track.from_state(state).source),
     )
     mappings = [m for m in track.get("provider_mappings") or [] if isinstance(m, dict)]
     playing.uris = _track_uris(uri, track)
@@ -537,6 +581,7 @@ async def analyse_playing(hass: HomeAssistant, playing: PlayingTrack) -> dict[st
     return await hass.async_add_executor_job(analysis_for, playing)
 
 
+LIVE_NO_RELAY = "Music Assistant doesn't send exact beats for Spotify Connect songs."
 FITTED_NOTE = "Using beats estimated from the tempo and energy curve."
 
 
@@ -567,7 +612,8 @@ async def analyse_with_beats(
     starts on the same player state right after, so a show flashes at the relay's moments (plus
     the speaker delay), whatever the whole-second position the player reports is off by."""
     analysis = await analyse_playing(hass, playing)
-    found = await relay(hass, playing.player, time_source=time_source)
+    # The relay's beats are those of the queue's song. It has none for a live source (Music Assistant 2.11.2).
+    found = RelayBeats("no_beats", LIVE_NO_RELAY) if playing.live else await relay(hass, playing.player, time_source=time_source)
     info: dict[str, Any] = {**found.summary(), "source": "fitted"}
     if found.status != "beats":
         info["message"] = f"{found.message} {FITTED_NOTE}"

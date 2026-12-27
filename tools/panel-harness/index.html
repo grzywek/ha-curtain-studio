@@ -99,7 +99,13 @@ window.calls = [];
 window.reply = {};
 window.subs = {};
 const forAll = { scene_colours: "own", beat_light: false };  // show settings that are the same for every player
+const delays = { offset_ms: 510, live_offset_ms: 0 };
 const answers = {
+  "curtain_studio/calibration/offset": (msg) => {
+    const name = msg.live ? "live_offset_ms" : "offset_ms";
+    delays[name] = msg.offset_ms ?? delays[name] + msg.step_ms;
+    return { media_player: msg.media_player, [name]: delays[name] };
+  },
   "curtain_studio/info": () => info,
   "curtain_studio/catalogue": () => data.catalogue,
   "curtain_studio/library/get": () => ({ items: [], playlists: [] }),
@@ -109,7 +115,7 @@ const answers = {
   "curtain_studio/shows/settings/save": ({ type, ...changes }) => Object.assign(forAll, changes),
   "curtain_studio/shows/settings": () => ({
     ...forAll, music_list: data.plays.playlist || {},
-    players: { "media_player.a26_2": { offset_ms: 510 } }, fixtures: {},
+    players: { "media_player.a26_2": delays }, fixtures: {},
     auto: { "media_player.a26_2": { enabled: true, draft: true, fixtures: [], fallback: null } },
     available: { lights: [{ entity_id: "light.bedroom_led", name: "Espek-10 bedroom_led" }],
                  players: [{ entity_id: "media_player.a26_2", name: "A26" }] },

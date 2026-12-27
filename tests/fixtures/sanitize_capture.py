@@ -22,7 +22,7 @@ import sys
 from typing import Any
 
 NAME_KEYS = {"name", "sort_name", "media_title", "media_artist", "media_album_name", "title", "artist", "display_name"}
-KEEP_NAMES = {"", "?", "Spotify", "Smart Fades", "Music Assistant", "Tidal"}
+KEEP_NAMES = {"", "?", "Spotify", "Spotify Connect", "Smart Fades", "Music Assistant", "Tidal"}
 FAKE_BY_TYPE = {"track": "Fake Song", "album": "Fake Album", "artist": "Fake Artist", "playlist": "Fake Playlist 🦋"}
 
 

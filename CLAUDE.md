@@ -60,6 +60,7 @@ through HACS.
   `milkdrop.py` collects Music Assistant's exact beats from its MilkDrop Visualizer plugin's WebSocket relay;
   `draft.py` the rule-based draft, calibration and fallback shows; `autoshow.py` `AutoShows`, which starts a show
   when a song starts on a player. Tests fake Music Assistant 2.10.16 in `tests/ma_fakes.py`.
+- Songs from the Spotify app (docs/adr/021): `clock.Track.source` marks a live source; `ma._find` looks its song up by title, artist and length.
 - Sync with the music (docs/adr/007): `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio`
   and serves that one file without a login (`ClickTrackView`); `calibrate.py` tap maths, `OffsetSearch` (a device's reaction time from "which lit up first?" answers) and `ClickSession`. The player lists show only Music Assistant players (`mass_player_type`).
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
@@ -122,6 +123,8 @@ through HACS.
   `curtain` argument for placed frames: do not copy the placing rule into the frontend.
 - Shows are planned timelines that follow the media player's position (docs/adr/001); real-time audio
   reaction was rejected there. AI drafts go through `ai_task` and a deterministic compiler (docs/adr/003).
+- A live source (`…://audio_source/…`, Spotify Connect) has one address for all its songs. Tell songs apart through `Track`, which leaves
+  `content_id` empty for them, and not by `media_content_id` (2026-12-27: the curtain took every song for the same one).
 - Show code reads time only through a `TimeSource` (`engine.time`, `upload_frame(time_source=)`), so tests play
   whole shows on virtual time (`tests/fakes.py`). `send()` and the runner's estimates share `upload_plan()`.
 - A curtain gets a brightness packet without an upload only after its Brightness test passed

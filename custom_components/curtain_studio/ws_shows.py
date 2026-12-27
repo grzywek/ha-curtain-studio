@@ -278,6 +278,7 @@ async def ws_calibration_start(hass, connection, msg):
     {
         vol.Required("type"): "curtain_studio/calibration/offset",
         vol.Required("media_player"): str,
+        vol.Optional("live", default=False): bool,
         vol.Exclusive("step_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-1000, 1000)),
         vol.Exclusive("offset_ms", "how"): vol.All(vol.Coerce(int), vol.Range(-MAX_OFFSET_MS, MAX_OFFSET_MS)),
     }
@@ -285,11 +286,15 @@ async def ws_calibration_start(hass, connection, msg):
 @websocket_api.async_response
 @_guard
 async def ws_calibration_offset(hass, connection, msg):
-    """Move a player's speaker delay (10 ms steps from the panel); a running show on it follows at once."""
+    """Move a player's speaker delay (10 ms steps from the panel); a running show on it follows at once.
+
+    `live`: the delay that comes on top while the song comes from a live source such as Spotify Connect."""
     player = msg["media_player"]
     if not player.startswith("media_player."):
         raise ValueError(f"{player} is not a media player")
-    current = round(_store(hass).player_offset(player) * 1000)
+    store, live = _store(hass), msg.get("live", False)
+    name = "live_offset_ms" if live else "offset_ms"
+    current = round((store.live_offset if live else store.player_offset)(player) * 1000)
     if "offset_ms" in msg:
         new = msg["offset_ms"]
     elif "step_ms" in msg:
@@ -297,10 +302,10 @@ async def ws_calibration_offset(hass, connection, msg):
     else:
         raise ValueError("give step_ms or offset_ms")
     new = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, new))
-    await _store(hass).save_settings({"players": {player: {"offset_ms": new}}})
+    await store.save_settings({"players": {player: {name: new}}})
     for runner in _manager(hass).running_on(player):
-        runner.set_player_offset(new / 1000.0)
-    return {"media_player": player, "offset_ms": new}
+        runner.set_player_offset(new / 1000.0, live=live)
+    return {"media_player": player, name: new}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/calibration/clock"})

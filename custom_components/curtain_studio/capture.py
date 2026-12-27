@@ -42,6 +42,8 @@ from .worker_api import NO_WORKER, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
 
+LIVE_NOT_RECORDED = "Songs from the Spotify app can't be recorded because Music Assistant doesn't pass on their sound. To record this song, start it in Music Assistant."
+
 ALLOWED_RATES = (22050, 24000, 32000, 44100, 48000, 88200, 96000)
 RATE_TOLERANCE = 0.01
 RATE_FRAMES = 32  # frames measured before the rate is known (about 0.7 s at 44.1 kHz)
@@ -385,6 +387,9 @@ class PlayerCapture:
     def song_started(self, track: Track) -> None:
         self.finish_song()
         name = track.describe()
+        if track.source:
+            self._set("skipped", name, line=LIVE_NOT_RECORDED)
+            return
         parsed = parse_uri(track.content_id)
         if parsed is None or parsed[1] != "track":
             self._set("skipped", name, line="Only Music Assistant tracks are recorded.")

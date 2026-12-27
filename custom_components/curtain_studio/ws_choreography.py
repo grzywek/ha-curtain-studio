@@ -51,7 +51,7 @@ async def _playing_song(hass: HomeAssistant, player: str) -> dict[str, Any]:
     except MusicAssistantMissing as err:
         raise ValueError(str(err)) from err
     track = Track.from_state(hass.states.get(player))
-    if track is not None and track.content_id in song["uris"]:
+    if track is not None and (track.source or track.content_id in song["uris"]):
         await choreographies(hass).adopt(track, song["uris"])
     return song
 

@@ -44,7 +44,8 @@ file or the owner. It may hold only a BPM, or nothing. Bars start at `bars`, els
 `first_downbeat` every `beats_per_bar` beats, else at the first beat.
 
 Settings, next to the shows:
-  players:  {media_player: {"offset_ms"}}   the speaker's delay: the show runs that much later
+  players:  {media_player: {"offset_ms", "live_offset_ms"}}   the speaker's delay: the show runs that much later, and by
+            live_offset_ms more when the song comes from a live source such as Spotify Connect (docs/adr/021)
   fixtures: {fixture id: {"offset_ms", "budget", "relay", "strobe_max_hz",
                           "strobe_warning_accepted", "brightness_packet", ...}}
             offset_ms is the fixture's reaction time: its commands go that much earlier.
@@ -592,6 +593,8 @@ def track_matches(show: dict[str, Any], track: Track | None) -> bool:
     if track.has_uri(song["uris"]):
         return True
     if song["title"]:
+        if track.source:
+            return track.called(song["title"], song["artist"])
         if track.title.casefold() != song["title"].casefold():
             return False
         return not song["artist"] or song["artist"].casefold() in track.artist.casefold()
@@ -601,7 +604,10 @@ def track_matches(show: dict[str, Any], track: Track | None) -> bool:
 # --------------------------------------------------------------------- settings
 def normalize_player_settings(raw: Any) -> dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
-    return {"offset_ms": int(_num(raw.get("offset_ms", 0), "player offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))}
+    return {
+        "offset_ms": int(_num(raw.get("offset_ms", 0), "player offset", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
+        "live_offset_ms": int(_num(raw.get("live_offset_ms", 0), "Spotify Connect offset", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
+    }
 
 
 MAX_AUTO_FIXTURES = 16
@@ -748,6 +754,10 @@ class ShowStore:
     def player_offset(self, entity_id: str) -> float:
         return self.data["settings"]["players"].get(entity_id, {}).get("offset_ms", 0) / 1000.0
 
+    def live_offset(self, entity_id: str) -> float:
+        """How much later than usual the speaker plays the songs of a live source, whose position is where the source is."""
+        return self.data["settings"]["players"].get(entity_id, {}).get("live_offset_ms", 0) / 1000.0
+
     def fixture_settings(self, fixture_id: str) -> dict[str, Any]:
         stored = self.data["settings"]["fixtures"].get(fixture_id, {})
         return normalize_fixture_settings(stored, stored)
@@ -784,7 +794,7 @@ class ShowStore:
         for entity_id, value in players.items():
             if not str(entity_id).startswith("media_player."):
                 raise ValueError(f"{entity_id} is not a media player")
-            new_players[entity_id] = normalize_player_settings(value)
+            new_players[entity_id] = normalize_player_settings({**new_players.get(entity_id, {}), **(value or {})})
         new_fixtures = dict(self.data["settings"]["fixtures"])
         for fixture_id, value in fixtures.items():
             key = str(fixture_id).strip()

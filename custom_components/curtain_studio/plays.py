@@ -377,7 +377,8 @@ class Plays:
             return
         listening.counted = True
         parsed = parse_uri(track.content_id)
-        if not self.settings["add"] or self.playlist() is None or not track.title.strip() or parsed is None or parsed[1] != "track":
+        known = parsed is not None and parsed[1] == "track"
+        if not self.settings["add"] or self.playlist() is None or not track.title.strip() or not (known or (track.source and track.artist)):
             return
         self._spawn(self._played(player, track))
 
@@ -388,6 +389,12 @@ class Plays:
         return song
 
     async def _played(self, player: str, track: Track) -> None:
+        if track.source:
+            try:
+                track = await self._answer(ma.known_track(self.hass, player, track))
+            except MusicAssistantMissing as err:
+                _LOGGER.warning("Curtain Studio did not count a play of %s: %s", track.describe(), err)
+                return
         song, now = self._song(track), self.time.utcnow()
         # A new start cannot count this soon after the last one: another speaker plays the same song in time with this one.
         if song["plays"] and (now - dt_util.parse_datetime(song["plays"][-1])).total_seconds() < counts_after(track.duration) - 2:
@@ -415,6 +422,10 @@ class Plays:
         track = Track.from_state(state) if state is not None and state.state in ACTIVE else None
         if track is None or not track.title.strip():
             raise ValueError("Nothing is playing on this player.")
+        try:
+            track = await self._answer(ma.known_track(self.hass, player, track))
+        except MusicAssistantMissing as err:
+            raise ValueError(str(err)) from err
         async with self._adding:
             return await self._add(player, track, self._song(track), chosen)
 

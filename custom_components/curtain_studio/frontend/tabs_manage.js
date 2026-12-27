@@ -1055,6 +1055,8 @@ class SettingsTab extends Tab {
       <p class="hint" id="ca_tapres"></p>
       <div class="row"><span class="lbl">Speaker delay</span><button class="act" id="ca_bminus">−1 beat</button><button class="act" id="ca_minus">−10 ms</button><span class="lbl" id="ca_off">0 ms</span><button class="act" id="ca_plus">+10 ms</button><button class="act" id="ca_bplus">+1 beat</button></div>
       <p class="hint">Check by ear: the box should flash exactly on the high click. If it flashes one click before, press +1 beat. One click after, press −1 beat. Slightly before, press +10 ms. Slightly after, press −10 ms.</p>
+      <div class="row"><span class="lbl">Extra delay for Spotify Connect</span><button class="act" id="ca_l3">−100 ms</button><button class="act" id="ca_l2">−10 ms</button><span class="lbl" id="ca_live">0 ms</span><button class="act" id="ca_l1">+10 ms</button><button class="act" id="ca_l0">+100 ms</button></div>
+      <p class="hint">The speaker plays songs from the Spotify app later than Spotify reports. This delay is added to the speaker delay for those songs only. To set it, turn on the beat light. Then, in the Spotify app, play a song that you have already played to the end from Music Assistant. If the light comes before the beat, press +. If it comes after, press −. Changes apply to a running show right away.</p>
       <p><b>2. Each device</b></p>
       <p class="hint">Pick a device and press Flash with the box. This also starts the click track if it is not playing. Hold the laptop next to the device and watch both flash every 2 seconds. Then press Device first, Box first or Together, depending on what you see. Each answer fine-tunes the device's timing, in smaller steps each time, until both flash together. It usually takes a few answers, rarely more than 10.</p>
       <div class="row"><select id="ca_dev"><option value="">Device…</option></select>
@@ -1153,6 +1155,7 @@ data: { scene: 18, speed: 60 }</pre>
     this.$("#ca_plus").addEventListener("click", () => this._calStep(10));
     this.$("#ca_bminus").addEventListener("click", () => this._calStep(-this._beatMs()));
     this.$("#ca_bplus").addEventListener("click", () => this._calStep(this._beatMs()));
+    [100, 10, -10, -100].forEach((ms, i) => this.$(`#ca_l${i}`).addEventListener("click", () => this._calLive(ms)));
     this.$("#ca_tap").addEventListener("click", () => this._tap());
     this.$("#ca_dev").addEventListener("change", () => this._showDevOffset());
     this.$("#ca_adev").addEventListener("click", () => this._calAnswer("device_first"));
@@ -1202,6 +1205,7 @@ data: { scene: 18, speed: 60 }</pre>
       this._autoFallback = this._autoCover ? null : actionFromKey(ev.target.value, this._autoFallback);
     });
     this.$("#ca_off").textContent = `${this._show?.players?.[player]?.offset_ms ?? 0} ms`;
+    this.$("#ca_live").textContent = `${this._show?.players?.[player]?.live_offset_ms ?? 0} ms`;
     this._renderStatus();
   }
   _autoFixtures() {
@@ -1653,6 +1657,17 @@ data: { scene: 18, speed: 60 }</pre>
     try {
       const r = await this.app.ws({ type: "curtain_studio/calibration/offset", media_player: player, step_ms: ms });
       this._applySpeakerDelay(player, r.offset_ms);
+    } catch {}
+  }
+  /** The delay on top of the speaker's for songs from Spotify Connect. */
+  async _calLive(ms) {
+    const player = this._autoPlayer();
+    if (!player) return this.app.toast("Pick a media player first.", true);
+    try {
+      const r = await this.app.ws({ type: "curtain_studio/calibration/offset", media_player: player, step_ms: ms, live: true });
+      const players = { ...this._show?.players, [player]: { ...this._show?.players?.[player], live_offset_ms: r.live_offset_ms } };
+      this._show = { ...this._show, players };
+      this.$("#ca_live").textContent = `${r.live_offset_ms} ms`;
     } catch {}
   }
   /** Settings that are the same for every player. They are saved as soon as they change. */

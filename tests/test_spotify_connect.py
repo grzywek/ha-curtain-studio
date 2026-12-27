@@ -1,0 +1,207 @@
+"""Songs from the Spotify app through Music Assistant's Spotify Connect (docs/adr/021).
+
+Incident (2026-12-27): the owner's curtain said "Fallback look: Spotify Connect" and stayed there for every song. All songs of such a source have
+one address, and Curtain Studio told songs apart by their address. The states are from his player (ma_2_11_2_spotify_connect.json)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from homeassistant.core import HomeAssistant, State
+
+from custom_components.curtain_studio.autoshow import ACTION_PLAY_FROM_MA, LIVE_NAME_S, song_key
+from custom_components.curtain_studio.capture import LIVE_NOT_RECORDED, PlayerCapture
+from custom_components.curtain_studio.choreography import same_recording
+from custom_components.curtain_studio.clock import Track, short_title
+from custom_components.curtain_studio.ma import MusicAssistantMissing, fetch_playing, fetch_song
+from custom_components.curtain_studio.showmodel import track_matches
+from custom_components.curtain_studio.ws_shows import ws_calibration_offset
+
+from .conftest import HOME
+from .ma_fakes import MA_PLAYER, SPOTIFY_INSTANCE, FakeMass, add_music_assistant, provider_track, set_live_player, set_ma_player, unload_music_assistant
+from .test_autoshow import call_ws, curve, settle, song, stage  # noqa: F401 - stage is a fixture
+from .test_plays import OTHER, SONG, desk  # noqa: F401 - desk is a fixture
+from .test_runner import rig  # noqa: F401 - stage needs it
+
+CAPTURE = json.loads((Path(__file__).parent / "fixtures" / "ma_2_11_2_spotify_connect.json").read_text(encoding="utf-8"))
+FALLBACK = {"type": "scene", "scene": 54}
+REMASTER = "Neon Harbour - 2011 Remaster"
+
+
+def live(title: str, artist: str = "The Fake Lanterns", duration: float | None = 200.0) -> Track:
+    return Track("", title, artist, "", duration, "spotify_connect://audio_source/x")
+
+
+def shown(stage) -> list[str]:  # noqa: F811
+    return [r.show["name"] for r in stage.manager.runners.values()]
+
+
+# ------------------------------------------------------------- which song it is
+def test_the_owners_songs_are_told_apart() -> None:
+    tracks = [Track.from_state(State(CAPTURE["media_player"], s["state"], s["attributes"])) for s in CAPTURE["states"]]
+    assert len({t.source for t in tracks}) == 1 and {t.content_id for t in tracks} == {""}
+    named, first, second = tracks[1:]
+    assert len({song_key(t) for t in (named, first, second)}) == 3
+    assert not first.same_song(second) and not named.artist
+
+
+def test_a_queue_song_keeps_its_address() -> None:
+    track = Track.from_state(State(MA_PLAYER, "playing", {"media_content_id": "library://track/4", "media_title": "Song"}))
+    assert (track.content_id, track.source) == ("library://track/4", "")
+
+
+@pytest.mark.parametrize(("spotify", "short"), [
+    ("Song - 2011 Remaster", "Song"), ("Song (feat. Somebody) - Radio Edit", "Song"), ("Song [Live]", "Song"), ("Re-Song", "Re-Song"), ("(Song)", "(Song)"),
+])
+def test_what_spotify_adds_to_a_title(spotify: str, short: str) -> None:
+    assert short_title(spotify) == short
+
+
+def test_the_same_recording_under_spotifys_title() -> None:
+    known = {"title": "Neon Harbour", "artist": "The Fake Lanterns / Guest", "duration": 200.0, "uris": ["library://track/1"], "match": []}
+    assert same_recording(known, live(REMASTER)) and track_matches({"song": known}, live(REMASTER))
+    assert not same_recording(known, live(REMASTER, duration=260.0))  # another recording of the song
+    assert not same_recording(known, live("Neon Harbours")) and not same_recording(known, live("Neon Harbour", "Nobody Real"))
+    assert not same_recording(known, Track("library://track/9", REMASTER, "The Fake Lanterns", "", 200.0))  # Music Assistant's own titles are exact
+
+
+# ------------------------------------------------------------------ auto shows
+async def test_every_song_from_the_spotify_app_gets_its_own_look(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK, "draft": False}}})
+    set_live_player(hass, stage.time, None)
+    await stage.time.advance(0.27)
+    assert shown(stage) == []  # it has only said its own name
+    set_live_player(hass, stage.time, SONG)
+    assert (await settle(hass, stage))["song"] == "The Fake Lanterns – Neon Harbour"
+    first = next(iter(stage.manager.runners.values()))
+    await stage.time.advance(35)
+    set_live_player(hass, stage.time, OTHER)
+    for _ in range(100):
+        await asyncio.sleep(0.01)
+        await stage.time.advance(0.05)
+        if stage.hass_auto.status[MA_PLAYER]["song"] == "Nobody Real – Paper Satellites" and shown(stage):
+            break
+    assert first.state == "ended" and [n for n in shown(stage) if "Paper Satellites" in n] == shown(stage) != []
+
+
+async def test_a_source_that_names_no_song_gets_the_fallback_look(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK, "draft": False}}})
+    set_live_player(hass, stage.time, None)
+    state = hass.states.get(MA_PLAYER)
+    hass.states.async_set(MA_PLAYER, "playing", {**state.attributes, "media_position": 0, "media_position_updated_at": stage.time.utcnow()})
+    await stage.time.advance(LIVE_NAME_S - 0.1)
+    assert shown(stage) == []
+    await stage.time.advance(0.2)
+    await settle(hass, stage)
+    assert len(shown(stage)) == 1
+
+
+async def test_a_song_that_music_assistant_knows_gets_its_beats(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    stage.mass.add(song(), list(curve()))
+    set_live_player(hass, stage.time, song(), position=20, title=REMASTER)
+    status = await settle(hass, stage)
+    assert status["state"] == "draft" and status["beats"] == "fitted" and "Spotify Connect" in status["beats_message"]
+    runner = next(iter(stage.manager.runners.values()))
+    assert runner.state == "playing" and runner.clock.position() == pytest.approx(20, abs=1.0)
+
+
+async def test_a_song_without_analysis_does_not_wait_for_beats(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    asked = []
+
+    async def relay(*args, **kwargs):
+        asked.append(args)
+
+    stage.hass_auto.relay = relay
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK}}})
+    stage.mass.add(song(bpm=None), None)
+    set_live_player(hass, stage.time, song(bpm=None))
+    status = await settle(hass, stage)
+    assert (status["state"], status["action"], asked) == ("fallback", ACTION_PLAY_FROM_MA, [])
+
+
+async def test_played_from_spotify_to_the_end_is_no_reason_to_ask_for_a_capture(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    set_live_player(hass, stage.time, SONG, position=195)
+    await stage.time.advance(5)
+    set_live_player(hass, stage.time, OTHER)
+    await stage.time.advance(1)
+    assert stage.hass_auto._played_through == {}
+
+
+# ----------------------------------------------------------------- the delay
+async def test_the_delay_for_spotify_connect_comes_on_top(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    """The position is where Spotify is, and the speaker plays that sound later (about 1.2 s on the owner's)."""
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK, "draft": False}}, "players": {MA_PLAYER: {"offset_ms": 50}}})
+    set_live_player(hass, stage.time, SONG)
+    await settle(hass, stage)
+    runner = next(iter(stage.manager.runners.values()))
+    kind, result = await call_ws(hass, stage, ws_calibration_offset, media_player=MA_PLAYER, step_ms=1200, live=True)
+    assert (kind, result) == ("result", {"media_player": MA_PLAYER, "live_offset_ms": 1200})
+    assert runner.player_offset == pytest.approx(1.25)
+    await call_ws(hass, stage, ws_calibration_offset, media_player=MA_PLAYER, step_ms=10)
+    assert stage.store.settings()["players"][MA_PLAYER] == {"offset_ms": 60, "live_offset_ms": 1200}  # neither forgets the other
+    set_ma_player(hass, stage.time, song())
+    await stage.time.advance(0.1)
+    assert runner.speaker_delay == pytest.approx(0.06) and runner.player_offset == pytest.approx(0.06)  # a song from the queue
+
+
+# ------------------------------------------------------ Music Assistant's search
+@pytest.fixture
+async def mass(hass: HomeAssistant):
+    fake = FakeMass()
+    entry = add_music_assistant(hass, fake)
+    yield fake
+    unload_music_assistant(hass, entry)
+
+
+async def test_the_search_takes_only_the_same_recording(hass: HomeAssistant, mass, rig) -> None:  # noqa: F811
+    for item, name, seconds in (("long", "Neon Harbour", 260), ("radio", "Neon Harbour", 201), ("other", "Harbour", 200)):
+        mass.add(provider_track(item, name, duration=seconds), None)
+    set_live_player(hass, rig.time, SONG, title=REMASTER)
+    assert (await fetch_playing(hass, MA_PLAYER)).uri == f"{SPOTIFY_INSTANCE}://track/radio"
+    assert (await fetch_song(hass, MA_PLAYER))["song"]["title"] == "Neon Harbour"
+    assert mass.commands("music/search")[0]["search_query"] == "The Fake Lanterns Neon Harbour"  # without what Spotify adds
+
+
+async def test_the_same_album_comes_first(hass: HomeAssistant, mass, rig) -> None:  # noqa: F811
+    for item, album in (("best", "The Best Of"), ("right", "Harbour Lights")):
+        mass.add({**provider_track(item, "Neon Harbour", duration=200), "album": {"name": album}}, None)
+    set_live_player(hass, rig.time, {**SONG, "album": {"name": "Harbour Lights"}})
+    assert (await fetch_playing(hass, MA_PLAYER)).uri.endswith("/right")
+
+
+async def test_a_song_that_is_not_found_is_said_so(hass: HomeAssistant, mass, rig) -> None:  # noqa: F811
+    mass.add(provider_track("long", "Neon Harbour", duration=260), None)
+    set_live_player(hass, rig.time, SONG)
+    with pytest.raises(MusicAssistantMissing) as err:
+        await fetch_playing(hass, MA_PLAYER)
+    assert err.value.reason == "not_found" and "The Fake Lanterns – Neon Harbour" in str(err.value)
+    set_live_player(hass, rig.time, None)
+    with pytest.raises(MusicAssistantMissing) as err:
+        await fetch_playing(hass, MA_PLAYER)
+    assert err.value.reason == "not_a_track"
+
+
+# -------------------------------------------------------- recording and counting
+def test_its_sound_is_not_recorded(hass: HomeAssistant) -> None:
+    capture = PlayerCapture(SimpleNamespace(hass=hass, spawn=lambda c: c.close(), notify=lambda: None), MA_PLAYER)
+    capture.song_started(live("Neon Harbour"))
+    assert capture.status["state"] == "skipped" and capture.status["line"] == LIVE_NOT_RECORDED
+    assert capture.session is None
+
+
+async def test_a_play_from_the_spotify_app_counts_with_the_others(hass: HomeAssistant, desk) -> None:  # noqa: F811
+    await desk.plays.save_settings({"add": True, "plays": 2})
+    set_ma_player(hass, desk.time, SONG)
+    await desk.time.advance(SONG["duration"])
+    set_ma_player(hass, desk.time, None, state="idle")
+    await desk.time.advance(60)
+    set_live_player(hass, desk.time, SONG, title=REMASTER)
+    await desk.time.advance(SONG["duration"])
+    set_live_player(hass, desk.time, None, state="idle")
+    await desk.time.advance(5)
+    assert list(desk.plays.songs) == ["neonharbour|thefakelanterns"]
+    assert [t["name"] for t in desk.playlist.items] == ["Neon Harbour"]

@@ -1,0 +1,82 @@
+{
+ "about": "Home Assistant's states of a Music Assistant 2.11.2 player when its owner started a song in the Spotify app, and Curtain Studio's capture during the second song. The recorder does not keep positions, so only the captured state has one.",
+ "captured_at": "2026-12-27T11:44:15.835330+00:00",
+ "curtain_studio": "2.18.0",
+ "home_assistant": "2026.12.3",
+ "media_player": "media_player.a26_2",
+ "states": [
+  {
+   "at": "2026-12-27T11:41:22.255+00:00",
+   "state": "idle",
+   "attributes": {
+    "media_content_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1",
+    "media_content_type": "music",
+    "media_title": "Spotify Connect",
+    "mass_player_type": "player",
+    "active_queue": null,
+    "app_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1"
+   }
+  },
+  {
+   "at": "2026-12-27T11:41:22.459+00:00",
+   "state": "playing",
+   "attributes": {
+    "media_content_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1",
+    "media_content_type": "music",
+    "media_title": "Spotify Connect",
+    "mass_player_type": "player",
+    "active_queue": null,
+    "app_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1"
+   }
+  },
+  {
+   "at": "2026-12-27T11:41:22.724+00:00",
+   "state": "playing",
+   "attributes": {
+    "media_content_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1",
+    "media_content_type": "music",
+    "media_title": "Fake Name 1",
+    "mass_player_type": "player",
+    "active_queue": null,
+    "app_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1",
+    "media_artist": "Fake Name 2",
+    "media_album_name": "Fake Name 1",
+    "media_duration": 199
+   }
+  },
+  {
+   "at": "2026-12-27T11:41:57.504+00:00",
+   "state": "playing",
+   "attributes": {
+    "media_content_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1",
+    "media_content_type": "music",
+    "media_title": "Fake Name 3",
+    "mass_player_type": "player",
+    "active_queue": null,
+    "app_id": "spotify_connect://audio_source/wiim_uuid:00000000-0000-4000-8000-4bc905b3ecb1",
+    "media_artist": "Fake Name 4",
+    "media_album_name": "Fake Name 5",
+    "media_duration": 246,
+    "media_position": 0,
+    "media_position_updated_at": "2026-12-27T11:41:57.241543+00:00"
+   }
+  }
+ ],
+ "music_assistant": {
+  "server_version": "2.11.2",
+  "schema_version": 133,
+  "min_supported_schema_version": 28,
+  "homeassistant_addon": true
+ },
+ "responses": {},
+ "milkdrop": {
+  "status": "no_beats",
+  "message": "No beats arrived from the MilkDrop Visualizer relay within 4 s. Music Assistant sends them after it has analysed the song.",
+  "beats": 0,
+  "downbeats": 0,
+  "waves": 0,
+  "events": [
+   "stream/start"
+  ]
+ }
+}
