@@ -1,6 +1,6 @@
 # 020: A stand-in works while the worker is away
 
-Date: 2026-12-27. Status: accepted.
+Date: 2026-12-27. Status: accepted. Built and tested with the worker in both roles, once on the real server through a tunnel; not used at the owner's home yet.
 
 ## Context
 
@@ -34,7 +34,7 @@ A song's measurements stay on the computer that analysed it (docs/adr/016). With
 ### The measurements
 
 - **Curtain Studio keeps a copy of each song's measurements.** After an analysis, the worker sends them with `PUT songs/<key>`. A worker that lacks them fetches them with `GET songs/<key>`.
-- **Curtain Studio does not look inside the copy.** It is a ZIP file of about 250 kB, 3 MB at most. The worker that fetches it checks the contents.
+- **Curtain Studio does not look inside the copy.** It is a ZIP file of 0.25 to 0.65 MB, mostly the cover, and 3 MB at most. The worker that fetches it checks the contents.
 - **The copies are in `.cache/curtain_studio/measurements/`.** Curtain Studio keeps them for the 150 most recently played songs and for every song with an open request. Without a copy, only the computer that analysed the song can work on it; the other one needs a new recording.
 - **The copies contain the lyrics and the cover, but no sound**, like the dossiers that Curtain Studio already has.
 

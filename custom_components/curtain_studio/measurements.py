@@ -24,7 +24,7 @@ from .dossier import DossierStore
 _LOGGER = logging.getLogger(__name__)
 
 MAX_MEASUREMENTS_BYTES = 3_000_000
-KEPT_MEASUREMENTS = 150  # songs that keep their copy: those that played last; about 250 kB each
+KEPT_MEASUREMENTS = 150  # songs that keep their copy: those that played last; 0.25 to 0.65 MB each
 ZIP_MAGIC = b"PK\x03\x04"
 
 
