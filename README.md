@@ -566,7 +566,7 @@ The answer is saved for each curtain. In shows, a curtain that passes can dim pi
 
 To turn them on, open *Settings → Auto shows*, pick the speaker, then choose the curtains and lights the shows use.
 
-For immediate motion, open *Song without a show → Abstract motion*. **Auto · abstract only** uses the artist and title to choose from **Tunnel**, **Drift**, **Vortex**, **Resonance**, **Offset**, **Spectrum**, **Kaleidoscope** and **Cascade**. **Butterfly**, **Saturn**, **Night drive** and **Ribbons** are available under *Other scenes* for manual selection. Press **Save**. Saved shows still take priority.
+For immediate motion, open *Song without a show → Scenes*. **Auto** uses the artist and title to choose from **Tunnel**, **Drift**, **Vortex**, **Resonance**, **Offset**, **Spectrum**, **Kaleidoscope** and **Cascade**. Press **Save**. Saved shows still take priority.
 
 An opening scene starts as soon as the player reports the song and its position, without waiting for a cover or analysis. On Bluetooth, LEDs cannot fade, so a new scene replaces the old one LED by LED in a scattered order. This takes about 1.5 s with the *Max* speed profile and longer with the others. With *Draft from Music Assistant* on, the same motion picks up accents as beat times become available. Lights still use the draft. The curtain keeps its brightness. Without beat times the scene continues to move for the whole song.
 

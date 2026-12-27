@@ -73,7 +73,7 @@ from yarl import URL
 from .clock import Track
 from .color import RAINBOW, parse_color
 from .const import DOMAIN, MOVEMENTS
-from .prelude import CHOICES
+from .prelude import CHOICES, RETIRED, current
 from .scene_colors import COVER_SHARE, OWN, STRENGTHS
 from .sources import validate_action
 
@@ -725,9 +725,10 @@ class ShowStore:
                 "players": {p: normalize_player_settings(v) if isinstance(v, dict) and "live_offset_ms" in v else v
                             for p, v in (settings.get("players") or {}).items()},
                 "fixtures": dict(settings.get("fixtures") or {}),
-                "auto": dict(settings.get("auto") or {}),
+                "auto": {p: {**v, "fallback": current(v["fallback"])} if isinstance(v, dict) and "fallback" in v else v
+                         for p, v in (settings.get("auto") or {}).items()},
                 "music_list": dict(settings["music_list"]) if isinstance(settings.get("music_list"), dict) else {},
-                "wokal_scene": settings.get("wokal_scene") if settings.get("wokal_scene") in CHOICES else "ground",
+                "wokal_scene": scene if (scene := settings.get("wokal_scene")) in CHOICES else "auto" if scene in RETIRED else "ground",
                 "scene_colours": settings.get("scene_colours") if settings.get("scene_colours") in STRENGTHS else OWN,
                 "beat_light": settings.get("beat_light") is True,
             }

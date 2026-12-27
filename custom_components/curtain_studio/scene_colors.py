@@ -48,10 +48,6 @@ PALETTES = {
     "spectrum": ("#2510ff", "#00f3dd", "#e3199e", "#ff6d00", "#ffd844"),
     "kaleidoscope": ("#3313ec", "#00e4ff", "#9309fa", "#ff0066", "#ffb718"),
     "cascade": ("#161de9", "#00dcfa", "#f31068", "#ff6000", "#ffd03e"),
-    "butterfly": ("#4030fb", "#00eaff", "#9223fa", "#ff1385", "#ffd441"),
-    "saturn": ("#2411cc", "#00ebff", "#d41387", "#ff4208", "#ffd633"),
-    "highway": ("#4220ff", "#00ccff", "#ab18df", "#ff1364", "#ffbb00"),
-    "ribbons": ("#2241ff", "#00e4ce", "#9a14df", "#ff1754", "#ff9807"),
 }
 WHITE_LIGHT: Light = (0.375, 0.25, 0.375)  # what the curtain's own controller mixes a white from
 

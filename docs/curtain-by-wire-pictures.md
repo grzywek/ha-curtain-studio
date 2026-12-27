@@ -70,7 +70,7 @@ Shapes:
 - A line that sits exactly on a row of LEDs lights only that row. Leave black gaps between shapes.
 - Leave out soft glows, shadows, shifted copies of a line and any mix of a picture with the one before or after it. With so few
   LEDs, the owner saw them as blur.
-- A short, weak trail is fine when it is part of the shape, like the falling lights of *Cascade* or the satellite of *Saturn*.
+- A short, weak trail is fine when it is part of the shape, like the falling lights of *Cascade*.
 
 Movement:
 

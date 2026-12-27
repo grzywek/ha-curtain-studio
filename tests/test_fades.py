@@ -25,7 +25,7 @@ from .wire_fakes import BOARD
 
 RED, GREEN, BLUE = (bytes(c) * 400 for c in ((170, 0, 0), (0, 170, 0), (0, 0, 170)))
 SCENE = {"type": "prelude", "style": "vortex"}
-OTHER = {"type": "prelude", "style": "ribbons"}
+OTHER = {"type": "prelude", "style": "resonance"}
 
 
 @pytest.fixture

@@ -10,7 +10,7 @@ import pytest
 
 from custom_components.curtain_studio.color import hue_to_byte
 from custom_components.curtain_studio.const import OFF, WARM_WHITE, WHITE
-from custom_components.curtain_studio.prelude import ARRIVE_S, RANK, RECOLOUR_S, STYLES, Prelude
+from custom_components.curtain_studio.prelude import ARRIVE_S, RANK, RECOLOUR_S, ABSTRACT as STYLES, Prelude
 from custom_components.curtain_studio.protocol import PIXELS_PER_MESSAGE
 from custom_components.curtain_studio.scene_colors import (
     APART,
@@ -102,17 +102,17 @@ def hue(color: str) -> int:
 
 
 def test_on_bluetooth_every_colour_goes_to_the_nearest_hue() -> None:
-    own = PALETTES["butterfly"]
-    table = byte_table("butterfly", GREEN)
+    own = PALETTES["vortex"]
+    table = byte_table("vortex", GREEN)
     for before, after in zip(own, GREEN, strict=True):
         assert abs((table[hue(before)] - hue(after) + 90) % 180 - 90) <= 1
     # A shade next to a colour stays that much next to it.
     assert (table[hue(own[1]) + 3] - table[hue(own[1])]) % 180 == 3
     # The whites and the dark stay what they are, and so does a colour that is not replaced.
     assert [table[v] for v in (WARM_WHITE, OFF, WHITE)] == [WARM_WHITE, OFF, WHITE]
-    light = byte_table("butterfly", [*own[:2], GREEN[2], own[3], own[4]])
+    light = byte_table("vortex", [*own[:2], GREEN[2], own[3], own[4]])
     assert light[hue(own[1])] == hue(own[1]) and light[hue(own[2])] != hue(own[2])
-    assert byte_table("butterfly", None) == list(range(256))
+    assert byte_table("vortex", None) == list(range(256))
 
 
 def test_on_bluetooth_a_pale_colour_becomes_one_of_the_two_whites() -> None:

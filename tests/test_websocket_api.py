@@ -193,10 +193,10 @@ async def test_wokal_scene_survives_an_auto_settings_save(hass: HomeAssistant, r
     for handler in SHOW_WS:
         websocket_api.async_register_command(hass, handler)
     client = await hass_ws_client(hass)
-    for change in ({"wokal_scene": "ribbons"}, {"auto": {PLAYER: {"fallback": {"type": "prelude", "style": "auto"}}}}):
+    for change in ({"wokal_scene": "cascade"}, {"auto": {PLAYER: {"fallback": {"type": "prelude", "style": "auto"}}}}):
         await client.send_json_auto_id({"type": "curtain_studio/shows/settings/save", **change})
         result = await client.receive_json()
-        assert result["success"] and result["result"]["wokal_scene"] == "ribbons"
+        assert result["success"] and result["result"]["wokal_scene"] == "cascade"
     assert result["result"]["auto"][PLAYER]["fallback"]["style"] == "auto"
 
 

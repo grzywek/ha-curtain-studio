@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from custom_components.curtain_studio.color import is_rgb
-from custom_components.curtain_studio.prelude import STYLES, select_style
+from custom_components.curtain_studio.prelude import ABSTRACT as STYLES, RETIRED, select_style
 from custom_components.curtain_studio.prelude_rgb import DRAW, FRAME_S, GAINS, THIN, TURN_S, Board, Moment, PreludeRGB, bell, draw
 from custom_components.curtain_studio.scene_colors import cover_palette, palette_light
 from custom_components.curtain_studio.sources import action_source, preview_action
@@ -89,9 +89,6 @@ def test_a_line_on_a_row_leaves_the_rows_beside_it_dark() -> None:
     rows lights both alike. That is how it moves without a jump."""
     assert [y for y in range(20) if bell(y - 7, THIN)] == [7] and bell(0, THIN) == 1
     assert [y for y in range(20) if bell(y - 7.5, THIN)] == [7, 8] and bell(-0.5, THIN) == bell(0.5, THIN) > 0.3
-    # In a scene: the horizon of the highway lies exactly on a row.
-    lit = rows(draw("highway", 0.0, Moment(), palette_light("highway", None)))
-    assert lit[10][0] > 100 and lit[11][0] == 0 and lit[11][19] == 0
 
 
 def test_no_line_has_a_second_contour() -> None:
@@ -164,10 +161,18 @@ def test_a_picture_above_the_limit_gets_darker_as_a_whole(monkeypatch: pytest.Mo
 
 def test_a_beat_does_not_dim_the_rest_of_the_picture() -> None:
     """The gain is fixed. One that followed the light would pump the whole curtain with the beat."""
-    quiet = draw("saturn", 20.0, Moment(), palette_light("saturn", None))
-    hit = draw("saturn", 20.0, Moment(hit=1.0), palette_light("saturn", None))
-    star = {i for i in range(400) if quiet[3 * i : 3 * i + 3] != hit[3 * i : 3 * i + 3]}
-    assert star and all(abs(i % 20 - 14) <= 3 and i // 20 <= 5 for i in star)
+    for style in ("prism", "drift", "resonance"):
+        quiet = draw(style, 20.0, Moment(), palette_light(style, None))
+        hit = draw(style, 20.0, Moment(hit=1.0), palette_light(style, None))
+        brighter = [i for i in range(400) if quiet[3 * i : 3 * i + 3] != hit[3 * i : 3 * i + 3]]
+        assert 0 < len(brighter) < 60 and all(sum(hit[3 * i : 3 * i + 3]) >= sum(quiet[3 * i : 3 * i + 3]) for i in range(400))
+
+
+def test_a_scene_that_was_retired_becomes_auto() -> None:
+    """The owner had the four picture scenes removed on 2026-12-27. Whoever saved one must not get an error."""
+    song = {"title": "Neon Harbour", "artist": "The Fake Lanterns"}
+    for style in RETIRED:
+        assert select_style(style, song) == select_style("auto", song) and PreludeRGB({"style": style}).frame(3.0) == PreludeRGB({"style": "auto"}).frame(3.0)
 
 
 # ------------------------------------------------------------------ time
@@ -185,7 +190,7 @@ def test_beats_add_to_the_movement_and_do_not_restart_it() -> None:
 
 def test_other_colours_come_within_a_second_and_the_movement_goes_on() -> None:
     red = ["#ff0000", "#ff2000", "#ff4000", "#ff0020", "#ff8060"]
-    scene, own, after = PreludeRGB({"style": "ribbons"}), PreludeRGB({"style": "ribbons"}), PreludeRGB({"style": "ribbons", "palette": red})
+    scene, own, after = PreludeRGB({"style": "resonance"}), PreludeRGB({"style": "resonance"}), PreludeRGB({"style": "resonance", "palette": red})
     assert scene.frame(5.0, 100.0) == own.frame(5.0)
     scene.wear(red, 100.0)
     assert scene.frame(5.0, 100.0) == own.frame(5.0)  # no cut
@@ -195,7 +200,7 @@ def test_other_colours_come_within_a_second_and_the_movement_goes_on() -> None:
     # And back again while the colours still change: from the colours shown now.
     scene.wear(None, 101.0)
     scene.wear(red, 101.0 + TURN_S / 2)
-    before = PreludeRGB({"style": "ribbons"})
+    before = PreludeRGB({"style": "resonance"})
     before.wear(red, 0.0)
     assert scene.frame(6.4, 101.0 + TURN_S / 2) == pytest.approx(before.frame(6.4, TURN_S / 2), abs=1)
 

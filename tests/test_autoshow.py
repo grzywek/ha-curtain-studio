@@ -274,7 +274,7 @@ async def test_the_capture_command(hass: HomeAssistant, stage) -> None:
 
 
 async def test_opening_preserves_the_lights_and_gets_the_fitted_beats(hass: HomeAssistant, stage) -> None:
-    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": {"type": "prelude", "style": "highway"}}}})
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": {"type": "prelude", "style": "cascade"}}}})
     await start_song(hass, stage, song())
     assert (await run_out(stage.time, settle(hass, stage)))["state"] == "draft"
     (runner,) = stage.manager.runners.values()
@@ -282,5 +282,5 @@ async def test_opening_preserves_the_lights_and_gets_the_fitted_beats(hass: Home
     assert len(lanes["light"]["cues"]) >= 2
     lane = lanes["curtain"]
     (cue,) = lane["cues"]
-    assert cue["look"]["style"] == "highway" and len(cue["look"]["times"]) > 300
+    assert cue["look"]["style"] == "cascade" and len(cue["look"]["times"]) > 300
     assert not lane["brightness"] and not lane["accents"]

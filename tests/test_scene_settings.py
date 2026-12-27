@@ -35,6 +35,16 @@ async def test_settings_saved_before_get_the_defaults(hass: HomeAssistant, hass_
     assert (store.settings()["scene_colours"], store.settings()["beat_light"], store.settings()["wokal_scene"]) == ("own", False, "auto")
 
 
+async def test_a_saved_scene_that_was_retired_becomes_auto(hass: HomeAssistant, hass_storage) -> None:
+    """The owner had the four picture scenes removed on 2026-12-27 (docs/adr/026)."""
+    auto = {MA_PLAYER: {"enabled": True, "fallback": {"type": "prelude", "style": "highway"}}, "media_player.other": {"enabled": True}}
+    hass_storage["curtain_studio.shows"] = {
+        "version": 1, "key": "curtain_studio.shows", "data": {"shows": [], "settings": {"players": {}, "wokal_scene": "saturn", "auto": auto}}}
+    store = ShowStore(hass)
+    await store.async_load()
+    assert store.settings()["wokal_scene"] == "auto" and store.auto_settings()[MA_PLAYER]["fallback"] == {"type": "prelude", "style": "auto"}
+
+
 async def test_the_settings_are_kept_and_checked(hass: HomeAssistant, hass_storage) -> None:
     store = ShowStore(hass)
     await store.async_load()

@@ -14,9 +14,9 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "live",      "template": "{{ ... }}", "mode": "auto", "interval": 30, ...}
   {"type": "effect",    "effect": "fire", "params": {...}}
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
-  {"type": "prelude",   "style": "saturn", "palette": ["#rrggbb" × 5]}  a scene that follows the song position (prelude.py;
+  {"type": "prelude",   "style": "vortex", "palette": ["#rrggbb" × 5]}  a scene that follows the song position (prelude.py;
                         by wire prelude_rgb.py), in its own colours or those of `palette` (scene_colors.py)
-  {"type": "choreography", "id": "<the song's key>", "style": "saturn"}  the song's own pictures, or those of a universal
+  {"type": "choreography", "id": "<the song's key>", "style": "vortex"}  the song's own pictures, or those of a universal
                         choreography with the id "<the song's key>:<universal id>" (choreography.py); on Bluetooth the scene `style`
   {"type": "ground",    "width": 64, "height": 36, "rgb": "<base64>"}   a small picture's colours, flowing (ground.py)
   {"type": "item",      "id": "<library item id>"}

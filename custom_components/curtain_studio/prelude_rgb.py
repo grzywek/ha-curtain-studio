@@ -3,7 +3,7 @@
 A port of the owner's JavaScript prototype, in the version whose sharpness he approved on the curtain on 2026-12-25;
 tests/test_prelude_rgb.py compares the two. The shapes stay sharp, with dark gaps between them: a line moves by the
 brightness of the LEDs next to it. There is no glow and no second copy of a line, and pictures are not mixed with the one before.
-A short weak trail belongs to only two scenes, `cascade` and the satellite of `saturn`.
+A short weak trail belongs to only one scene, `cascade`.
 
 A picture depends only on the song's position, the beats and the palette. It can therefore be drawn in any thread and for any
 moment, and a computer that is too slow shows fewer pictures of the same movement.
@@ -32,7 +32,7 @@ BLACK: Light = (0.0, 0.0, 0.0)
 # light would dim the whole picture on a beat.
 GAINS = {
     "prism": 0.88, "drift": 1.04, "vortex": 0.94, "resonance": 1.0, "shear": 0.99, "spectrum": 1.04,
-    "kaleidoscope": 1.14, "cascade": 1.22, "butterfly": 1.0, "saturn": 1.12, "highway": 1.0, "ribbons": 1.34,
+    "kaleidoscope": 1.14, "cascade": 1.22,
 }
 DESIGNED_FOR = 68_000  # the load the scenes were made to stay below (docs/curtain-by-wire-pictures.md)
 
@@ -326,175 +326,9 @@ def _cascade(t: float, beat: Moment, p: Palette) -> Pixels:
     return out
 
 
-_WING = tuple(zip((7, 5, 3, 2, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 4), (8, 9, 9, 9, 9, 8, 8, 6, 4, 6, 7, 7, 7, 6, 5), strict=True))
-
-
-def _butterfly(t: float, beat: Moment, p: Palette) -> Pixels:
-    a, b, c, d, e = p
-    spark = mix(e, WHITE_LIGHT, 0.78)
-    spread = 0.76 + 0.18 * cos(2.6 * t) + 0.08 * cos(1.13 * t) + 0.095 * beat.move
-    lift = 0.71 * sin(0.46 * t)
-    eye, feeler = mix(e, spark, beat.strong), scale(e, 290)
-    out: Pixels = []
-    for y in ROWS:
-        yy = y - lift
-        q = min(1.0, max(0.0, (yy - 3) / 14)) * 14
-        j = min(13, floor(q))
-        (lo0, hi0), (lo1, hi1) = _WING[j], _WING[j + 1]
-        lo, hi = max(1, (lo0 + (lo1 - lo0) * (q - j)) * spread), (hi0 + (hi1 - hi0) * (q - j)) * spread
-        tall = ease((yy - 1.97) / 1.67) * ease((18.13 - yy) / 1.72)
-        rim = mix(b if yy < 11 else d, spark, 0.55 * bell(wrap(yy + 3 * t - 0.5, 12), R88))
-        eyes_here = max(bell(yy - 6.5, R87), bell(yy - 13.5, R87))
-        body = scale(mix(e, spark, beat.hit * ease((11 - yy) / 2)), 313)
-        body_here = ease((yy - 6) / 1.51) * ease((15 - yy) / 1.47)
-        half = []
-        for u in range(10):
-            side = min(u - lo, hi - u)
-            wing = ease((side + 1.06) / 1.5) * tall
-            z = BLACK
-            if wing:
-                vein = bell((u - 1) * 0.84 - abs(yy - 11), THIN)
-                edge = bell(side, THIN)
-                color = mix(mix(a, c, 0.48 + 0.41 * sin(t * 0.23 + yy * 0.37 - u * 0.41)), d, vein)
-                color = mix(color, rim, edge)
-                eyes = max(bell(u - hi + 2, R63) * eyes_here, bell(hypot(yy - 9, u - 2), THIN))
-                z = scale(mix(color, eye, eyes), wing * (143 + 146 * edge + 107 * eyes + 52 * vein))
-            z = mix(z, feeler, bell(yy - 6 + u, THIN) * ease((2.91 - u) / 1.32))
-            half.append(mix(z, body, bell(u, THIN) * body_here))
-        out += half[::-1]
-        out += half
-    return out
-
-
-_STARS = ((1, 2), (4, 4), (7, 1), (14, 2), (18, 1), (2, 17), (5, 19), (13, 17), (18, 15))
-_BESIDE = {
-    y * WIDTH + x: (sx, hypot(x - sx, y - sy))
-    for sx, sy in _STARS
-    for y in range(max(0, sy - 1), min(HEIGHT, sy + 2))
-    for x in range(max(0, sx - 1), min(WIDTH, sx + 2))
-}
-
-
-def _saturn(t: float, beat: Moment, p: Palette) -> Pixels:
-    a, b, c, d, e = p
-    spark = mix(e, WHITE_LIGHT, 0.78)
-    slope = -0.38 + 0.17 * sin(t * 0.36)
-    rx, ry = 9.1 + 0.59 * beat.move, 2.6 + 0.5 * beat.strong
-    behind, before = scale(a, 230), scale(b, 355)
-    moons = []
-    for j in (1, 0):
-        angle = t * 0.84 - j * 0.14
-        xx = 9 * cos(angle)
-        moons.append((xx, 6 * sin(angle) + slope * xx, scale(b if j else WHITE_LIGHT, 26 if j else 399)))
-    flare = scale(mix(b, spark, beat.strong), 324)
-    out = []
-    for i, (r, _theta) in enumerate(POLAR):
-        y, x = divmod(i, WIDTH)
-        dx, dy = x - 9.5, y - 9.5
-        z = BLACK
-        if i in _BESIDE:
-            star, away = _BESIDE[i]
-            z = scale(a, (128 + 42 * sin(t * 0.92 + star)) * bell(away, THIN))
-        yy = dy - slope * dx
-        # How far the LED is from the ring, an ellipse: along the way from the middle through the LED.
-        along, up = dx / rx, yy / ry
-        size = hypot(along, up)
-        ring = (size - 1) / hypot(along / size / rx, up / size / ry)
-        if yy < 0:
-            near = bell(ring, THIN)
-            if near:
-                z = mix(z, behind, near)
-        planet = ease((6.49 - r) / 1.55)
-        if planet:
-            wave = sin(dx * 0.56 + t * 1.25)
-            f = min(1.0, max(0.0, 0.5 + (yy + 0.72 * wave + 0.38 * beat.move) / 12))
-            shade = mix(mix(e, d, f * 2) if f < 0.5 else mix(d, c, f * 2 - 1), a, ease((hypot(dx, dy + 1) - 4.5) / 1.4) * ease(dx / 3))
-            z = mix(z, scale(shade, 209 + 51 * cos(yy * 1.71 + wave)), planet)
-        if yy >= 0:
-            near = bell(ring, R60)
-            if near:
-                z = mix(z, before, near)
-        for xx, down, color in moons:
-            near = bell(hypot(dx - xx, dy - down), R61)
-            if near:
-                z = mix(z, color, near)
-        if beat.hit:
-            star = bell(x - 14, THIN) * bell(y - 2, R126) + bell(y - 2, THIN) * bell(x - 14, R126)
-            if star:
-                z = mix(z, flare, beat.hit * min(1.0, star))
-        out.append(z)
-    return out
-
-
-_SKYLINE = (6, 6, 3, 4, 4, 2, 2, 1, 1, 0, 0, 1, 1, 2, 3, 3, 6, 6, 4, 4)
-
-
-def _highway(t: float, beat: Moment, p: Palette) -> Pixels:
-    a, b, c, d, e = p
-    spark = mix(e, WHITE_LIGHT, 0.78)
-    wall = scale(a, 174)
-    windows = [scale(mix(a, b, bell(wrap(x + 2 * t, 4), R62)), 234) for x in COLUMNS]
-    out = []
-    for y in range(10):
-        sun = scale(mix(e, mix(d, c, ease((y - 5) / 5)), ease(y / 6)), 325 * (0.055 if y in (6, 8) else 1))
-        for x in COLUMNS:
-            height = _SKYLINE[x]
-            row = 10 - height
-            if y < row:
-                out.append(scale(sun, ease((5.94 - hypot(x - 9.5, y - 5.8)) / 1.55)))
-            elif y == row + 1 and height >= 3:
-                out.append(windows[x])
-            else:
-                out.append(wall if y == row or x % 2 else BLACK)
-    lane = scale(mix(e, spark, beat.strong), 339)
-    horizon = [(scale(mix(d, spark, bell(9 - u, R62)), 305), ease((u - 7.5 + 2.62 * beat.move) / 1.52)) for u in HALF]
-    for k in range(10):
-        middle = 9.5 + 1.95 * sin(0.72 * t) * (1 - k / 9)
-        width = 1 + 0.94 * k
-        stripe = bell(wrap(2.7 * t - 4.1 * (k / 9) ** 0.53 - 0.19, 1), R166)
-        kerb = scale(mix(a, b, stripe), 287)
-        far = bell(k, THIN)
-        for x in COLUMNS:
-            dx = abs(x - middle)
-            z = scale(c, 119 * ease((dx - width - 0.53) / 1.42)) if k in (2, 4, 7) else BLACK
-            z = mix(z, kerb, bell(dx - width, R63))
-            z = mix(z, lane, bell(dx - 0.42 * width, THIN) * stripe)
-            out.append(mix(z, horizon[x][0], far * horizon[x][1]) if far else z)
-    return out
-
-
-def _ribbons(t: float, beat: Moment, p: Palette) -> Pixels:
-    a, b, c, d, e = p
-    spark = mix(e, WHITE_LIGHT, 0.78)
-    peak_reach = reach(0.91 + 0.78 * beat.strong)
-    out = []
-    for y in ROWS:
-        phase = 0.39 * y + t * 1.24 + 0.72 * sin(t * 0.39)
-        at = (6 + 1.25 * cos(y * 0.36 - t * 0.78) + 0.88 * beat.move) * cos(phase)
-        rung = 106 * bell(wrap(y - 1, 3), THIN)
-        passing = bell(wrap(y - 4.5 * t - 1, 10), peak_reach)
-        front = 1 if sin(phase) > 0 else -1
-        bands = []
-        for sign in (-front, front):
-            f = 0.5 + 0.5 * sign * sin(phase)
-            peak = passing * f
-            color = mix(mix(a, b, f) if sign > 0 else mix(c, d, f), WHITE_LIGHT if sign > 0 else spark, peak)
-            bands.append((sign * at + 0.34 * sign, reach(0.68 + 0.13 * f), scale(color, 161 + 127 * f + 108 * peak)))
-        for x in COLUMNS:
-            dx = x - 9.5
-            z = scale(a, rung * ease((abs(at) - abs(dx) + 0.49) / 1.47)) if rung else BLACK
-            for middle, far, color in bands:
-                near = bell(dx - middle, far)
-                if near:
-                    z = mix(z, color, near)
-            out.append(z)
-    return out
-
-
 DRAW = {
     "prism": _prism, "drift": _drift, "vortex": _vortex, "resonance": _resonance, "shear": _shear, "spectrum": _spectrum,
-    "kaleidoscope": _kaleidoscope, "cascade": _cascade, "butterfly": _butterfly, "saturn": _saturn, "highway": _highway,
-    "ribbons": _ribbons,
+    "kaleidoscope": _kaleidoscope, "cascade": _cascade,
 }
 
 

@@ -79,8 +79,8 @@ shows commit hashes in place of versions (2026-12-27).
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
   `dossier.py` the dossier's validation (a voluptuous mirror of `docs/dossier.schema.json`) and `DossierStore`.
-- `prelude.py` twelve scenes that open a song without its own show and follow its position (action type `prelude`): eight abstract
-  ones, from which "Auto" picks by artist and title, and four others. Drafts and Wokal sessions keep the scene and add its beats.
+- `prelude.py` eight abstract scenes for songs without a show or a choreography; they follow the song's position (action type `prelude`), and "Auto"
+  picks one by artist and title. Four others were retired (docs/adr/026): `RETIRED` becomes "auto". Drafts and Wokal sessions keep the scene and add its beats.
 - Scenes by wire (docs/adr/015): `prelude_rgb.py` draws the same scenes in full colour (`engine.board()` picks it), checked against
   the approved prototype's pictures in `tests/fixtures/prelude_rgb.json` (`tools/prelude_reference.mjs` makes them). `scene_colors.py`
   puts the cover's colours into a scene's palette. Fades and the beat light by wire live in `WiredLink`; `runner.py` decides when.

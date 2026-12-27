@@ -19,7 +19,8 @@ const pixels = (cover) => cover.flatMap(([r, g, b, n]) => Array(n).fill([r, g, b
 const palettes = Object.fromEntries(Object.entries(covers).map(([name, cover]) => [name, { pixels: cover, palette: coverPalette(pixels(cover)) }]));
 // Free movement, just after a first beat (as after a jump into the song), and between beats on the other board.
 const moments = [[37.3, false, null, 0], [8.13, true, "three", 0], [9.52, true, null, 1]];
-const cases = STYLES.flatMap((style) => moments.map(([t, withBeats, cover, board]) => ({
+const retired = ["butterfly", "saturn", "highway", "ribbons"]; // the prototype still has these four (docs/adr/026)
+const cases = STYLES.filter((style) => !retired.includes(style)).flatMap((style) => moments.map(([t, withBeats, cover, board]) => ({
   style, t, beats: withBeats, cover, board,
   frame: Buffer.from(frame(style, t, {
     beats: withBeats ? beats : [], palette: cover && palettes[cover].palette, device: profile(boards[board]),

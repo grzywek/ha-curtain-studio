@@ -7,13 +7,9 @@ const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, im
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const OPENINGS = [
-  ["auto", "Auto · abstract only"], ["prism", "Tunnel"], ["drift", "Drift"],
+  ["auto", "Auto"], ["prism", "Tunnel"], ["drift", "Drift"],
   ["vortex", "Vortex"], ["resonance", "Resonance"], ["shear", "Offset"], ["spectrum", "Spectrum"],
   ["kaleidoscope", "Kaleidoscope"], ["cascade", "Cascade"],
-];
-const SCENES = [
-  ["butterfly", "Butterfly"], ["saturn", "Saturn"],
-  ["highway", "Night drive"], ["ribbons", "Ribbons"],
 ];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RULE_COLORS = ["#ef5350", "#ffa726", "#d4e157", "#66bb6a", "#26c6da", "#42a5f5", "#7e57c2", "#ec407a", "#8d6e63", "#26a69a"];
@@ -110,9 +106,7 @@ async function pickerHtml(app, id, current, { allowNone = false, inherit = null,
   let html = `<select id="${id}" style="max-width:100%">`;
   if (inherit) html += opt("inherit", inherit.label);
   if (openings) {
-    for (const [label, choices] of [["Abstract motion", OPENINGS], ["Other scenes", SCENES]]) {
-      html += `<optgroup label="${label}">${choices.map(([v,l]) => opt("prelude:" + v, l)).join("")}</optgroup>`;
-    }
+    html += `<optgroup label="Scenes">${OPENINGS.map(([v, l]) => opt("prelude:" + v, l)).join("")}</optgroup>`;
   }
   if (allowNone) html += opt("none", "Keep whatever is showing");
   if (key === "custom") html += opt("custom", `This design: ${await actionLabel(app, current)}`);
@@ -999,7 +993,7 @@ class SettingsTab extends Tab {
       </div></div>
       <h3>Wokal</h3>
       <div class="row"><label for="bd_scene">Curtain look</label>
-        <select id="bd_scene"><option value="ground">Projector colours</option>${[["Abstract motion", OPENINGS], ["Other scenes", SCENES]].map(([label,choices]) => `<optgroup label="${label}">${choices.map(([v,l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`).join("")}</select>
+        <select id="bd_scene"><option value="ground">Projector colours</option><optgroup label="Scenes">${OPENINGS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup></select>
         <button class="act" id="bd_save">Save</button></div>
       <p class="hint">If a song has a choreography, curtains connected by wire play it. Otherwise, they show the look you choose here. Auto picks an abstract pattern based on the artist and title. Beats or loud moments from Wokal add accents to it. Changes apply from the next song.</p>
       <p class="hint">While you sing with Wokal, your curtains can show the same colours as the background on the projector. The colours flow slowly across the curtains.<span data-needs="profiles"> The faster the <b>Speed profile</b> above, the smoother they look.</span> To connect, enter this address and key in Wokal's settings. The key only lets an app show colours on the curtains.</p>
@@ -1017,12 +1011,12 @@ class SettingsTab extends Tab {
       <p class="hint">When a song starts on the player, its saved show plays. If it has none, a rule-based draft plays, based on Music Assistant's analysis. Pick the speaker's entity from the Music Assistant integration.</p>
       <div class="field"><label>Curtains and lights</label><div id="au_fx" class="row" style="flex-wrap:wrap"></div></div>
       <div class="field"><label>Song without a show</label><div id="au_fb"></div></div>
-      <p class="hint"><b>Abstract motion</b> and <b>Other scenes</b> start as soon as the player reports the song. With drafts on, the same scene picks up the beat as it becomes available. Saved shows take priority.</p>
+      <p class="hint">A <b>scene</b> plays when no choreography can. With drafts on, it picks up the beat as it becomes available. Saved shows and choreographies take priority.</p>
       <p class="hint">With <b>Album colours</b>, the curtains show the album cover's colours from the start of the song until its show is ready. Without a show, the colours stay until the song ends.</p>
       <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
-      <div class="row"><label for="au_colours">Scene colours</label>
+      <div class="row"><label for="au_colours">Colours</label>
         <select id="au_colours"><option value="own">Colourful</option><option value="cover_light">Cover, light</option><option value="cover_medium">Cover, medium</option><option value="cover_strong">Cover, strong</option></select></div>
-      <p class="hint">Works for <b>Abstract motion</b> and <b>Other scenes</b>, with Music Assistant or Wokal. <b>Colourful</b> keeps the scene's own colours. <b>Cover, light</b> takes the contrast and highlights from the album cover, <b>Cover, medium</b> also takes the main movement, and <b>Cover, strong</b> takes all five colours. If there is no cover or it has no colours, the scene keeps its own. Changes apply from the next song.</p>
+      <p class="hint">Works for scenes and for the choreographies under Music → Default, with Music Assistant or Wokal. <b>Colourful</b> keeps their own colours. <b>Cover, light</b>, <b>medium</b> and <b>strong</b> take more and more from the album cover; <b>strong</b> takes all colours. If there is no cover or it has no colours, they keep their own. Changes apply from the next song.</p>
       <details id="au_adv"><summary><b>Advanced</b></summary>
         <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
         <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
@@ -2022,15 +2016,13 @@ class MusicTab extends Tab {
         <button class="fchip" data-page="songs">Songs &amp; shows</button>
       </div>
       <section id="mu_openings">
-        <p class="hint">Pick a scene to preview it on the stage. Auto uses the eight abstract scenes. Set your choices for Music Assistant and Wokal in Settings.</p>
+        <p class="hint">Pick a scene to preview it on the stage. Auto uses all eight. Set your choices for Music Assistant and Wokal in Settings.</p>
         <div class="row"><label for="mu_bpm">Preview tempo</label><select id="mu_bpm">
           <option value="0">Free motion</option><option value="80">80 BPM</option>
           <option value="120" selected>120 BPM</option><option value="160">160 BPM</option>
         </select><button class="act" id="mu_live">Back to live</button></div>
-        ${[["Abstract", OPENINGS.slice(1)], ["Other scenes", SCENES]].map(([heading, choices]) =>
-          `<h3>${heading}</h3><div class="grid-cards">${choices.map(([id, name]) =>
-            `<button class="tile" data-style="${id}" aria-pressed="false"><canvas></canvas><div class="t">${name}</div></button>`
-          ).join("")}</div>`).join("")}
+        <div class="grid-cards">${OPENINGS.slice(1).map(([id, name]) =>
+          `<button class="tile" data-style="${id}" aria-pressed="false"><canvas></canvas><div class="t">${name}</div></button>`).join("")}</div>
       </section>
       <section id="mu_songs" class="hide">
         <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
@@ -2134,7 +2126,7 @@ class MusicTab extends Tab {
     this.highlight();
     const bpm = Number(this.$("#mu_bpm").value);
     const times = bpm ? Array.from({length: 64}, (_, i) => 60 * i / bpm) : [];
-    const label = [...OPENINGS, ...SCENES].find(([id]) => id === style)[1];
+    const label = OPENINGS.find(([id]) => id === style)[1];
     this.app.previewAction({type:"prelude", style, times, strong: times.filter((_, i) => i % 4 === 0)}, {count: 96, label});
   }
   async playlists(selected = "") {

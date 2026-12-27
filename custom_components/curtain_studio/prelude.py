@@ -13,7 +13,7 @@ An LED on Bluetooth cannot fade. So a new look, and new colours, come LED by LED
 from __future__ import annotations
 
 from bisect import bisect_right
-from math import cos, floor, hypot, pi, sin
+from math import cos, floor, pi, sin
 from typing import Any
 from zlib import crc32
 
@@ -23,9 +23,8 @@ from .protocol import PIXELS_PER_MESSAGE
 from .scene_colors import byte_table, validate_palette
 
 ABSTRACT = ("prism", "drift", "vortex", "resonance", "shear", "spectrum", "kaleidoscope", "cascade")
-SCENES = ("butterfly", "saturn", "highway", "ribbons")
-STYLES = (*ABSTRACT, *SCENES)
-CHOICES = ("auto", *STYLES)
+CHOICES = ("auto", *ABSTRACT)
+RETIRED = ("butterfly", "saturn", "highway", "ribbons")  # until 2.24; whoever saved one gets "auto" (docs/adr/026)
 
 ARRIVE_S = 1.5  # a new look takes over the LEDs in this time
 RECOLOUR_S = 0.8  # another palette does
@@ -34,7 +33,14 @@ for _place, _led in enumerate(TURNS):
     RANK[_led] = _place / PIXELS
 
 
+def current(look: Any) -> Any:
+    """A saved look; one of the retired scenes becomes "auto"."""
+    return {**look, "style": "auto"} if isinstance(look, dict) and look.get("type") == "prelude" and look.get("style") in RETIRED else look
+
+
 def select_style(style: str, song: dict[str, Any]) -> str:
+    if style in RETIRED:
+        style = "auto"
     if style not in CHOICES:
         raise ValueError("Unknown opening scene")
     name = " · ".join((song.get(k) or "").strip().casefold() for k in ("title", "artist"))
@@ -208,127 +214,6 @@ class Canvas:
                         color = 78 if not band else 28
                     self.dot(x, (front - k + 0.5) % 28 - 0.5, color)
 
-    def butterfly(self, t: float, hit: float, strong: float) -> None:
-        # Draw one stained-glass wing, then reflect its ribs in the body.
-        open_ = 0.76 + 0.18 * cos(2.6 * t) + 0.08 * cos(1.13 * t) + 0.14 * hit
-        dy = round(0.71 * sin(0.46 * t))
-        for y, (lo, hi) in enumerate(
-            (
-                (7, 8),
-                (5, 9),
-                (3, 9),
-                (2, 9),
-                (1, 9),
-                (1, 8),
-                (1, 8),
-                (1, 6),
-                (1, 4),
-                (1, 6),
-                (1, 7),
-                (2, 7),
-                (2, 7),
-                (3, 6),
-                (4, 5),
-            ),
-            3,
-        ):
-            start, end = max(1, round(lo * open_)), max(1, round(hi * open_))
-            for u in range(start, end + 1):
-                edge = u in (start, end)
-                vein = abs((u - 1) * 0.84 - abs(y - 11)) < 0.55
-                hue = 138 + round(14 * sin(t * 0.23 + y * 0.37 - u * 0.41))
-                color = (96 if y < 11 else 164) if edge else (171 if vein else hue)
-                if (y in (6, 7, 13, 14) and u == end - 2) or (y == 9 and u == 2):
-                    color = WARM_WHITE if strong > 0.35 else 24
-                if edge and (y + round(3 * t)) % 12 in (0, 1):
-                    color = 85
-                self.pair(9 - u, y + dy, color)
-        for i in range(3):
-            self.pair(9 - i, 6 - i + dy, 19 if i < 2 else WARM_WHITE)
-        for y in range(7, 15):
-            self.pair(9, y + dy, (WARM_WHITE if hit > 0.55 else 26) if y < 10 else 12)
-
-    def saturn(self, t: float, hit: float, strong: float) -> None:
-        # A tilted ring with the planet hiding its far arc.
-        for x, y in ((1, 2), (4, 4), (7, 1), (14, 2), (18, 1), (2, 17), (5, 19), (13, 17), (18, 15)):
-            self.dot(x, y, 108 if x % 2 else 123)
-        slope = -0.38 + 0.17 * sin(t * 0.36)
-        for front in (False, True):
-            for i in range(72):
-                a = pi * i / 71
-                u = (9.1 + 0.65 * hit) * cos(a)
-                v = (1 if front else -1) * (2.6 + 0.6 * strong) * sin(a) + slope * u
-                self.dot(9.5 + u, 9.5 + v, (94 if front else 116))
-            if not front:
-                for y in range(4, 16):
-                    for x in range(4, 16):
-                        u, v = x - 9.5, y - 9.5
-                        if hypot(u, v) > 5.75:
-                            continue
-                        band = v - slope * u + 0.72 * sin(u * 0.56 + t * 1.25) + 0.5 * hit
-                        color = [28, 23, 17, 9, 3, 174, 162, 149][max(0, min(7, int(4 + band / 1.5)))]
-                        if u * u + (v + 1) ** 2 > 27 and u > 1:
-                            color = 135
-                        self.dot(x, y, color)
-        a = t * 0.84
-        for j, c in enumerate((WHITE, 91, 104, 116)):
-            u = 9 * cos(a - j * 0.14)
-            self.dot(9.5 + u, 9.5 + 6 * sin(a - j * 0.14) + slope * u, c)
-        x, y = 14, 2
-        if hit > 0.18:
-            for d in (-1, 1):
-                self.dot(x + d, y, 95)
-                self.dot(x, y + d, 95)
-            self.dot(x, y, WHITE if strong > 0.28 else 85)
-
-    def highway(self, t: float, hit: float, strong: float) -> None:
-        # The skyline is fixed. Road markings grow as they approach.
-        for y in range(10):
-            for x in range(4, 16):
-                if hypot(x - 9.5, y - 5.8) < 5.2 and y not in (6, 8):
-                    self.dot(x, y, [29, 27, 24, 21, 17, 11, 7, 4, 0, 172][y])
-        for x, h in enumerate((6, 6, 3, 4, 4, 2, 2, 1, 1, 0, 0, 1, 1, 2, 3, 3, 6, 6, 4, 4)):
-            for y in range(10 - h, 10):
-                self.dot(x, y, 127 if y == 10 - h or x % 2 else OFF)
-            if h >= 3:
-                self.dot(x, 11 - h, 94 if (x + floor(t * 2)) % 4 == 0 else 112)
-        for y in range(10, 20):
-            z = y - 10
-            shift = sin(t * 0.72) * (1 - z / 9) * 1.95
-            cx = 9.5 + shift
-            width = 1 + z * 0.94
-            phase = (2.7 * t - 4.1 * (z / 9) ** 0.53) % 1
-            for sign in (-1, 1):
-                self.dot(cx + sign * width, y, 91 if phase < 0.34 else 110)
-                self.dot(cx + sign * (width + 1), y, 152)
-                if phase < 0.41:
-                    self.dot(cx + sign * width * 0.42, y, WARM_WHITE if strong > 0.3 else 20)
-            if z in (2, 4, 7):
-                for x in range(20):
-                    if abs(x - cx) > width + 1:
-                        self.dot(x, y, 138)
-        for j in range(1 + round(4 * hit)):
-            self.pair(j, 10, 165 if j else WARM_WHITE)
-
-    def ribbons(self, t: float, hit: float, strong: float) -> None:
-        # Two strands exchange depth at each crossing.
-        for y in range(20):
-            a = 0.39 * y + t * 1.24 + 0.72 * sin(t * 0.39)
-            u = (6 + 1.25 * cos(y * 0.36 - t * 0.78) + 1.15 * hit) * cos(a)
-            if y % 3 == 1:
-                for x in range(round(10 - abs(u)), round(10 + abs(u))):
-                    self.dot(x, y, 129)
-            front = 1 if sin(a) > 0 else -1
-            for sign in (-front, front):
-                x = 9.5 + sign * u
-                color = (87 if sign > 0 else 166) if sign == front else (108 if sign > 0 else 146)
-                self.dot(x, y, color)
-                self.dot(x + sign, y, color)
-                if sign == front:
-                    self.dot(x - sign, y, 99 if sign > 0 else 8)
-                    if (y - round(4.5 * t)) % 10 < 2 + round(strong * 2):
-                        self.dot(x, y, WHITE if sign > 0 else WARM_WHITE)
-
 
 class Prelude:
     def __init__(self, action: dict[str, Any]) -> None:
@@ -389,7 +274,6 @@ class Prelude:
             for i in sorted(changed, key=RANK.__getitem__)[:PIXELS_PER_MESSAGE]:
                 out[i] = target[i]
             return out
-        # Preserve left/right pairs for the butterfly, including during a seek.
         if self.style == "kaleidoscope":
             # Keep each group of four or eight reflections together even when the frame is full.
             def orbit(i: int) -> tuple[float, float]:
@@ -404,9 +288,6 @@ class Prelude:
         elif self.style == "prism":
             changed.sort(key=lambda i: (abs(i // WIDTH - 9.5) + abs(i % WIDTH - 9.5), abs(i % WIDTH - 9.5)))
             changed = changed[: PIXELS_PER_MESSAGE // 4 * 4]
-        elif self.style == "butterfly":
-            changed.sort(key=lambda i: (i // 20, abs(i % 20 - 9.5)))
-            changed = changed[: PIXELS_PER_MESSAGE - 1]
         else:
             changed.sort(key=lambda i: (previous[i] != OFF and target[i] != OFF, i))
         out = previous.copy()
