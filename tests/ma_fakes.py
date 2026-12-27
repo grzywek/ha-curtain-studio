@@ -12,12 +12,18 @@ until captures from the owner's server replace these shapes:
   streaming provider's domain; a ``library`` id resolves to no music provider and gives None
   (``AudioAnalysisController.get_audio_analysis``).
 - ``metadata/get_track_lyrics`` → ``[lyrics, lrc_lyrics]``.
+- ``music/playlists/playlist_tracks`` → every item, whatever ``limit`` and ``offset`` say: ``PlaylistController.tracks``
+  has no such parameters in 2.10 and ``helpers/api.py`` drops arguments it does not know. It answers from a cache
+  unless ``force_refresh`` is set, and with ``[]`` when the playlist's provider is not loaded.
+- ``music/playlists/add_playlist_tracks`` → ``BackgroundTask.to_dict()`` at once. The songs are added later, by the
+  task (``_handle_add_playlist_tracks``). ``tasks/get`` returns the task again.
 
 The songs, artists and ids are made up.
 """
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -139,6 +145,34 @@ def queue(current: dict[str, Any] | None, *, elapsed: float = 0.0) -> dict[str, 
     }
 
 
+PLAYLIST_ID = "7"
+PLAYLIST = f"library://playlist/{PLAYLIST_ID}"
+
+
+def provider_track(item_id: str, name: str, artist: str = "The Fake Lanterns", duration: int = 200) -> dict[str, Any]:
+    """A track as a provider gives it, for example on a playlist: its only mapping is its own id."""
+    t = track(item_id=item_id, provider=SPOTIFY_INSTANCE, name=name, artist=artist, duration=duration)
+    t["provider_mappings"][0]["item_id"] = item_id
+    return t
+
+
+class FakePlaylist:
+    """A library playlist and what its provider has on it. `cached` is what Music Assistant read last."""
+
+    def __init__(self, name: str, items: list[dict[str, Any]], *, editable: bool = True) -> None:
+        self.name = name
+        self.items = items
+        self.cached = list(items)
+        self.editable = editable
+
+    def to_dict(self, item_id: str) -> dict[str, Any]:
+        return {
+            "item_id": item_id, "provider": "library", "name": self.name, "uri": f"library://playlist/{item_id}", "media_type": "playlist",
+            "owner": "someone", "is_editable": self.editable, "is_dynamic": False, "supported_mediatypes": ["track"],
+            "provider_mappings": [{"item_id": "5kFake", "provider_domain": "spotify", "provider_instance": SPOTIFY_INSTANCE, "available": True}],
+        }
+
+
 class FakeMass:
     """MusicAssistantClient.send_command over the fake server's data."""
 
@@ -156,6 +190,12 @@ class FakeMass:
         })
         self.player_queues = SimpleNamespace(get=lambda queue_id: None)
         self.smart_fades = "loaded"  # loaded, unavailable or missing
+        self.playlists: dict[str, FakePlaylist] = {}
+        self.spotify = True  # the provider is available
+        self.tasks: dict[str, dict[str, Any]] = {}
+        self.task_polls = 1  # how often tasks/get says "running" before the task is done
+        self.not_at_provider: set[str] = set()  # uris that the playlist's provider does not have
+        self.lose_answer = False  # the connection breaks after the server got the request to add
 
     def add(self, t: dict[str, Any], wave: list[float] | None) -> dict[str, Any]:
         self.tracks[(t["provider"], t["item_id"])] = t
@@ -175,10 +215,64 @@ class FakeMass:
             return None
         return provider.split("--", 1)[0]
 
+    def _run_add(self, playlist: FakePlaylist, uris: list[str], task: dict[str, Any]) -> None:
+        """_handle_add_playlist_tracks: what is there already or cannot be found is left out, and the task still succeeds."""
+        if not playlist.editable:
+            task.update(status="failed", last_error=f"Playlist {playlist.name} is not editable")
+            return
+        there = {t["uri"] for t in playlist.items} | {t["item_id"] for t in playlist.items}
+        for uri in uris:
+            provider, item_id = uri.split("://track/")
+            mapping = self.tracks[(provider, item_id)]["provider_mappings"][0]
+            if uri in there or mapping["item_id"] in there or uri in self.not_at_provider:
+                continue
+            t = self.tracks[(provider, item_id)]
+            playlist.items.append(provider_track(mapping["item_id"], t["name"], t["artists"][0]["name"], t["duration"]))
+        task.update(status="success")
+
+    def _playlist_command(self, command: str, args: dict[str, Any]) -> Any:
+        if command == "music/playlists/library_items":
+            found = [p.to_dict(k) for k, p in self.playlists.items()]
+            return found[args.get("offset", 0):][: args.get("limit", 500)]
+        if command == "music/playlists/add_playlist_tracks":
+            task_id = f"task{len(self.tasks)}"
+            self.tasks[task_id] = {
+                "id": task_id, "name": "Add items to playlist", "status": "pending", "last_error": None, "failure_count": 0, "failure_messages": [],
+                "polls": self.task_polls, "work": (self.playlists[str(args["db_playlist_id"])], args["uris"]),
+            }
+            if self.lose_answer:
+                self._run_add(*self.tasks[task_id].pop("work"), self.tasks[task_id])
+                future = asyncio.get_running_loop().create_future()
+                future.cancel()  # MusicAssistantClient.disconnect() cancels the answers it waits for
+                return future
+            return {k: v for k, v in self.tasks[task_id].items() if k not in ("polls", "work")}
+        assert args["provider_instance_id_or_domain"] == "library"
+        if args["item_id"] not in self.playlists:
+            raise MusicAssistantError(f"playlist {args['item_id']} not found in library")
+        playlist = self.playlists[args["item_id"]]
+        if command == "music/playlists/get":
+            return playlist.to_dict(args["item_id"])
+        if not self.spotify:
+            return []
+        if args.get("force_refresh"):
+            playlist.cached = list(playlist.items)
+        return list(playlist.cached)
+
     async def send_command(self, command: str, require_schema: int | None = None, **args: Any) -> Any:
         self.calls.append((command, args))
         if command in self.fail:
             raise self.fail[command]
+        if command.startswith("music/playlists/"):
+            answer = self._playlist_command(command, args)
+            return await answer if isinstance(answer, asyncio.Future) else answer
+        if command == "tasks/get":
+            task = self.tasks[args["task_id"]]
+            task["polls"] -= 1
+            if task["polls"] < 0 and "work" in task:
+                self._run_add(*task.pop("work"), task)
+            elif "work" in task:
+                task["status"] = "running"
+            return {k: v for k, v in task.items() if k not in ("polls", "work")}
         if command == "player_queues/get":
             return self.queues.get(args["queue_id"])
         if command == "music/tracks/get":
@@ -192,7 +286,7 @@ class FakeMass:
         if command == "providers":
             # ProviderInstance.to_dict() (models 1.1.205): Smart Fades is an optional audio_analysis provider.
             out = [{"type": "music", "domain": "spotify", "name": "Spotify", "instance_id": SPOTIFY_INSTANCE,
-                    "supported_features": ["library_tracks", "lyrics"], "available": True, "is_streaming_provider": True,
+                    "supported_features": ["library_tracks", "lyrics", "playlist_tracks_edit"], "available": self.spotify, "is_streaming_provider": True,
                     "lookup_key": SPOTIFY_INSTANCE}]
             if self.smart_fades != "missing":
                 out.append({"type": "audio_analysis", "domain": "smart_fades", "name": "Smart Fades", "instance_id": "smart_fades",
