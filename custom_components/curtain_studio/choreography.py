@@ -204,12 +204,6 @@ def same_recording(song: dict[str, Any], track: Track) -> bool:
     return track.duration is not None and length is not None and abs(track.duration - length) <= SAME_LENGTH_S
 
 
-def _has_uri(song: dict[str, Any], track: Track) -> bool:
-    """Whether the player's content id has one of the song's URIs, whole: ``library://track/4`` is not in ``library://track/42``."""
-    content = track.content_id.casefold()
-    return bool(content) and any(re.search(re.escape(uri.casefold()) + r"(?![a-z0-9])", content) for uri in song.get("uris") or [])
-
-
 class Choice(NamedTuple):
     """What plays with a song."""
 
@@ -335,7 +329,7 @@ class Choreographies:
         """The keys of the songs that a track is: by its URI, and by title, artist and length."""
         by_uri, same = [], []
         for key, song in self._known():
-            if _has_uri(song, track):
+            if track.has_uri(song.get("uris") or []):
                 by_uri.append(key)
             elif same_recording(song, track):
                 same.append(key)
@@ -496,7 +490,7 @@ class Choreographies:
 
     def analysed_uris(self, track: Track) -> list[str]:
         """The URIs under which a track was analysed."""
-        return next((list(e["song"]["uris"]) for e in self.dossiers.index.values() if _has_uri(e["song"], track)), [])
+        return next((list(e["song"]["uris"]) for e in self.dossiers.index.values() if track.has_uri(e["song"].get("uris") or [])), [])
 
     async def analysed_bars(self, track: Track) -> list[float]:
         """When the bars of an analysed track start."""

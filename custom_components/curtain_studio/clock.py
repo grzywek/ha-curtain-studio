@@ -22,8 +22,9 @@ shows on a virtual clock.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -112,6 +113,12 @@ class Track:
         if self.content_id and other.content_id:
             return self.content_id == other.content_id
         return (self.title.casefold(), self.artist.casefold()) == (other.title.casefold(), other.artist.casefold())
+
+    def has_uri(self, uris: Iterable[str]) -> bool:
+        """Whether the player's content id has one of these URIs. It may stand anywhere in it, and may be a part that somebody typed. But an id
+        in it is a whole one: ``library://track/4`` is not in ``library://track/42``."""
+        content = self.content_id.casefold()
+        return any(re.search(re.escape(uri) + ("(?![a-z0-9])" if uri[-1].isalnum() else ""), content) for u in uris if (uri := u.casefold()))
 
     def describe(self) -> str:
         if self.title and self.artist:

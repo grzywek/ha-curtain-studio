@@ -589,7 +589,7 @@ def track_matches(show: dict[str, Any], track: Track | None) -> bool:
     content = track.content_id.casefold()
     if song["match"]:
         return any(fnmatch.fnmatchcase(content, p.casefold()) for p in song["match"])
-    if song["uris"] and content and any(u.casefold() in content for u in song["uris"]):
+    if track.has_uri(song["uris"]):
         return True
     if song["title"]:
         if track.title.casefold() != song["title"].casefold():

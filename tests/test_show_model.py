@@ -149,6 +149,14 @@ def test_brightness_fades_from_the_level_before() -> None:
         ({"match": ["spotify://track/*"]}, Track("spotify://track/abc", "", "", "", None), True),
         ({"match": ["spotify://track/x*"]}, Track("spotify://track/abc", "Last Christmas", "Wham!", "", None), False),
         ({"uris": ["spotify://track/abc"]}, Track("spotify://track/abc", "", "", "", None), True),
+        # A whole id, wherever it stands in what the player reports: song 4 of a library is not its song 42.
+        ({"uris": ["library://track/4"]}, Track("library://track/42", "Other", "", "", None), False),
+        ({"uris": ["library://track/4"]}, Track("library://track/4", "", "", "", None), True),
+        ({"uris": ["library://track/42", "library://track/4"]}, Track("library://track/42", "", "", "", None), True),
+        # Typed by hand, it may be a part: an id alone, a link with more behind it, or the beginning up to a separator.
+        ({"uris": ["Abc123"]}, Track("x-sonos-spotify:spotify%3atrack%3aabc123?sid=9", "", "", "", None), True),
+        ({"uris": ["https://example.com/song"]}, Track("https://example.com/song.mp3?token=1", "", "", "", None), True),
+        ({"uris": ["file://media/party/"]}, Track("file://media/party/one.mp3", "", "", "", None), True),
         ({"title": "Last Christmas", "artist": "Wham!"}, Track("", "last christmas", "Wham!", "", None), True),
         ({"title": "Last Christmas", "artist": "Wham!"}, Track("", "Last Christmas", "Taylor Swift", "", None), False),
         ({}, Track("anything", "", "", "", None), True),
