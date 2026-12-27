@@ -118,6 +118,18 @@ async def test_the_covers_colours_are_drawn_as_strong_as_the_owner_wants(desk) -
     assert (await desk.store.universal_next([TIDE], covers=True))["cover"] == 0.33
 
 
+async def test_a_drawing_that_does_not_say_its_share_of_the_cover_is_refused(desk) -> None:  # noqa: F811
+    """Incident 2026-12-28, the first evening of 2.25.0: the worker left `cover` out of the file. Curtain Studio kept the drawing, took it for an
+    old one and asked for it again, once a minute, and no other song got its drawings. A refusal ends that: the worker says that it failed."""
+    desk.store.cover_share = lambda: 0.67
+    await analysed(desk)
+    assert (await desk.store.universal_next([TIDE], covers=True))["cover"] == 0.67
+    response = await desk.client.post(f"{API}/universal", headers=desk.headers, data=drawing("tide"))
+    assert response.status == 400 and "universal.cover is missing" in (await response.json())["errors"][0]
+    assert await desk.store.universal_fail(KEY, "tide", "1", "Home Assistant refused the drawing")
+    assert await desk.store.universal_next([TIDE], covers=True) is None
+
+
 async def test_choreographies_that_the_worker_does_not_name_any_more_are_forgotten(desk) -> None:  # noqa: F811
     await analysed(desk)
     await desk.store.store(file())

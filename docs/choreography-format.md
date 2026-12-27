@@ -42,9 +42,9 @@ A universal choreography (docs/adr/017) has one more field, `universal`: `{"id",
 - `name`: at most 60 characters.
 - `version`: at most 40 characters.
 
-Two more fields are optional (docs/adr/026):
+Two more fields can follow (docs/adr/026):
 
-- `cover`: the share of the colours that comes from the album cover, from 0 to 1. The worker writes the number that Curtain Studio asked for.
+- `cover`: the share of the colours that comes from the album cover, from 0 to 1. The worker writes the number that Curtain Studio asked for. If it leaves the number out, Curtain Studio refuses the file.
 - `diary`: what the choreography heard in this song and how it responded, shown on the page *Playing*. Its form is `{"variant", "palette", "from_cover", "events"}`. Curtain Studio leaves out only the parts that have another form.
   - `variant`: this play's variant in words.
   - `palette`: the colours in use, as `#rrggbb`.

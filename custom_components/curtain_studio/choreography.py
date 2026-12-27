@@ -269,6 +269,7 @@ class Choreographies:
         self.moved: dict[str, str] = {}
         self.handed: list[str] = []
         self.playlist_limit: Callable[[], int] = lambda: 0  # plays.py: how many designs a day its requests get; 0 holds them all back
+        self._asked_share: set[str] = set()  # drawings that the worker was asked for with a share of the cover's colours
         self.cover_share: Callable[[], float] | None = None  # how much of a universal choreography's colours comes from the cover; None: the worker decides
         # By id: the pictures, when the song's bars start, and the diary of a universal choreography (`diary`), if its file has one.
         self._pictures: OrderedDict[str, tuple[bytes, list[float], dict[str, Any] | None]] = OrderedDict()
@@ -886,6 +887,7 @@ class Choreographies:
                 if song is None:
                     self._unfit.add(key)
                     break
+                (self._asked_share.add if asked else self._asked_share.discard)(f"{key}:{uid}")
                 return {"key": key, "song": song, "id": uid, "version": piece["version"], **asked}
         return None
 
@@ -898,6 +900,9 @@ class Choreographies:
         if uid not in self.universal:
             raise ChoreographyError(f"Curtain Studio does not know the universal choreography {uid}. Name it in universal/next first.")
         key = self._home(song_key(header["song"]))
+        if "cover" not in header["universal"] and f"{key}:{uid}" in self._asked_share:
+            # Kept without it, it would look like an old drawing, and be asked for again and again.
+            raise ChoreographyError("The file's header is wrong: universal.cover is missing, although the drawing was asked for with one")
         async with self._files:
             await self.hass.async_add_executor_job(_write, self._path(f"{key}:{uid}"), data)
             self.songs.setdefault(key, _new_entry(header["song"]))["universal"][uid] = {
