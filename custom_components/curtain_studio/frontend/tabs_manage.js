@@ -2,7 +2,7 @@
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
-const { choiceMenu, choiceName, playerPosition, playingCard, previewSong, previews, songName, universalList } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
+const { choiceMenu, choiceName, defaultCards, heardFacts, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -1011,12 +1011,12 @@ class SettingsTab extends Tab {
       <p class="hint">When a song starts on the player, its saved show plays. If it has none, a rule-based draft plays, based on Music Assistant's analysis. Pick the speaker's entity from the Music Assistant integration.</p>
       <div class="field"><label>Curtains and lights</label><div id="au_fx" class="row" style="flex-wrap:wrap"></div></div>
       <div class="field"><label>Song without a show</label><div id="au_fb"></div></div>
-      <p class="hint">A <b>scene</b> plays when no choreography can. With drafts on, it picks up the beat as it becomes available. Saved shows and choreographies take priority.</p>
+      <p class="hint">A <b>scene</b> plays when no choreography can. With drafts on, the scene follows the beat once it is known. If a song has a saved show or a choreography, that plays instead.</p>
       <p class="hint">With <b>Album colours</b>, the curtains show the album cover's colours from the start of the song until its show is ready. Without a show, the colours stay until the song ends.</p>
       <div class="row"><button class="act" id="au_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
       <div class="row"><label for="au_colours">Colours</label>
         <select id="au_colours"><option value="own">Colourful</option><option value="cover_light">Cover, light</option><option value="cover_medium">Cover, medium</option><option value="cover_strong">Cover, strong</option></select></div>
-      <p class="hint">Works for scenes and for the choreographies under Music → Default, with Music Assistant or Wokal. <b>Colourful</b> keeps their own colours. <b>Cover, light</b>, <b>medium</b> and <b>strong</b> take more and more from the album cover; <b>strong</b> takes all colours. If there is no cover or it has no colours, they keep their own. Changes apply from the next song.</p>
+      <p class="hint">For scenes and the choreographies under <i>Music → Default</i>, with Music Assistant or Wokal. <b>Colourful</b> keeps their own colours. <b>Cover, light</b> and <b>Cover, medium</b> mix in more and more of the album cover, and <b>Cover, strong</b> takes all colours from it. If there is no cover or it has no colours, they keep their own. Changes apply from the next song.</p>
       <details id="au_adv"><summary><b>Advanced</b></summary>
         <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
         <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
@@ -2004,7 +2004,7 @@ data: { scene: 18, speed: 60 }</pre>
   }
 }
 
-// Music · audition default openings and inspect songs without starting a show.
+// Music · what plays now and why, the default choreographies, and those made for single songs.
 class MusicTab extends Tab {
   static id = "music";
   static label = "Music";
@@ -2012,26 +2012,35 @@ class MusicTab extends Tab {
   static dock = false;
   html() {
     return `<div class="filters">
-        <button class="fchip on" data-page="openings">Default choreography</button>
-        <button class="fchip" data-page="songs">Songs &amp; shows</button>
+        <button class="fchip on" data-page="playing">Playing</button>
+        <button class="fchip" data-page="default">Default</button>
+        <button class="fchip" data-page="custom">Custom</button>
       </div>
-      <section id="mu_openings">
-        <p class="hint">Pick a scene to preview it on the stage. Auto uses all eight. Set your choices for Music Assistant and Wokal in Settings.</p>
-        <div class="row"><label for="mu_bpm">Preview tempo</label><select id="mu_bpm">
-          <option value="0">Free motion</option><option value="80">80 BPM</option>
-          <option value="120" selected>120 BPM</option><option value="160">160 BPM</option>
-        </select><button class="act" id="mu_live">Back to live</button></div>
-        <div class="grid-cards">${OPENINGS.slice(1).map(([id, name]) =>
-          `<button class="tile" data-style="${id}" aria-pressed="false"><canvas></canvas><div class="t">${name}</div></button>`).join("")}</div>
-      </section>
-      <section id="mu_songs" class="hide">
-        <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
-        <h3>Playing now</h3>
+      <section id="mu_playing">
         <div class="row hide" id="mu_on_row"><select id="mu_on" aria-label="Player of the song that plays now"></select></div>
         <div id="mu_now"></div>
-        <h3>Universal choreographies</h3>
-        <p class="hint">These go with any song. The worker on your computer draws them for every analysed song, without using your AI plan's limit. If a song has no choreography of its own, Automatic picks one of these and keeps it for that song. Any you switch off won't play.</p>
-        <div id="mu_universal"></div>
+        <div id="mu_heard"></div>
+      </section>
+      <section id="mu_default" class="hide">
+        <p class="hint">These choreographies work with any song and don't use your AI plan's limit. On <b>Automatic</b>, each song always gets the same one, but the details change with every new play. The colours come from the album cover. Set how strong they are in <i>Settings → Auto shows → Colours</i>. Choreographies you switch off won't play.</p>
+        <div id="mu_universal" class="pieces"></div>
+        <details id="mu_scenes"><summary><b>Scenes</b></summary>
+          <p class="hint">A scene plays when no choreography can: on curtains connected by Bluetooth, or when a song is new and no choreography can be drawn while it plays. Pick a scene to preview it on the stage.</p>
+          <div class="row"><label for="mu_bpm">Preview tempo</label><select id="mu_bpm">
+            <option value="0">Free motion</option><option value="80">80 BPM</option>
+            <option value="120" selected>120 BPM</option><option value="160">160 BPM</option>
+          </select><button class="act" id="mu_live">Back to live</button></div>
+          <div class="grid-cards">${OPENINGS.slice(1).map(([id, name]) =>
+            `<button class="tile" data-style="${id}" aria-pressed="false"><canvas></canvas><div class="t">${name}</div></button>`).join("")}</div>
+        </details>
+      </section>
+      <section id="mu_custom" class="hide">
+        <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
+        <h3>Songs and their choreographies</h3>
+        <p class="hint">Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on below. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
+        <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
+        <p class="hint" id="mu_rec" role="status"></p>
+        <div id="mu_own"></div>
         <h3>Playlist for songs you play often</h3>
         <p class="hint">Music Assistant adds the songs, so they also appear on this playlist in your music service.</p>
         <div class="row"><select id="mu_player" aria-label="Music Assistant player"></select>
@@ -2044,34 +2053,24 @@ class MusicTab extends Tab {
         <p class="hint">A play counts after half of the song or 4 minutes, whichever comes first, on speakers with auto shows. If you remove a song from the playlist, it won't be added again.</p>
         <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_choreo">Create choreographies for songs on this playlist</label></div>
         <div class="row"><span class="lbl">At most</span><input type="number" id="pl_perday" min="1" max="10" aria-label="Choreographies a day"><span class="lbl">a day</span></div>
-        <p class="hint">The worker designs up to this many choreographies a day for songs on this playlist. The rest wait for another day. Each one uses part of your AI plan's limit. Choreographies you ask for yourself don't count towards this number. Curtain Studio requests a choreography only once for each song. To request it again, use the list below.</p>
+        <p class="hint">The worker designs up to this many choreographies a day for songs on this playlist. The rest wait for another day. Each one uses part of your AI plan's limit. Choreographies you ask for yourself don't count towards this number. Curtain Studio requests a choreography only once for each song. To request it again, use the list above.</p>
         <div class="row"><button class="act" id="pl_now"><ha-icon icon="mdi:playlist-plus"></ha-icon>Add the playing song</button></div>
         <div id="pl_state"></div>
         <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
           <button id="mu_more" class="act hide">More songs</button></details>
-        <h3>Songs and their choreographies</h3>
-        <p class="hint">Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on above. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
-        <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
-        <p class="hint" id="mu_rec" role="status"></p>
-        <div id="mu_own"></div>
         <div id="mu_rows" style="margin-top:18px"></div>
         <div id="mu_cues"></div>
       </section>`;
   }
   mount() {
-    this.page = "openings";
-    this.$$("#mu_openings [data-style]").forEach((tile) => {
-      const style = tile.dataset.style;
-      tile.onclick = () => this.preview(style);
-      this.app.ws({ type: "curtain_studio/preview_action", action: {type:"prelude", style}, frames: 6 }, {quiet:true})
-        .then((r) => { if (r?.frames?.length) thumb(tile.querySelector("canvas"), r.frames.at(-1)); })
-        .catch(() => { tile.title = "Thumbnail unavailable"; });
-    });
+    this.page = "playing";
+    this.$$("[data-style]").forEach((tile) => (tile.onclick = () => this.preview(tile.dataset.style)));
+    this.$("#mu_scenes").ontoggle = () => this.sceneThumbs();
     this.$$("[data-page]").forEach((b) => {
       b.onclick = () => {
         this.page = b.dataset.page;
         this.$$("[data-page]").forEach((other) => other.classList.toggle("on", other === b));
-        for (const id of ["openings", "songs"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
+        for (const id of ["playing", "default", "custom"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
         this.hide();
         this.show();
       };
@@ -2100,19 +2099,32 @@ class MusicTab extends Tab {
     this.$("#mu_make").onclick = () => this.ask({ media_player: this.$("#mu_player").value }, "Choreography for the playing song");
     this.app.on((event) => {
       if (event === "curtain" && this.app.current === this && this.style) this.preview(this.style);
-      // The card follows the player: another song, or something else that plays with it. The page asks for the shows every 2 seconds.
-      if (event === "shows" && this.app.current === this && this.page === "songs" && this.universal && this.seen !== this.whatPlays()) this.playing();
     });
   }
   show() {
-    if (this.page === "songs") this.refresh();
+    this.shown = true;
+    this.refresh();
+    if (this.page === "playing") this.follow();
   }
   hide() {
+    this.shown = false;
+    clearTimeout(this.timer);
+    this.stopThumbs?.();
     this.listRequest = (this.listRequest || 0) + 1;
     this.serial = (this.serial || 0) + 1;
     this.style = null;
     this.highlight();
     this.app.stopPreview();
+  }
+  /** The pictures of the scenes, once somebody opens their list. */
+  sceneThumbs() {
+    if (this.thumbsAsked) return;
+    this.thumbsAsked = true;
+    this.$$("[data-style]").forEach((tile) => {
+      this.app.ws({ type: "curtain_studio/preview_action", action: { type: "prelude", style: tile.dataset.style }, frames: 6 }, { quiet: true })
+        .then((r) => { if (r?.frames?.length) thumb(tile.querySelector("canvas"), r.frames.at(-1)); })
+        .catch(() => { tile.title = "Thumbnail unavailable"; });
+    });
   }
   highlight() {
     this.$$("[data-style]").forEach((tile) => {
@@ -2284,6 +2296,7 @@ class MusicTab extends Tab {
     else player.value = (players.find(p => this.app.hass.states[p.entity_id]?.state === "playing") || players[0])?.entity_id || "";
     this.$("#mu_on").replaceChildren(...players.map(p => new Option(p.name, p.entity_id)));
     this.$("#mu_on_row").classList.toggle("hide", players.length < 2);
+    this.listed = true;
     this.playlists(this.selected?.uri || "");
     const recent = wokal?.recent || (wokal?.session ? [wokal.session] : []);
     const jobs = (worker?.jobs || []).map((j) => row(j.song, j.state === "leased" ? "Analysing" : "Queued"));
@@ -2319,37 +2332,46 @@ class MusicTab extends Tab {
     this.playing();
     this.own(own);
   }
-  /** What the card of the playing song depends on, as far as the page knows it without asking. */
-  whatPlays() {
-    const player = this.$("#mu_player").value, st = this.app.hass.states[player], shows = this.app._shows;
-    const notes = (shows?.running || []).filter((r) => r.media_player === player).map((r) => r.beat_note);
-    return JSON.stringify([player, st?.state, st?.attributes.media_content_id, st?.attributes.media_title, shows?.auto?.[player]?.at, notes]);
+  /** The page Playing asks every second while it is open. */
+  async follow() {
+    clearTimeout(this.timer);
+    await this.playing();
+    if (this.shown && this.page === "playing") this.timer = setTimeout(() => this.follow(), 1000);
   }
-  /** The card of the song that plays on the chosen player. */
+  /** The song that plays on the chosen player: the card with the choices, what is heard, and the diary. */
   async playing() {
-    const player = this.$("#mu_player").value, box = this.$("#mu_now");
+    if (!this.listed) return; // the players are not read yet
+    const player = this.$("#mu_player").value, box = this.$("#mu_now"), facts = this.$("#mu_heard");
     this.$("#mu_on").value = player;
-    this.seen = this.whatPlays();
     const request = this.cardRequest = (this.cardRequest || 0) + 1;
-    let now = null;
+    let told = { playing: null };
     if (player) {
       try {
-        now = (await this.app.ws({ type: "curtain_studio/choreographies", media_player: player }, { quiet: true })).playing;
+        told = await this.app.ws({ type: "curtain_studio/playing", media_player: player, ...(this.analysis ? { known: this.analysis.key } : {}) }, { quiet: true });
       } catch (e) {
-        if (request === this.cardRequest) box.innerHTML = `<p class="hint">${esc(e.message || "Unavailable")}</p>`;
-        return;
+        if (request !== this.cardRequest) return;
+        this.seen = null;
+        box.innerHTML = `<p class="hint">${esc(e.message || "Unavailable")}</p>`;
+        return facts.replaceChildren();
       }
     }
     if (request !== this.cardRequest) return;
-    this.now = now;
-    const focus = box.contains(this.app.shadowRoot.activeElement) && this.app.shadowRoot.activeElement.dataset.pick;
-    playingCard(box, now, this.universal, {
-      sync: () => this.app.openTab("settings", { sync: player }),
-      player: this.$("#mu_player").selectedOptions[0]?.textContent,
-      choose: this.app.isAdmin ? (pick) => this.pick({ media_player: player }, pick) : null,
-      preview: (song) => this.previewSong(song),
-    });
-    if (typeof focus === "string") box.querySelector(`[data-pick="${focus}"]`)?.focus();
+    const now = this.now = told.playing;
+    if (told.analysis) this.analysis = { key: now.key, ...told.analysis };
+    else if (now?.key !== this.analysis?.key) this.analysis = null;
+    const seen = JSON.stringify([player, now, this.universal]);
+    if (seen !== this.seen) {
+      this.seen = seen;
+      const focus = box.contains(this.app.shadowRoot.activeElement) && this.app.shadowRoot.activeElement.dataset.pick;
+      playingCard(box, now, this.universal || [], {
+        sync: () => this.app.openTab("settings", { sync: player }),
+        player: this.$("#mu_player").selectedOptions[0]?.textContent,
+        choose: this.app.isAdmin ? (pick) => this.pick({ media_player: player }, pick) : null,
+        preview: (song) => this.previewSong(song),
+      });
+      if (typeof focus === "string") box.querySelector(`[data-pick="${focus}"]`)?.focus();
+    }
+    heardFacts(facts, told, this.analysis);
   }
   async pick(which, pick) {
     try {
@@ -2361,7 +2383,9 @@ class MusicTab extends Tab {
     this.reload();
   }
   showUniversal() {
-    universalList(this.$("#mu_universal"), this.universal, {
+    if (this.page !== "default") return; // their pictures move, so they are drawn only where they are seen
+    this.stopThumbs?.();
+    this.stopThumbs = defaultCards(this.app, this.$("#mu_universal"), this.universal, {
       flip: this.app.isAdmin ? (one, on) => this.change("universal/switch", { universal_id: one.id, on }) : null,
       preview: (one) => previewSong(this.app, {
         song_key: one.preview.song_key, name: songName(one.preview), versions: [{ id: one.id, name: one.name }], position: this.positionOf(one.preview.song_key),

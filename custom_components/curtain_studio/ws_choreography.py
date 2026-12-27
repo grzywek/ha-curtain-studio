@@ -10,11 +10,11 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .choreography import FPS, MAX_NOTE, PICTURE_BYTES, Choreographies, song_key
+from .choreography import FPS, MAX_NOTE, OWN, PICTURE_BYTES, SCENE, Choreographies, ChoreographyError, song_key
 from .clock import Track
 from .color import ON_SCREEN
 from .const import DOMAIN
-from .live_drawing import live_on
+from .live_drawing import Drawing, live_on
 from .ma import MusicAssistantMissing, fetch_song
 from .ws import _guard
 
@@ -49,6 +49,79 @@ def playing(hass: HomeAssistant, player: str) -> dict[str, Any] | None:
         **song, "now": (auto.shows(player) if auto is not None else None) or (live.universal if live is not None else None),
         "auto": status is not None, "wired": auto is not None and auto.by_wire(player), "state": (status or {}).get("state"), "line": (status or {}).get("line"),
         "details": (status or {}).get("details") or [], "beat_note": next((r.beat_note for r in running if r.beat_note), None),
+    }
+
+
+def _why(hass: HomeAssistant, song: dict[str, Any], drawn: Drawing | None) -> str:
+    """Why this plays with the song and nothing else, in a sentence."""
+    if not song["auto"]:
+        return ""
+    if song["state"] == "show":
+        return "Your saved show for this song plays instead."
+    if not song["wired"]:
+        return "Only curtains connected by wire can show choreographies, and there is none here."
+    store, picked = choreographies(hass), song["pick"] if not song["why"] else None
+    if song["now"] == OWN:
+        return "It was made for this song."
+    if song["now"] is not None:
+        return "You chose it for this song." if picked == song["now"] else (
+            f"Picked automatically from the {sum(u['on'] for u in store.universal.values())} default choreographies that are on. This song always gets the same one.")
+    if picked == SCENE:
+        return "You chose the scene for this song."
+    if drawn is not None and drawn.ended is None and not drawn.came:
+        return f"“{drawn.name}” is being drawn. Until it is ready, the curtain stays dark or shows a scene."
+    if drawn is not None and drawn.note:
+        return f"“{drawn.name}” could not be drawn while the song plays: {drawn.note}"
+    if not any(u["on"] for u in store.universal.values()):
+        return "All default choreographies are off."
+    ears = hass.data[DOMAIN].get("live_beats")
+    if ears is None or not ears.players:
+        return "This song has not been analysed yet, and no listener is set up that could draw a choreography while it plays (Settings → Sync with the music)."
+    return "Nothing has been drawn for this song yet."
+
+
+async def _known(hass: HomeAssistant, key: str) -> dict[str, Any] | None:
+    """What the analysis of a song found, for the page Playing: tempo, key and parts."""
+    dossier = await hass.data[DOMAIN]["dossiers"].async_get(key) if "dossiers" in hass.data[DOMAIN] else None
+    if dossier is None:
+        return None
+    paces = sorted(p["bpm"] for p in dossier["tempo"]["bpm"])
+    return {
+        "bpm": round(paces[len(paces) // 2]) if paces else None, "key": (dossier.get("harmony") or {}).get("key"), "beats": len(dossier["tempo"]["beats"]),
+        "sections": [{k: s[k] for k in ("start", "end", "label")} for s in dossier["sections"]],
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/playing", vol.Required("media_player"): str, vol.Optional("known"): str})
+@websocket_api.async_response
+@_guard
+async def ws_playing(hass, connection, msg):
+    """The song that plays, what is known about it so far, and what its choreography makes of that (docs/adr/026).
+
+    ``known`` is the key of a song whose analysis the page has already. ``story`` is the diary: from the drawing that runs (``live``) or from the
+    file of a song that was drawn before (``file``)."""
+    song = playing(hass, msg["media_player"])
+    if song is None:
+        return {"playing": None}
+    store, ears = choreographies(hass), hass.data[DOMAIN].get("live_beats")
+    running = hass.data[DOMAIN]["show_manager"].running_on(msg["media_player"]) if "show_manager" in hass.data[DOMAIN] else []
+    drawn = next((r.live for r in running if r.live is not None), None)
+    story, now = None, song["now"]
+    if now is not None and drawn is not None and drawn.universal == now and drawn.report is not None:
+        story = {"from": "live", **drawn.report}
+    elif now not in (None, OWN) and song["key"] is not None:
+        try:
+            said = await store.diary(f"{song['key']}:{now}")
+        except ChoreographyError:
+            said = None
+        story = {"from": "file", **said} if said is not None else None
+    settings = hass.data[DOMAIN]["shows"].settings() if "shows" in hass.data[DOMAIN] else {}
+    clock = next((r.clock for r in running), None)
+    return {
+        "playing": {**song, "reason": _why(hass, song, drawn)}, "story": story, "cover": drawn.colours if drawn is not None else None,
+        "colours": settings.get("scene_colours", "own"), "listener": ears.status(msg["media_player"]) if ears is not None else None,
+        "at": round(clock.position(), 1) if clock is not None and clock.playing else None,
+        "analysis": await _known(hass, song["key"]) if song["key"] is not None and song["key"] != msg.get("known") else None,
     }
 
 
@@ -196,5 +269,5 @@ async def ws_pictures(hass, connection, msg):
 
 
 CHOREOGRAPHY_WS = (
-    ws_choreographies, ws_request, ws_cancel, ws_switch, ws_delete, ws_pick, ws_universal_switch, ws_pictures,
+    ws_choreographies, ws_playing, ws_request, ws_cancel, ws_switch, ws_delete, ws_pick, ws_universal_switch, ws_pictures,
 )

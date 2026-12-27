@@ -652,7 +652,14 @@ The listener runs on another computer in your home. It joins your speaker's grou
 3. Pick the listener's silent speaker. Curtain Studio then adds it to your speaker's group when the music starts. To group them yourself in Music Assistant, leave *I'll group it myself* selected.
 4. Press *Save*. Curtain Studio saves the address only if the listener answers.
 
-**Choreographies while you listen.** Even when a song plays for the first time, a listener can draw a universal choreography for it (see *Universal choreographies*). The song starts with its scene, and after about 8 seconds the curtain fades to the choreography. During the song, you can choose another choreography or the scene in the *Music* tab. This choreography is less precise than on later plays, because the listener doesn't know yet what comes next in the song.
+**Choreographies while you listen.** Even when a song plays for the first time, a listener can draw a universal choreography for it (see *Universal choreographies*). How it starts depends on the choreography:
+
+- **Choreographies that don't need to know the song** start together with it. They move calmly at first and follow the loudness. Once the listener has found the beat, the light follows the beat too.
+- **Choreographies that need the beat first** start about 8 seconds into the song.
+
+Until the first picture is ready, the curtain stays dark for up to 4 seconds. After that, a scene plays until the choreography starts.
+
+While the song plays, *Music → Playing* shows what is heard, how the choreography responds, and a diary of the changes so far. You can also choose another choreography or the scene there. This choreography is less precise than on later plays, because the listener doesn't know yet what comes next in the song.
 
 It happens by itself when you have a curtain connected by wire, the worker with its universal choreographies, and a listener that answers `POST /pictures` as described in [`live_drawing.py`](custom_components/curtain_studio/live_drawing.py). Otherwise, the scene stays for the whole song.
 
@@ -669,7 +676,7 @@ If the status in *Settings* says that the listener hears silence, check the volu
 **Sync with the music.** A speaker plays a little later than its player reports, so the lights have to wait for it. To set this delay:
 
 1. Play a song on the speaker, from Music Assistant or the Spotify app. Curtain Studio must know its beats, so choose a song that has its own choreography or has been analysed.
-2. On the song's card under *Music → Songs & shows*, press *Tap along to fix it*. You can also open *Settings → Sync with the music*.
+2. On the song's card under *Music → Playing*, press *Tap along to fix it*. You can also open *Settings → Sync with the music*.
 3. Tap the big button on every strong beat, the first of each bar, about once every 2 seconds. On a computer, you can press Space instead. After 6 even taps, the delay is set and saved. If your taps are uneven, keep going until they fit.
 4. To check the result, turn on *Beat light*. One white LED in the top left corner of the curtain lights up on every strong beat.
 
@@ -705,7 +712,7 @@ The click track is a WAV file of about 7.9 MB. Curtain Studio saves it in Home A
 
 **A song's own choreography.** A curtain connected by wire can play a choreography made for one song: finished pictures, 15 a second, from start to end. An AI model designs it, and Curtain Studio plays it instead of the song's scene. You need the analysis worker, a separate program for your computer that is not published yet.
 
-1. Open *Music → Songs & shows*, choose the player and press *Ask for the playing song*. You can add a wish, for example "calmer, more blue".
+1. Open *Music → Custom* and press *Ask for the playing song*. You can add a wish, for example "calmer, more blue".
 2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
 3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
 
@@ -717,9 +724,17 @@ From then on, the choreography plays whenever you play this recording of the son
 - A curtain on Bluetooth shows the song's scene instead.
 - The files are in `curtain_studio/choreographies/` in your config folder (`docs/choreography-format.md`).
 
-**Universal choreographies.** The worker can also have choreographies that go with any song. A song without its own choreography then plays a universal one instead of its scene. For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit. The first time a song plays, you still see the scene, because the song is not analysed yet. Only a listener can draw one while you listen. To have it analysed, play it from start to end. For songs from the Spotify app, this needs a listener (see *Songs you play for the first time*).
+**Universal choreographies.** These work with any song. If a song has no choreography of its own, one of them plays instead of the song's scene.
 
-*Music → Songs & shows* starts with the song that is playing. Choose what plays with it:
+*Music → Default* lists them, each with a moving picture and the idea behind it. You can preview them there and switch each one on or off.
+
+For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit.
+
+A song is not analysed yet when it plays for the first time, so only a listener can draw its choreography then. To have a song analysed, play it from start to end. For songs from the Spotify app, you also need a listener (see *Songs you play for the first time*).
+
+The colours come from the album cover. Set how strong they are in *Settings → Auto shows → Colours*. If you change this setting, the worker draws the pictures again.
+
+*Music → Playing* starts with the song that is playing. Choose what plays with it:
 
 - *Automatic*: the song's own choreography. If it has none, a universal one, always the same for that song. If that is not possible either, the scene.
 - *The song's own*, or a universal choreography by its name.
@@ -727,7 +742,7 @@ From then on, the choreography plays whenever you play this recording of the son
 
 The curtain fades to your choice at the same place in the song, and Curtain Studio remembers it for this song. If your choice cannot play, for example because the worker has not drawn it yet, Automatic plays and the page says why.
 
-Further down the page, you can preview each universal choreography and switch it on or off. The list of songs has the same choice for each song.
+*Music → Custom* has the same choice for every song in its list.
 
 - **Storage:** all drawings of a song together take about 4 MB in Home Assistant's config folder, so they are included in its backups. Curtain Studio keeps drawings for the 40 most recently played songs, about 170 MB. If you play an older song again, the worker redraws it. Until the drawings are ready, the scene plays.
 - **Deletion:** a song's own choreography stays until you delete it.
@@ -735,7 +750,7 @@ Further down the page, you can preview each universal choreography and switch it
 
 **The beat light during a choreography.** The beat light needs to know the song's beats. They come from the choreography's file, the worker's analysis or Music Assistant. If none of these has them, *Settings → Sync with the music* says so next to the switch.
 
-**A playlist for songs you play often.** Curtain Studio can add the songs you play often to a playlist, for example one called *Curtain Studio*. It can also ask for a choreography for each song on that playlist. Both are off until you turn them on in *Music → Songs & shows*.
+**A playlist for songs you play often.** Curtain Studio can add the songs you play often to a playlist, for example one called *Curtain Studio*. It can also ask for a choreography for each song on that playlist. Both are off until you turn them on in *Music → Custom*.
 
 1. Choose the player and the playlist, and press *Use this playlist*. The list shows only playlists that Music Assistant can change.
 2. Turn on *Add songs that are played often*. Set the number of plays (2 to 20) and the period (the last 7 or 30 days). The default is 3 plays in 30 days.
@@ -809,6 +824,7 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/worker/token`, `curtain_studio/worker/renew_token` | Returns the worker token, or replaces it with a new one first. Admins only. |
 | `curtain_studio/worker/status` | Returns the last call of the worker (`worker`) and of the stand-in (`stand_in`, `null` if there is none), whether the stand-in is taking the main worker's place now (`stand_in_working`), the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
 | `curtain_studio/choreographies` (optional `media_player`) | Lists universal choreographies, and songs that are analysed, requested or have a choreography. For each song, shows its progress and what plays with it. With `media_player`, also describes the song playing on that player. |
+| `curtain_studio/playing` (`media_player`, `known`) | Describes the song that plays for the page *Playing*: what plays with it and why, what is heard, the diary, and what the analysis found. Leaves out the analysis if `known` is this song's key. |
 | `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
 | `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |
 | `curtain_studio/choreographies/delete` (`song_key`) | Deletes a song's own choreography. Admins only. |

@@ -156,6 +156,21 @@ const answers = {
     captures: { "media_player.a26_2": { state: "recording", song: "Test Artist – Playing Song", line: "Recording the song for the worker…", details: [] } },
   }),
   "curtain_studio/choreographies": (msg) => ({ songs: data.songs.map(choicesOf), universal: data.universal, playing: msg.media_player ? playing() : null }),
+  // ?story=file: a song drawn before; ?story=none: a scene. Otherwise a drawing that runs since the page was opened.
+  "curtain_studio/playing": (msg) => {
+    const song = playing(), kind = new URLSearchParams(location.search).get("story") || "live";
+    if (!song) return { playing: null };
+    const t = performance.now() / 1000, beat = t > 9;
+    const events = [[0, "Started calmly, because nothing is known about the song yet."], [9, "Found the beat: 124 BPM. The light now follows every beat."],
+      [16, "The music got much louder, so the picture is brighter and bigger (2 of 4 strands → 4 of 4 strands)."], [40, "The music got calmer, so the picture is darker and slower (4 of 4 strands → 2 of 4 strands)."]];
+    const look = { variant: "four strands, aslant", palette: ["#d66605", "#f4060a", "#ed1190", "#8b2bfe", "#fe5ab9", "#c90800"], from_cover: true, events: events.filter(([at]) => at <= t || kind === "file") };
+    const wave = (k) => 0.5 + 0.4 * Math.sin(t / 3 + k);
+    const story = kind === "none" ? null : kind === "file" ? { from: "file", ...look } : { from: "live", ...look, does: "3 of 4 strands", at: t, since: 0, tempo: beat ? 124 : null, every: 1, pace: 0.96, light: 0.82,
+      heard: { loud: wave(0), energy: wave(1), bass: wave(2), middle: wave(3), high: wave(4), drums: wave(5), voice: wave(6), busy: wave(7), mood: 0.2, sure: beat ? 1 : 0, lift: 0 } };
+    const analysis = kind === "file" && msg.known !== song.key ? { bpm: 124, key: "A minor", beats: 400, sections: [[0, 12, "intro"], [12, 40, "verse"], [40, 62, "chorus"], [62, 90, "verse"], [90, 120, "chorus"], [120, 140, "outro"]].map(([start, end, label]) => ({ start, end, label })) } : null;
+    return { playing: { ...song, now: story && "tide", reason: story ? "Picked automatically from the 3 default choreographies that are on. This song always gets the same one." : "Nothing has been drawn for this song yet." },
+      story, cover: kind === "live" ? ["#ff7a00", "#e01020", "#f0f0f0"] : null, colours: "cover_strong", listener: { in_time: beat, line: beat ? "In time with the music." : "The listener hears the music and is finding the beat." }, at: t, analysis };
+  },
   "curtain_studio/choreographies/pick": (msg) => {
     const song = msg.song_key ? data.songs.find((s) => s.key === msg.song_key) : data.songs[0];
     song.pick = msg.pick;

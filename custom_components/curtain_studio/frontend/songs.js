@@ -1,5 +1,6 @@
 // Curtain Studio – what plays with a song (docs/adr/017): the card of the playing song, the universal choreographies, a song's menu of
-// choices, and the preview of a whole choreography. tabs_manage.js puts them on the page Music → Songs & shows.
+// choices, and the preview of a whole choreography; and what is known about the playing song (docs/adr/026). tabs_manage.js puts them on the page
+// Music.
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { LedGrid, W, H, esc } = ui;
@@ -20,7 +21,7 @@ export function playerPosition(state) {
 export function choices(song, universal) {
   const reason = (pick) => song.unavailable?.[pick] || "";
   return [
-    { pick: "", name: "Automatic", about: "The first one available: the song's own, a universal one, the scene." },
+    { pick: "", name: "Automatic", about: "The first one available: the song's own, a default one, the scene." },
     { pick: "own", name: "The song's own", about: "Made just for this song.", why: reason("own") },
     ...universal.map((u) => ({ pick: u.id, name: u.name, about: "Goes with any song.", why: reason(u.id) })),
     { pick: "scene", name: "Scene", about: "Shown when a song has no choreography." },
@@ -78,8 +79,7 @@ export function playingCard(box, now, universal, { player, choose, preview, sync
   }
   box.append(head);
   if (!now.auto) text("Auto shows are off for this player, so the curtain shows nothing for its songs. Turn them on in Settings.");
-  else if (!now.wired) text("No curtain here is connected by wire, so the scene plays.");
-  else if (now.state === "show") text("Your saved show for this song plays instead of the choice below.");
+  else if (now.reason) text(now.reason);
   if (now.why) text(`Your choice can't play: ${sentence(now.why)} Automatic plays instead.`);
   if (now.beat_note) text(now.beat_note);
   const group = document.createElement("div");
@@ -110,24 +110,121 @@ export function playingCard(box, now, universal, { player, choose, preview, sync
   }
 }
 
-/** The universal choreographies: what each is, whether it is on, and a preview with a song that has it. */
-export function universalList(box, universal, { flip, preview }) {
+// ------------------------------------------------------------------ what is heard, and what the choreography makes of it
+const STRENGTH = { own: "Colourful", cover_light: "Cover, light", cover_medium: "Cover, medium", cover_strong: "Cover, strong" };
+const HEARD = { bass: "Bass", middle: "Middle", high: "Treble", drums: "Drums", voice: "Singing", busy: "Notes" };
+const swatches = (colours) => `<span class="swatches">${colours.map((c) => `<i style="background:${esc(c)}"></i>`).join("")}</span>`;
+const meter = (key) => `<span class="meter" data-m="${key}"><i></i></span>`;
+const percent = (v) => `${Math.round(100 * v)}%`;
+
+/**
+ * The facts under the card: `told` is the answer of curtain_studio/playing, `analysis` what it said about this song's analysis. The page asks every
+ * second, so the frame is built once for each song and only what changed is written.
+ */
+export function heardFacts(box, told, analysis) {
+  const { playing: now, story, listener } = told;
+  if (!now?.auto) return box.replaceChildren();
+  const live = story?.from === "live" ? story : null;
+  const frame = JSON.stringify([now.title, now.artist, now.now, story?.from, story?.variant, story?.palette, told.cover, told.colours, !!analysis]);
+  if (box._frame !== frame) {
+    box._frame = frame;
+    const row = (key, what) => `<div class="fact"><div class="k">${what}</div><div class="v" data-v="${key}"></div><div class="w" data-w="${key}"></div></div>`;
+    box.innerHTML = `<h3>What it hears and what it does</h3>
+      <div class="facts"><div class="fact headrow"><div>Heard</div><div></div><div>So the choreography…</div></div>
+      ${row("colours", "Album cover")}${row("beat", "Beat")}${live ? row("loud", "Loudness") + row("energy", "Energy") : ""}${analysis ? row("part", "Part of the song") : ""}</div>
+      ${live ? `<div class="also">${Object.entries(HEARD).map(([key, name]) => `<span>${name}${meter(key)}</span>`).join("")}<span>Key <b data-v="mood"></b></span></div>` : ""}
+      ${analysis?.sections?.length ? `<div class="parts" role="img" aria-label="Parts of the song"></div>` : ""}
+      <h3>Diary</h3><ol class="diary"></ol>`;
+    if (analysis?.sections?.length) {
+      const end = analysis.sections.at(-1).end || 1;
+      box.querySelector(".parts").innerHTML = analysis.sections.map((s) => `<span style="flex:${Math.max(0.01, (s.end - s.start) / end)}" title="${clock(s.start)} ${esc(s.label)}">${esc(s.label)}</span>`).join("")
+        + `<i class="needle"></i>`;
+    }
+    for (const el of box.querySelectorAll('[data-v="loud"], [data-v="energy"]')) el.innerHTML = meter(el.dataset.v);
+    const colours = box.querySelector('[data-v="colours"]');
+    if (told.cover?.length) colours.innerHTML = swatches(told.cover);
+    else colours.textContent = told.cover ? "No colours on the cover" : story?.from_cover ? "Read" : "Not read";
+    if (story?.palette.length) {
+      box.querySelector('[data-w="colours"]').innerHTML = `${story.from_cover ? "uses" : "uses its own colours:"} ${swatches(story.palette)}
+        <span class="hint">${story.from_cover ? `Setting: ${esc(STRENGTH[told.colours] || told.colours)}` : ""}</span>`;
+    }
+  }
+  const set = (kind, key, words) => {
+    const el = box.querySelector(`[data-${kind}="${key}"]`);
+    if (el && el.textContent !== words) el.textContent = words;
+  };
+  const tempo = live ? live.tempo : analysis?.bpm;
+  set("v", "beat", tempo ? `${tempo} BPM` : listener && !listener.in_time ? "Not found yet" : listener ? "Found" : "Not known");
+  set("w", "beat", !story ? (now.beat_note || "") : !tempo ? "follows single notes with its light" : live?.every === 2 ? "gets brighter on every second beat, because the song is fast" : "gets brighter on every beat");
+  if (live) {
+    set("w", "loud", live.light == null ? "" : `shines at ${percent(Math.min(1, live.light))} brightness`);
+    set("w", "energy", [live.does && `shows ${live.does}`, live.pace != null && `moves at ${percent(live.pace)} of its usual speed`].filter(Boolean).join(" and "));
+    const mood = live.heard.mood;
+    set("v", "mood", mood == null ? "–" : mood < 0.35 ? "minor" : mood > 0.65 ? "major" : "not clear");
+    for (const el of box.querySelectorAll("[data-m]")) {
+      const v = live.heard[el.dataset.m];
+      el.firstElementChild.style.width = percent(v || 0);
+      el.title = v == null ? "" : percent(v);
+    }
+  }
+  const at = live?.at ?? told.at;
+  const parts = analysis?.sections || [];
+  const here = parts.findIndex((s) => at != null && at >= s.start && at < s.end);
+  if (parts.length) {
+    set("v", "part", parts[here]?.label || "–");
+    set("w", "part", now.now ? "was drawn with the whole song known" : "");
+    box.querySelectorAll(".parts span").forEach((el, i) => el.classList.toggle("on", i === here));
+    box.querySelector(".needle").style.left = percent(Math.min(1, (at || 0) / (parts.at(-1).end || 1)));
+  }
+  const diary = box.querySelector(".diary");
+  const events = (story?.events || []).filter(([t]) => at == null || t <= at + 0.5);
+  if (diary._n !== events.length || !events.length) {
+    diary._n = events.length;
+    const first = story?.variant ? [[live?.since || 0, `This time: ${story.variant}.`]] : [];
+    const lines = [...first, ...events].reverse();
+    diary.innerHTML = lines.map(([t, words]) => `<li><time>${clock(t)}</time><span>${esc(words)}</span></li>`).join("")
+      || `<li><span class="hint">${esc(now.now ? "This choreography doesn't keep a diary." : listener?.line || "Nothing yet.")}</span></li>`;
+  }
+}
+
+/** The default choreographies: a moving picture, the idea, whether each is on, and a preview with a song that has it. Returns a stop function. */
+export function defaultCards(app, box, universal, { flip, preview }) {
   box.replaceChildren();
   if (!universal.length) {
     box.innerHTML = `<p class="hint">None yet. They appear when the worker on your computer runs.</p>`;
-    return;
+    return () => {};
   }
+  let stopped = false;
+  const stops = [];
   for (const u of universal) {
-    const row = document.createElement("div");
-    row.className = "row songrow";
-    row.innerHTML = `<div class="songname">${esc(u.name)}<div class="hint">${u.songs ? `Drawn for ${u.songs} song${u.songs === 1 ? "" : "s"}.` : "Not drawn for any song yet."}</div>${
-      u.idea ? `<details class="hint"><summary>The idea</summary><div style="white-space:pre-wrap">${esc(u.idea)}</div></details>` : ""}</div>
-      <div class="songacts"><button class="sec" ${u.preview ? "" : "disabled"}>Preview</button>
-      <label class="switch" title="On or off"><input type="checkbox" aria-label="${esc(u.name)}" ${u.on ? "checked" : ""} ${flip ? "" : "disabled"}><span></span></label></div>`;
-    row.querySelector("button").onclick = () => preview(u);
-    row.querySelector("input").onchange = (ev) => flip(u, ev.target.checked);
-    box.append(row);
+    const card = document.createElement("article");
+    card.className = "piece" + (u.on ? "" : " off");
+    const [first, ...rest] = (u.idea || "").split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p && !p.startsWith("# "));
+    card.innerHTML = `<button class="shot" aria-label="Preview ${esc(u.name)}" ${u.preview ? "" : "disabled"}><canvas></canvas></button>
+      <div class="about"><div class="head"><h4>${esc(u.name)}</h4>
+        <label class="switch" title="On or off"><input type="checkbox" aria-label="${esc(u.name)}" ${u.on ? "checked" : ""} ${flip ? "" : "disabled"}><span></span></label></div>
+        ${first ? `<p>${esc(first)}</p>` : ""}${rest.length ? `<details class="hint"><summary>More about it</summary>${rest.map((p) => `<p>${esc(p)}</p>`).join("")}</details>` : ""}
+        <div class="hint">${u.songs ? `Drawn for ${u.songs} analysed song${u.songs === 1 ? "" : "s"}.` : "Not drawn for any analysed song yet."}</div></div>`;
+    card.querySelector(".shot").onclick = () => preview(u);
+    card.querySelector("input").onchange = (ev) => flip(u, ev.target.checked);
+    box.append(card);
+    if (!u.preview) continue;
+    app.ws({ type: "curtain_studio/choreographies/pictures", song_key: u.preview.song_key, universal_id: u.id, start: 60 * 15, count: 150 }, { quiet: true })
+      .then(async (got) => {
+        const bytes = await unpack(got.pictures);
+        const frames = Array.from({ length: got.count }, (_, i) => bytes.subarray(i * BYTES, (i + 1) * BYTES));
+        if (!frames.length || stopped) return;
+        const grid = new LedGrid(card.querySelector("canvas"), { mini: true });
+        grid.onScreen = true;
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) grid.set(frames[0]);
+        else stops.push(ui.animate(grid, [...frames, ...frames.slice(1, -1).reverse()], 1000 / got.fps));
+      })
+      .catch(() => (card.querySelector(".shot").title = "Thumbnail unavailable"));
   }
+  return () => {
+    stopped = true;
+    stops.splice(0).forEach((stop) => stop());
+  };
 }
 
 // ------------------------------------------------------------------ the preview of a whole song

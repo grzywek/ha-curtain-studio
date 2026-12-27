@@ -4,6 +4,7 @@ Order (owner, 2026-12-27): "if I play a playlist of songs only once, I'll never 
 
 from __future__ import annotations
 
+import inspect
 import struct
 from collections.abc import AsyncIterator
 from typing import Any
@@ -146,6 +147,30 @@ async def test_what_the_drawing_says_about_itself_reaches_the_show(hass: HomeAss
     await first.time.advance(1)
     (now,) = first.manager.runners.values()
     assert now.live.report["variant"] == "four strands" and now.live.report["heard"] == {"loud": 0.5}
+
+
+async def test_the_page_playing_shows_the_drawing_that_runs(hass: HomeAssistant, first) -> None:
+    from custom_components.curtain_studio.ws_choreography import ws_playing
+
+    listen, said = first.live.ask, {}
+
+    async def answer(address: str) -> dict[str, Any]:
+        return {**await listen(address), "drawings": said}
+
+    first.live.ask = answer
+    hass.data.setdefault(DOMAIN, {}).update(auto_shows=first.auto, show_manager=first.manager, live_beats=first.live, shows=first.store)
+
+    async def page() -> dict[str, Any]:
+        return await inspect.unwrap(ws_playing)(hass, None, {"media_player": MA_PLAYER})  # the clock is a fake one, so a real client would wait for ever
+
+    await spotify(hass, first)
+    now = await page()
+    assert now["story"] is None and "is being drawn" in now["playing"]["reason"] and now["listener"]["in_time"]
+    said[first.painter.asked[0]["tag"]] = {"variant": "four strands", "events": [[0.0, "Started."]], "heard": {"loud": 0.5}}
+    await first.time.run_until(first.started + 9)
+    now = await page()
+    assert now["story"]["from"] == "live" and now["story"]["variant"] == "four strands" and now["at"] == pytest.approx(9, abs=0.3)
+    assert now["playing"]["reason"].startswith("Picked automatically from the 2 default")
 
 
 def test_only_what_has_the_right_form_gets_out_of_a_report() -> None:

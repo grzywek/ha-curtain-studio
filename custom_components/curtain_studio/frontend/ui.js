@@ -552,7 +552,37 @@ h3:first-child { margin-top:0; }
 @media (max-width: 700px) { .plgrid { grid-template-columns: 1fr; } }
 .editor { display:grid; grid-template-columns: minmax(220px, 420px) 1fr; gap:16px; }
 @media (max-width: 1100px) { .editor { grid-template-columns: 1fr; } .editor canvas.grid { max-width:420px; } }
-/* Music → Songs & shows (songs.js) */
+/* Music (songs.js) */
+.piece { display:grid; grid-template-columns: 132px minmax(0, 1fr); gap:14px; padding:12px; border-radius:var(--fe-box-r); background: var(--secondary-background-color); }
+.pieces { display:grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap:12px; margin:10px 0 18px; }
+.piece .shot { padding:0; border:0; border-radius:8px; background:#07080b; cursor:pointer; align-self:start; aspect-ratio:1; overflow:hidden; }
+.piece .shot canvas { width:100%; height:100%; display:block; }
+.piece .shot:disabled { cursor:default; opacity:1; background:#07080b; }
+.piece.off .shot, .piece.off p { opacity:.45; }
+.piece .head { display:flex; align-items:center; gap:10px; }
+.piece h4 { flex:1; margin:0; font-size:15px; min-width:0; overflow-wrap:anywhere; }
+.piece p { margin:6px 0; font-size:13px; line-height:1.45; }
+@media (max-width: 420px) { .pieces { grid-template-columns: minmax(0, 1fr); } .piece { grid-template-columns: 96px minmax(0, 1fr); } }
+.facts { display:grid; gap:0; }
+.fact { display:grid; grid-template-columns: 130px minmax(110px, 180px) minmax(0, 1fr); gap:12px; align-items:center; padding:9px 0; border-bottom:1px solid var(--divider-color); font-size:14px; min-height:24px; }
+.fact.headrow { font-size:12px; color: var(--secondary-text-color); padding:4px 0; }
+.fact .k { font-weight:500; }
+.fact .v { font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) { .fact { grid-template-columns: 96px minmax(0, 1fr); gap:4px 10px; } .fact .w { grid-column: 1 / -1; color: var(--secondary-text-color); } .fact.headrow { display:none; } }
+.swatches { display:inline-flex; gap:3px; vertical-align:middle; margin:0 6px 0 2px; }
+.swatches i { width:16px; height:16px; border-radius:4px; }
+.meter { display:inline-block; vertical-align:middle; width:100%; max-width:160px; height:8px; border-radius:4px; background: var(--divider-color); overflow:hidden; }
+.meter i { display:block; height:100%; width:0; border-radius:4px; background: var(--primary-color); transition: width .9s linear; }
+.also { display:flex; flex-wrap:wrap; gap:8px 18px; margin:10px 0 4px; font-size:12px; color: var(--secondary-text-color); }
+.also .meter { width:56px; margin-left:6px; }
+.parts { position:relative; display:flex; gap:2px; margin:12px 0 4px; }
+.parts span { min-width:0; padding:4px 5px; font-size:11px; border-radius:4px; background: var(--secondary-background-color); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.parts span.on { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.parts .needle { position:absolute; top:-3px; bottom:-3px; width:2px; background: var(--primary-text-color); }
+.diary { list-style:none; margin:0; padding:0; max-height:320px; overflow:auto; }
+.diary li { display:flex; gap:12px; padding:7px 0; border-bottom:1px solid var(--divider-color); font-size:14px; line-height:1.4; }
+.diary time { flex:none; width:38px; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
+@media (prefers-reduced-motion: reduce) { .meter i { transition:none; } }
 .songrow { border-bottom:1px solid var(--divider-color); padding:10px 0; margin:0; }
 .songname { flex:1 1 160px; min-width:0; overflow-wrap:anywhere; }
 .songacts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }

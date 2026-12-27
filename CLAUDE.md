@@ -71,8 +71,9 @@ shows commit hashes in place of versions (2026-12-27).
 - Beats of songs that nobody has analysed (docs/adr/023): `listening.py` `LiveBeats` asks a program on another computer, which hears the same
   sound as the speaker, when the next beats are heard, and gives them to the shows without beats (`ShowRunner.hear`, `PreludeRGB.hear`).
   The setting is a player's `listener` (address, silent speaker). The program itself is `trials/listen` in the worker's repository.
-- Universal choreographies on a song's first play (docs/adr/025): `live_drawing.py` `LiveDrawings` has the listener draw one (`POST /pictures`) while
-  a scene of an auto show plays by wire. `sources.py` fades from the scene to its pictures; `Choreographies.live_choice` says which one it is.
+- Universal choreographies on a song's first play (docs/adr/025, 026): `live_drawing.py` `LiveDrawings` has the listener draw one (`POST /pictures`),
+  asked for as soon as the show starts. `sources.py` keeps the curtain dark for up to 4 s until the first picture is due, then shows the scene.
+  `Choreographies.live_choice` says which one it is; `Drawing.report` is what it says it hears and does.
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
@@ -89,7 +90,8 @@ shows commit hashes in place of versions (2026-12-27).
   `ws_choreography.py` the panel's commands; `sources.py` plays the action type `choreography`; `autoshow.py` puts it in the scene's place.
 - Universal choreographies (docs/adr/017): the worker draws them for each analysed song; `Choreographies.universal_next` says what is missing.
   A drawing's id is `<song's key>:<universal id>`, its file `<song's key>.<universal id>.csch`. `Choreographies.find` alone decides what plays
-  with a track. `frontend/songs.js` has the card of the playing song and the preview of a whole song.
+  with a track. `frontend/songs.js` has the card of the playing song, its facts and diary, the cards of the default
+  choreographies and the preview of a whole song. The Music page has the tabs Playing (asks `curtain_studio/playing` every second), Default and Custom.
 - Beats for the beat light in auto shows: a choreography's own (its file's `beats`, else the dossier's bars), else the show's, else
   `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
