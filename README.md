@@ -612,7 +612,12 @@ The show ends when the song ends, another song starts or the player stops. The l
   3. In the Spotify app, play a song that you have already played to the end from Music Assistant.
   4. Adjust *Extra delay for Spotify Connect* under *Sync with the music*: press *+* if the light comes before the beat, or *−* if it comes after.
 
-If the speaker repeats a few seconds of a song, it had no sound left to play, and the lights will be early from then on. In the speaker's settings in Music Assistant, set *Playback quality* to *Compressed*, then start the song again.
+If the speaker repeats a few seconds of a song, it ran out of audio to play. From then on, the lights will be ahead of the music. To help prevent this without losing quality, try one of these speaker settings in Music Assistant:
+
+- *Preferred output protocol: AirPlay*, if the speaker has it
+- *Playback quality for live sources: Lossless, compressed*
+
+Then start the song again.
 
 **What Music Assistant provides.** Music Assistant 2.10 gives each analysed track a tempo (BPM) and an energy curve of 1800 points. Both come from its *Smart Fades* analysis, which is optional in 2.10. To turn it on in Music Assistant, go to *Settings → Providers → Smart Fades*. While it is off, no song gets analysed, and the status tells you so.
 
