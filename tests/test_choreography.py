@@ -161,19 +161,19 @@ def test_the_nearest_picture_belongs_to_a_moment() -> None:
 )
 async def test_a_choreography_belongs_to_one_recording(desk, playing: dict[str, Any], found: bool) -> None:
     key = await desk.store.store(file())
-    assert desk.store.find(track(**playing)) == (key if found else None)
+    assert desk.store.find(track(**playing)).id == (key if found else None)
 
 
 async def test_a_choreography_without_a_uri_plays_for_the_same_recording(desk) -> None:
     """The four songs the owner approved were made from files, before Music Assistant knew them."""
     song = {**SONG, "uris": []}
     key = await desk.store.store(file(song))
-    assert key == song_key(song) and desk.store.find(track()) == key
+    assert key == song_key(song) and desk.store.find(track()).id == key
     await desk.time.advance(1)
     own = await desk.store.store(file())  # made for this very track: it comes first, and stays so
     await desk.time.advance(1)
     await desk.store.store(file(song))
-    assert own == KEY and desk.store.find(track()) == own
+    assert own == KEY and desk.store.find(track()).id == own
 
 
 # ------------------------------------------------------------------ requests
@@ -231,14 +231,14 @@ async def test_the_old_choreography_stays_until_the_new_one_arrives(desk) -> Non
     await desk.store.store(file(idea="The first."))
     await analysed(desk)
     await desk.store.request_again(KEY, "More red.")
-    assert desk.store.find(track()) == KEY
+    assert desk.store.find(track()).id == KEY
     await desk.store.next(WORKER)
     await desk.store.fail(KEY, "No.")
-    assert desk.store.find(track()) == KEY and desk.store.songs[KEY]["made"]["idea"] == "The first."
+    assert desk.store.find(track()).id == KEY and desk.store.songs[KEY]["made"]["idea"] == "The first."
     await desk.store.switch(KEY, False)
-    assert desk.store.find(track()) is None and desk.store.line(KEY) == "Not made: No."
+    assert desk.store.find(track()).id is None and desk.store.line(KEY) == "Not made: No."
     await desk.store.store(file(idea="The second."))
-    assert desk.store.find(track()) == KEY and desk.store.songs[KEY]["made"]["idea"] == "The second."
+    assert desk.store.find(track()).id == KEY and desk.store.songs[KEY]["made"]["idea"] == "The second."
     assert desk.store.line(KEY) == "Plays with the song."
 
 
@@ -251,7 +251,7 @@ async def test_a_request_can_be_taken_back(desk) -> None:
     await desk.store.next(WORKER)
     await desk.store.cancel(KEY)
     assert await desk.store.store(file()) == KEY  # it was under way and is paid for
-    assert desk.store.find(track()) == KEY
+    assert desk.store.find(track()).id == KEY
 
 
 async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> None:
@@ -330,7 +330,7 @@ async def test_from_a_request_to_the_choreography(desk) -> None:
     assert response.status == 200 and (await response.json())["key"] == KEY
     wrong = await desk.client.post(url, headers=desk.headers, data=file()[:-20])
     assert wrong.status == 400 and "another number" in (await wrong.json())["errors"][0]
-    assert desk.store.find(track()) is None and not list(desk.dir.glob("*"))
+    assert desk.store.find(track()).id is None and not list(desk.dir.glob("*"))
     right = await desk.client.post(url, headers=desk.headers, data=file())
     assert right.status == 200 and await right.json() == {"stored": KEY}
     assert (desk.dir / f"{KEY}.csch").read_bytes() == file() and [p.name for p in desk.dir.iterdir()] == [f"{KEY}.csch"]
@@ -404,7 +404,7 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
     assert "song_key or media_player" in await ask("/request")
     await analysed(desk)
     (song,) = (await ask(""))["songs"]
-    assert (song["key"], song["title"], song["line"], song["analysed"], song["made"], song["request"]) == (KEY, "Test Song", "Analysed. It has no choreography yet.", True, None, None)
+    assert (song["key"], song["title"], song["line"], song["analysed"], song["made"], song["request"]) == (KEY, "Test Song", "Analysed. It has no choreography of its own yet.", True, None, None)
     assert await ask("/request", song_key=KEY, note="More red.") == {"key": KEY, "line": "Waiting for the worker."}
     (song,) = (await ask(""))["songs"]
     assert song["request"]["note"] == "More red." and song["request"]["state"] == "waiting"

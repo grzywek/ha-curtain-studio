@@ -16,8 +16,8 @@ playlists, the scheduler, services and the page all use the same format:
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
   {"type": "prelude",   "style": "saturn", "palette": ["#rrggbb" × 5]}  a scene that follows the song position (prelude.py;
                         by wire prelude_rgb.py), in its own colours or those of `palette` (scene_colors.py)
-  {"type": "choreography", "id": "<the song's key>", "style": "saturn"}  the song's own pictures (choreography.py);
-                        on Bluetooth the scene `style`
+  {"type": "choreography", "id": "<the song's key>", "style": "saturn"}  the song's own pictures, or those of a universal
+                        choreography with the id "<the song's key>:<universal id>" (choreography.py); on Bluetooth the scene `style`
   {"type": "ground",    "width": 64, "height": 36, "rgb": "<base64>"}   a small picture's colours, flowing (ground.py)
   {"type": "item",      "id": "<library item id>"}
   {"type": "playlist",  "id": "<playlist id>"}      (handled by the engine)
@@ -556,7 +556,7 @@ async def preview_action(
         }
     if t == "choreography":
         store = hass.data[DOMAIN]["choreographies"]
-        pictures, start = await store.pictures(action["id"]), store.songs[action["id"]]["made"]["strongest"]
+        pictures, start = await store.pictures(action["id"]), store.strongest(action["id"])
         # Every second picture, so that the few pictures of a preview show more of the song.
         frames = await REAL_TIME.work(lambda: [put(picture_at(pictures, start + 2 * k * RGB_FRAME_S))[0] for k in range(count)])
         return {"frames": frames, "durations": [round(2 * RGB_FRAME_S * 1000)] * count, "native": False, "streamed": True, "type": t, "placed": placed}

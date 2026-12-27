@@ -358,7 +358,8 @@ class DossierStore:
         await self._store(key).async_save(dossier)
         song = dossier["song"]
         self.index[key] = {
-            "song": {"title": song["title"], "artist": song["artist"], "album": song.get("album", ""), "uris": list(song["uris"])},
+            "song": {"title": song["title"], "artist": song["artist"], "album": song.get("album", ""), "duration": song["duration"],
+                     "uris": list(song["uris"])},
             "created": dossier["source"]["created"],
             "worker": dossier["source"]["worker"],
             "missing": list(dossier["missing"]),

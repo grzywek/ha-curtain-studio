@@ -21,6 +21,8 @@ be asleep or offline.
 - ``GET jobs/<id>/cover`` serves the album cover, if the song has one. ``jobs/next`` also gives the song's ``key``.
 - Choreographies (docs/adr/016, docs/choreography-format.md): ``GET choreographies/next`` leases the owner's oldest request,
   ``POST choreographies`` takes the finished file, ``POST choreographies/<key>/fail`` says why there is none. choreography.py keeps them.
+- Universal choreographies (docs/adr/017): ``POST universal/next`` takes the list of those the worker has and names the next drawing that is
+  missing, ``POST universal`` takes the drawing, ``POST universal/<key>/fail`` says why there is none.
 - The audio lives in ``.cache/curtain_studio/capture/`` and is deleted after a result, a failure or KEEP_S.
   Files no job refers to are deleted by prune().
 
@@ -532,6 +534,63 @@ class ChoreographyView(_ChoreographyView):
             return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
 
 
+class UniversalNextView(_ChoreographyView):
+    url = API + "/universal/next"
+    name = "api:curtain_studio:worker:universal_next"
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or "pieces" not in body:
+            return self.json({"errors": ['the body must be {"pieces": [...]}']}, HTTPStatus.BAD_REQUEST)
+        try:
+            wanted = await store.universal_next(body["pieces"])
+        except ChoreographyError as err:
+            return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
+        return web.Response(status=HTTPStatus.NO_CONTENT) if wanted is None else self.json(wanted)
+
+
+class UniversalView(_ChoreographyView):
+    url = API + "/universal"
+    name = "api:curtain_studio:worker:universal"
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        if (request.content_length or 0) > MAX_FILE_BYTES:
+            return self.json({"errors": [f"the file is larger than {MAX_FILE_BYTES // 1_000_000} MB"]}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        try:
+            key, uid = await store.universal_store(await request.read())
+        except ChoreographyError as err:
+            return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
+        return self.json({"stored": key, "id": uid})
+
+
+class UniversalFailView(_ChoreographyView):
+    url = API + "/universal/{key}/fail"
+    name = "api:curtain_studio:worker:universal_fail"
+
+    async def post(self, request: web.Request, key: str) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict) or not all(isinstance(body.get(k), str) for k in ("id", "version", "reason")):
+            return self.json_message('the body must be {"id": "...", "version": "...", "reason": "..."}', HTTPStatus.BAD_REQUEST)
+        if not await store.universal_fail(key, body["id"], body["version"], body["reason"]):
+            return self.json_message("no such song or universal choreography", HTTPStatus.NOT_FOUND)
+        return self.json({"failed": key, "id": body["id"]})
+
+
 class ChoreographyFailView(_ChoreographyView):
     url = API + "/choreographies/{key}/fail"
     name = "api:curtain_studio:worker:choreography_fail"
@@ -553,6 +612,7 @@ class ChoreographyFailView(_ChoreographyView):
 
 WORKER_VIEWS = (
     JobsNextView, JobAudioView, JobCoverView, JobResultView, JobFailView, ChoreographyNextView, ChoreographyView, ChoreographyFailView,
+    UniversalNextView, UniversalView, UniversalFailView,
 )
 
 

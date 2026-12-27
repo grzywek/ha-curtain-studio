@@ -1,4 +1,4 @@
-"""A song's own choreography: finished pictures that follow the song (docs/adr/016, docs/choreography-format.md).
+"""Choreographies: finished pictures that follow a song (docs/adr/016 and 017, docs/choreography-format.md).
 
 The owner asks for one in the panel. The worker takes the request (`worker_api.py`), designs the choreography on its own computer and
 sends the finished pictures. Here they are checked, kept in ``curtain_studio/choreographies/`` in the configuration folder, and played by
@@ -6,6 +6,13 @@ the action type ``choreography`` (`sources.py`). Auto shows put it where the son
 
 A request is tried once: a design uses up the owner's paid limit, so only he can ask again. The choreography he has stays until a new one
 arrives.
+
+Universal choreographies go with any song (docs/adr/017). The worker has their programs, says which there are, and draws each one for the
+songs that `universal_next` names. The owner switches them on and off. Drawings can be made again at no cost, so only the KEPT_SONGS songs that
+played last keep theirs.
+
+A choreography's id is the song's key for its own one, and ``<song's key>:<universal id>`` for a drawing of a universal one. `find` decides
+which one plays for a track.
 """
 
 from __future__ import annotations
@@ -16,11 +23,14 @@ import json
 import logging
 import math
 import os
+import re
+import shutil
 import zlib
 from collections import OrderedDict
+from collections.abc import Iterable
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -46,10 +56,18 @@ MAX_REASON = 300
 
 STORE_KEY = f"{DOMAIN}.choreographies"
 STORE_VERSION = 1
-SIGNAL_CHOREOGRAPHY = f"{DOMAIN}_choreography"  # one was stored or switched on or off; carries its song's key
+SIGNAL_CHOREOGRAPHY = f"{DOMAIN}_choreography"  # what can play has changed; carries the song's key (None: any song) and one of these:
+NEW = "new"  # the song got its own choreography, or the owner switched it on
+GONE = "gone"  # one cannot play any more: switched off, deleted or forgotten
+PICKED = "picked"  # the owner chose what plays with the song
+DRAWN = "drawn"  # a universal one was drawn or switched on; it takes the place of a scene only
 LEASE_S = 3 * 3600
 SAME_LENGTH_S = 2.0  # two recordings of a song that differ by more are different ones
-KEPT = 2  # songs whose pictures stay in memory: this one and the one before
+KEPT = 2  # choreographies whose pictures stay in memory: this one and the one before
+KEPT_SONGS = 100  # songs that keep their drawings of the universal choreographies: those that played last
+MAX_PIECES = 20
+
+OWN, SCENE = "own", "scene"  # what the owner can choose for a song besides a universal choreography; None is Automatic
 
 
 class ChoreographyError(ValueError):
@@ -57,6 +75,26 @@ class ChoreographyError(ValueError):
 
 
 # ------------------------------------------------------------------ the file
+def _universal_id(value: Any) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z0-9-]{1,20}", value):
+        raise vol.Invalid("the id has 1 to 20 characters from a-z, 0-9 and -")
+    if value in (OWN, SCENE):
+        raise vol.Invalid(f"the id {value} has another meaning in Curtain Studio")
+    return value
+
+
+_UNIVERSAL = {
+    vol.Required("id"): _universal_id,
+    vol.Required("name"): vol.All(str, vol.Length(min=1, max=60)),
+    vol.Required("version"): vol.All(str, vol.Length(min=1, max=40)),
+}
+PIECES = vol.Schema(
+    vol.All(
+        [vol.Schema({**_UNIVERSAL, vol.Required("designer"): vol.All(str, vol.Length(max=100)), vol.Required("idea"): vol.All(str, vol.Length(max=MAX_IDEA))},
+                    extra=vol.REMOVE_EXTRA)],
+        vol.Length(max=MAX_PIECES),
+    )
+)
 HEADER = vol.Schema(
     {
         vol.Required("song"): vol.Schema(
@@ -74,6 +112,7 @@ HEADER = vol.Schema(
         vol.Required("by"): vol.All(str, vol.Length(max=200)),
         vol.Required("designer"): vol.All(str, vol.Length(max=100)),
         vol.Required("idea"): vol.All(str, vol.Length(max=MAX_IDEA)),
+        vol.Optional("universal"): vol.Schema(_UNIVERSAL, extra=vol.REMOVE_EXTRA),
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -137,20 +176,46 @@ def same_recording(song: dict[str, Any], track: Track) -> bool:
     theirs = plain(track.artist)
     if artist and theirs and artist not in theirs and theirs not in artist:
         return False
-    return track.duration is not None and abs(track.duration - song["duration"]) <= SAME_LENGTH_S
+    length = song.get("duration")
+    return track.duration is not None and length is not None and abs(track.duration - length) <= SAME_LENGTH_S
 
 
 def _has_uri(song: dict[str, Any], track: Track) -> bool:
+    """Whether the player's content id has one of the song's URIs, whole: ``library://track/4`` is not in ``library://track/42``."""
     content = track.content_id.casefold()
-    return bool(content) and any(uri.casefold() in content for uri in song.get("uris") or [])
+    return bool(content) and any(re.search(re.escape(uri.casefold()) + r"(?![a-z0-9])", content) for uri in song.get("uris") or [])
+
+
+class Choice(NamedTuple):
+    """What plays with a song."""
+
+    id: str | None = None  # the choreography, or None for the scene
+    pick: str | None = None  # what the owner chose: None (Automatic), OWN, SCENE or a universal choreography's id
+    why: str = ""  # why his choice cannot play, so that this is Automatic's
+
+    @property
+    def plays(self) -> str:
+        """The same in the words of a pick."""
+        if self.id is None:
+            return SCENE
+        return self.id.partition(":")[2] or OWN
+
+
+def what(choreography: str) -> str:
+    """OWN, or the id of the universal choreography that this is a drawing of."""
+    return Choice(choreography).plays
 
 
 # ------------------------------------------------------------------ the store
 class Choreographies:
     """The choreographies that are here, and the owner's requests for new ones.
 
-    An entry per song: ``song``, ``on`` (the owner can switch a choreography off), ``made`` (the file's facts, or None) and ``request``
-    (None, or its ``state``: waiting, working or failed)."""
+    An entry per song: ``song``, ``on`` (the owner can switch the song's own choreography off), ``made`` (its file's facts, or None),
+    ``request`` (None, or its ``state``: waiting, working or failed), ``universal`` (the facts of its drawings, by universal id), ``pick``
+    (what the owner chose, see Choice) and ``picked`` (when).
+
+    For all songs: ``universal`` (the choreographies that the worker has, and whether they are ``on``), ``played`` (when a song last
+    played), ``failed`` (drawings the worker could not make, by id) and ``moved`` (the keys of songs that got their URIs later)."""
 
     def __init__(self, hass: HomeAssistant, dossiers: DossierStore, time_source: TimeSource = REAL_TIME, *, directory: str | None = None) -> None:
         self.hass = hass
@@ -159,24 +224,53 @@ class Choreographies:
         self.dir = Path(directory or hass.config.path(DOMAIN, "choreographies"))
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.songs: dict[str, dict[str, Any]] = {}
+        self.universal: dict[str, dict[str, Any]] = {}
+        self.played: dict[str, str] = {}
+        self.failed: dict[str, dict[str, str]] = {}
+        self.moved: dict[str, str] = {}
         self._pictures: OrderedDict[str, bytes] = OrderedDict()
-        self._reading = asyncio.Lock()
+        self._broken: dict[str, str] = {}  # songs whose own choreography could not be read, until they play again: why
+        self._unfit: set[str] = set()  # analysed songs that no file can be made for
+        self._files = asyncio.Lock()
         self.recordings: Any = None  # worker_api.WorkerQueue: what became of a song's recording
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
-        if isinstance(stored, dict) and isinstance(stored.get("songs"), dict):
+        if not isinstance(stored, dict):
+            return
+        if isinstance(stored.get("songs"), dict):
             self.songs = {
-                k: {"song": v["song"], "on": v.get("on", True) is not False, "made": v.get("made"), "request": v.get("request")}
+                k: {
+                    "song": v["song"], "on": v.get("on", True) is not False, "made": v.get("made"), "request": v.get("request"),
+                    "universal": _dicts(v.get("universal")), "pick": v.get("pick"), "picked": v.get("picked"),
+                }
                 for k, v in stored["songs"].items()
                 if isinstance(v, dict) and isinstance(v.get("song"), dict)
             }
+        self.universal = _dicts(stored.get("universal"))
+        self.failed = _dicts(stored.get("failed"))
+        self.played = dict(stored.get("played") or {})
+        self.moved = dict(stored.get("moved") or {})
 
     async def _save(self) -> None:
-        await self._store.async_save({"songs": self.songs})
+        await self._store.async_save(
+            {"songs": self.songs, "universal": self.universal, "played": self.played, "failed": self.failed, "moved": self.moved}
+        )
 
-    def _path(self, key: str) -> Path:
-        return self.dir / f"{key}.csch"
+    def _path(self, choreography: str) -> Path:
+        """A choreography's file. Its id has parts that come from outside, so they are checked before they become a name."""
+        key, _, universal = choreography.partition(":")
+        if not re.fullmatch(r"[0-9a-f]{16}", key) or (choreography != key and not re.fullmatch(r"[a-z0-9-]{1,20}", universal)):
+            raise ChoreographyError("This is not the id of a choreography.")
+        return self.dir / (f"{key}.{universal}.csch" if universal else f"{key}.csch")
+
+    def _home(self, choreography: str) -> str:
+        """An id with the key that its song has now."""
+        key, colon, universal = choreography.partition(":")
+        return self.moved.get(key, key) + colon + universal
+
+    def _tell(self, key: str | None, change: str) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_CHOREOGRAPHY, key, change)
 
     def _entry(self, key: str) -> dict[str, Any]:
         if key not in self.songs:
@@ -184,42 +278,234 @@ class Choreographies:
         return self.songs[key]
 
     # ---------------------------------------------------------------- playing
-    def has(self, key: str) -> bool:
-        return bool((self.songs.get(key) or {}).get("made"))
-
-    def find(self, track: Track | None) -> str | None:
-        """The choreography that plays for a track: by its URI, else the newest one for the same recording. Switched off ones do not count."""
-        if track is None:
+    def _facts(self, choreography: str) -> dict[str, Any] | None:
+        key, _, universal = self._home(choreography).partition(":")
+        entry = self.songs.get(key)
+        if entry is None:
             return None
-        ready = {k: e for k, e in self.songs.items() if e["made"] and e["on"]}
-        by_uri = [k for k, e in ready.items() if _has_uri(e["song"], track)]
-        found = by_uri or [k for k, e in ready.items() if same_recording(e["song"], track)]
-        return max(found, key=lambda k: ready[k]["made"]["stored"]) if found else None
+        return entry["universal"].get(universal) if universal else entry["made"]
 
-    async def pictures(self, key: str) -> bytes:
-        """A song's pictures. The last songs stay in memory. Raises ChoreographyError."""
-        async with self._reading:
-            if key in self._pictures:
-                self._pictures.move_to_end(key)
-                return self._pictures[key]
-            if not self.has(key):
-                raise ChoreographyError("This song has no choreography.")
+    def has(self, choreography: str) -> bool:
+        return bool(self._facts(choreography))
+
+    def strongest(self, choreography: str) -> float:
+        """The second of the song at which a short preview starts."""
+        return (self._facts(choreography) or {}).get("strongest", 0.0)
+
+    def name(self, choreography: str) -> str:
+        """A universal choreography's name, for a drawing of it; else an empty text."""
+        return (self.universal.get(self._home(choreography).partition(":")[2]) or {}).get("name", "")
+
+    def can_play(self, choreography: str) -> bool:
+        key = self._home(choreography).partition(":")[0]
+        return not self._obstacle([key], what(choreography))
+
+    def _known(self) -> Iterable[tuple[str, dict[str, Any]]]:
+        for key, entry in self.songs.items():
+            yield key, entry["song"]
+        for key, analysed in self.dossiers.index.items():
+            if key not in self.songs:
+                yield key, analysed["song"]
+
+    def _matches(self, track: Track) -> tuple[list[str], list[str]]:
+        """The keys of the songs that a track is: by its URI, and by title, artist and length."""
+        by_uri, same = [], []
+        for key, song in self._known():
+            if _has_uri(song, track):
+                by_uri.append(key)
+            elif same_recording(song, track):
+                same.append(key)
+        return by_uri, same
+
+    def is_song(self, key: str, track: Track) -> bool:
+        return any(key in keys for keys in self._matches(track))
+
+    def _obstacle(self, keys: list[str], pick: str) -> str:
+        """Why a choice cannot play for a song, or an empty text if it can."""
+        if pick == SCENE:
+            return ""
+        entries = [self.songs[k] for k in keys if k in self.songs]
+        if pick == OWN:
+            made = [(k, self.songs[k]) for k in keys if k in self.songs and self.songs[k]["made"]]
+            if not made:
+                return "This song has no choreography of its own."
+            on = [k for k, e in made if e["on"]]
+            if not on:
+                return "It is switched off."
+            return "" if any(k not in self._broken for k in on) else self._broken[on[0]]
+        if pick not in self.universal:
+            return "The worker does not have it any more."
+        if not self.universal[pick]["on"]:
+            return "It is switched off."
+        if any(pick in e["universal"] for e in entries):
+            return ""
+        analysed = [k for k in keys if self.dossiers.has(k)]
+        if not analysed:
+            return "This song is not analysed yet. Play it from start to end."
+        failed = self.failed.get(f"{analysed[0]}:{pick}")
+        if failed and failed["version"] == self.universal[pick]["version"]:
+            return f"The worker could not draw it: {failed['reason']}"
+        return "The worker has not drawn it for this song yet."
+
+    def find(self, track: Track | None) -> Choice:
+        """What plays with a track: the owner's choice for the song, else Automatic's (docs/adr/017)."""
+        return Choice() if track is None else self._choose(*self._matches(track))
+
+    def choice(self, key: str) -> Choice:
+        """The same for a song in the list."""
+        return self._choose([key], [])
+
+    def _choose(self, by_uri: list[str], same: list[str]) -> Choice:
+        keys = by_uri + same
+        chosen = max((e for k in keys if (e := self.songs.get(k)) and e["picked"]), key=lambda e: _seconds(e["picked"]), default=None)
+        pick = chosen["pick"] if chosen else None
+        if pick == SCENE:
+            return Choice(None, pick)
+        # The song's own: by its URI, else the newest one for the same recording.
+        ready = [[k for k in group if (e := self.songs.get(k)) and e["made"] and e["on"] and k not in self._broken] for group in (by_uri, same)]
+        own = max(ready[0] or ready[1], key=lambda k: self.songs[k]["made"]["stored"], default=None)
+        drawn: dict[str, str] = {}
+        for key in keys:
+            for uid in self.songs[key]["universal"] if key in self.songs else ():
+                if (self.universal.get(uid) or {}).get("on"):
+                    drawn.setdefault(uid, f"{key}:{uid}")
+        why = self._obstacle(keys, pick) if pick is not None else ""
+        if pick is not None and not why:
+            return Choice(own if pick == OWN else drawn[pick], pick)
+        if own is not None:
+            return Choice(own, pick, why)
+        if not drawn:
+            return Choice(None, pick, why)
+        # Every pair of song and choreography has a number, and the highest one wins. So a song keeps its choreography when others come and go.
+        uid = max(drawn, key=lambda u: hashlib.sha1(f"{keys[0]}:{u}".encode()).digest())
+        return Choice(drawn[uid], pick, why)
+
+    async def pick(self, key: str, pick: str | None, song: dict[str, Any] | None = None) -> None:
+        """The owner chooses what plays with a song. `song` describes one that is not in the list yet."""
+        if pick not in (None, OWN, SCENE) and pick not in self.universal:
+            raise ValueError("Curtain Studio does not know this choreography.")
+        if key not in self.songs:
+            if song is None:
+                song = ((await self.dossiers.async_get(key)) or {}).get("song")
+            if song is None:
+                raise ValueError("Curtain Studio does not know this song.")
+            if not song.get("title") or not song.get("duration"):
+                raise ValueError("Music Assistant does not give this song's title or length, so Curtain Studio cannot remember your choice.")
+            self.songs[key] = _new_entry(song)
+        self.songs[key].update(pick=pick, picked=self.time.utcnow().isoformat())
+        await self._save()
+        self._tell(key, PICKED)
+
+    def try_again(self, track: Track) -> None:
+        """A song starts: a file that could not be read before gets another try."""
+        for keys in self._matches(track):
+            for key in keys:
+                self._broken.pop(key, None)
+
+    async def pictures(self, choreography: str) -> bytes:
+        """A choreography's pictures. The last ones stay in memory. Raises ChoreographyError.
+
+        One that cannot be read does not play. A drawing of a universal one is forgotten, so the worker draws it again."""
+        choreography = self._home(choreography)
+        async with self._files:
+            if choreography in self._pictures:
+                self._pictures.move_to_end(choreography)
+                return self._pictures[choreography]
+            if not self.has(choreography):
+                raise ChoreographyError("This song has no such choreography." if ":" in choreography else "This song has no choreography.")
+
+            path = self._path(choreography)
 
             def read() -> bytes:
-                return read_file(self._path(key).read_bytes())[1]
+                return read_file(path.read_bytes())[1]
 
             try:
                 pictures = await self.hass.async_add_executor_job(read)
-            except OSError as err:
-                raise ChoreographyError(f"The choreography's file cannot be read: {err}") from err
-            self._remember(key, pictures)
+            except (OSError, ChoreographyError) as err:
+                why = f"The choreography's file cannot be read: {err}"
+                key, _, universal = choreography.partition(":")
+                if universal:
+                    del self.songs[key]["universal"][universal]
+                    self._drop_if_empty(key)
+                    await self._save()
+                else:
+                    self._broken[key] = why
+                raise ChoreographyError(why) from err
+            self._remember(choreography, pictures)
             return pictures
 
-    def _remember(self, key: str, pictures: bytes) -> None:
-        self._pictures[key] = pictures
-        self._pictures.move_to_end(key)
+    def _remember(self, choreography: str, pictures: bytes) -> None:
+        self._pictures[choreography] = pictures
+        self._pictures.move_to_end(choreography)
         while len(self._pictures) > KEPT:
             self._pictures.popitem(last=False)
+
+    def _forget_pictures(self, choreography: str) -> None:
+        self._pictures.pop(choreography, None)
+        self._broken.pop(choreography, None)
+
+    async def has_played(self, track: Track) -> None:
+        """A song starts to play. Then the one that has gone unplayed the longest may lose its drawings."""
+        now = self.time.utcnow().isoformat()
+        if keys := [k for group in self._matches(track) for k in group]:
+            self.played.update(dict.fromkeys(keys, now))
+            await self._save()
+            await self.tidy()
+
+    # ------------------------------------------------------ a song's real URIs
+    def without_uris(self, track: Track) -> list[str]:
+        """The keys of this track's songs that were sent by hand, without a URI, and can take on the track's.
+
+        If the track has its own choreography already, only a request can move there: neither choreography replaces the other."""
+        by_uri, same = self._matches(track)
+        taken = any(self.songs[k]["made"] for k in by_uri if k in self.songs)
+        return [k for k in same if k in self.songs and not self.songs[k]["song"].get("uris") and (not taken or self.songs[k]["request"])]
+
+    def analysed_uris(self, track: Track) -> list[str]:
+        """The URIs under which a track was analysed."""
+        return next((list(e["song"]["uris"]) for e in self.dossiers.index.values() if _has_uri(e["song"], track)), [])
+
+    async def adopt(self, track: Track, uris: list[str]) -> None:
+        """Give this track's songs without a URI the track's URIs and key (docs/adr/017), with their files, request and choice."""
+        new = dossier_key(uris)
+        if new is None:
+            return
+        async with self._files:
+            for old in self.without_uris(track):
+                try:
+                    await self._move(old, new, uris)
+                except (OSError, ChoreographyError) as err:
+                    _LOGGER.warning("Curtain Studio could not give the choreography of %s its URI: %s", track.describe(), err)
+
+    async def _move(self, old: str, new: str, uris: list[str]) -> None:
+        entry, there = self.songs[old], self.songs.get(new)
+        both = bool(there and there["made"] and entry["made"])
+        parts = [] if both else [("", "")] if entry["made"] else []
+        if not both:
+            parts += [(f":{u}", f":{u}") for u in entry["universal"] if not there or u not in there["universal"]]
+        files = [(self._path(old + a), self._path(new + b)) for a, b in parts]
+        await self.hass.async_add_executor_job(_copy, files)
+        there = self.songs.setdefault(new, _new_entry({**entry["song"], "uris": uris}))
+        if entry["request"] and (there["request"] or {}).get("state") not in ("waiting", "working"):
+            there["request"] = entry["request"]
+        entry["request"] = None
+        if both:
+            await self._save()
+            return
+        leaving = [self._path(old), *(self._path(f"{old}:{u}") for u in entry["universal"])]
+        if entry["made"]:
+            there.update(made=entry["made"], on=entry["on"])
+        there["universal"] = {**entry["universal"], **there["universal"]}
+        if _seconds(entry["picked"]) > _seconds(there["picked"]):
+            there.update(pick=entry["pick"], picked=entry["picked"])
+        if old in self.played:
+            self.played[new] = max(self.played.pop(old), self.played.get(new, ""), key=_seconds)
+        for choreography in [k for k in self._pictures if k.partition(":")[0] in (old, new)]:
+            self._forget_pictures(choreography)
+        self.moved[old] = new
+        del self.songs[old]
+        await self._save()
+        await self.hass.async_add_executor_job(_delete, *leaving)
 
     # --------------------------------------------------------------- requests
     async def request(self, song: dict[str, Any], note: str = "") -> str:
@@ -229,7 +515,7 @@ class Choreographies:
         if song["duration"] > MAX_SONG_S:
             raise ValueError(f"Songs longer than {MAX_SONG_S // 60} minutes cannot get a choreography.")
         key = song_key(song)
-        entry = self.songs.setdefault(key, {"song": _song(song), "on": True, "made": None, "request": None})
+        entry = self.songs.setdefault(key, _new_entry(song))
         if (entry["request"] or {}).get("state") in ("waiting", "working"):
             raise ValueError("You have already asked for a choreography for this song.")
         if self.recordings is not None:
@@ -254,8 +540,7 @@ class Choreographies:
         """Take a request back. A design that is under way still arrives and is kept, because it is paid for."""
         entry = self._entry(key)
         entry["request"] = None
-        if not entry["made"]:
-            del self.songs[key]
+        self._drop_if_empty(key)
         await self._save()
 
     async def switch(self, key: str, on: bool) -> None:
@@ -264,16 +549,44 @@ class Choreographies:
             raise ValueError("This song has no choreography.")
         entry["on"] = on
         await self._save()
-        async_dispatcher_send(self.hass, SIGNAL_CHOREOGRAPHY, key)
+        self._tell(key, NEW if on else GONE)
+
+    async def delete(self, key: str) -> None:
+        """Delete a song's own choreography for good. A request for a new one stays."""
+        entry = self._entry(key)
+        if not entry["made"]:
+            raise ValueError("This song has no choreography.")
+        async with self._files:
+            try:
+                await self.hass.async_add_executor_job(_delete, self._path(key))
+            except OSError as err:
+                raise ValueError(f"The choreography's file cannot be deleted: {err}") from err
+            entry["made"], entry["on"] = None, True
+            if entry["pick"] == OWN:
+                entry["pick"], entry["picked"] = None, self.time.utcnow().isoformat()
+            self._forget_pictures(key)
+            self._drop_if_empty(key)
+            await self._save()
+        self._tell(key, GONE)
+
+    def _drop_if_empty(self, key: str) -> None:
+        entry = self.songs[key]
+        if not entry["made"] and not entry["request"] and not entry["universal"] and entry["pick"] is None:
+            del self.songs[key]
 
     def needs_recording(self, key: str) -> bool:
         """Whether a song has to be recorded although it is analysed: the worker lost what it had measured."""
         return bool(((self.songs.get(key) or {}).get("request") or {}).get("record_again"))
 
     async def recorded(self, key: str) -> None:
-        """The worker analysed a song: a request that waited for it can start."""
-        if self.needs_recording(key):
+        """The worker analysed a song: a request that waited for it can start, and drawings that failed can be tried again."""
+        self._unfit.discard(key)
+        failed = [k for k in self.failed if k.startswith(f"{key}:")]
+        for k in failed:
+            del self.failed[k]
+        if waits := self.needs_recording(key):
             self.songs[key]["request"]["record_again"] = False
+        if waits or failed:
             await self._save()
 
     # ------------------------------------------------------------- the worker
@@ -320,19 +633,140 @@ class Choreographies:
         return True
 
     async def store(self, data: bytes) -> str:
-        """Keep a choreography that the worker sent; its song's key. Raises ChoreographyError."""
+        """Keep a song's own choreography that the worker sent; its song's key. Raises ChoreographyError."""
         header, pictures = await self.hass.async_add_executor_job(read_file, data)
-        key = song_key(header["song"])
-        await self.hass.async_add_executor_job(_write, self._path(key), data)
-        entry = self.songs.setdefault(key, {"song": header["song"], "on": True, "made": None, "request": None})
-        entry["made"] = {
-            "stored": self.time.utcnow().isoformat(), "bytes": len(data), **{k: header[k] for k in ("made", "by", "designer", "idea", "strongest", "pictures")},
-        }
-        entry["on"], entry["request"] = True, None
-        self._remember(key, pictures)
-        await self._save()
-        async_dispatcher_send(self.hass, SIGNAL_CHOREOGRAPHY, key)
+        if "universal" in header:
+            raise ChoreographyError("This is a drawing of a universal choreography. It has its own address: universal.")
+        key = self._home(song_key(header["song"]))
+        async with self._files:
+            await self.hass.async_add_executor_job(_write, self._path(key), data)
+            entry = self.songs.setdefault(key, _new_entry(header["song"]))
+            entry["made"] = {
+                "stored": self.time.utcnow().isoformat(), "bytes": len(data),
+                **{k: header[k] for k in ("made", "by", "designer", "idea", "strongest", "pictures")},
+            }
+            entry["on"], entry["request"] = True, None
+            self._broken.pop(key, None)
+            self._remember(key, pictures)
+            await self._save()
+        self._tell(key, NEW)
         return key
+
+    # ------------------------------------------------ universal choreographies
+    def _last_played(self, key: str) -> float:
+        """When a song last played. Before Curtain Studio has seen it play, the time of its analysis stands in: the song was recorded then."""
+        analysed = (self.dossiers.index.get(key) or {}).get("created")
+        drawn = [d["stored"] for d in (self.songs.get(key) or {}).get("universal", {}).values()]
+        return _seconds(self.played.get(key)) or _seconds(analysed) or max(map(_seconds, drawn), default=0.0)
+
+    def _latest(self) -> list[str]:
+        """The songs that keep their drawings, the last played first."""
+        keys = {*self.dossiers.index, *(k for k, e in self.songs.items() if e["universal"])}
+        return sorted(keys, key=lambda k: (self._last_played(k), k), reverse=True)[:KEPT_SONGS]
+
+    async def _drop_drawings(self, gone: list[tuple[str, str]]) -> None:
+        """Forget drawings of universal choreographies and delete their files."""
+        if not gone:
+            return
+        async with self._files:
+            for key, uid in gone:
+                if key in self.songs:
+                    self.songs[key]["universal"].pop(uid, None)
+                    self._drop_if_empty(key)
+                self._forget_pictures(f"{key}:{uid}")
+            await self._save()
+            try:
+                await self.hass.async_add_executor_job(_delete, *(self._path(f"{k}:{u}") for k, u in gone))
+            except OSError as err:
+                _LOGGER.warning("Curtain Studio could not delete drawings of universal choreographies: %s", err)
+
+    async def tidy(self) -> None:
+        """Only the songs that played last keep their drawings. A song's own choreography always stays."""
+        latest = set(self._latest())
+        await self._drop_drawings([(k, u) for k, e in self.songs.items() if k not in latest for u in e["universal"]])
+
+    async def _register(self, pieces: list[dict[str, Any]]) -> None:
+        """What the worker has. The owner's switches stay; choreographies that the worker does not have any more are forgotten."""
+        known = {p["id"]: {**{k: v for k, v in p.items() if k != "id"}, "on": self.universal.get(p["id"], {}).get("on", True)} for p in pieces}
+        if known == self.universal and list(known) == list(self.universal):
+            return
+        lost = set(self.universal) - set(known)
+        self.universal = known
+        self.failed = {k: v for k, v in self.failed.items() if k.partition(":")[2] not in lost}
+        await self._save()
+        await self._drop_drawings([(k, u) for k, e in self.songs.items() for u in e["universal"] if u in lost])
+        if lost:
+            self._tell(None, GONE)
+
+    async def _to_draw(self, key: str) -> dict[str, Any] | None:
+        """An analysed song as the worker needs it, or None if no file can be made for it."""
+        song = ((await self.dossiers.async_get(key)) or {}).get("song") or {}
+        if not song.get("title") or not song.get("duration") or song["duration"] > MAX_SONG_S or song_key(song) != key:
+            return None
+        return _song(song)
+
+    async def universal_next(self, pieces: Any) -> dict[str, Any] | None:
+        """The next drawing that is missing, for the worker: of the song that played last, one that is switched on. Raises ChoreographyError."""
+        try:
+            pieces = PIECES(pieces)
+        except vol.Invalid as err:
+            raise ChoreographyError(f"pieces is wrong: {err}") from err
+        if len({p["id"] for p in pieces}) != len(pieces):
+            raise ChoreographyError("pieces is wrong: an id is there twice")
+        await self._register(pieces)
+        await self.tidy()
+        for key in self._latest():
+            if key in self._unfit or not self.dossiers.has(key):
+                continue
+            drawn = (self.songs.get(key) or {}).get("universal", {})
+            for uid, piece in self.universal.items():
+                there, failed = drawn.get(uid), self.failed.get(f"{key}:{uid}")
+                if not piece["on"] or piece["version"] in ((there or {}).get("version"), (failed or {}).get("version")):
+                    continue
+                song = await self._to_draw(key)
+                if song is None:
+                    self._unfit.add(key)
+                    break
+                return {"key": key, "song": song, "id": uid, "version": piece["version"]}
+        return None
+
+    async def universal_store(self, data: bytes) -> tuple[str, str]:
+        """Keep a drawing that the worker sent; its song's key and the universal choreography's id. Raises ChoreographyError."""
+        header, _pictures = await self.hass.async_add_executor_job(read_file, data)
+        if "universal" not in header:
+            raise ChoreographyError("The file's header is wrong: universal is missing")
+        uid, version = header["universal"]["id"], header["universal"]["version"]
+        if uid not in self.universal:
+            raise ChoreographyError(f"Curtain Studio does not know the universal choreography {uid}. Name it in universal/next first.")
+        key = self._home(song_key(header["song"]))
+        async with self._files:
+            await self.hass.async_add_executor_job(_write, self._path(f"{key}:{uid}"), data)
+            self.songs.setdefault(key, _new_entry(header["song"]))["universal"][uid] = {
+                "version": version, "stored": self.time.utcnow().isoformat(), "bytes": len(data), **{k: header[k] for k in ("made", "strongest", "pictures")},
+            }
+            self.failed.pop(f"{key}:{uid}", None)
+            self._forget_pictures(f"{key}:{uid}")
+            await self._save()
+        await self.tidy()
+        self._tell(key, DRAWN)
+        return key, uid
+
+    async def universal_fail(self, key: str, uid: str, version: str, reason: str) -> bool:
+        """The worker could not draw one. It is asked again after a new analysis or for a new version."""
+        if uid not in self.universal or not (key in self.songs or self.dossiers.has(key)):
+            return False
+        self.failed[f"{key}:{uid}"] = {"version": version, "reason": reason.strip()[:MAX_REASON] or "The worker gave no reason."}
+        _LOGGER.warning("Curtain Studio: the worker could not draw %s for the song %s: %s", uid, key, self.failed[f"{key}:{uid}"]["reason"])
+        await self._save()
+        return True
+
+    async def universal_switch(self, uid: str, on: bool) -> None:
+        """One that is switched off does not play and is not drawn. Its drawings stay."""
+        if uid not in self.universal:
+            raise ValueError("Curtain Studio does not know this choreography.")
+        self.universal[uid]["on"] = on
+        await self._save()
+        self._tell(None, DRAWN if on else GONE)
 
     # ----------------------------------------------------------------- status
     def line(self, key: str) -> str:
@@ -351,7 +785,7 @@ class Choreographies:
             return f"Not made: {request['reason']}"
         if made:
             return "Plays with the song." if entry["on"] else "Switched off."
-        return "Analysed. It has no choreography yet."
+        return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else "Not analysed yet. Play the song from start to end."
 
     def status(self) -> list[dict[str, Any]]:
         """Every song that is analysed, asked for or has a choreography; the latest first."""
@@ -364,9 +798,36 @@ class Choreographies:
             when = max(_seconds((request or {}).get("asked")), _seconds((made or {}).get("stored")), _seconds((analysed or {}).get("created")))
             out.append({
                 "key": key, "title": song.get("title", ""), "artist": song.get("artist", ""), "analysed": analysed is not None, "on": entry["on"] if entry else True,
-                "made": made, "request": request, "line": self.line(key), "at": when,
+                "made": made, "request": request, "line": self.line(key), "at": when, **self._choices(self.choice(key), [key]),
             })
         return sorted(out, key=lambda s: s["at"], reverse=True)
+
+    def _choices(self, choice: Choice, keys: list[str]) -> dict[str, Any]:
+        """What the panel says about a song's choice: ``unavailable`` has the reason for each one that cannot play."""
+        reasons = {pick: self._obstacle(keys, pick) for pick in (OWN, *self.universal)}
+        return {
+            "pick": choice.pick, "plays": choice.plays, "why": choice.why, "unavailable": {pick: why for pick, why in reasons.items() if why},
+            "drawn": [u for u in self.universal if any(self.has(f"{k}:{u}") for k in keys)],
+        }
+
+    def of_track(self, track: Track) -> dict[str, Any]:
+        """What the panel says about the song that a player plays; its ``key`` is None as long as Curtain Studio does not know it."""
+        by_uri, same = self._matches(track)
+        keys = by_uri + same
+        return {"key": next(iter(keys), None), "title": track.title, "artist": track.artist, **self._choices(self.find(track), keys)}
+
+    def universal_status(self) -> list[dict[str, Any]]:
+        """The universal choreographies, with how many songs have a drawing and the song that a preview shows: the one that played last."""
+        latest = self._latest()
+        out = []
+        for uid, piece in self.universal.items():
+            keys = [k for k in latest if self.has(f"{k}:{uid}")]
+            song = self.songs[keys[0]]["song"] if keys else None
+            out.append({
+                "id": uid, **piece, "songs": len(keys),
+                "preview": {"song_key": keys[0], "title": song["title"], "artist": song["artist"]} if song else None,
+            })
+        return out
 
 
 def _seconds(text: str | None) -> float:
@@ -377,6 +838,26 @@ def _seconds(text: str | None) -> float:
 
 def _song(song: dict[str, Any]) -> dict[str, Any]:
     return {"title": str(song["title"]), "artist": str(song.get("artist") or ""), "duration": float(song["duration"]), "uris": list(song.get("uris") or [])}
+
+
+def _new_entry(song: dict[str, Any]) -> dict[str, Any]:
+    return {"song": _song(song), "on": True, "made": None, "request": None, "universal": {}, "pick": None, "picked": None}
+
+
+def _dicts(stored: Any) -> dict[str, Any]:
+    return {k: v for k, v in stored.items() if isinstance(v, dict)} if isinstance(stored, dict) else {}
+
+
+def _delete(*paths: Path) -> None:
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def _copy(pairs: list[tuple[Path, Path]]) -> None:
+    for old, new in pairs:
+        half = new.with_suffix(".new")
+        shutil.copyfile(old, half)
+        os.replace(half, new)
 
 
 def _write(path: Path, data: bytes) -> None:

@@ -9,7 +9,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio.autoshow import AutoShows
-from custom_components.curtain_studio.choreography import FPS, Choreographies
+from custom_components.curtain_studio.choreography import FPS, Choreographies, song_key
+from custom_components.curtain_studio.clock import Track
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.dossier import DossierStore
 from custom_components.curtain_studio.runner import BETWEEN_S, LOOK_FADE_S
@@ -20,7 +21,7 @@ from custom_components.curtain_studio.wired_player import START_FADE_S
 
 from .conftest import HOME
 from .fakes import SONG, FakeScenes, set_player
-from .ma_fakes import MA_PLAYER, FakeMass, add_music_assistant, set_ma_player, track, unload_music_assistant
+from .ma_fakes import MA_PLAYER, SPOTIFY_ID, SPOTIFY_INSTANCE, FakeMass, add_music_assistant, set_ma_player, track, unload_music_assistant
 from .test_autoshow import curve
 from .test_choreography import file, picture_of
 from .test_runner import CABINET, rig as air, run_out  # noqa: F401 - a fixture
@@ -306,3 +307,221 @@ async def test_without_a_curtain_by_wire_the_page_says_why_it_does_not_play(hass
         unload_music_assistant(hass, entry)
 
 
+# ------------------------------------------------------------------ universal choreographies (docs/adr/017)
+BODIES = {uid: bytes((7 * k + 5, 0, 200)) for k, uid in enumerate(("tide", "ember"))}  # the colour that a drawing fills the curtain with
+
+
+async def draw(stage, *uids: str, song: dict[str, Any] | None = None) -> str:
+    """The worker sends drawings of a song; the song's key. A picture's colour says whose it is."""
+    song = song or song_of(track())
+    names = {uid: {"id": uid, "name": uid.title(), "version": "1"} for uid in BODIES}
+    await stage.choreographies.universal_next([{**n, "designer": "", "idea": ""} for n in names.values()])
+    key = ""
+    for uid in uids:
+        body = BODIES[uid] * 400 * round(song["duration"] * FPS)
+        key, _uid = await stage.choreographies.universal_store(file(song, body=body, universal=names[uid]))
+    return key
+
+
+def colour(stage) -> str:
+    """Which drawing the curtain shows."""
+    data = stage.board.rows()
+    return next((uid for uid, one in BODIES.items() if data == one * 400), "")
+
+
+async def playing(stage, look: str) -> None:
+    """Wait until the curtain shows a look, and check that the page says the same."""
+    for _ in range(300):
+        if stage.manager.runners and look_of(stage).get("id", look_of(stage)["type"]) == look:
+            break
+        await asyncio.sleep(0.01)
+        await stage.time.advance(0.02)
+    assert look_of(stage).get("id", look_of(stage)["type"]) == look
+    await stage.time.advance(2)
+
+
+async def test_a_song_without_its_own_gets_a_universal_one(hass: HomeAssistant, stage) -> None:
+    key = await draw(stage, "tide")
+    await start_song(hass, stage)
+    status = await settle(stage, "choreography")
+    assert status["line"] == "Playing the universal choreography “Tide”." and status["label"] == "Universal choreography"
+    await playing(stage, f"{key}:tide")
+    assert colour(stage) == "tide" and stage.auto.shows(MA_PLAYER) == "tide"
+
+
+async def test_the_owner_changes_what_plays_during_the_song(hass: HomeAssistant, stage) -> None:
+    """The curtain fades to it at the same place in the song, and the song keeps the choice."""
+    key = await stage.choreographies.store(file(song_of(track())))
+    await draw(stage, "tide", "ember")
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    await stage.time.run_until(stage.started + 20)
+    sent = len(stage.board.packets)
+    await stage.choreographies.pick(key, "ember")
+    await playing(stage, f"{key}:ember")
+    assert colour(stage) == "ember"
+    between = [rows for rows in map(stage.board.rows, range(sent, len(stage.board.packets))) if 200 > rows[2] > 7]
+    assert len(between) >= 5  # it fades
+    await stage.choreographies.pick(key, "scene")
+    await playing(stage, "prelude")
+    assert stage.auto.shows(MA_PLAYER) is None
+    await stage.choreographies.pick(key, "own")
+    await playing(stage, key)
+    assert abs(number(stage.board.rows()) / FPS - (stage.board.times[-1] - stage.started + stage.engine.ahead)) < 2 / FPS
+    await stage.choreographies.pick(key, "tide")
+    await playing(stage, f"{key}:tide")
+    set_ma_player(hass, stage.time, None, state="idle")
+    await stage.time.advance(15)
+    await start_song(hass, stage)
+    await playing(stage, f"{key}:tide")
+
+
+async def test_a_choice_for_another_song_changes_nothing(hass: HomeAssistant, stage) -> None:
+    await draw(stage, "tide")
+    other = await draw(stage, "tide", song=SONG)
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    (runner,) = stage.manager.runners.values()
+    await stage.choreographies.pick(other, "scene")
+    await stage.time.advance(1)
+    assert list(stage.manager.runners.values()) == [runner]
+
+
+async def test_switched_off_while_it_plays_it_makes_room_for_the_next(hass: HomeAssistant, stage) -> None:
+    key = await draw(stage, "tide", "ember")
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    first = stage.auto.shows(MA_PLAYER)
+    other = next(uid for uid in BODIES if uid != first)
+    (runner,) = stage.manager.runners.values()
+    await stage.choreographies.universal_switch(other, False)
+    await stage.time.advance(1)
+    assert list(stage.manager.runners.values()) == [runner]  # it does not play
+    await stage.choreographies.universal_switch(other, True)
+    await stage.time.advance(1)
+    assert list(stage.manager.runners.values()) == [runner]  # one that plays goes on
+    await stage.choreographies.universal_switch(first, False)
+    await playing(stage, f"{key}:{other}")
+    await stage.choreographies.universal_switch(other, False)
+    await playing(stage, "prelude")
+    await stage.choreographies.universal_switch(first, True)
+    await playing(stage, f"{key}:{first}")
+
+
+async def test_a_drawing_that_arrives_replaces_the_scene_only(hass: HomeAssistant, stage) -> None:
+    await start_song(hass, stage)
+    await settle(stage, "draft")
+    await stage.time.run_until(stage.started + 10)
+    key = await draw(stage, "tide")
+    await playing(stage, f"{key}:tide")
+    (runner,) = stage.manager.runners.values()
+    await draw(stage, "ember", "tide")
+    await stage.time.advance(1)
+    assert list(stage.manager.runners.values()) == [runner]
+    await stage.choreographies.store(file(song_of(track())))  # the owner asked for this one, and Automatic prefers it
+    await playing(stage, key)
+
+
+async def test_what_arrives_does_not_replace_the_owners_choice(hass: HomeAssistant, stage) -> None:
+    key = await draw(stage, "tide")
+    await stage.choreographies.pick(key, "scene")
+    await start_song(hass, stage)
+    await settle(stage, "draft")
+    await stage.time.advance(2)  # the draft has taken over the scene
+    (runner,) = stage.manager.runners.values()
+    await draw(stage, "ember")
+    await stage.choreographies.store(file(song_of(track())))
+    await stage.time.advance(1)
+    assert list(stage.manager.runners.values()) == [runner] and look_of(stage)["type"] == "prelude"
+
+
+async def test_a_deleted_choreography_makes_room_at_once(hass: HomeAssistant, stage) -> None:
+    key = await stage.choreographies.store(file(song_of(track())))
+    await draw(stage, "tide")
+    await start_song(hass, stage)
+    await playing(stage, key)
+    await stage.choreographies.delete(key)
+    await playing(stage, f"{key}:tide")
+
+
+async def test_a_choice_that_cannot_play_is_explained(hass: HomeAssistant, stage) -> None:
+    key = await draw(stage, "tide")
+    await stage.choreographies.pick(key, "ember")
+    await start_song(hass, stage)
+    status = await settle(stage, "choreography")
+    assert status["details"] == ["“Ember”, which you chose for this song, cannot play: This song is not analysed yet. Play it from start to end."]
+    assert stage.auto.shows(MA_PLAYER) == "tide"
+
+
+async def test_an_unreadable_own_one_gives_the_universal_one(hass: HomeAssistant, stage) -> None:
+    key = await stage.choreographies.store(file(song_of(track())))
+    await draw(stage, "tide")
+    stage.choreographies._path(key).write_bytes(b"broken")
+    stage.choreographies._pictures.clear()
+    await start_song(hass, stage)
+    status = await settle(stage, "choreography")
+    assert "The song's own choreography cannot play" in status["details"][0]
+    await playing(stage, f"{key}:tide")
+
+
+async def test_a_saved_show_comes_before_the_owners_choice(hass: HomeAssistant, stage) -> None:
+    show = await stage.store.save_show({"name": "By hand", "song": song_of(track()), "lanes": [lane((0, SCENE))]})
+    key = await draw(stage, "tide")
+    await start_song(hass, stage)
+    await settle(stage, "show")
+    await stage.choreographies.pick(key, "tide")
+    await stage.time.advance(1)
+    (runner,) = stage.manager.runners.values()
+    assert runner.show["id"] == show["id"]
+
+
+async def test_a_song_that_plays_is_drawn_first(hass: HomeAssistant, stage) -> None:
+    song = song_of(track())
+    await stage.choreographies.store(file(song))
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    assert list(stage.choreographies.played) == [song_key(song)]
+
+
+async def test_one_sent_by_hand_takes_on_the_uris_that_music_assistant_knows(hass: HomeAssistant, stage) -> None:
+    """The player names the library's URI. The recording is kept under the streaming service's, so that one gives the key."""
+    old = await stage.choreographies.store(file({**song_of(track()), "uris": []}))
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    (key,) = set(stage.choreographies.songs) - {stage.key}  # the fixture has another song
+    uris = ["library://track/412", f"{SPOTIFY_INSTANCE}://track/{SPOTIFY_ID}"]
+    assert key != old and stage.choreographies.songs[key]["song"]["uris"] == uris and key == song_key({"uris": uris})
+    await playing(stage, key)
+    asked = len(stage.mass.commands("music/tracks/get"))
+    set_ma_player(hass, stage.time, None, state="idle")
+    await stage.time.advance(15)
+    await start_song(hass, stage)
+    await playing(stage, key)
+    assert stage.choreographies.without_uris(Track.from_state(hass.states.get(MA_PLAYER))) == [] and asked == 1  # once is enough
+
+
+async def test_without_music_assistants_answer_one_sent_by_hand_plays_all_the_same(hass: HomeAssistant, stage) -> None:
+    old = await stage.choreographies.store(file({**song_of(track()), "uris": []}))
+    stage.mass.fail["music/tracks/get"] = RuntimeError("offline")
+    await start_song(hass, stage)
+    await playing(stage, old)
+
+
+async def test_on_bluetooth_a_drawing_that_arrives_does_not_start_the_scene_again(hass: HomeAssistant, air, tmp_path) -> None:  # noqa: F811
+    air.choreographies = await shelf(hass, air, tmp_path)
+    air.mass = FakeMass()
+    entry = add_music_assistant(hass, air.mass)
+    air.auto = AutoShows(hass, air.store, air.manager, choreographies=air.choreographies)
+    await air.store.save_settings({"auto": {MA_PLAYER: {"enabled": True, "fixtures": [HOME], "fallback": SCENE, "draft": False}}})
+    air.auto.start()
+    try:
+        await start_song(hass, air)
+        await settle(air, "fallback")
+        (runner,) = air.manager.runners.values()
+        await air.choreographies.pick(await draw(air, "tide"), "tide")
+        await air.time.advance(1)
+        assert list(air.manager.runners.values()) == [runner] and look_of(air)["type"] == "prelude"
+    finally:
+        await air.auto.shutdown()
+        await run_out(air.time, air.manager.shutdown())
+        unload_music_assistant(hass, entry)
