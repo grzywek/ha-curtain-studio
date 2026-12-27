@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
+<meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Curtain Studio panel harness</title>
 <style>
   body { margin: 0; font-family: system-ui, sans-serif; background: #f4f4f4;
@@ -52,6 +52,14 @@ data.songs = [  // every state a song's own choreography can have
   { key: "k5", title: "Fifth Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "failed" }, line: "Not made: The lines were blurred." },
   { key: "k6", title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", analysed: true, on: true, made: null, request: null, line: "Analysed. It has no choreography yet." },
 ];
+// Songs that are played often: a playlist that can be changed, one that cannot, and every state of a song.
+data.plays = {
+  settings: { add: true, plays: 3, days: 30, choreographies: true, per_day: 2 }, playlist: { player: "media_player.a26_2", uri: "library://playlist/1" },
+  added: [{ title: "Test Song", artist: "Test Artist", at: now() }], added_count: 1, asked_today: 1,
+  close: [{ title: "Third Song", artist: "Test Artist", plays: 3 },
+          { title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", plays: 2 }],
+  error: { song: "Test Artist – Third Song", message: "Music Assistant did not add the song: Spotify returned error 502.", action: "Curtain Studio will try again the next time this song plays.", at: now() },
+};
 window.calls = [];
 window.reply = {};
 window.subs = {};
@@ -64,7 +72,7 @@ const answers = {
   "curtain_studio/shows/status": () => ({ running: [], auto: {} }),
   "curtain_studio/shows/settings/save": ({ type, ...changes }) => Object.assign(forAll, changes),
   "curtain_studio/shows/settings": () => ({
-    ...forAll,
+    ...forAll, music_list: data.plays.playlist || {},
     players: { "media_player.a26_2": { offset_ms: 510 } }, fixtures: {},
     auto: { "media_player.a26_2": { enabled: true, draft: true, fixtures: [], fallback: null } },
     available: { lights: [{ entity_id: "light.bedroom_led", name: "Espek-10 bedroom_led" }],
@@ -104,10 +112,26 @@ const answers = {
   "curtain_studio/backdrop/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()), api: "" }),
   "curtain_studio/worker/token": () => ({ token: fakeToken }),
   "curtain_studio/worker/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()) }),
-  "curtain_studio/music/list": (msg) => (msg.playlist
+  "curtain_studio/plays": () => data.plays,
+  "curtain_studio/plays/settings": ({ type, ...changes }) => { Object.assign(data.plays.settings, changes); return data.plays; },
+  "curtain_studio/plays/add": () => {
+    data.plays.added.unshift({ title: "Playing Song", artist: "Test Artist", at: now() });
+    data.plays.added_count += 1;
+    data.plays.error = null;
+    return { line: "Added to the playlist." };
+  },
+  "curtain_studio/music/list": (msg) => {
+    if (msg.remember) {
+      data.plays.playlist = msg.playlist ? { player: msg.media_player, uri: msg.playlist } : null;
+      if (!msg.playlist) Object.assign(data.plays.settings, { add: false, choreographies: false });
+    }
+    return answers.list(msg);
+  },
+  list: (msg) => (msg.playlist
     ? { items: [{ title: "Test Song", artist: "Test Artist", uris: ["test://track/1"], duration: 214, analysed: true },
                 { title: "Second Song", artist: "Test Artist", uris: ["test://track/2"], duration: 180, analysed: false }], next: null }
-    : { items: [{ title: "Favourites", uri: "library://playlist/1" }], next: null }),
+    : { items: [{ title: "Curtain Studio", uri: "library://playlist/1", editable: true }, { title: "Party", uri: "library://playlist/2", editable: true },
+                { title: "Daily Mix", uri: "library://playlist/3", editable: false }], next: null }),
   "curtain_studio/thumbnail": () => ({ frame: blank }),
   "curtain_studio/preview_action": () => ({ frames: [blank], durations: [100] }),
   "curtain_studio/curtain_view/save": (msg) => {
