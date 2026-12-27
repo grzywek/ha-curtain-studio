@@ -74,6 +74,7 @@ ACTION_TYPES = (
     "scene", "music", "item", "playlist", "off", "home", "ground", "prelude", "choreography",
 )
 MAX_ANIMATION_FRAMES = 300
+LIVE_FADE_S = 1.2  # between a scene and the pictures that are drawn while its song plays
 
 
 class Show(NamedTuple):
@@ -196,6 +197,7 @@ async def action_source(
     palette: Callable[[], list[str] | None] | None = None,
     beats: Callable[[], tuple[list[float], list[float]] | None] | None = None,
     goes_on: bool = False,
+    live: Callable[[float], bytes | None] | None = None,
     rgb: Board | None = None,
 ) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
@@ -205,8 +207,9 @@ async def action_source(
     picture on the curtain now, for a look that grows out of it.
 
     For a song's scene: `position` is where the song is, `palette` its colours now (they can arrive after the scene has
-    started), `beats` the beats heard so far and the next ones (all of them, and the bar starts), and `goes_on` says that the curtain shows this same scene already. `rgb` is the board of a curtain by
-    wire: the scene is drawn in full colour for it."""
+    started), `beats` the beats heard so far and the next ones (all of them, and the bar starts), and `goes_on` says that the curtain shows this same scene already. `live` gives the picture that somebody else has drawn
+    for a moment of the song (live_drawing.py): by wire, the scene fades to such pictures and comes back when there are none. `rgb` is the board
+    of a curtain by wire: the scene is drawn in full colour for it."""
     t = action.get("type")
     if t == "picture":
         yield Show(validate_frame(action["frame"]), None, _movement(action.get("movement")), _speed(action.get("speed")))
@@ -268,6 +271,7 @@ async def action_source(
         began = time_source.now()
         if rgb is None and shown is not None and not goes_on:
             scene.arrive(began)
+        share, drawn, before = 1.0 if goes_on else 0.0, None, began  # how much of the picture is the one that somebody else has drawn
         while True:
             now = time_source.now()
             at = position() if position is not None else now - began
@@ -279,7 +283,15 @@ async def action_source(
                 shown = scene.frame(at, shown, now)
                 yield Show(shown, FRAME_S)
             else:
-                yield Show(await time_source.work(scene.frame, at, now), RGB_FRAME_S)
+                came = live(at) if live is not None else None
+                drawn = came or drawn
+                share = min(1.0, max(0.0, share + (now - before) / LIVE_FADE_S * (1 if came else -1))) if drawn else 0.0
+                before = now
+                if share == 1:
+                    yield Show(list(drawn), RGB_FRAME_S)
+                    continue
+                frame = await time_source.work(scene.frame, at, now)
+                yield Show(frame if share == 0 else [round(a + (b - a) * share) for a, b in zip(frame, drawn, strict=True)], RGB_FRAME_S)
 
     if t == "ground":
         # Drawn for the moment it is shown, so the colours flow equally fast on a slow connection.

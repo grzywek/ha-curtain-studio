@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from .backdrop import lane
 from .fixtures import CurtainFixture
 from .ground import Ground
-from .scene_colors import cover_palette, scene_palette
+from .scene_colors import cover_palette, scene_palette, to_hex
 from .showmodel import normalize_show
 
 COVER_LABEL = "Album colours"
@@ -68,6 +68,11 @@ def cover_colours(data: bytes, style: str, strength: str) -> list[str]:
     if palette is None:
         raise CoverMissing("The album cover has no colours, so the scene keeps its own.")
     return palette
+
+
+def cover_hexes(data: bytes) -> list[str]:
+    """The cover's own five colours, none if it has no colour. Reads an image file: run it in an executor."""
+    return [to_hex(c) for c in cover_palette(_small(data, PALETTE_SIDE).tobytes()) or ()]
 
 
 def cover_ground(data: bytes) -> Ground:

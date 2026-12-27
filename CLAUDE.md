@@ -71,6 +71,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Beats of songs that nobody has analysed (docs/adr/023): `listening.py` `LiveBeats` asks a program on another computer, which hears the same
   sound as the speaker, when the next beats are heard, and gives them to the shows without beats (`ShowRunner.hear`, `PreludeRGB.hear`).
   The setting is a player's `listener` (address, silent speaker). The program itself is `trials/listen` in the worker's repository.
+- Universal choreographies on a song's first play (docs/adr/025): `live_drawing.py` `LiveDrawings` has the listener draw one (`POST /pictures`) while
+  a scene of an auto show plays by wire. `sources.py` fades from the scene to its pictures; `Choreographies.live_choice` says which one it is.
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an

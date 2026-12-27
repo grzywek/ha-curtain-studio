@@ -56,6 +56,7 @@ from .choreography import OWN as OWN_CHOREOGRAPHY, SIGNAL_CHOREOGRAPHY, Choreogr
 from .clock import Track
 from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
+from .live_drawing import live_on
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, fetch_song, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
 from .prelude import select_style
@@ -217,6 +218,9 @@ class AutoShows:
         for player, note in self._palette_notes.items():
             if player in out:
                 out[player]["details"] = [*out[player]["details"], note]
+        for player, status in out.items():
+            if (live := live_on(self.manager.running_on(player))) is not None:
+                status["line"] = f"Playing the universal choreography “{live.name}”, drawn while you listen."
         return out
 
     # ---------------------------------------------------------------- events

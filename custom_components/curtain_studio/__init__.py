@@ -49,6 +49,7 @@ from .font import FONTS
 from .gallery import CATEGORIES
 from .library import Library
 from .listening import LiveBeats
+from .live_drawing import LiveDrawings
 from .player import CurtainEngine, curtain_device
 from .plays import Plays
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
@@ -814,7 +815,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     auto_shows = AutoShows(hass, shows, show_manager, capture=capture, choreographies=choreographies, plays=plays)
     data["auto_shows"] = auto_shows
     # Beats found while a song plays, for songs that nobody has analysed (docs/adr/023).
-    live_beats = LiveBeats(hass, shows, show_manager)
+    live_beats = LiveBeats(hass, shows, show_manager, drawings=LiveDrawings(hass, show_manager, choreographies))
     data["live_beats"] = capture.ears = live_beats
     choreographies.records_live = lambda: bool(shows.listeners())
     # Another app's colours while it plays a song (docs/adr/010).

@@ -8,6 +8,8 @@ The listener answers ``GET <address>/state`` with JSON: ``now`` (its clock, in s
 "silence" or "no music"), ``beats`` (a list of ``{"at": seconds on that clock, "bar": starts a bar}``) and ``lead_s`` (how long before it is
 heard the sound arrives). Beats are timed by the sound itself, so the delays of docs/adr/022 play no part in them.
 
+A listener may also draw while it listens: live_drawing.py describes that.
+
 A listener may also keep what it heard. Then its answer has ``keeps_s`` (for how long), and ``GET <address>/sound?from=<seconds>&to=<seconds>``
 gives what was heard between two times on its clock: a mono WAV with 16 bits per sample and the header ``X-Heard-At``, the time at which
 its first sample was heard. It is one piece without a break and may be shorter than asked for. Otherwise the answer is an HTTP error with the reason
@@ -33,6 +35,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util.json import json_loads
 
 from .clock import PLAYING, REAL_TIME, TimeSource
+from .live_drawing import LiveDrawings
 from .runner import ShowManager
 from .showmodel import SIGNAL_SHOWS, ShowStore
 
@@ -81,18 +84,21 @@ class Player:
         self.join_error = ""
         self.lead: float | None = None
         self.keeps = 0.0  # seconds of sound that it keeps
+        self.draws: list[str] = []  # the universal choreographies that it can draw
         self.task: asyncio.Task | None = None
 
     def take(self, answer: dict[str, Any], asked: float, answered: float) -> None:
         """An answer with the beats to come. Of the last answers, the quickest one knows best how the two clocks differ."""
         now = float(answer["now"])
         self.clocks.append((answered - asked, now - (asked + answered) / 2))
-        ahead = min(self.clocks)[1]
+        ahead = self.ahead
         self.state = str(answer["state"])
         lead = answer.get("lead_s")
         self.lead = float(lead) if isinstance(lead, (int, float)) else None
         keeps = answer.get("keeps_s")
         self.keeps = float(keeps) if isinstance(keeps, (int, float)) else 0.0
+        draws = answer.get("draws")
+        self.draws = [str(d["id"]) for d in draws[:20] if isinstance(d, dict) and "id" in d] if isinstance(draws, list) else []
         kept = [b for b in self.beats if answered - KEPT_S < b[0] < answered + FIXED_S]
         new = sorted((float(b["at"]) - ahead, bool(b["bar"])) for b in answer["beats"][:200]) if self.state == IN_TIME else []
         new = [b for b in new if answered < b[0] < answered + MAX_AHEAD_S]
@@ -102,6 +108,11 @@ class Player:
         elif kept:
             new = [b for b in new if b[0] > kept[-1][0] + FIXED_S / 2]
         self.beats = kept + new
+
+    @property
+    def ahead(self) -> float:
+        """The listener's clock minus ours, in seconds."""
+        return min(self.clocks)[1]
 
     @property
     def line(self) -> str:
@@ -117,10 +128,11 @@ class LiveBeats:
     """Asks the listeners of all players that have one."""
 
     def __init__(self, hass: HomeAssistant, store: ShowStore, manager: ShowManager, ask: Ask | None = None, time_source: TimeSource = REAL_TIME,
-                 fetch: Fetch | None = None) -> None:
+                 fetch: Fetch | None = None, drawings: LiveDrawings | None = None) -> None:
         self.hass, self.store, self.manager, self.time = hass, store, manager, time_source
         self.ask = ask or self._ask
         self.fetch = fetch or self._fetch
+        self.drawings = drawings or LiveDrawings(hass, manager)
         self.players: dict[str, Player] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
@@ -180,6 +192,7 @@ class LiveBeats:
         if one.task is not None:
             one.task.cancel()
         one.task, one.beats, one.state, one.error = None, [], "", ""
+        self.drawings.rest(player)
 
     def has(self, player: str) -> bool:
         """Whether a listener is set for this player."""
@@ -193,7 +206,7 @@ class LiveBeats:
             raise ValueError("The listener hasn't answered yet.")
         if not one.keeps:
             raise ValueError("This listener doesn't save what it hears. Songs from the Spotify app need one that does.")
-        ahead = min(one.clocks)[1]
+        ahead = one.ahead
         try:
             body, heard = await self.fetch(f"{one.address}/sound?from={since + ahead:.4f}&to={until + ahead:.4f}")
             samples, rate = await self.hass.async_add_executor_job(_samples, body)
@@ -226,6 +239,8 @@ class LiveBeats:
                 if runner.trigger != "calibration":
                     runner.listening = one.line
                     runner.hear(one.beats)
+            if not one.error:
+                self.drawings.follow(player, one)
             await self.time.sleep(AGAIN_S if one.error else EVERY_S)
 
     async def try_out(self, address: str) -> None:

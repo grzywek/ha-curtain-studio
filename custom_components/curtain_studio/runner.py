@@ -37,7 +37,7 @@ import bisect
 import logging
 from collections import Counter
 from collections.abc import AsyncIterator
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
 
 import voluptuous as vol
@@ -66,6 +66,9 @@ from .showmodel import KIND_LIGHT, SIGNAL_SHOWS, ShowStore, downbeats, fixture_k
 from .sources import Show, library
 from .wire import PICTURE_S, NotByWire, curtain_lights
 from .wired_player import START_FADE_S
+
+if TYPE_CHECKING:
+    from .live_drawing import Drawing
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -182,6 +185,9 @@ class ShowRunner:
         self._heard_at: list[tuple[float, bool]] = []
         self.heard: tuple[list[float], list[float]] | None = None
         self.listening = ""  # what the program that finds them says, if there is one
+        # Pictures that are drawn while the song plays, for the scene's place (live_drawing.py). Saved shows keep what their owner chose.
+        self.takes_scene = trigger == "auto" and (show.get("origin") or {}).get("kind") in ("fallback", "rules")
+        self.live: Drawing | None = None
         self.no_beats = ""  # why the show does not know the song's beats, when somebody has looked for them (autoshow.py)
         # The colours of the song's scene, once they are known (autoshow.py). They replace those in its look.
         self.palette = palette
@@ -263,6 +269,17 @@ class ShowRunner:
         times = [(self.clock.position(at) - self.player_offset, bar) for at, bar in self._heard_at]
         self.heard = ([t for t, _ in times], [t for t, bar in times if bar])
         self.downbeats = self.heard[1]
+
+    @property
+    def takes_live(self) -> bool:
+        """Whether a scene of an auto show is on a curtain by wire, which a drawing can replace."""
+        return self.takes_scene and any(isinstance(w, CurtainWorker) and w.by_wire and w.look_type() == "prelude" for w in self.workers)
+
+    def live_picture(self, t: float) -> bytes | None:
+        """The picture that was drawn for song time t, if one was. It is timed by the sound, like the beats above."""
+        if self.live is None or not self.takes_scene or not self.clock.playing:
+            return None
+        return self.live.at(self.clock.mono_at(t + self.player_offset))
 
     @property
     def beat_note(self) -> str | None:
@@ -899,6 +916,7 @@ class CurtainWorker(LaneWorker):
             look, repeat=True, position=self._position,
             palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] in FOLLOWS else None,
             beats=(lambda: self.runner.heard) if look["type"] in FOLLOWS else None,
+            live=self.runner.live_picture if look["type"] == "prelude" else None,
             goes_on=self._goes_on(look),
         )
         try:
@@ -1531,6 +1549,8 @@ class ShowManager:
     ) -> ShowRunner:
         """End what runs on the same player or fixtures and start the show."""
         ids = {fx.id for _lane, fx in lanes}
+        track = Track.from_state(self.hass.states.get(player))
+        live = next((r.live for r in self.running_on(player) if r.live is not None and track is not None and r.live.song == track.describe()), None)
         for other in list(self.runners.values()):
             if other.player == player or ids & {w.fixture.id for w in other.workers}:
                 await other.stop(f"{show['name']} started")
@@ -1538,6 +1558,7 @@ class ShowManager:
             self.hass, self, show, player, lanes, store=self.store, time_source=self.time, trigger=trigger, clock=clock,
             palette=palette,
         )
+        runner.live = live  # a draft takes the place of the scene that the song began with, and its pictures go on
         self.runners[runner.id] = runner
         try:
             await runner.start(mode)

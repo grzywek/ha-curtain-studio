@@ -14,6 +14,7 @@ from .choreography import FPS, MAX_NOTE, PICTURE_BYTES, Choreographies, song_key
 from .clock import Track
 from .color import ON_SCREEN
 from .const import DOMAIN
+from .live_drawing import live_on
 from .ma import MusicAssistantMissing, fetch_song
 from .ws import _guard
 
@@ -37,8 +38,15 @@ def playing(hass: HomeAssistant, player: str) -> dict[str, Any] | None:
     auto = hass.data[DOMAIN].get("auto_shows")
     status = auto.snapshot().get(player) if auto is not None else None
     running = hass.data[DOMAIN]["show_manager"].running_on(player) if "show_manager" in hass.data[DOMAIN] else []
+    song = choreographies(hass).of_track(track)
+    live, ears = live_on(running), hass.data[DOMAIN].get("live_beats")
+    # What the player's listener can draw while the song plays needs no analysis (docs/adr/025).
+    able = ears.players[player].draws if ears is not None and ears.has(player) else []
+    song["unavailable"] = {pick: why for pick, why in song["unavailable"].items() if pick not in able or not choreographies(hass).universal[pick]["on"]}
+    if song["pick"] not in song["unavailable"]:
+        song["why"] = ""
     return {
-        **choreographies(hass).of_track(track), "now": auto.shows(player) if auto is not None else None,
+        **song, "now": (auto.shows(player) if auto is not None else None) or (live.universal if live is not None else None),
         "auto": status is not None, "wired": auto is not None and auto.by_wire(player), "state": (status or {}).get("state"), "line": (status or {}).get("line"),
         "details": (status or {}).get("details") or [], "beat_note": next((r.beat_note for r in running if r.beat_note), None),
     }

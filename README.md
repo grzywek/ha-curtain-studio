@@ -652,7 +652,11 @@ The listener runs on another computer in your home. It joins your speaker's grou
 3. Pick the listener's silent speaker. Curtain Studio then adds it to your speaker's group when the music starts. To group them yourself in Music Assistant, leave *I'll group it myself* selected.
 4. Press *Save*. Curtain Studio saves the address only if the listener answers.
 
-Choreographies also use the song's parts, chords and voice, so they need the analysis that follows a full play. If the listener also answers `GET /sound`, Curtain Studio records songs from the Spotify app for this too:
+**Choreographies while you listen.** Even when a song plays for the first time, a listener can draw a universal choreography for it (see *Universal choreographies*). The song starts with its scene, and after about 8 seconds the curtain fades to the choreography. During the song, you can choose another choreography or the scene in the *Music* tab. This choreography is less precise than on later plays, because the listener doesn't know yet what comes next in the song.
+
+It happens by itself when you have a curtain connected by wire, the worker with its universal choreographies, and a listener that answers `POST /pictures` as described in [`live_drawing.py`](custom_components/curtain_studio/live_drawing.py). Otherwise, the scene stays for the whole song.
+
+**Choreographies for later plays.** They also use the song's parts, chords and voice, so they need the analysis that follows a full play. If the listener also answers `GET /sound`, Curtain Studio records songs from the Spotify app for this too:
 
 - Play the song from start to end. If you pause or jump within the song, the recording can't be used, and Curtain Studio tries again the next time.
 - The listener keeps the last minutes of sound in memory. Curtain Studio takes each song from there, sends it to the worker and deletes it after the analysis. Songs longer than 15 minutes are not recorded.
@@ -713,7 +717,7 @@ From then on, the choreography plays whenever you play this recording of the son
 - A curtain on Bluetooth shows the song's scene instead.
 - The files are in `curtain_studio/choreographies/` in your config folder (`docs/choreography-format.md`).
 
-**Universal choreographies.** The worker can also have choreographies that go with any song. A song without its own choreography then plays a universal one instead of its scene. For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit. The first time a song plays, you still see the scene, because the song is not analysed yet. To have it analysed, play it from start to end. For songs from the Spotify app, this needs a listener (see *Songs you play for the first time*).
+**Universal choreographies.** The worker can also have choreographies that go with any song. A song without its own choreography then plays a universal one instead of its scene. For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit. The first time a song plays, you still see the scene, because the song is not analysed yet. Only a listener can draw one while you listen. To have it analysed, play it from start to end. For songs from the Spotify app, this needs a listener (see *Songs you play for the first time*).
 
 *Music → Songs & shows* starts with the song that is playing. Choose what plays with it:
 

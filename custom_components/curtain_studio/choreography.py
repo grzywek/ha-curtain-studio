@@ -202,6 +202,12 @@ def same_recording(song: dict[str, Any], track: Track) -> bool:
     return track.duration is not None and length is not None and abs(track.duration - length) <= SAME_LENGTH_S
 
 
+def _favourite(key: str, universal: Iterable[str]) -> str:
+    """The universal choreography that goes with a song. Every pair of the two has a number, and the highest one wins. So a song keeps its
+    choreography when others come and go."""
+    return max(universal, key=lambda u: hashlib.sha1(f"{key}:{u}".encode()).digest())
+
+
 class Choice(NamedTuple):
     """What plays with a song."""
 
@@ -417,9 +423,20 @@ class Choreographies:
             return Choice(own, pick, why)
         if not drawn:
             return Choice(None, pick, why)
-        # Every pair of song and choreography has a number, and the highest one wins. So a song keeps its choreography when others come and go.
-        uid = max(drawn, key=lambda u: hashlib.sha1(f"{keys[0]}:{u}".encode()).digest())
-        return Choice(drawn[uid], pick, why)
+        return Choice(drawn[_favourite(keys[0], drawn)], pick, why)
+
+    def live_choice(self, track: Track, able: Iterable[str]) -> str | None:
+        """Which universal choreography is drawn while a song plays that has none yet (live_drawing.py), out of those that can be. None: the scene
+        stays, or a choreography is there."""
+        choice, able = self.find(track), [u for u in able if (self.universal.get(u) or {}).get("on")]
+        if choice.id is not None or choice.pick == SCENE or not able:
+            return None
+        if choice.pick in able:
+            return choice.pick
+        key = next(iter(sum(self._matches(track), [])), None) or song_key(
+            {"title": track.title, "artist": track.artist, "duration": track.duration or 0, "uris": [track.content_id] if track.content_id else []}
+        )
+        return _favourite(key, able)
 
     async def pick(self, key: str, pick: str | None, song: dict[str, Any] | None = None) -> None:
         """The owner chooses what plays with a song. `song` describes one that is not in the list yet."""
