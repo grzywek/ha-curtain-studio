@@ -158,7 +158,7 @@ On 2026-12-25 the owner set a test to choose the model that will design choreogr
   - **Colours:** 3 to 13 shades are lit at a time, up from about 2 in the second round. The rules check found no scene in only red and white.
   - **Usage per song (average of two):** Sonnet took 9 minutes and 1.95 USD at list price, and Opus 10 minutes and 3.33 USD at list price. Astra took 7 minutes, Luna 5 and Terra 3. Together, the six GPT runs used 30 % of the owner's five-hour limit.
   - **Words in time:** in some songs, the analysis had placed a few lines up to 36 s off. It now looks for such lines again, close to their times in the synced lyrics.
-- **Result (2026-12-27):** Opus is recommended, but the owner has not decided yet. He rated the third round before learning which model was behind each number. Terra and Luna got 1 star for each song and are out. The averages cover all ten songs from the three rounds:
+- **Result (2026-12-27):** the owner chose Opus. He rated the third round before learning which model was behind each number. Terra and Luna got 1 star for each song and are out. The averages cover all ten songs from the three rounds:
 
   | Model | Average stars | Stars in the third round | Usage per song |
   |---|---|---|---|
@@ -167,6 +167,18 @@ On 2026-12-25 the owner set a test to choose the model that will design choreogr
   | Sonnet | 3.6 | 3 and 4 | 1.95 USD at list price |
 
   Opus has the best average, and the owner called two of its choreographies gorgeous. The three models in the table run on subscriptions he already pays for.
+- **Fourth round (2026-12-27):** Opus designed choreographies for three songs twice, with medium and with high effort. The owner rated them without knowing which was which.
+
+  | | Medium | High |
+  |---|---|---|
+  | *Lego* | 5 stars | 4 stars |
+  | *Balans* | 4 stars | 5 stars |
+  | *Co mi Panie dasz* | 5 stars | 4 stars |
+  | Time per song, on average | 8 minutes | 11 minutes |
+  | List price per song, on average | 2.69 USD | 3.48 USD |
+
+  Medium was rated higher on two of the three songs, and it is faster and cheaper. The worker on the owner's Mac therefore uses Opus with medium effort.
+- **Beats (2026-12-27):** the worker now finds beats and bars by the same rules as Wokal, the owner's singing app. Before, *Lego* had 19 extra beats, and its bars began in the wrong place for 20 seconds. On *Lego*, *Balans* and *Scarlett* the beats are now the same as Wokal's.
 - **What is recorded:** tokens, time, list price, what the rules check found and the owner's verdict. The cheapest model he accepts becomes the default.
 - **Where:** `trials/` in `curtain-studio-worker`. The songs, results and films stay out of git.
 
