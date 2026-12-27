@@ -36,7 +36,7 @@ The header may also have `beats`: `{"times", "bars"}`. The beat light follows th
 
 Without `beats`, Curtain Studio takes the beats from the song's analysis, or else from Music Assistant.
 
-A universal choreography (docs/adr/017) has one more field, `universal`: `{"id", "name", "version"}`. `id` matches `[a-z0-9-]{1,20}`, `name` has at most 60 characters and `version` at most 40.
+A universal choreography (docs/adr/017) has one more field, `universal`: `{"id", "name", "version"}`. `id` matches `[a-z0-9-]{1,20}` and is not `own` or `scene`, which stand for the other choices in Curtain Studio. `name` has at most 60 characters and `version` at most 40.
 
 Curtain Studio does not check these two things, so they are up to the program that writes the file:
 

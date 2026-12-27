@@ -687,13 +687,31 @@ To set values by hand, open *Advanced* in the same section. It has each light's 
 2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
 3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
 
-From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list on the same page shows the progress of each song. There you can preview a choreography, switch it off or ask for a new one. The old one stays until the new one arrives.
+From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list on the same page shows the progress of each song. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
 
 - The worker starts the AI program you use on your computer, such as Claude Code or Codex. That program sends its provider a description of the song (beats, parts, chords, lyrics) and the album cover. The recording stays with you.
 - Each design uses part of your AI plan's limit. The worker makes only what you ask for and tries each request once. If a design fails, the list says why, and you decide whether to try again.
 - If you have saved a show for the song, the show plays instead of the choreography. Lights in the room keep the show that Curtain Studio drafts from the beats.
 - A curtain on Bluetooth shows the song's scene instead.
 - The files are in `curtain_studio/choreographies/` in your config folder (`docs/choreography-format.md`).
+
+**Universal choreographies.** The worker can also have choreographies that go with any song. A song without its own choreography then plays a universal one instead of its scene. For each analysed song, the worker draws the pictures for these choreographies on your computer and sends them to Home Assistant. This does not use your AI plan's limit. The first time a song plays, you still see the scene, because the song is not analysed yet.
+
+*Music → Songs & shows* starts with the song that is playing. Choose what plays with it:
+
+- *Automatic*: the song's own choreography. If it has none, a universal one, always the same for that song. If that is not possible either, the scene.
+- *The song's own*, or a universal choreography by its name.
+- *Scene*: the scene, even if the song has a choreography.
+
+The curtain fades to your choice at the same place in the song, and Curtain Studio remembers it for this song. If your choice cannot play, for example because the worker has not drawn it yet, Automatic plays and the page says why.
+
+Further down the page, you can preview each universal choreography and switch it on or off. The list of songs has the same choice for each song.
+
+- **Storage:** all drawings of a song together take about 3 MB in Home Assistant's config folder. Curtain Studio keeps them for the 100 songs that played last. If an older song plays again, the worker draws it again. Until then, the scene plays.
+- **Deletion:** a song's own choreography stays until you delete it.
+- **Bluetooth:** a curtain on Bluetooth always shows the scene, because it is too slow for a choreography.
+
+**The beat light during a choreography.** The beat light needs to know the song's beats. They come from the choreography's file, the worker's analysis or Music Assistant. If none of these has them, *Settings → Auto shows* says so next to the switch.
 
 **Recordings for the analysis worker.** You need this part only if you use the analysis worker, which is not published yet (`docs/plans/custom-shows-2026-12-13.md`).
 
@@ -737,9 +755,13 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/worker/token`, `curtain_studio/worker/renew_token` | Returns the worker token, or replaces it with a new one first. Admins only. |
 | `curtain_studio/worker/status` | Returns the last worker seen, the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
-| `curtain_studio/choreographies` | Lists the songs that are analysed, requested or have a choreography, and shows the progress of each. |
+| `curtain_studio/choreographies` (optional `media_player`) | Lists the songs that are analysed, requested or have a choreography, with the progress of each and what plays with it, and the universal choreographies. With `media_player`, also describes the song that player is playing. |
 | `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
 | `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |
+| `curtain_studio/choreographies/delete` (`song_key`) | Deletes a song's own choreography. Admins only. |
+| `curtain_studio/choreographies/pick` (`song_key` or `media_player`, `pick`) | Chooses what plays with a song: `null` for Automatic, `"own"`, `"scene"` or the id of a universal choreography. Admins only. |
+| `curtain_studio/choreographies/universal/switch` (`universal_id`, `on`) | Switches a universal choreography on or off for all songs. Admins only. |
+| `curtain_studio/choreographies/pictures` (`song_key`, optional `universal_id`, `start`, `count` up to 450) | Returns pictures of a choreography for a preview: red, green and blue as a screen shows them, compressed with zlib, as base64. |
 | `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. If the player is muted, `start` unmutes it first. It returns `unmuted`, and `unmute_error`, which is `null` unless the player refused. |
 | `curtain_studio/calibration/click/volume` (`media_player`, `volume` 0–100) | Unmutes the player and sets its volume in per cent. Returns `volume` and `unmuted`. |
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |

@@ -74,6 +74,11 @@ through HACS.
 - Songs' own choreographies (docs/adr/016, `docs/choreography-format.md`): `choreography.py` reads the file, keeps the files and the
   owner's requests (`Choreographies`) and finds the one for a track; `worker_api.py` hands requests to the worker and takes the files;
   `ws_choreography.py` the panel's commands; `sources.py` plays the action type `choreography`; `autoshow.py` puts it in the scene's place.
+- Universal choreographies (docs/adr/017): the worker draws them for each analysed song; `Choreographies.universal_next` says what is missing.
+  A drawing's id is `<song's key>:<universal id>`, its file `<song's key>.<universal id>.csch`. `Choreographies.find` alone decides what plays
+  with a track. `frontend/songs.js` has the card of the playing song and the preview of a whole song.
+- Beats for the beat light in auto shows: a choreography's own (its file's `beats`, else the dossier's bars), else the show's, else
+  `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open
@@ -139,6 +144,9 @@ through HACS.
   together; `tests/test_dossier.py` checks the example and its mutations. Test lyrics are invented.
 - A choreography is requested by the owner, song by song, and designed once per request: each design uses up his paid limit. Nothing
   in Home Assistant may ask for one or repeat one by itself (docs/adr/016).
+- Pruning (`Choreographies.tidy`) deletes only drawings of universal choreographies, which cost nothing to make again. Only `delete`, on the
+  owner's command, removes a song's own one. A file with `universal` in its header is refused at `POST choreographies`: it would replace it.
+- What plays changes during a song only for the owner's choice, his switch or his own choreography. A drawing that arrives replaces a scene only.
 - `tests/fixtures/choreography/example.csch` is written by the worker (`tests/contract/make_choreography_example.py` there). When the
   format changes, take a new one from it: a file made here would only prove that this side agrees with itself.
 - The backdrop API (`/api/curtain_studio/backdrop/v1`) has its own key under the same rules as the worker's token. Its
