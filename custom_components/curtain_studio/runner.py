@@ -175,6 +175,7 @@ class ShowRunner:
         self.end_t = show_end(show)
         self.beat_light = bool(store.settings().get("beat_light"))
         self.downbeats = downbeats(show["analysis"], 0.0, max(self.end_t, show["analysis"].get("duration") or 0.0) + 1.0)
+        self.no_beats = ""  # why the show does not know the song's beats, when somebody has looked for them (autoshow.py)
         # The colours of the song's scene, once they are known (autoshow.py). They replace those in its look.
         self.palette = palette
         self.free_since: float | None = None  # the song has not started or was closed, and its scene moves on by itself
@@ -211,6 +212,27 @@ class ShowRunner:
             self.beat_light = on
             for worker in self.workers:
                 worker.wake.set()
+
+    @callback
+    def set_bars(self, bars: list[float]) -> None:
+        """The song's beats became known after the show started, or better ones than the show had: the beat light follows them."""
+        self.downbeats = sorted(bars)
+        self.no_beats = ""
+        for worker in self.workers:
+            worker.wake.set()
+
+    @property
+    def beat_note(self) -> str | None:
+        """Why the beat light stays dark although it is switched on, for the page."""
+        if not self.beat_light or self.trigger == "calibration":
+            return None
+        if not self.downbeats:
+            why = self.no_beats or ("the singing app has sent none." if self.pushed else "this show has none of its own.")
+            return f"The beat light stays dark, because the song's beats are not known: {why}"
+        dark = [w.fixture.name for w in self.workers if isinstance(w, CurtainWorker) and not w.by_wire and w.look_type() in MOVES_ON]
+        if dark:
+            return f"The beat light stays dark on {', '.join(dark)}, because its picture moves. On Bluetooth, it needs a still one."
+        return None
 
     @callback
     def move_on(self, on: bool = True) -> None:
@@ -452,6 +474,7 @@ class ShowRunner:
             "late_count": self.late_count,
             "errors": list(self.errors[-20:]),
             "counts": dict(self.counts),
+            "beat_note": self.beat_note,
         }
 
 
@@ -553,6 +576,10 @@ class CurtainWorker(LaneWorker):
 
     def stop_events(self) -> list[asyncio.Event]:
         return [self._stop] if self._stop is not None else []
+
+    def look_type(self) -> str | None:
+        """What kind of look is on the curtain now, or will be first."""
+        return self.cues[self.shown or 0]["look"]["type"] if self.cues else None
 
     async def start(self) -> None:
         self.serial = await self.engine.start(

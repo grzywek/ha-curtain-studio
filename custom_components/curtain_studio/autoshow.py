@@ -23,6 +23,10 @@ the player starts a song:
    beats alone plays from the current position. The next play gets the full draft.
 5. Otherwise the fallback look shows on the curtains while the song plays, or nothing.
 
+The beat light (docs/adr/015) needs the song's beats, also in a show that has no other use for them. A choreography's own
+come from its file, else from the song's analysis by the worker. If a show knows none, Music Assistant's analysis is
+asked (`_find_beats`), only while the light is switched on, and the show goes on meanwhile.
+
 While a song plays, `capture` (capture.py) records it for the analysis worker (docs/plans/custom-shows-2026-12-13.md).
 
 Each player's status is one short line, with one action when the owner can do something
@@ -55,9 +59,9 @@ from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, fetch_song, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
 from .prelude import select_style
-from .runner import ShowManager
+from .runner import ShowManager, ShowRunner
 from .scene_colors import OWN
-from .showmodel import KIND_CURTAIN, SIGNAL_SHOWS, ShowStore, normalize_show, track_matches
+from .showmodel import KIND_CURTAIN, MAX_SONG_S, SIGNAL_SHOWS, ShowStore, downbeats, normalize_show, track_matches
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -142,6 +146,9 @@ class AutoShows:
         self._cover_tasks: dict[str, asyncio.Task] = {}
         self._palettes: dict[str, list[str]] = {}
         self._palette_notes: dict[str, str] = {}
+        # Per player: when its song's bars start, for the beat light, and the task that asks Music Assistant for them.
+        self._bars: dict[str, list[float]] = {}
+        self._beat_tasks: dict[str, asyncio.Task] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
         self._unsub_arrived: CALLBACK_TYPE | None = None
@@ -157,6 +164,7 @@ class AutoShows:
     @callback
     def refresh(self) -> None:
         """Follow the players whose auto shows are on (after every settings save)."""
+        self._beat_light_changed()
         players = tuple(sorted(p for p, cfg in self.store.auto_settings().items() if cfg["enabled"]))
         if players == self._players:
             return
@@ -185,7 +193,7 @@ class AutoShows:
         self._unsub_state = self._unsub_signal = self._unsub_arrived = None
         if self.capture is not None:
             await self.capture.shutdown()
-        tasks = [*self._tasks.values(), *self._cover_tasks.values()]
+        tasks = [*self._tasks.values(), *self._cover_tasks.values(), *self._beat_tasks.values()]
         for player in list(self._tasks):
             self._cancel(player)
         for task in tasks:
@@ -305,12 +313,13 @@ class AutoShows:
 
     @callback
     def _cancel(self, player: str) -> None:
-        for task in (self._tasks.pop(player, None), self._cover_tasks.pop(player, None)):
+        for task in (self._tasks.pop(player, None), self._cover_tasks.pop(player, None), self._beat_tasks.pop(player, None)):
             if task is not None and not task.done():
                 task.cancel()
         self._palettes.pop(player, None)
         self._palette_notes.pop(player, None)
         self._shown.pop(player, None)
+        self._bars.pop(player, None)
 
     def _still(self, player: str, key: str) -> bool:
         """Whether the player still plays the song this run is for."""
@@ -364,6 +373,60 @@ class AutoShows:
         except Exception as err:  # noqa: BLE001 - shown in the panel and logged; the next song tries again
             self._set(player, "error", song, message=str(err), action=ACTIONS.get(getattr(err, "reason", "")))
             _LOGGER.warning("Curtain Studio auto show for %s on %s failed: %s", song, player, err, exc_info=not isinstance(err, ServiceValidationError))
+        await self._find_beats(player, track, key)
+
+    # -------------------------------------------------------- the beat light
+    @callback
+    def _beat_light_changed(self) -> None:
+        """The owner may have switched the beat light on while a song plays: its show may not know the beats yet."""
+        for player in self._players:
+            key, track = self._keys.get(player), Track.from_state(self.hass.states.get(player))
+            running, asked = self._tasks.get(player), self._beat_tasks.get(player)
+            if key is None or track is None or any(task is not None and not task.done() for task in (running, asked)):
+                continue  # a show that is being made looks for its beats itself
+            if self._without_beats(player):
+                self._beat_tasks[player] = self.hass.async_create_background_task(
+                    self._find_beats(player, track, key), name=f"curtain_studio beats {player}"
+                )
+
+    def _without_beats(self, player: str) -> list[ShowRunner]:
+        """The shows on a player whose beat light is on and has no beats to follow, except those for which there are none."""
+        if not self.store.settings().get("beat_light"):
+            return []
+        return [r for r in self.manager.running_on(player) if r.trigger != "calibration" and not r.downbeats and not r.no_beats]
+
+    @callback
+    def _give_beats(self, player: str) -> None:
+        """The choreography's beats come before those of the show around it."""
+        for runner in self.manager.running_on(player) if player in self._bars else ():
+            if runner.trigger == "auto":
+                runner.set_bars(self._bars[player])
+
+    async def _find_beats(self, player: str, track: Track, key: str) -> None:
+        """Beats for a show that has none, if the light needs them: from the worker's analysis, else from Music Assistant's."""
+        if not self._without_beats(player):
+            return
+        bars, why = await self.choreographies.analysed_bars(track) if self.choreographies is not None else [], ""
+        if not bars:
+            try:
+                playing = await fetch_playing(self.hass, player)
+                analysis, _beats = await analyse_with_beats(self.hass, playing, time_source=self.manager.time, relay=self.relay)
+                bars = downbeats(analysis, 0.0, (track.duration or MAX_SONG_S) + 1.0)
+                why = "" if bars else "Music Assistant's analysis has no beats."
+            except MusicAssistantMissing as err:
+                why = str(err)
+            except asyncio.CancelledError:
+                raise
+            except Exception as err:  # noqa: BLE001 - the show goes on without the light; the page says why
+                _LOGGER.warning("Curtain Studio could not find the beats of %s: %s", track.describe(), err, exc_info=True)
+                why = str(err)
+        if not self._still(player, key):
+            return
+        for runner in self._without_beats(player):
+            if bars:
+                runner.set_bars(bars)
+            else:
+                runner.no_beats = why
 
     def _saved_show(self, track: Track) -> dict[str, Any] | None:
         """The most recently changed saved show made for this song (shows without a song never count)."""
@@ -406,13 +469,15 @@ class AutoShows:
             if not self._by_wire(player):
                 return None, "This song has a choreography, but no curtain here is connected by wire."
             try:
-                await self.choreographies.pictures(choice.id)
+                bars = await self.choreographies.bars(choice.id)
             except ChoreographyError as err:
                 _LOGGER.warning("Curtain Studio cannot play the choreography of %s: %s", track.describe(), err)
                 name = self.choreographies.name(choice.id)
                 notes.append(f"{f'“{name}”' if name else "The song's own choreography"} cannot play: {err}")
                 continue
             self._shown[player] = choice.id
+            if bars := bars or await self.choreographies.analysed_bars(track):
+                self._bars[player] = bars
             return {"type": "choreography", "id": choice.id}, " ".join(notes)
 
     def _universal_name(self, uid: str) -> str:
@@ -506,6 +571,7 @@ class AutoShows:
         await self.manager.start(show, player, start="follow", trigger="auto", palette=self._palettes.get(player))
         for runner in self.manager.running_on(player):
             runner.palette = self._palettes.get(player)
+        self._give_beats(player)
 
     async def _fixtures(self, cfg: dict[str, Any]) -> tuple[list[Any], list[str]]:
         found, missing = self.manager.resolve_fixtures(cfg["fixtures"])
@@ -618,4 +684,5 @@ class AutoShows:
             return None
         show = normalize_show(self.hass, fallback_show(song_of(track), look, curtains, why or "no show for this song", label=label))
         await self.manager.start(show, player, start="follow", trigger="auto")
+        self._give_beats(player)
         return show["name"]

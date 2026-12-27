@@ -17,7 +17,6 @@ from custom_components.curtain_studio.choreography import (
     SCENE,
     Choreographies,
     ChoreographyError,
-    song_key,
 )
 from custom_components.curtain_studio.dossier import dossier_key
 from custom_components.curtain_studio.worker_api import API

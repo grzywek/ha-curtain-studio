@@ -1022,6 +1022,7 @@ class SettingsTab extends Tab {
       <p class="hint">Works for <b>Abstract motion</b> and <b>Other scenes</b>, with Music Assistant or Wokal. <b>Colourful</b> keeps the scene's own colours. <b>Cover, light</b> takes the contrast and highlights from the album cover, <b>Cover, medium</b> also takes the main movement, and <b>Cover, strong</b> takes all five colours. If there is no cover or it has no colours, the scene keeps its own. Changes apply from the next song.</p>
       <div class="row"><label><input type="checkbox" id="au_beat"> Beat light</label></div>
       <p class="hint">Check that the light matches the sound: one white LED in the top left corner lights up on the first beat of every bar. You can switch this on or off during a show. On Bluetooth, it only works when the picture is still.</p>
+      <p class="hint" id="au_beat_note" role="status"></p>
       <details id="au_adv"><summary><b>Advanced</b></summary>
         <p class="hint">A song without a saved show gets a <b>rule-based draft</b>: calm looks for quiet parts, livelier looks for loud parts, and pulses on the beat. Music Assistant analyses a streamed song during its first play. On that first play, if the MilkDrop Visualizer plugin is on, the show follows the live beats from a few seconds in. If the plugin is off, the curtains show the look under <b>Song without a show</b>. Changes apply from the next song.</p>
         <p class="hint">For exact beats, turn on the <b>MilkDrop Visualizer</b> plugin in Music Assistant (Settings → Plugins; it is experimental). Without it, Curtain Studio estimates the beats from the song's tempo and energy.</p>
@@ -1130,6 +1131,9 @@ data: { scene: 18, speed: 60 }</pre>
       } catch {}
     });
     this.$("#au_colours").addEventListener("change", (ev) => this._saveForAll({ scene_colours: ev.target.value }, "Scene colours saved"));
+    this.app.on((event) => {
+      if (event === "shows" && this.app.current === this) this._beatNotes();
+    });
     this.$("#au_beat").addEventListener("change", (ev) =>
       this._saveForAll({ beat_light: ev.target.checked }, ev.target.checked ? "Beat light on" : "Beat light off"),
     );
@@ -1658,6 +1662,12 @@ data: { scene: 18, speed: 60 }</pre>
   _showForAll() {
     this.$("#au_colours").value = this._show?.scene_colours || "own";
     this.$("#au_beat").checked = this._show?.beat_light === true;
+    this._beatNotes();
+  }
+  /** Why the beat light stays dark in the shows that run now. */
+  _beatNotes() {
+    const notes = (this.app._shows?.running || []).filter((r) => r.beat_note).map((r) => `${r.song || r.name}: ${r.beat_note}`);
+    this.$("#au_beat_note").textContent = [...new Set(notes)].join(" ");
   }
   // ------------------------------------------------- lights and speakers in shows
   async _loadShowSettings() {

@@ -29,6 +29,13 @@ A choreography file holds the pictures of one song for a curtain of 20 × 20 LED
 | `designer` | the model that designed it, or an empty text |
 | `idea` | the designer's description, at most 4000 characters |
 
+The header may also have `beats`: `{"times", "bars"}`. The beat light follows them while the choreography plays.
+
+- `times`: the song's beats in seconds, rising, at most 10,000.
+- `bars`: whole numbers, rising. Each one is the place in `times`, counted from 0, of a beat that starts a bar.
+
+Without `beats`, Curtain Studio takes the beats from the song's analysis, or else from Music Assistant.
+
 A universal choreography (docs/adr/017) has one more field, `universal`: `{"id", "name", "version"}`. `id` matches `[a-z0-9-]{1,20}`, `name` has at most 60 characters and `version` at most 40.
 
 Curtain Studio does not check these two things, so they are up to the program that writes the file:
@@ -36,7 +43,7 @@ Curtain Studio does not check these two things, so they are up to the program th
 - **Load:** it must stay below 68,000 for every picture (`docs/curtain-by-wire-pictures.md`).
 - **Flashes:** more than 3 flashes of a large area a second can trigger seizures in people with photosensitive epilepsy ([WCAG 2.3.1](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html)). The program should limit such flashes, or let its user make an informed choice.
 
-Curtain Studio refuses a file if its header is wrong, its pictures do not match the header or the song is longer than 15 minutes. All fields above are required; numbers may have decimals, except `pictures`. It ignores unknown fields.
+Curtain Studio refuses a file if its header is wrong, its pictures do not match the header or the song is longer than 15 minutes. All fields in the table are required; numbers may have decimals, except `pictures`. It ignores unknown fields.
 
 Further limits:
 

@@ -172,6 +172,7 @@ class CurtainStudioPanel extends HTMLElement {
     }
     this._renderShowCard();
     this._renderLights();
+    this.emit("shows");
   }
   _currentRun() {
     const runs = this._shows?.running || [];
@@ -273,7 +274,7 @@ class CurtainStudioPanel extends HTMLElement {
     }, { type: "curtain_studio/schedule/subscribe" });
   }
 
-  /** Tabs listen to shared data changes ("library", "schedule", "snapshot"). */
+  /** Tabs listen to shared data changes ("library", "schedule", "snapshot", "shows"). */
   on(fn) {
     this._listeners.add(fn);
   }

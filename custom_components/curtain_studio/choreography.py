@@ -48,7 +48,8 @@ MAGIC, VERSION = b"CSCH", 1
 FPS = 15
 PICTURE_BYTES = PIXELS * 3
 MAX_SONG_S = 900
-MAX_HEADER_BYTES = 100_000
+MAX_HEADER_BYTES = 200_000
+MAX_BEATS = 10_000
 MAX_FILE_BYTES = 12_000_000
 MAX_IDEA = 4000
 MAX_NOTE = 300
@@ -88,6 +89,21 @@ _UNIVERSAL = {
     vol.Required("name"): vol.All(str, vol.Length(min=1, max=60)),
     vol.Required("version"): vol.All(str, vol.Length(min=1, max=40)),
 }
+
+
+def _beats(value: Any) -> dict[str, list[Any]]:
+    """The song's beats in seconds, and which of them start a bar."""
+    if not isinstance(value, dict) or not isinstance(times := value.get("times"), list) or not isinstance(bars := value.get("bars"), list):
+        raise vol.Invalid('beats has "times" and "bars"')
+    if len(times) > MAX_BEATS or any(type(t) not in (int, float) or not 0 <= t <= 2 * MAX_SONG_S for t in times):
+        raise vol.Invalid(f"beats has at most {MAX_BEATS} times, in seconds of the song")
+    if any(type(b) is not int or not 0 <= b < len(times) for b in bars):
+        raise vol.Invalid("a bar is the index of its first beat")
+    if any(b <= a for rising in (times, bars) for a, b in zip(rising, rising[1:], strict=False)):
+        raise vol.Invalid("the beats and bars must run in order")
+    return {"times": times, "bars": bars}
+
+
 PIECES = vol.Schema(
     vol.All(
         [vol.Schema({**_UNIVERSAL, vol.Required("designer"): vol.All(str, vol.Length(max=100)), vol.Required("idea"): vol.All(str, vol.Length(max=MAX_IDEA))},
@@ -113,6 +129,7 @@ HEADER = vol.Schema(
         vol.Required("designer"): vol.All(str, vol.Length(max=100)),
         vol.Required("idea"): vol.All(str, vol.Length(max=MAX_IDEA)),
         vol.Optional("universal"): vol.Schema(_UNIVERSAL, extra=vol.REMOVE_EXTRA),
+        vol.Optional("beats"): _beats,
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -146,6 +163,12 @@ def read_file(data: bytes) -> tuple[dict[str, Any], bytes]:
     if len(pictures) != count * PICTURE_BYTES or not unpack.eof:
         raise ChoreographyError(f"The file promises {count} pictures and holds another number.")
     return header, pictures
+
+
+def bar_times(header: dict[str, Any]) -> list[float]:
+    """When the song's bars start, if the file says so."""
+    beats = header.get("beats") or {"times": [], "bars": []}
+    return [float(beats["times"][n]) for n in beats["bars"]]
 
 
 def picture_at(pictures: bytes, position: float) -> list[int]:
@@ -228,7 +251,7 @@ class Choreographies:
         self.played: dict[str, str] = {}
         self.failed: dict[str, dict[str, str]] = {}
         self.moved: dict[str, str] = {}
-        self._pictures: OrderedDict[str, bytes] = OrderedDict()
+        self._pictures: OrderedDict[str, tuple[bytes, list[float]]] = OrderedDict()  # by id: the pictures, and when the song's bars start
         self._broken: dict[str, str] = {}  # songs whose own choreography could not be read, until they play again: why
         self._unfit: set[str] = set()  # analysed songs that no file can be made for
         self._files = asyncio.Lock()
@@ -403,7 +426,15 @@ class Choreographies:
                 self._broken.pop(key, None)
 
     async def pictures(self, choreography: str) -> bytes:
-        """A choreography's pictures. The last ones stay in memory. Raises ChoreographyError.
+        """A choreography's pictures. Raises ChoreographyError."""
+        return (await self._read(choreography))[0]
+
+    async def bars(self, choreography: str) -> list[float]:
+        """When the song's bars start, as the choreography's file has it: empty in a file without beats. Raises ChoreographyError."""
+        return (await self._read(choreography))[1]
+
+    async def _read(self, choreography: str) -> tuple[bytes, list[float]]:
+        """A choreography's pictures and bars. The last ones stay in memory.
 
         One that cannot be read does not play. A drawing of a universal one is forgotten, so the worker draws it again."""
         choreography = self._home(choreography)
@@ -416,11 +447,12 @@ class Choreographies:
 
             path = self._path(choreography)
 
-            def read() -> bytes:
-                return read_file(path.read_bytes())[1]
+            def read() -> tuple[bytes, list[float]]:
+                header, pictures = read_file(path.read_bytes())
+                return pictures, bar_times(header)
 
             try:
-                pictures = await self.hass.async_add_executor_job(read)
+                found = await self.hass.async_add_executor_job(read)
             except (OSError, ChoreographyError) as err:
                 why = f"The choreography's file cannot be read: {err}"
                 key, _, universal = choreography.partition(":")
@@ -431,11 +463,11 @@ class Choreographies:
                 else:
                     self._broken[key] = why
                 raise ChoreographyError(why) from err
-            self._remember(choreography, pictures)
-            return pictures
+            self._remember(choreography, *found)
+            return found
 
-    def _remember(self, choreography: str, pictures: bytes) -> None:
-        self._pictures[choreography] = pictures
+    def _remember(self, choreography: str, pictures: bytes, bars: list[float]) -> None:
+        self._pictures[choreography] = (pictures, bars)
         self._pictures.move_to_end(choreography)
         while len(self._pictures) > KEPT:
             self._pictures.popitem(last=False)
@@ -464,6 +496,14 @@ class Choreographies:
     def analysed_uris(self, track: Track) -> list[str]:
         """The URIs under which a track was analysed."""
         return next((list(e["song"]["uris"]) for e in self.dossiers.index.values() if _has_uri(e["song"], track)), [])
+
+    async def analysed_bars(self, track: Track) -> list[float]:
+        """When the bars of an analysed track start."""
+        for key in [k for group in self._matches(track) for k in group if self.dossiers.has(k)]:
+            tempo = ((await self.dossiers.async_get(key)) or {}).get("tempo") or {}
+            if bars := [float(bar["start"]) for bar in tempo.get("bars") or []]:
+                return bars
+        return []
 
     async def adopt(self, track: Track, uris: list[str]) -> None:
         """Give this track's songs without a URI the track's URIs and key (docs/adr/017), with their files, request and choice."""
@@ -647,7 +687,7 @@ class Choreographies:
             }
             entry["on"], entry["request"] = True, None
             self._broken.pop(key, None)
-            self._remember(key, pictures)
+            self._remember(key, pictures, bar_times(header))
             await self._save()
         self._tell(key, NEW)
         return key
