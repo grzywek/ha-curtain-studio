@@ -612,10 +612,10 @@ The show ends when the song ends, another song starts or the player stops. The l
   3. In the Spotify app, play a song that you have already played to the end from Music Assistant.
   4. Adjust *Extra delay for Spotify Connect* under *Sync with the music*: press *+* if the light comes before the beat, or *−* if it comes after.
 
-If the speaker repeats a few seconds of a song, it ran out of audio to play. From then on, the lights will be ahead of the music. To help prevent this without losing quality, try one of these speaker settings in Music Assistant:
+If the speaker repeats a few seconds of a song, it ran out of audio to play. From then on, the lights will be ahead of the music. To help prevent this, try one of these speaker settings in Music Assistant:
 
-- *Preferred output protocol: AirPlay*, if the speaker has it
-- *Playback quality for live sources: Lossless, compressed*
+- *Playback quality for live sources: Lossless, compressed* keeps the full quality.
+- *Preferred output protocol: AirPlay* is also lossless, if your speaker has it. Speakers with AirPlay 1 play 16-bit audio, so 24-bit songs drop to CD quality.
 
 Then start the song again.
 
