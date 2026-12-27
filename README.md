@@ -755,6 +755,10 @@ After the third attempt, Curtain Studio stops trying and shows the reason in *Se
 - It has 4 hours to analyse a song, because a computer without a graphics card needs more time. The main worker has 30 minutes.
 - The main worker's list decides which universal choreographies exist. The stand-in draws only those that both workers have in the same version.
 - If it cannot design a choreography now, for example because its credits have run out, it can give the request back (`give_back` in `docs/choreography-format.md`). The request then waits for a worker again and does not count towards the daily limit.
+- Curtain Studio keeps a copy of each song's measurements, so that both computers can work on the song:
+  - **Where:** ZIP files in `.cache/curtain_studio/measurements/` in your config folder.
+  - **What:** the measurements, lyrics and album cover, but no sound.
+  - **Which songs:** the 150 most recently played, and any whose choreography is requested or being designed.
 
 The worker has its own API under `/api/curtain_studio/worker/v1/`. Every request needs the first two headers:
 - `Authorization: Bearer <token>`, with the token from *Settings → Auto shows → Worker*
@@ -769,6 +773,8 @@ The token works only for this API. It gives no access to the rest of Home Assist
 | `GET jobs/<job_id>/audio` | The recording as 8-bit unsigned mono WAV. |
 | `POST jobs/<job_id>/result` | Accepts the song dossier (`docs/dossier.schema.json`). 200 when it is stored. 400 with `errors` when it is invalid; the worker may send a corrected dossier until its lease ends. 409 when the lease has expired. |
 | `POST jobs/<job_id>/fail` | Accepts `{"reason": "…"}`. The reason appears in *Settings → Auto shows → Worker*. |
+| `PUT songs/<key>` | Saves a copy of a song's measurements, a ZIP file of up to 3 MB. 200 with `{"stored": key}`. 400 if the body is not a ZIP file or the key has the wrong form. 404 if the song has no dossier. 413 if the file is too large. |
+| `GET songs/<key>` | Returns the copy as a ZIP file, or 404 if there is none. |
 
 The requests for choreographies and covers are in `docs/choreography-format.md`.
 

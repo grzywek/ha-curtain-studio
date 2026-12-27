@@ -25,6 +25,8 @@ be asleep or offline.
   missing, ``POST universal`` takes the drawing, ``POST universal/<key>/fail`` says why there is none.
 - A stand-in (docs/adr/020) is a second worker that sends ``X-Worker-Role: stand-in``. It gets new work (the three ``next`` addresses) only
   after STAND_IN_AFTER_S without a call from the main worker, and STAND_IN_LEASE_S for an analysis. What it began, it can always finish.
+- ``PUT songs/<key>`` takes a copy of a song's measurements and ``GET songs/<key>`` gives it out, so that both workers can work on a song.
+  measurements.py keeps them.
 - The audio lives in ``.cache/curtain_studio/capture/`` and is deleted after a result, a failure or KEEP_S.
   Files no job refers to are deleted by prune().
 
@@ -56,6 +58,7 @@ from .choreography import MAX_FILE_BYTES, Choreographies, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN
 from .dossier import DossierStore, dossier_key, validate_dossier
+from .measurements import MAX_MEASUREMENTS_BYTES, ZIP_MAGIC, Measurements, key_ok
 from .ws import _guard
 
 _LOGGER = logging.getLogger(__name__)
@@ -130,6 +133,7 @@ class WorkerQueue:
             choreographies.recordings = self
         self.time = time_source
         self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
+        self.measurements = Measurements(hass, dossiers, choreographies, directory=self.dir.parent / "measurements") if choreographies is not None else None
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, "worker": None, "stand_in": None, "last_error": None, "recent": []}
 
@@ -639,9 +643,45 @@ class ChoreographyFailView(_ChoreographyView):
         return self.json({"failed": key})
 
 
+class SongView(_WorkerView):
+    """The copy of a song's measurements."""
+
+    url = API + "/songs/{key}"
+    name = "api:curtain_studio:worker:song"
+
+    async def get(self, request: web.Request, key: str) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        if queue.measurements is None:
+            return self.json_message("Curtain Studio is not ready", HTTPStatus.SERVICE_UNAVAILABLE)
+        data = await queue.measurements.get(key)
+        if data is None:
+            return self.json_message("no measurements of this song", HTTPStatus.NOT_FOUND)
+        return web.Response(body=data, content_type="application/zip", headers={"Cache-Control": "no-store"})
+
+    async def put(self, request: web.Request, key: str) -> web.StreamResponse:
+        queue = await self._queue(request)
+        if isinstance(queue, web.Response):
+            return queue
+        if queue.measurements is None:
+            return self.json_message("Curtain Studio is not ready", HTTPStatus.SERVICE_UNAVAILABLE)
+        if not key_ok(key):
+            return self.json({"errors": ["this is not the key of a song"]}, HTTPStatus.BAD_REQUEST)
+        if not queue.dossiers.has(key):
+            return self.json_message("no dossier of this song", HTTPStatus.NOT_FOUND)
+        # The length can be missing from the headers, so what arrives is measured too.
+        if (request.content_length or 0) > MAX_MEASUREMENTS_BYTES or len(data := await request.read()) > MAX_MEASUREMENTS_BYTES:
+            return self.json({"errors": [f"the file is larger than {MAX_MEASUREMENTS_BYTES // 1_000_000} MB"]}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        if not data.startswith(ZIP_MAGIC):
+            return self.json({"errors": ["the body is not a ZIP file with something in it"]}, HTTPStatus.BAD_REQUEST)
+        await queue.measurements.put(key, data)
+        return self.json({"stored": key})
+
+
 WORKER_VIEWS = (
     JobsNextView, JobAudioView, JobCoverView, JobResultView, JobFailView, ChoreographyNextView, ChoreographyView, ChoreographyFailView,
-    UniversalNextView, UniversalView, UniversalFailView,
+    UniversalNextView, UniversalView, UniversalFailView, SongView,
 )
 
 

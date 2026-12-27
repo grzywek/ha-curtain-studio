@@ -747,10 +747,17 @@ class Choreographies:
         drawn = [d["stored"] for d in (self.songs.get(key) or {}).get("universal", {}).values()]
         return _seconds(self.played.get(key)) or _seconds(analysed) or max(map(_seconds, drawn), default=0.0)
 
+    def by_last_play(self, keys: Iterable[str]) -> list[str]:
+        """These songs, the last played first."""
+        return sorted(keys, key=lambda k: (self._last_played(k), k), reverse=True)
+
     def _latest(self) -> list[str]:
         """The songs that keep their drawings, the last played first."""
-        keys = {*self.dossiers.index, *(k for k, e in self.songs.items() if e["universal"])}
-        return sorted(keys, key=lambda k: (self._last_played(k), k), reverse=True)[:KEPT_SONGS]
+        return self.by_last_play({*self.dossiers.index, *(k for k, e in self.songs.items() if e["universal"])})[:KEPT_SONGS]
+
+    def open_requests(self) -> set[str]:
+        """The songs that still get a choreography: their request waits, or the worker is designing it."""
+        return {k for k, e in self.songs.items() if e["request"] and e["request"]["state"] in ("waiting", "working")}
 
     async def _drop_drawings(self, gone: list[tuple[str, str]]) -> None:
         """Forget drawings of universal choreographies and delete their files."""

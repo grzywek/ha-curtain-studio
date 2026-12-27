@@ -15,7 +15,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
   `curtain_studio.plays`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
-  `.cache/curtain_studio/capture/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
+  `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
 
@@ -79,7 +79,8 @@ through HACS.
   with a track. `frontend/songs.js` has the card of the playing song and the preview of a whole song.
 - Beats for the beat light in auto shows: a choreography's own (its file's `beats`, else the dossier's bars), else the show's, else
   `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
-- A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`).
+- A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
+  copies of the songs' measurements, so that either worker can go on with a song.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
