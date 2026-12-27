@@ -146,7 +146,9 @@ through HACS.
   together; `tests/test_dossier.py` checks the example and its mutations. Test lyrics are invented.
 - A choreography is requested by the owner, song by song, and designed once per request: each design uses up his paid limit. Nothing
   in Home Assistant may ask for one or repeat one by itself (docs/adr/016). The one exception is `plays.py` (docs/adr/018): with its
-  switch on, it asks for the songs on his playlist, once for each and at most `per_day` a day. It saves the attempt before the request.
+  switch on, it asks for the songs on his playlist, once for each. It saves the attempt before the request.
+  `per_day` limits these requests and, in `Choreographies._ready`, how many of them (`by: "playlist"`) the worker gets on a local day: they
+  pile up while their songs wait for a full play. The owner's own requests are never held back.
   Whatever takes a choreography or a request away from a song sends `SIGNAL_REMOVED`, or `plays.py` would ask for it again.
 - Pruning (`Choreographies.tidy`) deletes only drawings of universal choreographies, which cost nothing to make again. Only `delete`, on the
   owner's command, removes a song's own one. A file with `universal` in its header is refused at `POST choreographies`: it would replace it.

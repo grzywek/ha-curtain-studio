@@ -5,7 +5,7 @@ sends the finished pictures. Here they are checked, kept in ``curtain_studio/cho
 the action type ``choreography`` (`sources.py`). Auto shows put it where the song's scene would be (`autoshow.py`).
 
 A request is tried once: a design uses up the owner's paid limit, so only he can ask again. The choreography he has stays until a new one
-arrives.
+arrives. Requests that Curtain Studio made for his playlist (docs/adr/018) are marked, and the worker gets only a few of them a day.
 
 Universal choreographies go with any song (docs/adr/017). The worker has their programs, says which there are, and draws each one for the
 songs that `universal_next` names. The owner switches them on and off. Drawings can be made again at no cost, so only the KEPT_SONGS songs that
@@ -27,8 +27,8 @@ import re
 import shutil
 import zlib
 from collections import OrderedDict
-from collections.abc import Iterable
-from datetime import timedelta
+from collections.abc import Callable, Iterable
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -69,6 +69,7 @@ KEPT = 2  # choreographies whose pictures stay in memory: this one and the one b
 KEPT_SONGS = 40  # songs that keep their drawings of the universal choreographies: those that played last; backups contain them, 4 MB a song
 MAX_PIECES = 20
 
+PLAYLIST = "playlist"  # who asked: Curtain Studio, for a song on the owner's playlist (plays.py). His own requests have no mark
 OWN, SCENE = "own", "scene"  # what the owner can choose for a song besides a universal choreography; None is Automatic
 
 
@@ -192,6 +193,12 @@ def song_key(song: dict[str, Any]) -> str:
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
+def on_this_day(times: Iterable[str], now: datetime) -> int:
+    """How many of these moments are on the local calendar day of `now`."""
+    today = dt_util.as_local(now).date()
+    return sum(1 for t in times if (at := dt_util.parse_datetime(t)) is not None and dt_util.as_local(at).date() == today)
+
+
 def same_recording(song: dict[str, Any], track: Track) -> bool:
     """Whether a player's track is the recording a choreography was made for, going by its title, artist and length."""
     title, artist = plain(song["title"]), plain(song["artist"])
@@ -229,11 +236,12 @@ class Choreographies:
     """The choreographies that are here, and the owner's requests for new ones.
 
     An entry per song: ``song``, ``on`` (the owner can switch the song's own choreography off), ``made`` (its file's facts, or None),
-    ``request`` (None, or its ``state``: waiting, working or failed), ``universal`` (the facts of its drawings, by universal id), ``pick``
+    ``request`` (None, or its ``state``: waiting, working or failed, and ``by``: PLAYLIST or None for the owner), ``universal`` (the facts of its drawings, by universal id), ``pick``
     (what the owner chose, see Choice) and ``picked`` (when).
 
     For all songs: ``universal`` (the choreographies that the worker has, and whether they are ``on``), ``played`` (when a song last
-    played), ``failed`` (drawings the worker could not make, by id) and ``moved`` (the keys of songs that got their URIs later)."""
+    played), ``failed`` (drawings the worker could not make, by id), ``moved`` (the keys of songs that got their URIs later) and ``handed``
+    (when the worker got a request with the mark PLAYLIST, for the daily limit)."""
 
     def __init__(self, hass: HomeAssistant, dossiers: DossierStore, time_source: TimeSource = REAL_TIME, *, directory: str | None = None) -> None:
         self.hass = hass
@@ -246,6 +254,8 @@ class Choreographies:
         self.played: dict[str, str] = {}
         self.failed: dict[str, dict[str, str]] = {}
         self.moved: dict[str, str] = {}
+        self.handed: list[str] = []
+        self.playlist_limit: Callable[[], int] = lambda: 0  # plays.py: how many designs a day its requests get; 0 holds them all back
         self._pictures: OrderedDict[str, tuple[bytes, list[float]]] = OrderedDict()  # by id: the pictures, and when the song's bars start
         self._broken: dict[str, str] = {}  # songs whose own choreography could not be read, until they play again: why
         self._unfit: set[str] = set()  # analysed songs that no file can be made for
@@ -269,10 +279,14 @@ class Choreographies:
         self.failed = _dicts(stored.get("failed"))
         self.played = dict(stored.get("played") or {})
         self.moved = dict(stored.get("moved") or {})
+        self.handed = list(stored.get("handed") or [])
 
     async def _save(self) -> None:
         await self._store.async_save(
-            {"songs": self.songs, "universal": self.universal, "played": self.played, "failed": self.failed, "moved": self.moved}
+            {
+                "songs": self.songs, "universal": self.universal, "played": self.played, "failed": self.failed, "moved": self.moved,
+                "handed": self.handed,
+            }
         )
 
     def _path(self, choreography: str) -> Path:
@@ -521,8 +535,10 @@ class Choreographies:
         files = [(self._path(old + a), self._path(new + b)) for a, b in parts]
         await self.hass.async_add_executor_job(_copy, files)
         there = self.songs.setdefault(new, _new_entry({**entry["song"], "uris": uris}))
-        if entry["request"] and (there["request"] or {}).get("state") not in ("waiting", "working"):
-            there["request"] = entry["request"]
+        ours, theirs = entry["request"] or {}, there["request"] or {}
+        his = theirs.get("state") == "waiting" and theirs.get("by") == PLAYLIST and ours.get("state") in ("waiting", "working") and not ours.get("by")
+        if ours and (his or theirs.get("state") not in ("waiting", "working")):  # one of his own comes before one for the playlist
+            there["request"] = ours
         entry["request"] = None
         if both:
             await self._save()
@@ -543,22 +559,29 @@ class Choreographies:
         await self.hass.async_add_executor_job(_delete, *leaving)
 
     # --------------------------------------------------------------- requests
-    async def request(self, song: dict[str, Any], note: str = "") -> str:
-        """The owner wants a choreography for a song, or another one. Returns the song's key."""
+    async def request(self, song: dict[str, Any], note: str = "", by: str | None = None) -> str:
+        """The owner wants a choreography for a song, or another one. Returns the song's key. `by` is PLAYLIST if he did not ask himself."""
         if not song.get("title") or not song.get("duration"):
             raise ValueError("Music Assistant does not give this song's title or length, so it cannot get a choreography.")
         if song["duration"] > MAX_SONG_S:
             raise ValueError(f"Songs longer than {MAX_SONG_S // 60} minutes cannot get a choreography.")
         key = song_key(song)
         entry = self.songs.setdefault(key, _new_entry(song))
-        if (entry["request"] or {}).get("state") in ("waiting", "working"):
-            raise ValueError("You have already asked for a choreography for this song.")
+        there = entry["request"] or {}
+        if there.get("state") == "waiting" and there.get("by") == PLAYLIST and by is None:
+            there.update(by=None, note=note.strip()[:MAX_NOTE])  # it waited for the playlist; now it is his, and keeps its turn
+        elif there.get("state") in ("waiting", "working"):
+            mine = there.get("by") == PLAYLIST and there["state"] == "working"
+            raise ValueError("The worker is already designing a choreography for this song." if mine else "You have already asked for a choreography for this song.")
+        else:
+            there = {}
         if self.recordings is not None:
             await self.recordings.try_again(key)
-        entry["request"] = {
-            "state": "waiting", "asked": self.time.utcnow().isoformat(), "note": note.strip()[:MAX_NOTE], "worker": None, "lease_until": None,
-            "reason": None, "record_again": False,
-        }
+        if not there:
+            entry["request"] = {
+                "state": "waiting", "asked": self.time.utcnow().isoformat(), "note": note.strip()[:MAX_NOTE], "worker": None, "lease_until": None,
+                "reason": None, "record_again": False, "by": by,
+            }
         await self._save()
         return key
 
@@ -641,17 +664,34 @@ class Choreographies:
         if changed:
             await self._save()
 
+    def handed_today(self) -> int:
+        """How many requests for songs on the playlist the worker got on this local calendar day."""
+        return on_this_day(self.handed, self.time.utcnow())
+
+    def _ready(self) -> tuple[list[str], list[str]]:
+        """The songs whose requests the worker can have now, the oldest first, and those that wait for another day's limit.
+
+        Requests for the playlist are made in advance, for songs that may be analysed much later. So it is not enough to limit how many are
+        made in a day: a day on which he plays ten of these songs would start ten designs (docs/adr/018)."""
+        waiting = sorted(
+            (k for k, e in self.songs.items() if (r := e["request"]) and r["state"] == "waiting" and not r["record_again"] and self.dossiers.has(k)),
+            key=lambda k: self.songs[k]["request"]["asked"],
+        )
+        marked = [k for k in waiting if self.songs[k]["request"].get("by") == PLAYLIST]
+        held = marked[max(0, self.playlist_limit() - self.handed_today()) :]
+        return [k for k in waiting if k not in held], held
+
     async def next(self, worker: str) -> dict[str, Any] | None:
         """The oldest request for a song that is analysed, for the worker to design."""
         await self.prune()
-        ready = [
-            (e["request"]["asked"], k) for k, e in self.songs.items()
-            if e["request"] and e["request"]["state"] == "waiting" and not e["request"]["record_again"] and self.dossiers.has(k)
-        ]
+        ready, _held = self._ready()
         if not ready:
             return None
-        key = min(ready)[1]
+        key = ready[0]
         entry = self.songs[key]
+        if entry["request"].get("by") == PLAYLIST:  # saved below, before the worker gets it
+            now = self.time.utcnow()
+            self.handed = [t for t in self.handed if on_this_day([t], now)] + [now.isoformat()]
         entry["request"].update(state="working", worker=worker[:200], lease_until=(self.time.utcnow() + timedelta(seconds=LEASE_S)).isoformat())
         await self._save()
         return {"key": key, "song": entry["song"], "note": entry["request"]["note"], "lease_s": LEASE_S}
@@ -812,11 +852,15 @@ class Choreographies:
         request, made = (entry or {}).get("request"), (entry or {}).get("made")
         if request and request["state"] == "working":
             return "Being designed. This takes about 10 minutes."
+        if request and request["state"] == "waiting" and request.get("by") == PLAYLIST and not self.playlist_limit():
+            return "Waiting: playlist choreographies are switched off."
         if request and request["state"] == "waiting" and (step := self.recordings.step(key) if self.recordings is not None else None):
             return step
         if request and request["state"] == "waiting":
             if request["record_again"]:
                 return "Waiting for you to play the song again from start to end. The worker lost its measurements."
+            if key in self._ready()[1]:
+                return "Today's playlist limit is reached. Waiting for another day."
             return "Waiting for the worker." if self.dossiers.has(key) else "Waiting for you to play the song from start to end."
         if request:
             return f"Not made: {request['reason']}"

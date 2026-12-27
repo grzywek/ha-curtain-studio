@@ -707,7 +707,7 @@ The curtain fades to your choice at the same place in the song, and Curtain Stud
 
 Further down the page, you can preview each universal choreography and switch it on or off. The list of songs has the same choice for each song.
 
-- **Storage:** all drawings of a song together take about 4 MB in Home Assistant's config folder, so they are part of its backups. Curtain Studio keeps them for the 40 songs that played last, about 170 MB. If an older song plays again, the worker draws it again. Until then, the scene plays.
+- **Storage:** all drawings of a song together take about 4 MB in Home Assistant's config folder, so they are included in its backups. Curtain Studio keeps drawings for the 40 most recently played songs, about 170 MB. If you play an older song again, the worker redraws it. Until the drawings are ready, the scene plays.
 - **Deletion:** a song's own choreography stays until you delete it.
 - **Bluetooth:** a curtain on Bluetooth always shows the scene, because it is too slow for a choreography.
 
@@ -717,14 +717,16 @@ Further down the page, you can preview each universal choreography and switch it
 
 1. Choose the player and the playlist, and press *Use this playlist*. The list shows only playlists that Music Assistant can change.
 2. Turn on *Add songs that are played often*. Set the number of plays (2 to 20) and the period (the last 7 or 30 days). The default is 3 plays in 30 days.
-3. If you want choreographies, turn on *Create choreographies for songs on this playlist*. Set how many Curtain Studio may ask for in a day (1 to 10, 2 by default). Each one uses part of your AI plan's limit.
+3. If you want choreographies, turn on *Create choreographies for songs on this playlist*. Then set how many the worker may design in a day (1 to 10, 2 by default). Each one uses part of your AI plan's limit.
 
 To add a song at once, press *Add the playing song* while it plays. The page also shows which songs were added, which are close to the number of plays, and why a song could not be added.
 
 - **What counts as a play:** half of the song or 4 minutes of listening, whichever comes first. Skipped parts do not count. Plays count only on players with auto shows, and only while *Add songs that are played often* is on. Different recordings count together if title and artist match.
 - **Your music service:** Music Assistant adds the song, so it appears on the playlist there too. If the song is already there, nothing changes. If you remove it, Curtain Studio does not add it again, unless you press *Add the playing song*.
 - **If adding fails:** Curtain Studio tries again the next time the song plays. It checks the playlist before each try, so a song is not added twice.
-- **When choreographies are requested:** Curtain Studio looks for songs without one when Home Assistant starts, after each song, and when you turn the setting on. Songs that the worker has already analysed come first. For the others, the request waits until you play the song from start to end.
+- **The daily limit:** this is how many designs the worker may start in a day for songs on the playlist. The day follows Home Assistant's local time. Songs over the limit wait for another day, and the list shows this. Choreographies you ask for yourself do not wait for the limit or count towards it, even if the song was already waiting. A design that fails counts.
+- **When choreographies are requested:** Curtain Studio looks for songs without a choreography when Home Assistant starts, after each song, and when you turn the setting on. It requests no more in a day than the limit allows. Songs the worker has already analysed come first. For other songs, the request waits until you play the song from start to end.
+- **If you turn the setting off:** the worker finishes any design it has started. The other requests made for the playlist wait until you turn the setting on again.
 - **One automatic request per song:** if the design fails, or you cancel or delete it, only you can ask again.
 - **What is stored:** Curtain Studio keeps the times of your plays for 30 days in Home Assistant's `.storage`, with the song's title, artist and URI. It keeps the list of songs it added or asked for without a time limit, so that it does not repeat them.
 
@@ -770,14 +772,14 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/music/capture` (`media_player`, `sample_s`, `redact_lyrics`) | Returns the raw Music Assistant responses for the playing song, the MilkDrop Visualizer plugin's frames when it is on, and `sample_s` seconds of position reports (the panel uses 15). |
 | `curtain_studio/worker/token`, `curtain_studio/worker/renew_token` | Returns the worker token, or replaces it with a new one first. Admins only. |
 | `curtain_studio/worker/status` | Returns the last worker seen, the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
-| `curtain_studio/choreographies` (optional `media_player`) | Lists the songs that are analysed, requested or have a choreography, with the progress of each and what plays with it, and the universal choreographies. With `media_player`, also describes the song that player is playing. |
+| `curtain_studio/choreographies` (optional `media_player`) | Lists universal choreographies, and songs that are analysed, requested or have a choreography. For each song, shows its progress and what plays with it. With `media_player`, also describes the song playing on that player. |
 | `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
 | `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |
 | `curtain_studio/choreographies/delete` (`song_key`) | Deletes a song's own choreography. Admins only. |
-| `curtain_studio/choreographies/pick` (`song_key` or `media_player`, `pick`) | Chooses what plays with a song: `null` for Automatic, `"own"`, `"scene"` or the id of a universal choreography. Admins only. |
-| `curtain_studio/choreographies/universal/switch` (`universal_id`, `on`) | Switches a universal choreography on or off for all songs. Admins only. |
-| `curtain_studio/choreographies/pictures` (`song_key`, optional `universal_id`, `start`, `count` up to 450) | Returns pictures of a choreography for a preview: red, green and blue as a screen shows them, compressed with zlib, as base64. |
-| `curtain_studio/plays` | Returns the settings for songs that are played often, the songs that were added or are close to the number of plays, the choreographies requested today and the last error. |
+| `curtain_studio/choreographies/pick` (`song_key` or `media_player`, `pick`) | Sets what plays with a song: `null` for Automatic, `"own"`, `"scene"` or the id of a universal choreography. Admins only. |
+| `curtain_studio/choreographies/universal/switch` (`universal_id`, `on`) | Turns a universal choreography on or off for all songs. Admins only. |
+| `curtain_studio/choreographies/pictures` (`song_key`, optional `universal_id`, `start` (picture number), `count` (up to 450)) | Returns pictures for a choreography preview: red, green and blue values as a screen shows them, compressed with zlib and encoded as base64. |
+| `curtain_studio/plays` | Returns the settings for often-played songs, the songs added or close to the required number of plays, how many designs the worker started today for songs on the playlist, and the last error. |
 | `curtain_studio/plays/settings` (`add`, `plays`, `days`, `choreographies`, `per_day`) | Changes only the settings you send. Admins only. |
 | `curtain_studio/plays/add` (`media_player`) | Adds the song now playing on a player to the playlist. Admins only. |
 | `curtain_studio/music/list` (`media_player`, optional `playlist`, `offset`, `remember`) | Lists the library's playlists and whether Music Assistant can change them, or the songs on one playlist. With `remember`, it saves the playlist as the one to add songs to, or clears that choice if `playlist` is empty. Admins only for `remember`. |

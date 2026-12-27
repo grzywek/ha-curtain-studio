@@ -29,14 +29,18 @@ A choreography file holds the pictures of one song for a curtain of 20 × 20 LED
 | `designer` | the model that designed it, or an empty text |
 | `idea` | the designer's description, at most 4000 characters |
 
-The header may also have `beats`: `{"times", "bars"}`. The beat light follows them while the choreography plays.
+The header may also have `beats`: `{"times", "bars"}`. The beat light follows these beats while the choreography plays.
 
-- `times`: the song's beats in seconds, rising, at most 10,000.
-- `bars`: whole numbers, rising. Each one is the place in `times`, counted from 0, of a beat that starts a bar.
+- `times`: the song's beats in seconds, in strictly ascending order, at most 10,000.
+- `bars`: the indexes in `times` of the beats that start a bar. Whole numbers from 0, in strictly ascending order.
 
-Without `beats`, Curtain Studio takes the beats from the song's analysis, or else from Music Assistant.
+Without `beats`, Curtain Studio uses the beats from the song's analysis, or else from Music Assistant.
 
-A universal choreography (docs/adr/017) has one more field, `universal`: `{"id", "name", "version"}`. `id` matches `[a-z0-9-]{1,20}` and is not `own` or `scene`, which stand for the other choices in Curtain Studio. `name` has at most 60 characters and `version` at most 40.
+A universal choreography (docs/adr/017) has one more field, `universal`: `{"id", "name", "version"}`.
+
+- `id`: matches `[a-z0-9-]{1,20}`. `own` and `scene` are reserved for the other choices in Curtain Studio.
+- `name`: at most 60 characters.
+- `version`: at most 40 characters.
 
 Curtain Studio does not check these two things, so they are up to the program that writes the file:
 
@@ -61,7 +65,7 @@ These requests are part of the worker API, version 1 (`/api/curtain_studio/worke
 |---|---|
 | `GET jobs/next` | also returns `key`, which identifies the song in the requests about choreographies, and `cover`: `{"url"}` or null |
 | `GET jobs/<id>/cover` | returns the album cover as an image file |
-| `GET choreographies/next` | returns the oldest request whose song is analysed: `{"key", "song", "note", "lease_s"}`, or 204 if there is none. `note` is the owner's wish for this version. The worker has `lease_s` seconds; after that the request counts as failed. |
+| `GET choreographies/next` | returns the oldest request whose song is analysed: `{"key", "song", "note", "lease_s"}`, or 204 if there is none. Once the day's limit is reached, it leaves out requests that Curtain Studio made for a playlist (docs/adr/018). `note` is the owner's wish for this version. The worker has `lease_s` seconds to finish; after that, the request counts as failed. |
 | `POST choreographies` | sends a choreography file as the body. Returns 200 with `{"stored": key}`, 400 with `{"errors": [...]}`, or 413 if the file is too large |
 | `POST choreographies/<key>/fail` | sends `{"reason", "record_again"}`. `record_again` is true if the song's measurements are missing; Home Assistant then records the song on its next play. Returns 404 if nobody waits for this choreography. |
 | `POST universal/next` | sends `{"pieces": [{"id", "name", "version", "designer", "idea"}]}`, all universal choreographies that the worker has, at most 20. Returns the next one to draw, `{"key", "song", "id", "version"}`, or 204 if none is missing. Home Assistant forgets choreographies that are no longer named, and their files. |

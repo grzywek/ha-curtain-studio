@@ -493,7 +493,7 @@ async def test_songs_on_the_playlist_get_a_request_after_a_song_ends(hass: HomeA
     assert requested(desk) == []  # off by default
     await desk.plays.save_settings({"choreographies": True})
     await desk.time.advance(1)
-    assert requested(desk) == ["Song 0", "Song 1"] and desk.plays.status()["asked_today"] == 2
+    assert requested(desk) == ["Song 0", "Song 1"] and desk.plays.asked_today() == 2
     await play(hass, desk)
     assert len(requested(desk)) == 2  # the day's limit
     await next_day(desk)
@@ -602,7 +602,7 @@ async def test_the_attempt_is_saved_before_the_request(hass: HomeAssistant, desk
     desk.playlist.items = songs(1)
     saved: list[Any] = []
 
-    async def stops(song, note=""):
+    async def stops(song, note="", by=None):
         saved.append(hass_storage[f"{DOMAIN}.plays"]["data"])
         raise ValueError("stopped")
 
@@ -610,6 +610,107 @@ async def test_the_attempt_is_saved_before_the_request(hass: HomeAssistant, desk
     await desk.plays.save_settings({"choreographies": True})
     await desk.time.advance(1)
     assert [a["song"]["title"] for a in saved[0]["attempts"]] == ["Song 0"] and len(saved[0]["asked"]) == 1
+
+
+def analyse(desk, *titles: str) -> None:
+    """The worker has analysed these songs of the playlist."""
+    for t in desk.playlist.items:
+        if t["name"] in titles or not titles:
+            song = block_of(t)
+            desk.dossiers.index[dossier_key(song["uris"])] = {"song": {**song, "album": ""}, "created": "2026-12-01"}
+
+
+async def handed(desk) -> list[str]:
+    """What the worker gets if it asks until there is nothing left."""
+    out = []
+    while (got := await desk.choreographies.next("worker")) is not None:
+        out.append(got["song"]["title"])
+    return out
+
+
+def line(desk, title: str) -> str:
+    return next(s["line"] for s in desk.choreographies.status() if s["title"] == title)
+
+
+async def ten_waiting(hass: HomeAssistant, desk) -> None:
+    """Two requests a day for songs that nobody plays: they wait, and pile up."""
+    desk.playlist.items = songs(10)
+    await desk.plays.save_settings({"choreographies": True})
+    await desk.time.advance(1)
+    for _ in range(4):
+        await next_day(desk)
+        await play(hass, desk)
+    assert len(requested(desk)) == 10 and await handed(desk) == []
+    await next_day(desk)
+
+
+async def test_requests_that_pile_up_are_not_all_designed_on_one_day(hass: HomeAssistant, desk) -> None:
+    """Each design uses part of his AI limit. Without this, a day of listening could start ten."""
+    await ten_waiting(hass, desk)
+    analyse(desk)
+    assert line(desk, "Song 1") == "Waiting for the worker."
+    assert line(desk, "Song 2") == "Today's playlist limit is reached. Waiting for another day."  # two others come first
+    assert await handed(desk) == ["Song 0", "Song 1"] and desk.plays.status()["started_today"] == 2
+    await desk.choreographies.fail(dossier_key(block_of(songs(1)[0])["uris"]), "The lines were blurred.")
+    assert await handed(desk) == []  # it was tried, so it counts
+    again = Choreographies(hass, desk.dossiers, desk.time)
+    await again.async_load()
+    again.playlist_limit = desk.choreographies.playlist_limit
+    assert await again.next("worker") is None  # Home Assistant may start again in between
+    await desk.plays.save_settings({"per_day": 3})
+    assert await handed(desk) == ["Song 2"]
+    await next_day(desk)
+    assert desk.plays.status()["started_today"] == 0 and await handed(desk) == ["Song 3", "Song 4", "Song 5"]
+
+
+async def test_the_limit_for_designs_is_for_the_local_day(hass: HomeAssistant, desk) -> None:
+    """It is 12:00 in the test's time zone, and midnight in UTC comes 4 hours later."""
+    await ten_waiting(hass, desk)
+    analyse(desk)
+    assert len(await handed(desk)) == 2
+    await desk.time.advance(5 * 3600)
+    assert await handed(desk) == []
+    await desk.time.advance(7 * 3600)
+    assert len(await handed(desk)) == 2
+
+
+async def test_his_own_requests_are_never_held_back(hass: HomeAssistant, desk) -> None:
+    await ten_waiting(hass, desk)
+    analyse(desk)
+    assert await handed(desk) == ["Song 0", "Song 1"]
+    own = block_of(OTHER)
+    desk.dossiers.index[dossier_key(own["uris"])] = {"song": {**own, "album": ""}, "created": "2026-12-01"}
+    await desk.choreographies.request(own)
+    assert await handed(desk) == ["Paper Satellites"] and desk.plays.status()["started_today"] == 2  # it does not count either
+    # He asks for one that waits for the limit: then it is his.
+    waiting = dossier_key(block_of(songs(8)[7])["uris"])
+    await desk.choreographies.request_again(waiting, "calmer")
+    assert line(desk, "Song 7") == "Waiting for the worker."
+    got = await desk.choreographies.next("worker")
+    assert (got["song"]["title"], got["note"]) == ("Song 7", "calmer") and desk.plays.status()["started_today"] == 2
+    with pytest.raises(ValueError, match="already asked for"):
+        await desk.choreographies.request_again(waiting)
+    with pytest.raises(ValueError, match="already designing"):
+        await desk.choreographies.request(block_of(songs(1)[0]))  # the playlist's, under way
+
+
+async def test_switched_off_the_playlists_requests_wait(hass: HomeAssistant, desk) -> None:
+    await ten_waiting(hass, desk)
+    analyse(desk, "Song 0", "Song 1")
+    first = await desk.choreographies.next("worker")
+    await desk.plays.save_settings({"choreographies": False})
+    assert await handed(desk) == []
+    assert line(desk, "Song 1") == line(desk, "Song 9") == "Waiting: playlist choreographies are switched off."
+    assert line(desk, first["song"]["title"]).startswith("Being designed")  # it is paid for
+    await desk.plays.save_settings({"choreographies": True})
+    assert line(desk, "Song 9") == "Waiting for you to play the song from start to end."
+    assert await handed(desk) == ["Song 1"]
+    # Without a playlist nothing is designed for it either.
+    await next_day(desk)
+    analyse(desk)
+    await desk.shows.save_settings({"music_list": {}})
+    await desk.plays.playlist_changed()
+    assert await handed(desk) == []
 
 
 async def test_songs_nobody_plays_do_not_block_the_others(hass: HomeAssistant, desk) -> None:
@@ -670,7 +771,7 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
     status = (await ask("plays"))["result"]
     assert status == {
         "settings": {"add": False, "plays": 3, "days": 30, "choreographies": False, "per_day": 2},
-        "playlist": {"player": MA_PLAYER, "uri": PLAYLIST}, "added": [], "added_count": 0, "close": [], "asked_today": 0, "error": None,
+        "playlist": {"player": MA_PLAYER, "uri": PLAYLIST}, "added": [], "added_count": 0, "close": [], "started_today": 0, "error": None,
     }
     assert (await ask("plays/settings", add=True, plays=2))["result"]["settings"]["plays"] == 2
     assert (await ask("plays/settings", days=7))["result"]["settings"] == {"add": True, "plays": 2, "days": 7, "choreographies": False, "per_day": 2}

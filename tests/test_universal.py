@@ -13,6 +13,7 @@ from custom_components.curtain_studio.choreography import (
     KEPT_SONGS,
     MAX_FILE_BYTES,
     OWN,
+    PLAYLIST,
     PICTURE_BYTES,
     SCENE,
     Choreographies,
@@ -310,6 +311,18 @@ async def test_a_request_for_the_same_song_is_kept_when_one_sent_by_hand_moves_t
     await desk.store.adopt(track(), SONG["uris"])
     assert list(desk.store.songs) == [KEY] and desk.store.has(KEY)
     assert desk.store.songs[KEY]["request"]["note"] == "while it played"
+
+
+async def test_his_own_request_comes_before_one_for_the_playlist_when_they_meet(desk) -> None:  # noqa: F811
+    """One design for the song, with his wish, and no daily limit."""
+    old = await desk.store.store(file(HAND))
+    await desk.store.request_again(old, "calmer")
+    await desk.store.request(SONG, by=PLAYLIST)
+    await desk.store.adopt(track(), SONG["uris"])
+    request = desk.store.songs[KEY]["request"]
+    assert list(desk.store.songs) == [KEY] and request["note"] == "calmer" and not request.get("by")
+    await analysed(desk)
+    assert (await desk.store.next(WORKER))["note"] == "calmer" and desk.store.handed_today() == 0
 
 
 async def test_two_choreographies_of_a_song_do_not_replace_each_other(desk) -> None:  # noqa: F811

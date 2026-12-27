@@ -10,8 +10,10 @@ What must hold:
 - A song goes to a playlist once. If the owner takes it off, it stays off. Each playlist is remembered for itself.
 - The playlist is read before every try, and a read that failed is no answer. If an add gets no clear answer, the playlist is
   read again, and the next try, at the song's next play, starts with reading too.
-- A choreography uses part of the owner's AI limit. Each song gets one attempt without him, at most `per_day` a day, and the
-  attempt is saved before the request is made. A song he cancelled or deleted is his to ask for again.
+- A choreography uses part of the owner's AI limit. Each song gets one attempt without him, and the attempt is saved before the
+  request is made. A song he cancelled or deleted is his to ask for again.
+- `per_day` limits two things: the requests made in a day, so that the list stays short, and the designs that the worker gets for
+  them in a day (`choreography.py` counts those), because requests for songs that nobody plays wait and pile up.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from homeassistant.util import dt as dt_util
 
 from . import ma
 from .autoshow import ACTIVE, song_key
-from .choreography import SIGNAL_REMOVED, Choreographies, plain, same_recording
+from .choreography import PLAYLIST, SIGNAL_REMOVED, Choreographies, on_this_day, plain, same_recording
 from .clock import PLAYING, REAL_TIME, TimeSource, Track
 from .const import DOMAIN
 from .ma import MusicAssistantMissing, parse_uri
@@ -195,6 +197,7 @@ class Plays:
         self.hass = hass
         self.shows = shows
         self.choreographies = choreographies
+        choreographies.playlist_limit = self._designs_a_day
         self.time = time_source
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.settings: dict[str, Any] = SETTINGS({})
@@ -509,8 +512,11 @@ class Plays:
 
     def asked_today(self) -> int:
         """Choreographies that Curtain Studio asked for by itself on this local calendar day."""
-        today = dt_util.as_local(self.time.utcnow()).date()
-        return sum(1 for a in self.asked if (at := dt_util.parse_datetime(a)) is not None and dt_util.as_local(at).date() == today)
+        return on_this_day(self.asked, self.time.utcnow())
+
+    def _designs_a_day(self) -> int:
+        """How many of its requests the worker may get in a day: none while the setting is off."""
+        return self.settings["per_day"] if self.settings["choreographies"] and self.playlist() is not None else 0
 
     @callback
     def _song_ended(self) -> None:
@@ -552,7 +558,7 @@ class Plays:
         self.asked.append(self.time.utcnow().isoformat())
         await self._save()
         try:
-            await self.choreographies.request(song)
+            await self.choreographies.request(song, by=PLAYLIST)
         except ValueError as err:
             self.asked.pop()  # refused before anything was asked for
             name = " – ".join(filter(None, (song.get("artist"), song.get("title"))))
@@ -576,6 +582,6 @@ class Plays:
             "added": sorted(added, key=lambda s: s["at"], reverse=True)[:SHOWN],
             "added_count": len(added),
             "close": sorted(close, key=lambda s: s["plays"], reverse=True)[:SHOWN] if self.settings["add"] and chosen else [],
-            "asked_today": self.asked_today(),
+            "started_today": self.choreographies.handed_today(),
             "error": {k: v for k, v in self.error.items() if k != "about"} if self.error else None,
         }

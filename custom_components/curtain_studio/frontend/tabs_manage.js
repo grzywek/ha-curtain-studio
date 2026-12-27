@@ -1899,13 +1899,13 @@ class MusicTab extends Tab {
         <p class="hint">A play counts after half of the song or 4 minutes, whichever comes first, on speakers with auto shows. If you remove a song from the playlist, it won't be added again.</p>
         <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_choreo">Create choreographies for songs on this playlist</label></div>
         <div class="row"><span class="lbl">At most</span><input type="number" id="pl_perday" min="1" max="10" aria-label="Choreographies a day"><span class="lbl">a day</span></div>
-        <p class="hint">Each choreography uses part of your AI plan's limit. Curtain Studio asks once for each song. After that, you can ask again in the list below.</p>
+        <p class="hint">The worker designs up to this many choreographies a day for songs on this playlist. The rest wait for another day. Each one uses part of your AI plan's limit. Choreographies you ask for yourself don't count towards this number. Curtain Studio requests a choreography only once for each song. To request it again, use the list below.</p>
         <div class="row"><button class="act" id="pl_now"><ha-icon icon="mdi:playlist-plus"></ha-icon>Add the playing song</button></div>
         <div id="pl_state"></div>
         <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
           <button id="mu_more" class="act hide">More songs</button></details>
         <h3>Songs and their choreographies</h3>
-        <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit, so the worker makes only the ones you ask for. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
+        <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on above. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
         <p class="hint" id="mu_rec" role="status"></p>
         <div id="mu_own"></div>
@@ -2070,6 +2070,7 @@ class MusicTab extends Tab {
     } catch {
       if (changes) return this.often();  // the page has shown why; put the controls back
     }
+    if (changes) this.reload();  // whether the requests in the list wait depends on these settings
     const { settings, playlist } = status || {};
     const set = (id, value, on = true) => {
       const box = this.$(id);
@@ -2094,7 +2095,7 @@ class MusicTab extends Tab {
     const { error, close, added } = status;
     const more = status.added_count - added.length;
     box.innerHTML = (error ? `<div class="errbar"><span style="overflow-wrap:anywhere">${error.song ? `<b>${esc(error.song)}</b><br>` : ""}${esc(error.message)} ${esc(error.action)}</span></div>` : "")
-      + (settings.choreographies && playlist ? `<p class="hint">Choreographies requested today: ${status.asked_today} of ${settings.per_day}</p>` : "")
+      + (settings.choreographies && playlist ? `<p class="hint">Playlist designs started today: ${status.started_today} of ${settings.per_day}</p>` : "")
       + (close.length ? `<h4 style="margin:14px 0 4px">Played often lately</h4>${close.map((s) => row(s, plays(s))).join("")}` : "")
       + (added.length ? `<h4 style="margin:14px 0 4px">Added</h4>${added.map((s) => row(s, new Date(s.at).toLocaleDateString())).join("")}${more ? `<p class="hint">and ${more} more</p>` : ""}` : "")
       + (settings.add && playlist && !close.length && !added.length ? `<p class="hint">No songs added yet.</p>` : "");
@@ -2285,6 +2286,7 @@ class MusicTab extends Tab {
         buttons.append(choiceMenu(song, list.universal, name, (pick) => this.pick({ song_key: song.key }, pick)));
         if (song.made) button(song.on ? "Switch off" : "Switch on", () => this.change("switch", { song_key: song.key, on: !song.on }));
         if (song.request?.state === "waiting") button("Cancel request", () => this.change("cancel", { song_key: song.key }));
+        if (song.request?.state === "waiting" && song.request.by === "playlist") button("Ask for it yourself", () => this.ask({ song_key: song.key }, name));
         if (!busy) button(song.made ? "Make again" : song.request ? "Try again" : "Ask for choreography", () => this.ask({ song_key: song.key }, name));
         if (song.made) button("Delete", () => this.deleteSong(song, name));
       }
