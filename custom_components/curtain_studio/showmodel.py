@@ -74,6 +74,7 @@ from .clock import Track
 from .color import RAINBOW, parse_color
 from .const import DOMAIN, MOVEMENTS
 from .prelude import CHOICES, RETIRED, current
+from .recording import USUAL_DELAY_S
 from .scene_colors import COVER_SHARE, OWN, STRENGTHS
 from .sources import validate_action
 
@@ -801,12 +802,16 @@ class ShowStore:
 
     def live_delay(self, entity_id: str) -> float | None:
         """The speaker's delay for the songs of a live source, whose position is where the source is: the owner's, or else the one measured
-        from the sound (recording.py). None: neither, so the usual one."""
+        from the sound (recording.py), or the usual one. None: there is no listener either, so the delay of the player's other songs holds."""
         player = self.data["settings"]["players"].get(entity_id, {})
-        ms = player.get("live_delay_ms")
-        if ms is None:
-            ms = player.get("measured_delay_ms")
-        return None if ms is None else ms / 1000.0
+        if (ms := player.get("live_delay_ms")) is not None:
+            return ms / 1000.0
+        return self.usual_delay(entity_id) if player.get("listener") or player.get("measured_delay_ms") is not None else None
+
+    def usual_delay(self, entity_id: str) -> float:
+        """How late this player plays a song of a live source after a whole one, whatever its owner has set."""
+        measured = self.measured_delay(entity_id)
+        return USUAL_DELAY_S if measured is None else measured
 
     def measured_delay(self, entity_id: str) -> float | None:
         """The delay of live sources that recording.py measured on this player."""

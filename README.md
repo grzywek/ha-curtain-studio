@@ -547,7 +547,7 @@ Open *Settings → Lights and speakers in shows* to set these values for each li
 | **Reacts after** | Light | How long the light takes to react. Its commands are sent that much earlier. | `offset_ms` under `fixtures` |
 | **Switched by a relay** | Light | Shows only switch it on and off: no accents or fades, to spare the relay. | `relay` |
 | **Speaker delay** | Media player | How much later the speaker plays than the player reports. AirPlay, for example, buffers about 2 s. The show runs that much later, so the lights change when you hear the moment. | `offset_ms` under `players` |
-| **Speaker delay for the Spotify app** | Media player | The speaker delay for songs played from the Spotify app through Spotify Connect, which you hear later. If you don't set it, Curtain Studio uses the delay it measures with a listener. Without a listener, it uses the normal speaker delay. | `live_delay_ms` under `players` |
+| **Speaker delay for the Spotify app** | Media player | The speaker delay for songs you play from the Spotify app through Spotify Connect. You hear these songs later. If you leave this empty and have a listener, Curtain Studio uses the delay it measured, or 1.93 s until it has measured one. Without a listener, it uses the normal speaker delay. | `live_delay_ms` under `players` |
 
 **Flash test.** *Flash test* flashes the chosen light as fast as show accents would, within its budget and its flash cap. It then puts the light back as it was. If the light misses flashes or lags, lower its budget.
 
@@ -606,7 +606,7 @@ The show ends when the song ends, another song starts or the player stops. The l
 **Songs from the Spotify app.** With Music Assistant's *Spotify Connect* plugin, its players appear as speakers in the Spotify app. Shows, scenes, cover colours and choreographies follow these songs too. Their plays also count towards the playlist of songs that you play often. Two things differ from songs you start in Music Assistant:
 
 - **Beats and new choreographies.** Music Assistant doesn't analyse songs from the Spotify app or share their sound. How a song can get its beats and a choreography depends on your setup:
-  - **With a listener that keeps the sound:** play the song from start to end in the Spotify app, and Curtain Studio records it. See *Songs you play for the first time*. First, set *Crossfade duration (seconds)* to 0 in the settings of Music Assistant's *Spotify Connect* plugin. Otherwise, each recording would include part of the next song.
+  - **With a listener that keeps the sound:** play the song from start to end in the Spotify app, and Curtain Studio records it. See *Songs you play for the first time*. You can leave crossfade on: the recording fades out where the next song comes in.
   - **Without one:** play the song once to the end from Music Assistant. After that, the beats and the choreography also work from the Spotify app.
 - **The sound comes later.** Music Assistant reports where Spotify is in the song, and the speaker can be up to a few seconds behind. While such a song plays, tap along with it once (see *Sync with the music*).
 
@@ -665,9 +665,9 @@ It happens by itself when you have a curtain connected by wire, the worker with 
 
 **Choreographies for later plays.** They also use the song's parts, chords and voice, so they need the analysis that follows a full play. If the listener also answers `GET /sound`, Curtain Studio records songs from the Spotify app for this too:
 
-- Play the song from start to end. If you pause or jump within the song, the recording can't be used, and Curtain Studio tries again the next time.
+- Play the song from start to end. You can pause it. If you jump within the song, Curtain Studio can't use the recording and tries again the next time.
 - The listener keeps the last minutes of sound in memory. Curtain Studio takes each song from there, sends it to the worker and deletes it after the analysis. Songs longer than 15 minutes are not recorded.
-- After about 3 songs, Curtain Studio also knows how late you hear songs from the Spotify app. The lights then wait for the sound without you tapping along.
+- The lights match the sound on their own, so you don't need to tap along. They start with the usual delay for songs from the Spotify app. When there is a moment of silence between songs, Curtain Studio measures the exact delay. After you pause or skip to another song, the lights are back in time within a few seconds.
 
 If a song already has beats from an analysis or a choreography, Curtain Studio uses those.
 

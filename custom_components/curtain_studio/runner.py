@@ -164,6 +164,8 @@ class ShowRunner:
         self.store = store
         self.speaker_delay = store.player_offset(player)
         self.live_delay = store.live_delay(player)
+        self.usual_delay = store.usual_delay(player)
+        self.began = manager.began.get(player)  # when position 0 of this song of a live source was heard, if the sound says it (capture.py)
         self.state = "preparing"  # preparing, waiting, playing, paused, stopping, ended
         self.mode = "follow"
         self.reason: str | None = None
@@ -208,9 +210,11 @@ class ShowRunner:
     def player_offset(self) -> float:
         """How much later than the reported position the song is heard."""
         track = self.clock.track
-        if self.live_delay is not None and track is not None and track.source:
-            return self.live_delay
-        return self.speaker_delay
+        if track is None or not track.source:
+            return self.speaker_delay
+        if self.began is not None:  # what the owner has set stays the same distance from what is usual
+            return self.began - self.clock.zero + (0.0 if self.live_delay is None else self.live_delay - self.usual_delay)
+        return self.speaker_delay if self.live_delay is None else self.live_delay
 
     def lane_time(self, offset: float) -> float:
         """The song time a fixture with this offset acts on now."""
@@ -227,6 +231,15 @@ class ShowRunner:
             self.live_delay = seconds
         else:
             self.speaker_delay = seconds
+        self._plan_again()
+
+    @callback
+    def song_began(self, heard: float | None) -> None:
+        """The sound says when the song began, which is not the usual time after somebody skipped to it or paused it."""
+        self.began = heard
+        self._plan_again()
+
+    def _plan_again(self) -> None:
         self._place_heard()
         for worker in self.workers:
             worker.wake.set()
@@ -398,6 +411,7 @@ class ShowRunner:
             moved = self._paused_at is None or abs(self.clock.position() - self._paused_at) >= GLIDE_LIMIT
             self._paused_at = None
             self._heard_at = []  # they were timed by the sound before the pause
+            self.began = None
             kind = "seek" if moved else "resume"
         else:
             self._place_heard()
@@ -1392,6 +1406,7 @@ class ShowManager:
         self.time = time_source
         self.runners: dict[str, ShowRunner] = {}
         self.clicks: dict[str, Any] = {}  # media player → calibrate.ClickSession
+        self.began: dict[str, float] = {}  # media player → when position 0 of its song was heard, if the sound says it
 
     def status(self) -> list[dict[str, Any]]:
         return [r.snapshot_status() for r in self.runners.values()]
@@ -1483,6 +1498,16 @@ class ShowManager:
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
         return await self.start(show, player, fixtures=fixtures, start=start, trigger=trigger)
+
+    @callback
+    def song_began(self, player: str, heard: float | None) -> None:
+        """When position 0 of the song that plays was heard (monotonic seconds). None: a new song, or nobody knows it any more."""
+        if heard is None:
+            self.began.pop(player, None)
+        else:
+            self.began[player] = heard
+        for runner in self.running_on(player):
+            runner.song_began(heard)
 
     def running_on(self, player: str) -> list[ShowRunner]:
         return [r for r in self.runners.values() if r.player == player and not r.done]

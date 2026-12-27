@@ -124,3 +124,55 @@ async def test_the_moment_of_a_position_counts_the_glide(hass: HomeAssistant, ti
     when = clock.mono_at(target)
     await time.run_until(when)
     assert clock.position() == pytest.approx(target, abs=1e-6)
+
+
+# -------------------------------------------------------------- Music Assistant's whole seconds
+def _spotify(hass: HomeAssistant, time: FakeTime, state: str, position: int, reported) -> None:
+    hass.states.async_set(PLAYER, state, {
+        "mass_player_type": "player", "media_content_id": "spotify_connect--x://audio_source/main", "media_title": "Neon Harbour", "media_artist": "The Fake Lanterns",
+        "media_duration": 180, "media_position": position, "media_position_updated_at": reported,
+    })
+
+
+async def test_a_pause_of_a_song_from_the_spotify_app(hass: HomeAssistant) -> None:
+    """The reports of 2026-12-27: the pause at 16.48 s is reported as 16. The song goes on after 0.64 s, Home Assistant says so 2.75 s later with
+    the time from before the pause, and corrects it later still. The clock lost up to 3 s in each of these steps."""
+    time = FakeTime()
+    clock = MediaClock(hass, PLAYER, time)
+    _spotify(hass, time, "playing", 0, time.utcnow())
+    clock.start()
+    await time.advance(16.48)
+    _spotify(hass, time, "paused", 16, time.utcnow())
+    await hass.async_block_till_done()
+    assert clock.position() == pytest.approx(16.48)
+    paused = time.utcnow()
+    await time.advance(0.64)
+    resumed = time.utcnow()
+    await time.advance(2.75)
+    _spotify(hass, time, "playing", 16, paused)
+    await hass.async_block_till_done()
+    assert clock.position() == pytest.approx(16.48 + 2.75, abs=0.1)
+    await time.advance(1)
+    _spotify(hass, time, "playing", 16, resumed)
+    await hass.async_block_till_done()
+    assert clock.position() == pytest.approx(16.48 + 3.75, abs=0.1)
+    clock.stop()
+
+
+async def test_after_a_long_pause_the_song_has_not_played_on(hass: HomeAssistant) -> None:
+    time = FakeTime()
+    clock = MediaClock(hass, PLAYER, time)
+    _spotify(hass, time, "playing", 0, time.utcnow())
+    clock.start()
+    await time.advance(40)
+    _spotify(hass, time, "paused", 40, time.utcnow())
+    await hass.async_block_till_done()
+    paused = time.utcnow()
+    await time.advance(300)
+    _spotify(hass, time, "playing", 40, paused)
+    await hass.async_block_till_done()
+    assert clock.position() == pytest.approx(40 + 2.7, abs=0.1)
+    _spotify(hass, time, "playing", 95, time.utcnow())  # and a jump is still one
+    await hass.async_block_till_done()
+    assert clock.position() == pytest.approx(95)
+    clock.stop()

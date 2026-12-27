@@ -13,7 +13,11 @@ position that moves smoothly between updates:
   a show never stutters on a jittery report. A larger difference is a seek and
   the clock jumps;
 - pause and buffering freeze the position; a new track or a player that stops
-  ends what the clock follows.
+  ends what the clock follows;
+- Music Assistant's players report whole seconds, cut off. A report that says no
+  more than the clock already knows is ignored, or the clock would lose up to a
+  second at every pause. After a pause, the first report may still have the time
+  from before it, and the song would seem to have played on.
 
 All show code reads time through a TimeSource, so the tests can run whole
 shows on a virtual clock.
@@ -35,6 +39,8 @@ from homeassistant.util import dt as dt_util
 
 GLIDE_LIMIT = 0.080  # seconds; smaller differences are glided, larger ones are seeks
 GLIDE_RATE = 0.10  # while gliding, the clock runs at most 10 % fast or slow
+
+RESUMED_S = 2.7  # Home Assistant tells so much later that a song of a live source goes on after a pause
 
 PLAYING = "playing"
 PAUSED_STATES = ("paused", "buffering")
@@ -154,10 +160,6 @@ class Track:
         longer = LONGEST_FADE_S if LIVE_SOURCE.match(self.source) else SAME_LENGTH_S
         return -SAME_LENGTH_S <= seconds - self.duration <= longer
 
-    def fades(self, seconds: float | None) -> bool:
-        """Whether this song of a live source fades into the next one. `seconds`: how long the recording is."""
-        return LIVE_SOURCE.match(self.source) is not None and self.lasts(seconds) and seconds - self.duration > SAME_LENGTH_S
-
     def has_uri(self, uris: Iterable[str]) -> bool:
         """Whether the player's content id has one of these URIs. It may stand anywhere in it, and may be a part that somebody typed. But an id
         in it is a whole one: ``library://track/4`` is not in ``library://track/42``."""
@@ -176,6 +178,15 @@ def _as_datetime(value: Any) -> datetime | None:
     if isinstance(value, str):
         return dt_util.parse_datetime(value)
     return None
+
+
+def _cut_off(state: State) -> bool:
+    """Whether the player's positions are whole seconds with the rest cut off: Home Assistant does that for Music Assistant's players."""
+    return "mass_player_type" in state.attributes
+
+
+def _says_no_more(reported: float, current: float) -> bool:
+    return reported == int(reported) and 0 <= current - reported < 1
 
 
 class SongClock:
@@ -278,6 +289,8 @@ class MediaClock(SongClock):
         self.hass = hass
         self.entity_id = entity_id
         self._unsub: CALLBACK_TYPE | None = None
+        self._paused_at = 0.0
+        self._paused_report: datetime | None = None  # when the position was reported that a pause began with
 
     @callback
     def start(self) -> None:
@@ -322,10 +335,18 @@ class MediaClock(SongClock):
         if state.state != PLAYING:
             self.playing = False
             reported = self._reported(state, now, playing=False)
-            self._anchor_pos = current if reported is None else reported
+            if was_playing or not was_active:
+                self._paused_at = now
+            self._paused_report = _as_datetime(state.attributes.get("media_position_updated_at"))
+            known = reported is None or (was_active and _cut_off(state) and _says_no_more(reported, current))
+            self._anchor_pos = current if known else reported
             self._anchor_mono, self._glide_err = now, 0.0
             return "pause" if was_playing or not was_active else None
         self.playing = True
+        if not was_playing and was_active and self._is_from_before_the_pause(state):
+            on = min(RESUMED_S, now - self._paused_at) if track is not None and track.source else 0.0
+            self._anchor_at(current + on, now, current, jump=True)
+            return "resume"
         jumped = self._anchor(state, now, current, jump=not was_playing)
         if not was_playing:
             return "resume"
@@ -346,9 +367,16 @@ class MediaClock(SongClock):
         age = (self.time.utcnow() - updated).total_seconds() if updated else 0.0
         return pos + max(0.0, age)
 
+    def _is_from_before_the_pause(self, state: State) -> bool:
+        return self._paused_report is not None and _as_datetime(state.attributes.get("media_position_updated_at")) == self._paused_report
+
     def _anchor(self, state: State, now: float, current: float, *, jump: bool) -> bool:
         """Anchor at the reported position; returns True when the clock jumped."""
         target = self._reported(state, now, playing=True)
+        if target is not None and not jump and _cut_off(state):
+            said = float(state.attributes["media_position"])
+            if said > 0 and _says_no_more(said, current - (target - said)):
+                target = current
         if target is None:
             # The player gives no position: keep counting from where we were.
             target = current

@@ -18,6 +18,7 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.listening import EVERY_S, LiveBeats, Player
 from custom_components.curtain_studio.prelude import Prelude
+from custom_components.curtain_studio.recording import USUAL_DELAY_S
 from custom_components.curtain_studio.prelude_rgb import PreludeRGB
 from custom_components.curtain_studio.showmodel import ShowStore, normalize_listener, normalize_player_settings
 from custom_components.curtain_studio.ws_sync import SYNC_WS, ws_sync_delay, ws_sync_listener, ws_sync_state
@@ -360,3 +361,36 @@ def test_a_scene_takes_new_beats_in_song_time() -> None:
         assert scene.frame(10.0) != still
         scene.hear([], [])
         assert scene.frame(10.0) == still
+
+
+# --------------------------------------------------- when the sound says where the song is
+async def test_the_song_is_shown_where_the_sound_says_it_is(hass: HomeAssistant, ears) -> None:
+    """On 2026-12-27, songs that somebody had skipped to or paused were heard up to 1.5 s earlier or later than usual."""
+    await spotify(hass, ears)
+    (runner,) = ears.manager.runners.values()
+    assert runner.player_offset == pytest.approx(USUAL_DELAY_S)  # nobody has measured or set one
+    ears.manager.song_began(MA_PLAYER, runner.clock.zero + 3.4)
+    assert runner.player_offset == pytest.approx(3.4)
+    set_live_player(hass, ears.time, track(bpm=None), position=ears.time.now() - runner.clock.zero + 5)  # the report changes, the sound doesn't
+    await hass.async_block_till_done()
+    assert runner.lane_time(0.0) == pytest.approx(ears.time.now() - ears.started - 3.4, abs=0.01)
+
+
+async def test_what_the_owner_set_is_kept_on_top_of_it(hass: HomeAssistant, ears) -> None:
+    await ears.store.save_settings({"players": {MA_PLAYER: {"live_delay_ms": round(USUAL_DELAY_S * 1000) + 120}}})
+    await spotify(hass, ears)
+    (runner,) = ears.manager.runners.values()
+    ears.manager.song_began(MA_PLAYER, runner.clock.zero + 1.0)
+    assert runner.player_offset == pytest.approx(1.12)
+    runner.set_player_offset(USUAL_DELAY_S - 0.2, live=True)
+    assert runner.player_offset == pytest.approx(0.8)
+
+
+async def test_a_pause_makes_it_unknown_again(hass: HomeAssistant, ears) -> None:
+    await spotify(hass, ears)
+    (runner,) = ears.manager.runners.values()
+    ears.manager.song_began(MA_PLAYER, runner.clock.zero + 3.4)
+    for state in ("paused", "playing"):
+        hass.states.async_set(MA_PLAYER, state, hass.states.get(MA_PLAYER).attributes)
+        await hass.async_block_till_done()
+    assert runner.player_offset == pytest.approx(USUAL_DELAY_S)

@@ -808,6 +808,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await worker.async_load()
     data["worker"] = worker
     capture = CaptureManager(hass, worker, store=shows)
+    capture.song_began = show_manager.song_began
     data["capture"] = capture
     # Songs played often go to a playlist, and its songs can get their own choreography (docs/adr/018).
     plays = Plays(hass, shows, choreographies)

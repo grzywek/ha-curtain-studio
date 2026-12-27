@@ -76,6 +76,7 @@ shows commit hashes in place of versions (2026-12-27).
   `Choreographies.live_choice` says which one it is; `Drawing.report` is what it says it hears and does.
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
+  After a skip or a pause it also finds out where the song is, and `ShowManager.song_began` moves the shows there.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
@@ -140,10 +141,12 @@ shows commit hashes in place of versions (2026-12-27).
 - A live source (`…://audio_source/…`, Spotify Connect) has one address for all its songs. Tell songs apart through `Track`, which leaves
   `content_id` empty for them, and not by `media_content_id` (2026-12-27: the curtain took every song for the same one).
 - With a crossfade, a live source can report a song as up to 12 s shorter than it is (2026-12-27: ten songs in a row were not found). Always compare
-  lengths through `Track.lasts`, and do not record a song that `Track.fades`.
+  lengths through `Track.lasts`.
 - Beats from the listener are timed by the sound (monotonic seconds) and are placed again in song time whenever the clock or the delay changes. No
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
-- A recording is used only when no sound is missing in it and the delay is known. Otherwise every beat of that song would be wrong for good (docs/adr/024).
+- Songs from the Spotify app are recorded as the owner listens to them, with a crossfade and with pauses (2026-12-27: a whole evening gave no recording).
+  Do not make a recording wait for a setting, a second play or a measurement. What does have to be right is where each part of the sound belongs,
+  or every beat of that song would be wrong for good (docs/adr/024).
 - Show code reads time only through a `TimeSource` (`engine.time`, `upload_frame(time_source=)`), so tests play
   whole shows on virtual time (`tests/fakes.py`). `send()` and the runner's estimates share `upload_plan()`.
 - A curtain gets a brightness packet without an upload only after its Brightness test passed

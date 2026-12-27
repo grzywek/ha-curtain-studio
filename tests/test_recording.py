@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.curtain_studio.capture import LIVE_NOT_RECORDED, CaptureManager
 from custom_components.curtain_studio.clock import Track
 from custom_components.curtain_studio.dossier import DossierStore
-from custom_components.curtain_studio.recording import MOST_SILENT, delay_from, silences
+from custom_components.curtain_studio.recording import AGAIN_S, MOST_SILENT, USUAL_DELAY_S, break_off, delay_from, silences
 from custom_components.curtain_studio.showmodel import MEASURED_STEP_MS, ShowStore
 from custom_components.curtain_studio.worker_api import WorkerQueue
 
@@ -32,30 +32,52 @@ class Room:
     """What the listener heard: songs one after another, each a level of its own, with complete silence in between."""
 
     def __init__(self, time: FakeTime) -> None:
-        self.time, self.sound, self.fails = time, {}, None
+        self.time, self.sound, self.fails = time, [], None
         self.zero = time.now()
         self.from_ = self.zero - 5
+        self.breaks: list[tuple[float, float]] = []  # no sound came: what came next is a stretch of its own
         self.asked: list[tuple[float, float]] = []
 
     def plays(self, at: float, seconds: float, level: int, lead: float = 0.0) -> None:
         """A song that is heard from `at` on. `lead`: silence that belongs to its start."""
-        self.sound[round((at - self.zero) * RATE)] = (round(seconds * RATE), level, round(lead * RATE))
+        self.sound.append((round((at - self.zero) * RATE), round(seconds * RATE), lambda n: level if n >= lead * RATE else 0))
+
+    def plays_part(self, at: float, first: float, last: float) -> None:
+        """Seconds `first` to `last` of a song whose sound tells where in it one is (see `position`)."""
+        self.sound.append((round((at - self.zero) * RATE), round((last - first) * RATE), lambda n: 200 + (n + round(first * RATE)) // 4))
+
+    def stops(self, at: float) -> None:
+        """Nothing that plays goes on after `at`."""
+        n = round((at - self.zero) * RATE)
+        self.sound = [(a, min(length, max(0, n - a)), level) for a, length, level in self.sound]
 
     def has(self, player: str) -> bool:
         return player == MA_PLAYER
+
+    def asked_for_songs(self) -> list[tuple[float, float]]:
+        """Without the few seconds after a skip or a pause that say where the song is."""
+        return [a for a in self.asked if a[1] - a[0] > 10]
 
     async def sound_(self, player: str, since: float, until: float) -> tuple[bytes, int, float]:
         assert until <= self.time.now(), "asked for sound that nobody has heard yet"
         self.asked.append((since, until))
         if self.fails:
             raise ValueError(self.fails)
-        first = max(since, self.from_)
+        edges = [self.from_, *(t for pair in self.breaks for t in pair), until]
+        first, until = max(((max(a, since), min(b, until)) for a, b in zip(edges[::2], edges[1::2], strict=True)), key=lambda s: s[1] - s[0])
+        if until <= first:
+            raise ValueError("no sound of that time")
         n0 = round((first - self.zero) * RATE)
         out = array("h", bytes(2 * round((until - first) * RATE)))
-        for at, (n, level, lead) in self.sound.items():
-            for i in range(max(at + lead, n0), min(at + n, n0 + len(out))):
-                out[i - n0] = level if i % 2 else -level
+        for at, n, level in self.sound:
+            for i in range(max(at, n0), min(at + n, n0 + len(out))):
+                out[i - n0] += level(i - at) if i % 2 else -level(i - at)
         return out.tobytes(), RATE, self.zero + n0 / RATE
+
+
+def position(sample: int) -> float:
+    """Where in its song a sample of `plays_part` is, in seconds."""
+    return (abs(sample) - 200) * 4 / RATE
 
 
 @pytest.fixture
@@ -75,9 +97,10 @@ async def spotify(hass: HomeAssistant, hass_storage, tmp_path):
     await queue.async_load()
     await queue.seen(WORKER)
     manager = CaptureManager(hass, queue, time, store=store)
-    room = Room(time)
+    room, began = Room(time), []
+    manager.song_began = lambda _player, heard: began.append(None if heard is None else round(heard - time.now(), 2))
     manager.ears = SimpleNamespace(has=room.has, sound=room.sound_)
-    yield SimpleNamespace(hass=hass, time=time, songs=songs, store=store, queue=queue, manager=manager, room=room, dir=tmp_path / "capture", dossiers=dossiers)
+    yield SimpleNamespace(hass=hass, time=time, songs=songs, store=store, queue=queue, manager=manager, room=room, began=began, dir=tmp_path / "capture", dossiers=dossiers)
     await manager.shutdown()
     unload_music_assistant(hass, entry)
 
@@ -144,7 +167,7 @@ async def test_songs_from_the_spotify_app_become_jobs(spotify) -> None:
 
 async def test_the_delay_is_measured_and_used_by_the_shows(spotify) -> None:
     assert spotify.store.live_delay(MA_PLAYER) is None
-    await listen(spotify, 0, 1, 2)
+    await listen(spotify, 0, 1, 2, 3)  # nobody knows what was before the first one, so its delay does not count
     assert spotify.store.live_delay(MA_PLAYER) == pytest.approx(DELAY, abs=0.01)
     await spotify.store.save_settings({"players": {MA_PLAYER: {"live_delay_ms": 1500}}})
     assert spotify.store.live_delay(MA_PLAYER) == 1.5  # the owner's own wins
@@ -152,19 +175,14 @@ async def test_the_delay_is_measured_and_used_by_the_shows(spotify) -> None:
     assert spotify.store.measured_delay(MA_PLAYER) == pytest.approx(DELAY, abs=0.01)  # not moved for so little
 
 
-async def test_the_first_songs_wait_until_the_delay_is_known(spotify) -> None:
-    spotify.room.plays(spotify.time.now() + DELAY, LENGTH - 0.4, 1000)
+async def test_a_song_is_recorded_before_the_delay_is_known(spotify) -> None:
+    """Incident 2026-12-27: with a crossfade, there was never a silence to measure the delay from, and every recording waited for it."""
+    spotify.room.plays(spotify.time.now() + USUAL_DELAY_S, LENGTH, 1000)
     await start(spotify, 0)
     await spotify.time.advance(LENGTH)
-    spotify.room.plays(spotify.time.now() + DELAY, LENGTH - 0.4, 2000)
-    await start(spotify, 1)
+    spotify.manager.player_idle(MA_PLAYER)
     await spotify.time.advance(10)
-    assert spotify.queue.data["jobs"] == []  # two changes of songs so far
-    await spotify.time.advance(LENGTH - 10)
-    spotify.room.plays(spotify.time.now() + DELAY, LENGTH - 0.4, 3000)
-    await start(spotify, 2)
-    await spotify.time.advance(10)
-    assert recorded(spotify) == [("Neon Harbour", 1000, 30.0), ("Paper Tide", 2000, 30.0)]
+    assert recorded(spotify) == [("Neon Harbour", 1000, 30.0)] and spotify.store.measured_delay(MA_PLAYER) is None
 
 
 async def test_a_song_whose_first_seconds_are_missing_is_still_used(spotify) -> None:
@@ -178,9 +196,9 @@ async def test_a_song_whose_first_seconds_are_missing_is_still_used(spotify) -> 
 
 async def test_a_song_joined_too_late_is_not_used(spotify) -> None:
     await spotify.store.save_settings({"players": {MA_PLAYER: {"measured_delay_ms": 1900}}})
-    spotify.room.from_ = spotify.time.now() + DELAY + 9.0
+    spotify.room.from_ = spotify.time.now() + DELAY + 14.0
     await listen(spotify, 0)
-    assert recorded(spotify) == [] and "missed the first 9 s" in says(spotify)["details"][0]
+    assert recorded(spotify) == [] and "missed the first 14 s" in says(spotify)["details"][0]
 
 
 # --------------------------------------------------------------- what is not used
@@ -189,22 +207,116 @@ async def test_a_skipped_song_is_not_used(spotify) -> None:
     await spotify.time.advance(12)
     await listen(spotify, 1, 2, 3)
     assert [name for name, *_ in recorded(spotify)] == ["Paper Tide", "Slow Comet", "Glass Orchard"]
-    assert len(spotify.room.asked) == 3  # the listener was not asked for the first one
+    assert len(spotify.room.asked_for_songs()) == 3  # the listener was not asked for the first one
 
 
-@pytest.mark.parametrize(("position", "state", "reason"), [(4, "paused", "paused"), (22, "playing", "skipped within"), (1, "playing", "skipped within")])
-async def test_a_pause_or_a_jump_costs_the_recording(spotify, position: int, state: str, reason: str) -> None:
+@pytest.mark.parametrize("to", [22, 1])
+async def test_a_jump_costs_the_recording(spotify, to: int) -> None:
     await start(spotify, 0)
     await spotify.time.advance(8)
-    set_live_player(spotify.hass, spotify.time, spotify.songs[0], state=state, position=position)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=to)
     await spotify.hass.async_block_till_done()
-    assert says(spotify)["state"] == "dropped" and reason in says(spotify)["details"][0]
-    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=8)
-    await spotify.hass.async_block_till_done()
+    assert says(spotify)["state"] == "dropped" and "skipped within" in says(spotify)["details"][0]
     await spotify.time.advance(LENGTH - 8)
     spotify.manager.player_idle(MA_PLAYER)
     await spotify.time.advance(10)
-    assert recorded(spotify) == [] and spotify.room.asked == []
+    assert recorded(spotify) == [] and spotify.room.asked_for_songs() == []
+
+
+async def plays_with_pauses(desk: Any, *pauses: tuple[float, float], late: float = 2.7, breaks: bool = True) -> None:
+    """A whole song with pauses: (position, seconds). As on 2026-12-27, the speaker loses what it had not played yet, the song goes on a little
+    before the position it was paused at, and Home Assistant hears of that `late`, with the position and the time from before the pause."""
+    room, time, song = desk.room, desk.time, desk.songs[0]
+    await start(desk, 0)
+    room.plays_part(time.now() + DELAY, 0, LENGTH)
+    at = 0.0
+    for paused_at, seconds in pauses:
+        await time.advance(paused_at - at)
+        since = time.now()
+        set_live_player(desk.hass, time, song, state="paused", position=paused_at)
+        await desk.hass.async_block_till_done()
+        state = desk.hass.states.get(MA_PLAYER)
+        if breaks:
+            room.stops(since + 0.2)
+            heard = since + seconds + 1.1
+            room.breaks.append((since + 0.2, heard))
+            room.plays_part(heard, paused_at - AGAIN_S, LENGTH)
+        await time.advance(seconds + late)
+        desk.hass.states.async_set(MA_PLAYER, "playing", state.attributes)
+        await desk.hass.async_block_till_done()
+        at = paused_at + late
+    await time.advance(LENGTH - at)
+    set_live_player(desk.hass, time, None, state="idle")
+    await desk.hass.async_block_till_done()
+    desk.manager.player_idle(MA_PLAYER)
+    await time.advance(10)
+
+
+def sound_of(desk: Any, n: int = 0) -> array:
+    return array("h", read_wav(desk.dir / desk.queue.data["jobs"][n]["audio"]["file"], 2)[1])
+
+
+@pytest.mark.parametrize("pauses", [[(9.5, 3.0)], [(9.5, 60.0)], [(0.7, 5.0)], [(4.2, 3.0), (12.4, 12.0)]])
+async def test_a_paused_song_is_put_together_again(spotify, pauses) -> None:
+    """Incident 2026-12-27: a whole song was lost because of a pause of 3 seconds. What was heard after a pause is where it belongs in the
+    song, and what the speaker threw away is silent."""
+    await spotify.store.save_settings({"players": {MA_PLAYER: {"measured_delay_ms": 1900}}})
+    await plays_with_pauses(spotify, *pauses)
+    sound, missing = sound_of(spotify), spotify.queue.data["jobs"][0]["audio"]["start_s"]
+    assert len(sound) / RATE + missing == pytest.approx(LENGTH, abs=0.01)
+    wrong = [i / RATE for i, x in enumerate(sound) if x and abs(position(x) - i / RATE - missing) > 0.02]
+    assert len(wrong) <= len(pauses) * 25  # only the soft edges of the holes
+    silent = sum(1 for x in sound if not x) / RATE
+    assert silent <= len(pauses) * (DELAY + 0.1)
+    # At the moment Home Assistant hears that the song goes on, the lights know where the speaker is.
+    assert spotify.began == [None, *(pytest.approx(1.1 - 2.7 + AGAIN_S - at, abs=0.02) for at, _ in pauses)]
+
+
+async def test_a_pause_that_the_speaker_did_not_notice(spotify) -> None:
+    """On 2026-12-27, Home Assistant reported a pause of 0.24 s, and the music played on."""
+    await spotify.store.save_settings({"players": {MA_PLAYER: {"measured_delay_ms": 1900}}})
+    await plays_with_pauses(spotify, (9.5, 0.2), late=0.0, breaks=False)
+    sound = sound_of(spotify)
+    assert spotify.began == [None, pytest.approx(DELAY - 9.5 - 0.2, abs=1.5)]
+    assert len(sound) == LENGTH * RATE and all(abs(position(x) - i / RATE) < 0.02 for i, x in enumerate(sound))
+
+
+async def test_a_jump_during_a_pause_costs_the_recording(spotify) -> None:
+    await start(spotify, 0)
+    await spotify.time.advance(8)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], state="paused", position=8)
+    await spotify.hass.async_block_till_done()
+    await spotify.time.advance(4)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=22)
+    await spotify.hass.async_block_till_done()
+    assert says(spotify)["state"] == "dropped" and "skipped within" in says(spotify)["details"][0]
+
+
+async def test_a_song_that_somebody_skipped_to_begins_where_the_one_before_breaks_off(spotify) -> None:
+    """On 2026-12-27, one song was heard 1.06 s after its report and another one 3.4 s after it, and not 1.93 s as after a whole song."""
+    room, time = spotify.room, spotify.time
+    room.plays(time.now(), 60, 5000)
+    await start(spotify, 1)
+    await time.advance(9)
+    heard = time.now() + 3.4
+    room.stops(heard)
+    room.plays_part(heard + 0.036, 0, LENGTH)
+    await start(spotify, 0)
+    await time.advance(4.6)
+    assert spotify.began == [None, None, pytest.approx(3.4 - 3.5, abs=0.02)]  # the lights follow the song from here on
+    await time.advance(LENGTH - 4.6)
+    spotify.manager.player_idle(MA_PLAYER)
+    await time.advance(10)
+    assert [j["song"]["title"] for j in spotify.queue.data["jobs"]] == ["Neon Harbour"]
+    assert position(sound_of(spotify)[10 * RATE]) == pytest.approx(10 - 0.036, abs=0.01)
+    assert spotify.store.measured_delay(MA_PLAYER) is None and not spotify.manager.players[MA_PLAYER].changes
+
+
+def test_only_loud_music_breaks_off() -> None:
+    loud, quiet, gap = [3000, -3000] * 300, [20, -20] * 300, [0] * 40
+    assert break_off(array("h", loud + gap + quiet).tobytes(), 1000, 5.0, 5.0, 9.0) == 5.6
+    assert break_off(array("h", quiet + gap + loud).tobytes(), 1000, 5.0, 5.0, 9.0) is None  # that is how a song ends by itself
+    assert break_off(array("h", loud * 2).tobytes(), 1000, 5.0, 5.0, 9.0) is None
 
 
 async def test_a_report_that_only_repeats_itself_changes_nothing(spotify) -> None:
@@ -243,7 +355,7 @@ async def test_silence_at_volume_0_is_no_song(spotify) -> None:
 async def test_an_analysed_song_is_not_taken_again(spotify) -> None:
     await listen(spotify, 0, 1, 2)
     await listen(spotify, 1)
-    assert len(spotify.queue.data["jobs"]) == 3 and len(spotify.room.asked) == 3
+    assert len(spotify.queue.data["jobs"]) == 3 and len(spotify.room.asked_for_songs()) == 3
 
 
 async def test_without_a_listener_nothing_changes(spotify) -> None:
@@ -254,15 +366,24 @@ async def test_without_a_listener_nothing_changes(spotify) -> None:
     assert says(spotify)["state"] == "skipped" and says(spotify)["line"] == LIVE_NOT_RECORDED
 
 
-async def test_a_song_that_fades_into_the_next_one_is_no_recording(spotify) -> None:
-    """Its sound would hold two songs, and there is no silence in between that says how late it is heard."""
-    spotify.songs[0]["duration"] = LENGTH + 6
-    set_live_player(spotify.hass, spotify.time, {**spotify.songs[0], "duration": LENGTH})
-    await spotify.hass.async_block_till_done()
-    spotify.manager.song_started(MA_PLAYER, Track.from_state(spotify.hass.states.get(MA_PLAYER)))
-    await spotify.time.settle()
-    assert says(spotify)["state"] == "dropped" and "Crossfade duration" in says(spotify)["details"][0] and len(says(spotify)["details"]) == 1
-    await spotify.time.advance(LENGTH)
+async def test_songs_that_fade_into_each_other_are_recorded(spotify) -> None:
+    """Incident 2026-12-27: no song of a whole evening was recorded, because Music Assistant faded each one into the next. The source then
+    counts a song only until the next one starts."""
+    fade, room, time = 6, spotify.room, spotify.time
+    for song in spotify.songs:
+        song["duration"] = LENGTH + fade
+    for n in (0, 1, 2):
+        room.plays(time.now() + USUAL_DELAY_S, LENGTH + fade, 1000 * (n + 1))
+        set_live_player(spotify.hass, time, {**spotify.songs[n], "duration": LENGTH})
+        await spotify.hass.async_block_till_done()
+        spotify.manager.song_started(MA_PLAYER, Track.from_state(spotify.hass.states.get(MA_PLAYER)))
+        await time.settle()
+        assert says(spotify)["state"] == "recording"
+        await time.advance(LENGTH)
     spotify.manager.player_idle(MA_PLAYER)
-    await spotify.time.advance(10)
-    assert recorded(spotify) == [] and spotify.room.asked == []
+    await time.advance(10)
+    assert [(j["song"]["title"], j["song"]["duration"]) for j in spotify.queue.data["jobs"]] == [("Neon Harbour", 36.0), ("Paper Tide", 36.0), ("Slow Comet", 36.0)]
+    sound = sound_of(spotify, 1)
+    assert len(sound) == 36 * RATE
+    assert {abs(x) for x in sound[7 * RATE : 29 * RATE]} == {2000}  # only this song
+    assert abs(sound[31 * RATE]) < 5000 * 0.9 and abs(sound[-RATE]) < 5000 * 0.2  # the next one fades out with it

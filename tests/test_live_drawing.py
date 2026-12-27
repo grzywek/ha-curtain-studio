@@ -72,6 +72,7 @@ async def first(hass: HomeAssistant, ears):  # noqa: F811
         return {**await listen(address), "draws": [{"id": "tide", "name": "Tide"}, {"id": "ember", "name": "Ember"}, {"id": "gone", "name": "Gone"}]}
 
     ears.live.ask = answer
+    await ears.store.save_settings({"players": {MA_PLAYER: {"live_delay_ms": 0}}})  # so that times in the song are those of the test
     return ears
 
 
