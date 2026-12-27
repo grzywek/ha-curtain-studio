@@ -32,7 +32,9 @@ python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a 
 ```
 
 CI (`.github/workflows/validate.yml`) runs HACS validation and hassfest. There is no deploy: owners install
-through HACS.
+through HACS. A release is
+the version in `__init__.py` and `manifest.json`, an annotated tag `vX.Y.Z` and a GitHub release with notes; without the GitHub release, HACS
+shows commit hashes in place of versions (2026-12-27).
 
 ## Layout
 
