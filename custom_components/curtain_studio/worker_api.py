@@ -540,7 +540,7 @@ class ChoreographyNextView(_ChoreographyView):
         store = await self._choreographies(request)
         if isinstance(store, web.Response):
             return store
-        wanted = None if request["waits"] else await store.next(request["worker"])
+        wanted = None if request["waits"] else await store.next(request["worker"], request["stand_in"])
         return web.Response(status=HTTPStatus.NO_CONTENT) if wanted is None else self.json(wanted)
 
 
@@ -636,10 +636,8 @@ class ChoreographyFailView(_ChoreographyView):
             return self.json_message(
                 'the body must be {"reason": "...", "record_again": false, "give_back": false}, and only one of the two can be true', HTTPStatus.BAD_REQUEST
             )
-        if not await store.fail(key, body["reason"], *flags):
-            return self.json_message(
-                "nobody is designing this choreography" if flags[1] else "nobody asked for this choreography", HTTPStatus.NOT_FOUND
-            )
+        if not await store.fail(key, body["reason"], *flags, stand_in=request["stand_in"]):
+            return self.json_message("this worker is not designing this choreography", HTTPStatus.NOT_FOUND)
         return self.json({"failed": key})
 
 

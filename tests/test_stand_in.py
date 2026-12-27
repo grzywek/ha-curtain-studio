@@ -280,15 +280,29 @@ async def test_a_design_whose_time_ran_out_cannot_be_given_back(desk) -> None:  
     """It has failed, and only the owner asks again. That must not depend on whether somebody looked at the list in between."""
     await analysed(desk)
     await desk.store.request(SONG)
-    await desk.store.next(STAND_IN)
+    await desk.store.next(STAND_IN, True)
     await desk.time.advance(DESIGN_LEASE_S)
     assert await give_back(desk) == 404 and desk.store.line(KEY).startswith("Not made")
+
+
+async def test_a_late_word_from_the_stand_in_does_not_touch_the_main_workers_design(desk) -> None:  # noqa: F811
+    """The stand-in's time ran out, the owner asked again, and the main worker took it."""
+    await analysed(desk)
+    await desk.store.request(SONG)
+    await desk.store.next(STAND_IN, True)
+    await desk.time.advance(DESIGN_LEASE_S)
+    await desk.store.prune()
+    await desk.store.request(SONG)
+    await desk.store.next(WORKER)
+    for body in ({}, {"give_back": False}, {"give_back": False, "record_again": True}):
+        assert await give_back(desk, **body) == 404 and desk.store.songs[KEY]["request"]["state"] == "working"
+    assert await desk.store.fail(KEY, "The lines were blurred.") and desk.store.line(KEY) == "Not made: The lines were blurred."
 
 
 async def test_give_back_is_true_or_false_and_not_together_with_record_again(desk) -> None:  # noqa: F811
     await analysed(desk)
     await desk.store.request(SONG)
-    await desk.store.next(WORKER)
+    await desk.store.next(STAND_IN, True)
     for wrong in ({"give_back": "yes"}, {"give_back": 1}, {"give_back": None}, {"record_again": True}):
         assert await give_back(desk, **wrong) == 400, wrong
     assert desk.store.songs[KEY]["request"]["state"] == "working"
@@ -305,7 +319,7 @@ async def test_what_is_given_back_does_not_count_towards_the_playlists_limit(des
     assert (await desk.store.next(WORKER))["key"] == OTHER_KEY
     await desk.time.advance(5)
     for _ in range(3):
-        assert (await desk.store.next(STAND_IN))["key"] == KEY
+        assert (await desk.store.next(STAND_IN, True))["key"] == KEY
         assert desk.store.handed_today() == 2
         assert await give_back(desk) == 200 and desk.store.handed_today() == 1
     await desk.store.next(WORKER)
@@ -320,7 +334,7 @@ async def test_one_of_yesterday_takes_no_place_of_today_back(hass: HomeAssistant
     desk.store.playlist_limit = lambda: 2
     await desk.store.request(SONG, by=PLAYLIST)
     await desk.time.advance(3.5 * 3600)
-    await desk.store.next(STAND_IN)  # at 23:30
+    await desk.store.next(STAND_IN, True)  # at 23:30
     await desk.time.advance(3600)
     await desk.store.request(OTHER, by=PLAYLIST)
     await desk.store.next(WORKER)
@@ -335,5 +349,5 @@ async def test_his_own_request_takes_no_place_back(desk) -> None:  # noqa: F811
     await desk.store.request(OTHER, by=PLAYLIST)
     await desk.store.next(WORKER)
     await desk.store.request(SONG)
-    await desk.store.next(STAND_IN)
+    await desk.store.next(STAND_IN, True)
     assert await give_back(desk) == 200 and desk.store.handed_today() == 1

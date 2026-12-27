@@ -236,7 +236,7 @@ class Choreographies:
     """The choreographies that are here, and the owner's requests for new ones.
 
     An entry per song: ``song``, ``on`` (the owner can switch the song's own choreography off), ``made`` (its file's facts, or None),
-    ``request`` (None, or its ``state``: waiting, working or failed, and ``by``: PLAYLIST or None for the owner; ``handed`` when it counts in that list), ``universal`` (the facts of its drawings, by universal id), ``pick``
+    ``request`` (None, or its ``state``: waiting, working or failed, and ``by``: PLAYLIST or None for the owner; ``handed`` when it counts in that list, and ``stand_in`` when the stand-in has it), ``universal`` (the facts of its drawings, by universal id), ``pick``
     (what the owner chose, see Choice) and ``picked`` (when).
 
     For all songs: ``universal`` (the choreographies that the worker has, and whether they are ``on``), ``played`` (when a song last
@@ -681,7 +681,7 @@ class Choreographies:
         held = marked[max(0, self.playlist_limit() - self.handed_today()) :]
         return [k for k in waiting if k not in held], held
 
-    async def next(self, worker: str) -> dict[str, Any] | None:
+    async def next(self, worker: str, stand_in: bool = False) -> dict[str, Any] | None:
         """The oldest request for a song that is analysed, for the worker to design."""
         await self.prune()
         ready, _held = self._ready()
@@ -693,22 +693,29 @@ class Choreographies:
             now = self.time.utcnow()
             self.handed = [t for t in self.handed if on_this_day([t], now)] + [now.isoformat()]
             entry["request"]["handed"] = now.isoformat()  # its place in that list, for a worker that gives the request back
-        entry["request"].update(state="working", worker=worker[:200], lease_until=(self.time.utcnow() + timedelta(seconds=LEASE_S)).isoformat())
+        entry["request"].update(
+            state="working", worker=worker[:200], stand_in=stand_in, lease_until=(self.time.utcnow() + timedelta(seconds=LEASE_S)).isoformat()
+        )
         await self._save()
         return {"key": key, "song": entry["song"], "note": entry["request"]["note"], "lease_s": LEASE_S}
 
-    async def fail(self, key: str, reason: str, record_again: bool = False, give_back: bool = False) -> bool:
+    async def fail(self, key: str, reason: str, record_again: bool = False, give_back: bool = False, *, stand_in: bool = False) -> bool:
         """The worker could not make it. Without its measurements it has not tried, so the request waits for a new recording.
 
         With `give_back` it has not tried either: the request waits as if nobody had taken it (docs/adr/020). A design whose time ran out has
-        failed, and only the owner asks for it again, so that is settled first."""
+        failed, and only the owner asks for it again, so that is settled first. If he did and the other worker is designing it now, this one is
+        not heard."""
         if give_back:
             await self.prune()
         entry = self.songs.get(key)
-        if entry is None or not entry["request"] or (give_back and entry["request"]["state"] != "working"):
+        if entry is None or not (request := entry["request"]):
+            return False
+        working = request["state"] == "working"
+        if (give_back and not working) or (working and request.get("stand_in", False) != stand_in):
             return False
         if give_back:
             entry["request"].update(state="waiting", worker=None, lease_until=None)
+            entry["request"].pop("stand_in", None)
             if (handed := entry["request"].pop("handed", None)) in self.handed:
                 self.handed.remove(handed)
             _LOGGER.info("Curtain Studio: the worker gave back the request for %s: %s", entry["song"]["title"], reason.strip()[:MAX_REASON] or "no reason given")
