@@ -66,7 +66,7 @@ SIGNAL_REMOVED = f"{DOMAIN}_choreography_removed"  # the owner took a song's req
 LEASE_S = 3 * 3600
 SAME_LENGTH_S = 2.0  # two recordings of a song that differ by more are different ones
 KEPT = 2  # choreographies whose pictures stay in memory: this one and the one before
-KEPT_SONGS = 100  # songs that keep their drawings of the universal choreographies: those that played last
+KEPT_SONGS = 40  # songs that keep their drawings of the universal choreographies: those that played last; backups contain them, 4 MB a song
 MAX_PIECES = 20
 
 OWN, SCENE = "own", "scene"  # what the owner can choose for a song besides a universal choreography; None is Automatic

@@ -707,7 +707,7 @@ The curtain fades to your choice at the same place in the song, and Curtain Stud
 
 Further down the page, you can preview each universal choreography and switch it on or off. The list of songs has the same choice for each song.
 
-- **Storage:** all drawings of a song together take about 3 MB in Home Assistant's config folder. Curtain Studio keeps them for the 100 songs that played last. If an older song plays again, the worker draws it again. Until then, the scene plays.
+- **Storage:** all drawings of a song together take about 4 MB in Home Assistant's config folder, so they are part of its backups. Curtain Studio keeps them for the 40 songs that played last, about 170 MB. If an older song plays again, the worker draws it again. Until then, the scene plays.
 - **Deletion:** a song's own choreography stays until you delete it.
 - **Bluetooth:** a curtain on Bluetooth always shows the scene, because it is too slow for a choreography.
 

@@ -110,6 +110,7 @@ async def test_choreographies_that_the_worker_does_not_name_any_more_are_forgott
 
 async def test_only_the_songs_that_played_last_keep_their_drawings(desk) -> None:  # noqa: F811
     """The one that has gone unplayed the longest loses them. Its own choreography was paid for and stays."""
+    assert KEPT_SONGS == 40  # four drawings of a 4-minute song take 4.3 MB, and Home Assistant's backups contain them
     await desk.store.universal_next([TIDE])
     for n in range(KEPT_SONGS):
         await analysed(desk, song(n))
@@ -130,7 +131,7 @@ async def test_only_the_songs_that_played_last_keep_their_drawings(desk) -> None
     assert (desk.dir / f"{kept}.tide.csch").is_file() and len(list(desk.dir.glob("*.tide.csch"))) == KEPT_SONGS - 1
     assert (await desk.store.universal_next([TIDE]))["key"] == dossier_key(song(KEPT_SONGS)["uris"])
     await desk.store.universal_store(drawing("tide", song(KEPT_SONGS)))
-    assert await desk.store.universal_next([TIDE]) is None  # the 101st song is not drawn again and again
+    assert await desk.store.universal_next([TIDE]) is None  # the song that is one too many is not drawn again and again
 
 
 async def test_a_song_that_no_file_can_be_made_for_does_not_hold_up_the_others(desk) -> None:  # noqa: F811

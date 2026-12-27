@@ -20,8 +20,8 @@ A universal choreography is a Python program written by an AI model. It reads th
   The id has 1 to 20 characters from `a-z`, `0-9` and `-`. The version is the start of the SHA-256 of `piece.py`, so a changed program is drawn again.
 - **The worker draws them for each analysed song** and sends one file per song and choreography. The file uses the format of docs/adr/016, with one more header field, `universal`. It has its own address in the worker API, because an older Curtain Studio would mistake it for the song's own choreography. `docs/choreography-format.md` describes the requests.
 - **Home Assistant says what is missing.** The worker lists the universal choreographies it has, and Home Assistant answers with the next song to draw. This happens only when no analysis or requested design is waiting.
-- **The 100 most recently played songs keep their files**, about 3 MB for each song. When another song plays, the song that has gone unplayed the longest loses its files. Drawing them again costs nothing.
-- **A choreography that is switched off is not drawn.** Its existing files stay until their song is no longer among those 100.
+- **The 40 most recently played songs keep their files.** The four drawings of a 4-minute song take 4.3 MB (measured), so 40 songs take about 170 MB. More would make Home Assistant's backups too large, because they contain this folder. When another song plays, the song that has gone unplayed the longest loses its files. Drawing them again costs nothing.
+- **A choreography that is switched off is not drawn.** Its existing files stay until their song is no longer among those 40.
 
 ### Which one plays
 
