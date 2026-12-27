@@ -252,3 +252,17 @@ async def test_without_a_listener_nothing_changes(spotify) -> None:
     assert recorded(spotify) == []
     await start(spotify, 1)
     assert says(spotify)["state"] == "skipped" and says(spotify)["line"] == LIVE_NOT_RECORDED
+
+
+async def test_a_song_that_fades_into_the_next_one_is_no_recording(spotify) -> None:
+    """Its sound would hold two songs, and there is no silence in between that says how late it is heard."""
+    spotify.songs[0]["duration"] = LENGTH + 6
+    set_live_player(spotify.hass, spotify.time, {**spotify.songs[0], "duration": LENGTH})
+    await spotify.hass.async_block_till_done()
+    spotify.manager.song_started(MA_PLAYER, Track.from_state(spotify.hass.states.get(MA_PLAYER)))
+    await spotify.time.settle()
+    assert says(spotify)["state"] == "dropped" and "Crossfade duration" in says(spotify)["details"][0] and len(says(spotify)["details"]) == 1
+    await spotify.time.advance(LENGTH)
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(10)
+    assert recorded(spotify) == [] and spotify.room.asked == []

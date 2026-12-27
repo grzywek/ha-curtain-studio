@@ -344,7 +344,6 @@ async def fetch_track(hass: HomeAssistant, player: str, uri: str) -> dict[str, A
     return {**_playlist_song(track), "uris": _track_uris(uri, track)}
 
 
-FOUND_LENGTH_S = 2.0  # a track whose length differs by more is another recording
 SEARCH_LIMIT = 25
 
 
@@ -360,14 +359,14 @@ async def _find(mass: Any, wanted: Track, raw: dict[str, Any] | None = None) -> 
         if not isinstance(item, dict) or not item.get("duration") or not (uri := _playlist_song(item)["uris"]):
             continue
         name, version, album = str(item.get("name") or ""), str(item.get("version") or ""), item.get("album")
-        if not wanted.called(name, _names(item.get("artists"))) or wanted.duration is None or abs(wanted.duration - item["duration"]) > FOUND_LENGTH_S:
+        if not wanted.called(name, _names(item.get("artists"))) or not wanted.lasts(item["duration"]):
             continue
         same_title = plain(f"{name}{version}") == plain(wanted.title)
         same_album = isinstance(album, dict) and plain(str(album.get("name") or "")) == plain(wanted.album)
-        found.append((same_title, same_album, uri[0]))
+        found.append((same_title, same_album, -abs(item["duration"] - (wanted.duration or 0)), uri[0]))
     if not found:
         raise MusicAssistantMissing("not_found", f"Music Assistant couldn't find {wanted.describe()} with this length.")
-    return max(found, key=lambda f: f[:2])[2]
+    return max(found, key=lambda f: f[:3])[3]
 
 
 async def _playing_uri(mass: Any, player: str, state: State, raw: dict[str, Any] | None = None) -> str:

@@ -606,7 +606,7 @@ The show ends when the song ends, another song starts or the player stops. The l
 **Songs from the Spotify app.** With Music Assistant's *Spotify Connect* plugin, its players appear as speakers in the Spotify app. Shows, scenes, cover colours and choreographies follow these songs too. Their plays also count towards the playlist of songs that you play often. Two things differ from songs you start in Music Assistant:
 
 - **Beats and new choreographies.** Music Assistant doesn't analyse songs from the Spotify app or share their sound. How a song can get its beats and a choreography depends on your setup:
-  - **With a listener that keeps the sound:** play the song from start to end in the Spotify app. Curtain Studio records it itself. See *Songs you play for the first time*.
+  - **With a listener that keeps the sound:** play the song from start to end in the Spotify app, and Curtain Studio records it. See *Songs you play for the first time*. First, set *Crossfade duration (seconds)* to 0 in the settings of Music Assistant's *Spotify Connect* plugin. Otherwise, each recording would include part of the next song.
   - **Without one:** play the song once to the end from Music Assistant. After that, the beats and the choreography also work from the Spotify app.
 - **The sound comes later.** Music Assistant reports where Spotify is in the song, and the speaker can be up to a few seconds behind. While such a song plays, tap along with it once (see *Sync with the music*).
 

@@ -207,3 +207,24 @@ async def test_a_play_from_the_spotify_app_counts_with_the_others(hass: HomeAssi
     await desk.time.advance(5)
     assert list(desk.plays.songs) == ["neonharbour|thefakelanterns"]
     assert [t["name"] for t in desk.playlist.items] == ["Neon Harbour"]
+
+
+# ------------------------------------------------- songs that fade into the next one
+FADED = {**SONG, "duration": 194}  # the source counts a song only until the next one starts
+
+
+async def test_a_song_that_fades_into_the_next_one_is_found(hass: HomeAssistant, mass, rig) -> None:  # noqa: F811
+    """Incident 2026-12-27: with a crossfade, Music Assistant reported 206 s for a song of 212 s. Ten songs in a row were not found, so none was
+    recorded or counted. The nearest recording is the right one."""
+    for item, seconds in (("live", 206), ("right", 200), ("short", 190)):
+        mass.add(provider_track(item, "Neon Harbour", duration=seconds), None)
+    set_live_player(hass, rig.time, FADED)
+    assert (await fetch_playing(hass, MA_PLAYER)).uri.endswith("/right")
+
+
+@pytest.mark.parametrize(("seconds", "same"), [(191, False), (192, True), (194, True), (200, True), (206, True), (207, False)])
+def test_only_a_live_source_may_be_shorter(seconds: int, same: bool) -> None:
+    track = Track("", "Neon Harbour", "The Fake Lanterns", "", 194.0, "spotify_connect://audio_source/x")
+    assert track.lasts(seconds) is same
+    assert Track("spotify://track/x", "Neon Harbour", "The Fake Lanterns", "", 194.0).lasts(seconds) is (abs(seconds - 194) <= 2)
+    assert Track("", "Neon Harbour", "The Fake Lanterns", "", 194.0, "app").lasts(seconds) is (abs(seconds - 194) <= 2)  # Wokal knows the real length

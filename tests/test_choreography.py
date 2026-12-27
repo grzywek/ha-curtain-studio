@@ -455,3 +455,12 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
     (song,) = (await ask(""))["songs"]
     assert song["on"] is False and song["line"] == "Switched off." and song["made"]["designer"] == "a model"
     assert "does not exist" in await ask("/request", media_player="media_player.nobody")
+
+
+async def test_a_song_that_fades_into_the_next_one_keeps_its_choreography(desk) -> None:
+    """The Spotify app's songs are reported up to 12 s shorter then (docs/adr/021). Of two recordings, the nearer one plays."""
+    near, far = {**SONG, "duration": SONG["duration"] + 5}, {**SONG, "duration": SONG["duration"] + 11}
+    await desk.store.store(file({**far, "uris": ["spotify://track/far"]}))
+    key = await desk.store.store(file({**near, "uris": ["spotify://track/near"]}))
+    track = Track("", SONG["title"], SONG["artist"], "", SONG["duration"], "spotify_connect://audio_source/x")
+    assert desk.store.find(track).id == key

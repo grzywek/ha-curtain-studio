@@ -79,6 +79,10 @@ class TimeSource:
 REAL_TIME = TimeSource()
 
 LIVE_SOURCE = re.compile(r"^[A-Za-z0-9_.\-]+://audio_source/")  # what Music Assistant 2.11 reports for Spotify Connect and the like
+SAME_LENGTH_S = 2.0  # two recordings of a song that differ by more are different ones
+# A live source may fade a song into the next one. It then reports only the time until the next one starts. Music Assistant 2.11 fades for at most
+# 12 s, and which songs it fades is up to Spotify.
+LONGEST_FADE_S = 12.0
 _ADDED = re.compile(r"\s+-\s.*$|\s*[(\[][^)\]]*[)\]]")  # "Song - 2011 Remaster", "Song (feat. Somebody)"
 
 
@@ -142,6 +146,17 @@ class Track:
             return False
         mine, theirs = plain(self.artist), plain(artist)
         return not mine or not theirs or theirs in mine or mine in theirs
+
+    def lasts(self, seconds: float | None) -> bool:
+        """Whether a recording of this length may be the one that plays."""
+        if self.duration is None or seconds is None:
+            return False
+        longer = LONGEST_FADE_S if LIVE_SOURCE.match(self.source) else SAME_LENGTH_S
+        return -SAME_LENGTH_S <= seconds - self.duration <= longer
+
+    def fades(self, seconds: float | None) -> bool:
+        """Whether this song of a live source fades into the next one. `seconds`: how long the recording is."""
+        return LIVE_SOURCE.match(self.source) is not None and self.lasts(seconds) and seconds - self.duration > SAME_LENGTH_S
 
     def has_uri(self, uris: Iterable[str]) -> bool:
         """Whether the player's content id has one of these URIs. It may stand anywhere in it, and may be a part that somebody typed. But an id

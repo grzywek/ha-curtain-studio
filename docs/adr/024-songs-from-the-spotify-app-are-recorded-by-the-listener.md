@@ -22,11 +22,13 @@ The listener (docs/adr/023) is a program on another computer that finds the beat
   - more than 5 missing seconds at the start
   - lost sound
   - silence in more than a fifth of the song
+  - a crossfade into the next song, because the recording would contain both (added on 2026-12-27)
 - The recording has 16 bits per sample. The one from Music Assistant's relay has 8.
 
 **Curtain Studio measures the delay between Spotify and the speaker.** The Spotify app reports when a song starts, and the speaker plays it later. The recording needs the exact delay, because the timing of every beat depends on it.
 
 - Most songs are separated by a moment of complete silence, and the song changes during it. Curtain Studio looks for the delay that fits the silences of the last 8 changes. It uses that delay if at least 3 changes agree and they are at least 60 % of those with a silence.
+- With a crossfade there is no silence between songs, so Curtain Studio cannot measure the delay. The panel then asks the owner to set *Crossfade duration (seconds)* to 0 in Music Assistant's Spotify Connect plugin.
 - Recordings made before the delay is known wait in memory. When a fourth comes, the oldest is dropped.
 - Shows use the measured delay too, unless the owner has set one. He no longer has to tap along for songs from the Spotify app (docs/adr/022).
 

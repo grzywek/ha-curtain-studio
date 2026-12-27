@@ -49,6 +49,10 @@ LIVE_NOT_RECORDED = (
     "Music Assistant doesn't pass on the sound of songs from the Spotify app, so you need a listener to record them. "
     "Set one up under “Follow songs you play for the first time”, or start this song in Music Assistant."
 )
+FADED = (
+    "Music Assistant fades this song into the next one, so the recording would contain both. To record songs, open the settings of "
+    "Music Assistant's Spotify Connect provider and set “Crossfade duration (seconds)” to 0."
+)
 AFTER_S = 1.0  # past the end of a song, before the listener is asked for it
 
 ALLOWED_RATES = (22050, 24000, 32000, 44100, 48000, 88200, 96000)
@@ -343,7 +347,8 @@ class PlayerCapture:
         if song.skipped:
             self._set("skipped", name, line=song.skipped)
         else:
-            self._set("dropped", name, details=[song.dropped, "The song is recorded again the next time it plays."])
+            again = [] if song.dropped == FADED else ["The song is recorded again the next time it plays."]  # not before the owner changes the setting
+            self._set("dropped", name, details=[song.dropped, *again])
             _LOGGER.info("Curtain Studio: no capture of %s on %s: %s", name, self.player, song.dropped)
 
     # ---------------------------------------------------------------- sink
@@ -522,6 +527,10 @@ class PlayerCapture:
         if blocked:
             song.skipped = blocked
             song.drop(blocked)
+            self._report_drop(song, song.name)
+            return
+        if isinstance(song, LiveSong) and song.track.fades(song.info["song"]["duration"]):
+            song.drop(FADED)
             self._report_drop(song, song.name)
             return
         if not song.duration:

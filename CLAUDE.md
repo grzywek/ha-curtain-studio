@@ -137,6 +137,8 @@ shows commit hashes in place of versions (2026-12-27).
   reaction was rejected there. AI drafts go through `ai_task` and a deterministic compiler (docs/adr/003).
 - A live source (`…://audio_source/…`, Spotify Connect) has one address for all its songs. Tell songs apart through `Track`, which leaves
   `content_id` empty for them, and not by `media_content_id` (2026-12-27: the curtain took every song for the same one).
+- With a crossfade, a live source can report a song as up to 12 s shorter than it is (2026-12-27: ten songs in a row were not found). Always compare
+  lengths through `Track.lasts`, and do not record a song that `Track.fades`.
 - Beats from the listener are timed by the sound (monotonic seconds) and are placed again in song time whenever the clock or the delay changes. No
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
 - A recording is used only when no sound is missing in it and the delay is known. Otherwise every beat of that song would be wrong for good (docs/adr/024).

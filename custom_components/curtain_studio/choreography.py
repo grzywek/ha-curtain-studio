@@ -64,7 +64,6 @@ PICKED = "picked"  # the owner chose what plays with the song
 DRAWN = "drawn"  # a universal one was drawn or switched on; it takes the place of a scene only
 SIGNAL_REMOVED = f"{DOMAIN}_choreography_removed"  # the owner took a song's request or choreography away; carries the song (plays.py)
 LEASE_S = 3 * 3600
-SAME_LENGTH_S = 2.0  # two recordings of a song that differ by more are different ones
 KEPT = 2  # choreographies whose pictures stay in memory: this one and the one before
 KEPT_SONGS = 40  # songs that keep their drawings of the universal choreographies: those that played last; backups contain them, 4 MB a song
 MAX_PIECES = 20
@@ -196,10 +195,7 @@ def on_this_day(times: Iterable[str], now: datetime) -> int:
 
 def same_recording(song: dict[str, Any], track: Track) -> bool:
     """Whether a player's track is the recording a choreography was made for, going by its title, artist and length."""
-    if not track.called(song["title"], song["artist"]):
-        return False
-    length = song.get("duration")
-    return track.duration is not None and length is not None and abs(track.duration - length) <= SAME_LENGTH_S
+    return track.called(song["title"], song["artist"]) and track.lasts(song.get("duration"))
 
 
 def _favourite(key: str, universal: Iterable[str]) -> str:
@@ -348,8 +344,8 @@ class Choreographies:
             if track.has_uri(song.get("uris") or []):
                 by_uri.append(key)
             elif same_recording(song, track):
-                same.append(key)
-        return by_uri, same
+                same.append((abs(song["duration"] - track.duration), key))
+        return by_uri, [key for _off, key in sorted(same, key=lambda one: one[0])]
 
     def is_song(self, key: str, track: Track) -> bool:
         return any(key in keys for keys in self._matches(track))
