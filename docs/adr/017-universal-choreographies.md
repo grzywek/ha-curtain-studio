@@ -1,6 +1,6 @@
 # 017: Universal choreographies are drawn for each song by the worker
 
-Date: 2026-12-27. Status: accepted, in progress.
+Date: 2026-12-27. Status: accepted. Built and tested with a simulated curtain, worker and Music Assistant; not tried on the real ones yet.
 
 ## Context
 
