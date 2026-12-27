@@ -66,7 +66,7 @@ from .ws_choreography import CHOREOGRAPHY_WS
 from .ws_plays import PLAYS_WS
 
 _LOGGER = logging.getLogger(__name__)
-VERSION = "2.21.0"
+VERSION = "2.22.0"
 PLATFORMS = [
     Platform.BUTTON,
     Platform.LIGHT,
