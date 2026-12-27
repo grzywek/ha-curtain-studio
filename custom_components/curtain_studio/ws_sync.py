@@ -71,6 +71,7 @@ async def ws_sync_state(hass, connection, msg):
         "looking": looking,
         "beat_ms": round(60000 / BPM) if clicks else round(usual_gap(bars) * 1000 / BEATS_PER_BAR) if len(bars) > 1 else None,
         "delay_ms": _delay_ms(hass.data[DOMAIN]["shows"], player, live and not clicks),
+        "measured": live and not clicks and hass.data[DOMAIN]["shows"].delay_is_measured(player),
         "listener": hass.data[DOMAIN]["shows"].listeners().get(player),
         "listening": hass.data[DOMAIN]["live_beats"].status(player) if "live_beats" in hass.data[DOMAIN] else None,
     }

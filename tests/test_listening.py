@@ -5,6 +5,8 @@ until then the scenes and the beat light had nothing to follow."""
 
 from __future__ import annotations
 
+import io
+import wave
 from typing import Any
 
 import pytest
@@ -230,6 +232,49 @@ async def test_it_is_asked_over_http(hass: HomeAssistant, ears, socket_enabled) 
             replies.append(wrong)
             with pytest.raises(ValueError, match=why):
                 await ears.live._ask(address)
+
+
+def wav(samples: bytes, rate: int = 1000, channels: int = 1) -> bytes:
+    out = io.BytesIO()
+    with wave.open(out, "wb") as made:
+        made.setnchannels(channels)
+        made.setsampwidth(2)
+        made.setframerate(rate)
+        made.writeframes(samples)
+    return out.getvalue()
+
+
+async def test_a_song_is_taken_from_what_it_heard(hass: HomeAssistant, ears, socket_enabled) -> None:
+    """Both sides keep their own clock, and the times go through the difference."""
+    replies: list[web.Response] = []
+    asked: list[dict[str, str]] = []
+
+    async def sound(request: web.Request) -> web.Response:
+        asked.append(dict(request.query))
+        return replies.pop(0)
+
+    app = web.Application()
+    app.router.add_get("/sound", sound)
+    async with TestServer(app) as server:
+        one = ears.live.players[MA_PLAYER] = Player(f"http://127.0.0.1:{server.port}", None)
+        with pytest.raises(ValueError, match="hasn't answered yet"):
+            await ears.live.sound(MA_PLAYER, 100.0, 102.0)
+        one.take({**answer(5100.0, []), "keeps_s": 0}, 100.0, 100.0)
+        with pytest.raises(ValueError, match="doesn't save what it hears"):
+            await ears.live.sound(MA_PLAYER, 100.0, 102.0)
+        one.take({**answer(5100.0, []), "keeps_s": 1200.0}, 100.0, 100.0)
+        replies.append(web.Response(body=wav(b"\1\0\2\0"), headers={"X-Heard-At": "5100.5"}))
+        assert await ears.live.sound(MA_PLAYER, 100.0, 102.0) == (b"\1\0\2\0", 1000, pytest.approx(100.5))
+        assert asked == [{"from": "5100.0000", "to": "5102.0000"}]
+        for wrong, why in (
+            (web.Response(status=404, text="0.3 s of the sound got lost"), "0.3 s of the sound got lost"),
+            (web.Response(body=wav(b"\0" * 8, channels=2), headers={"X-Heard-At": "5100"}), "not 16-bit mono"),
+            (web.Response(body=b"no sound at all", headers={"X-Heard-At": "5100"}), "couldn't provide the song"),
+            (web.Response(body=wav(b"")), "doesn't say when"),
+        ):
+            replies.append(wrong)
+            with pytest.raises(ValueError, match=why):
+                await ears.live.sound(MA_PLAYER, 100.0, 102.0)
 
 
 # ---------------------------------------------------------------- the silent speaker

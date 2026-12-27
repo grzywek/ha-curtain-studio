@@ -805,7 +805,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     worker = WorkerQueue(hass, dossiers, choreographies=choreographies)
     await worker.async_load()
     data["worker"] = worker
-    capture = CaptureManager(hass, worker)
+    capture = CaptureManager(hass, worker, store=shows)
     data["capture"] = capture
     # Songs played often go to a playlist, and its songs can get their own choreography (docs/adr/018).
     plays = Plays(hass, shows, choreographies)
@@ -815,7 +815,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["auto_shows"] = auto_shows
     # Beats found while a song plays, for songs that nobody has analysed (docs/adr/023).
     live_beats = LiveBeats(hass, shows, show_manager)
-    data["live_beats"] = live_beats
+    data["live_beats"] = capture.ears = live_beats
+    choreographies.records_live = lambda: bool(shows.listeners())
     # Another app's colours while it plays a song (docs/adr/010).
     backdrop = BackdropManager(hass, show_manager)
     await backdrop.async_load()

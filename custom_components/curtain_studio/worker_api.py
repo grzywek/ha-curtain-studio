@@ -8,7 +8,7 @@ be asleep or offline.
   accept nothing else, so the token reaches only these views. The token is 32 random bytes in the store
   ``curtain_studio.worker_jobs``; the panel shows it and can renew it.
 - ``GET jobs/next`` leases the oldest waiting job for LEASE_S (204 when nothing waits). ``GET jobs/<id>/audio``
-  serves the capture as 8-bit unsigned mono WAV. ``POST jobs/<id>/result`` takes the dossier: 200 when it is
+  serves the capture as mono WAV: 8 bits from the relay, 16 bits from the listener. ``POST jobs/<id>/result`` takes the dossier: 200 when it is
   valid and stored, 400 with the validation errors (the worker may post a corrected one while its lease runs),
   409 when the lease ran out. ``POST jobs/<id>/fail`` takes ``{"reason"}``.
 - Attempts: a song gets MAX_ATTEMPTS. One is used each time a job of the song ends without a dossier: by a
@@ -71,7 +71,7 @@ STAND_IN_AFTER_S = 3600  # the stand-in gets work when the main worker has not c
 STAND_IN_LEASE_S = 4 * 3600  # without a graphics card, an analysis takes more than an hour
 KEEP_S = 7 * 86400
 MAX_ATTEMPTS = 3
-AUDIO_FORMAT = "wav_u8_mono"
+AUDIO_FORMATS = {1: "wav_u8_mono", 2: "wav_s16_mono"}  # by bytes per sample
 MAX_REASON = 300
 RECENT = 10
 WORKER_SEEN_S = 7 * 86400  # songs are recorded only while a worker called within this long
@@ -91,13 +91,13 @@ def _write_cover(path: Path, data: bytes) -> None:
     path.write_bytes(data)
 
 
-def _write_wav(path: Path, samples: bytes, rate: int) -> None:
-    """8-bit unsigned mono WAV, written to a temporary file and renamed, so a half-written file never shows."""
+def _write_wav(path: Path, samples: bytes, rate: int, width: int) -> None:
+    """Mono WAV, written to a temporary file and renamed, so a half-written file never shows."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
     with wave.open(str(tmp), "wb") as wav:
         wav.setnchannels(1)
-        wav.setsampwidth(1)  # WAV keeps 8-bit samples unsigned, as the relay sends them
+        wav.setsampwidth(width)  # WAV keeps 8-bit samples unsigned, as the relay sends them, and 16-bit ones signed
         wav.setframerate(rate)
         wav.writeframes(samples)
     os.replace(tmp, path)
@@ -242,6 +242,7 @@ class WorkerQueue:
         relay_beats: list[dict[str, Any]],
         palette: dict[str, Any],
         cover: bytes | None = None,
+        width: int = 1,
     ) -> dict[str, Any]:
         """Write the capture's audio, and the album cover if there is one, and queue them for the worker."""
         key = dossier_key(song.get("uris") or [])
@@ -252,10 +253,10 @@ class WorkerQueue:
             "song": song,
             "lyrics": lyrics,
             "audio": {
-                "format": AUDIO_FORMAT,
+                "format": AUDIO_FORMATS[width],
                 "sample_rate": sample_rate,
                 "start_s": round(start_s, 4),
-                "duration_s": round(len(samples) / sample_rate, 4),
+                "duration_s": round(len(samples) / width / sample_rate, 4),
                 "file": f"{job_id}.wav",
             },
             "cover": f"{job_id}.cover" if cover else None,
@@ -267,7 +268,7 @@ class WorkerQueue:
             "lease_s": None,
             "worker": None,
         }
-        await self.hass.async_add_executor_job(_write_wav, self._path(job), samples, sample_rate)
+        await self.hass.async_add_executor_job(_write_wav, self._path(job), samples, sample_rate, width)
         if cover:
             await self.hass.async_add_executor_job(_write_cover, self._cover(job), cover)
         self.data["jobs"].append(job)

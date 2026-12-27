@@ -147,9 +147,9 @@ async def finish(stage) -> None:
     await stage.manager.drain()
 
 
-def read_wav(path) -> tuple[int, bytes]:
+def read_wav(path, width: int = 1) -> tuple[int, bytes]:
     with wave.open(str(path)) as wav:
-        assert (wav.getnchannels(), wav.getsampwidth()) == (1, 1)
+        assert (wav.getnchannels(), wav.getsampwidth()) == (1, width)
         return wav.getframerate(), wav.readframes(wav.getnframes())
 
 

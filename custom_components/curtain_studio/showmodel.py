@@ -46,7 +46,8 @@ file or the owner. It may hold only a BPM, or nothing. Bars start at `bars`, els
 Settings, next to the shows:
   players:  {media_player: {"offset_ms", "live_delay_ms"}}   how much later than its reported position a song is heard on the
             speaker: the show runs that much later. live_delay_ms is for songs from a live source such as Spotify Connect,
-            None until it is set, and offset_ms holds for them too (docs/adr/022)
+            None until it is set; then measured_delay_ms holds, which Curtain Studio finds by itself with a listener (docs/adr/024),
+            or else offset_ms (docs/adr/022)
   fixtures: {fixture id: {"offset_ms", "budget", "relay", "strobe_max_hz",
                           "strobe_warning_accepted", "brightness_packet", ...}}
             offset_ms is the fixture's reaction time: its commands go that much earlier.
@@ -122,6 +123,7 @@ DEFAULT_STROBE_HZ = 3.0  # WCAG 2.3.1: more than three flashes a second can trig
 SAFE_STROBE_HZ = 3.0
 MAX_STROBE_HZ = 10.0
 MAX_OFFSET_MS = 5000
+MEASURED_STEP_MS = 20
 
 KIND_CURTAIN = "curtain"
 KIND_LIGHT = "light"
@@ -612,10 +614,12 @@ def normalize_player_settings(raw: Any) -> dict[str, Any]:
         # 2.20.0 kept what came on top of the speaker's delay.
         live = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, offset + int(_num(raw["live_offset_ms"], "Spotify Connect offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))))
     listener = normalize_listener(raw.get("listener"))
+    measured = raw.get("measured_delay_ms")
     return {
         "offset_ms": offset,
         "live_delay_ms": None if live is None else int(_num(live, "Spotify Connect delay", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
         **({"listener": listener} if listener else {}),
+        **({"measured_delay_ms": int(_num(measured, "measured delay", -MAX_OFFSET_MS, MAX_OFFSET_MS))} if measured is not None else {}),
     }
 
 
@@ -790,9 +794,28 @@ class ShowStore:
         return self.data["settings"]["players"].get(entity_id, {}).get("offset_ms", 0) / 1000.0
 
     def live_delay(self, entity_id: str) -> float | None:
-        """The speaker's delay for the songs of a live source, whose position is where the source is. None: not set, so the usual one."""
-        ms = self.data["settings"]["players"].get(entity_id, {}).get("live_delay_ms")
+        """The speaker's delay for the songs of a live source, whose position is where the source is: the owner's, or else the one measured
+        from the sound (recording.py). None: neither, so the usual one."""
+        player = self.data["settings"]["players"].get(entity_id, {})
+        ms = player.get("live_delay_ms")
+        if ms is None:
+            ms = player.get("measured_delay_ms")
         return None if ms is None else ms / 1000.0
+
+    def measured_delay(self, entity_id: str) -> float | None:
+        """The delay of live sources that recording.py measured on this player."""
+        ms = self.data["settings"]["players"].get(entity_id, {}).get("measured_delay_ms")
+        return None if ms is None else ms / 1000.0
+
+    def delay_is_measured(self, entity_id: str) -> bool:
+        """Whether live_delay is the measured one: the owner has set none."""
+        return self.measured_delay(entity_id) is not None and self.data["settings"]["players"][entity_id].get("live_delay_ms") is None
+
+    async def keep_measured_delay(self, entity_id: str, seconds: float) -> None:
+        """What recording.py found. Small differences are left alone, so that the lights don't move with every song."""
+        ms, before = round(seconds * 1000), self.measured_delay(entity_id)
+        if abs(ms) <= MAX_OFFSET_MS and (before is None or abs(ms - before * 1000) >= MEASURED_STEP_MS):
+            await self.save_settings({"players": {entity_id: {"measured_delay_ms": ms}}})
 
     def listeners(self) -> dict[str, dict[str, Any]]:
         """By media player: the programs that find the beats while it plays."""

@@ -183,6 +183,9 @@ async def test_a_choreography_without_a_uri_plays_for_the_same_recording(desk) -
 async def test_a_request_waits_for_the_analysis(desk) -> None:
     key = await desk.store.request(SONG, "  calmer  ")
     assert key == KEY and desk.store.line(key) == "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
+    desk.store.records_live = lambda: True  # a listener records songs from the Spotify app
+    assert desk.store.line(key) == "Waiting for you to play the song from start to end."
+    desk.store.records_live = lambda: False
     assert await desk.store.next(WORKER) is None
     await analysed(desk)
     assert desk.store.line(key) == "Waiting for the worker."

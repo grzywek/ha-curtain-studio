@@ -16,6 +16,8 @@ the MilkDrop Visualizer relay for that player. A SongCapture records the song fr
 - Nothing is recorded unless a worker called within the last 7 days (WorkerQueue.recording). A song that already
   has a dossier, waits for the worker, or used its attempts is not captured (WorkerQueue.blocked).
 
+A song from a live source (the Spotify app) comes from the listener after its end, if the player has one (`recording.py`, docs/adr/024).
+
 A complete capture becomes a WorkerQueue job with the song and the lyrics from Music Assistant (``ma.fetch_song``),
 the relay's beats as song positions, the palette, and the album cover, which a designer of choreographies sees. Time is read only through the TimeSource.
 """
@@ -38,11 +40,16 @@ from .cover import CoverMissing, player_cover
 from .dossier import dossier_key
 from .ma import MusicAssistantMissing, fetch_song, parse_uri
 from .milkdrop import FATAL, WAVE_SAMPLES, RelayBeat, RelaySession
+from .recording import CHANGES, LEAST_QUIET_S, MOST_WAITING, SEARCH_S, WIDTH, Edge, LiveSong, delay_from, silences, song_from
 from .worker_api import NO_WORKER, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
 
-LIVE_NOT_RECORDED = "Songs from the Spotify app can't be recorded because Music Assistant doesn't pass on their sound. To record this song, start it in Music Assistant."
+LIVE_NOT_RECORDED = (
+    "Music Assistant doesn't pass on the sound of songs from the Spotify app, so you need a listener to record them. "
+    "Set one up under “Follow songs you play for the first time”, or start this song in Music Assistant."
+)
+AFTER_S = 1.0  # past the end of a song, before the listener is asked for it
 
 ALLOWED_RATES = (22050, 24000, 32000, 44100, 48000, 88200, 96000)
 RATE_TOLERANCE = 0.01
@@ -304,6 +311,10 @@ class PlayerCapture:
         self.player = player
         self.session: Any = None
         self.song: SongCapture | None = None
+        self.live: LiveSong | None = None  # the song of a live source; then there is no `song`
+        self._last_live: LiveSong | None = None  # the same after its end, until the next one
+        self.changes: dict[float, list[Edge]] = {}  # by when a change of live songs was reported: the silences after it, in seconds after it
+        self.waiting: deque[tuple[LiveSong, bytes, int, float]] = deque(maxlen=MOST_WAITING)  # recordings until the delay is known
         self.palette: Any = None
         self._unsub: Callable[[], None] | None = None
         self._clock: MediaClock | None = None
@@ -325,7 +336,7 @@ class PlayerCapture:
             "at": dt_util.utcnow().isoformat(),
         }
 
-    def _report_drop(self, song: SongCapture, name: str | None) -> None:
+    def _report_drop(self, song: SongCapture | LiveSong, name: str | None) -> None:
         if song.reported or not song.dropped:
             return
         song.reported = True
@@ -388,7 +399,7 @@ class PlayerCapture:
         self.finish_song()
         name = track.describe()
         if track.source:
-            self._set("skipped", name, line=LIVE_NOT_RECORDED)
+            self._live_started(track, name)
             return
         parsed = parse_uri(track.content_id)
         if parsed is None or parsed[1] != "track":
@@ -418,7 +429,88 @@ class PlayerCapture:
         song.info_task = self.manager.spawn(self._fetch(song))
         self._report_drop(song, name)
 
-    async def _fetch(self, song: SongCapture) -> None:
+    @callback
+    def _live_started(self, track: Track, name: str) -> None:
+        ears = self.manager.ears
+        if ears is None or not ears.has(self.player):
+            self._set("skipped", name, line=LIVE_NOT_RECORDED)
+            return
+        if not self.manager.queue.recording():
+            self._set("skipped", name, line=NO_WORKER)
+            return
+        if track.duration and track.duration > MAX_SONG_S:
+            self._set("skipped", name, line=f"Songs longer than {MAX_SONG_S // 60} minutes are not recorded.")
+            return
+        clock = MediaClock(self.hass, self.player, self.manager.time)
+        clock.start()
+        song = LiveSong(clock, track, name, self.manager.time.now())
+        if (before := self._last_live) is not None and before.ended is not None and song.started - before.ended < SEARCH_S:
+            before.change = song.zero
+        self._clock, self.live, self._last_live = clock, song, song
+        self._unsub = clock.add_listener(lambda kind: self._live_event(song, kind))
+        self._set("recording", name)
+        song.info_task = self.manager.spawn(self._fetch(song))
+        self._report_drop(song, name)
+
+    @callback
+    def _live_event(self, song: LiveSong, kind: str) -> None:
+        if song is not self.live:
+            return
+        if song.happened(kind, self.manager.time.now()):
+            self.finish_song()
+        else:
+            self._report_drop(song, song.name)
+
+    async def _take(self, song: LiveSong) -> None:
+        """A song of a live source is over: its sound comes from the listener, and becomes a job."""
+        if song.info_task is not None and not song.info_task.done():
+            await asyncio.wait([song.info_task])
+        if song.dropped:
+            self._not_taken(song)
+            return
+        # The change to the next song is heard later than it is reported, and the silence there says how much later.
+        until = song.ended + SEARCH_S
+        await self.manager.time.sleep(max(0.0, until + AFTER_S - self.manager.time.now()))
+        try:
+            samples, rate, first_at = await self.manager.ears.sound(self.player, song.zero, until)
+        except ValueError as err:
+            song.drop(str(err))
+            self._not_taken(song)
+            return
+        for change in (song.zero, song.change):
+            if change is not None and first_at < change + LEAST_QUIET_S:  # else the listener came in later, and nobody knows what was before
+                found = await self.hass.async_add_executor_job(silences, samples, rate, first_at, change, change + SEARCH_S)
+                self.changes[change] = [(a - change, b - change) for a, b in found]
+        self.changes = {k: self.changes[k] for k in sorted(self.changes)[-CHANGES:]}
+        self.waiting.append((song, samples, rate, first_at))
+        measured = delay_from(self.changes.values())
+        if measured is not None:
+            await self.manager.store.keep_measured_delay(self.player, measured)
+        else:
+            measured = self.manager.store.measured_delay(self.player)
+        if measured is None:
+            if self.live is None and self.song is None:
+                self._set("recording", song.name, line="Recorded. Curtain Studio is still measuring the delay between the reported time and the sound.")
+            return
+        while self.waiting:
+            await self._cut(*self.waiting.popleft(), measured)
+
+    async def _cut(self, song: LiveSong, samples: bytes, rate: int, first_at: float, delay: float) -> None:
+        try:
+            own, missing = await self.hass.async_add_executor_job(song_from, song, samples, rate, first_at, delay)
+        except ValueError as err:
+            song.drop(str(err))
+            self._not_taken(song)
+            return
+        await self._queue(song, own, rate, missing, [], None, WIDTH)
+
+    def _not_taken(self, song: LiveSong) -> None:
+        _LOGGER.info("Curtain Studio: no recording of %s on %s: %s", song.name, self.player, song.dropped)
+        if self.live is None and self.song is None:
+            song.reported = False
+            self._report_drop(song, song.name)
+
+    async def _fetch(self, song: SongCapture | LiveSong) -> None:
         try:
             song.info = await fetch_song(self.hass, self.player, lookup_lyrics=True)
         except MusicAssistantMissing as err:
@@ -441,7 +533,7 @@ class PlayerCapture:
         except Exception as err:  # noqa: BLE001 - whatever the player's integration raises; the song is recorded without it
             _LOGGER.warning("Curtain Studio could not read the cover of %s: %s", song.name, err)
         else:
-            if song is self.song:  # otherwise it is the next song's
+            if song in (self.song, self.live):  # otherwise it is the next song's
                 song.cover = cover
 
     @callback
@@ -457,7 +549,8 @@ class PlayerCapture:
     @callback
     def finish_song(self) -> None:
         song, self.song = self.song, None
-        if song is None:
+        live, self.live = self.live, None
+        if song is None and live is None:
             return
         if self._unsub is not None:
             self._unsub()
@@ -465,45 +558,54 @@ class PlayerCapture:
         if self._clock is not None:
             self._clock.stop()
             self._clock = None
-        self.manager.spawn(self._finalize(song))
+        if live is not None:
+            live.end(self.manager.time.now())
+            self.manager.spawn(self._take(live))
+        if song is not None:
+            self.manager.spawn(self._finalize(song))
 
     async def _finalize(self, song: SongCapture) -> None:
         name = song.name
         if song.info_task is not None and not song.info_task.done():
             await asyncio.wait([song.info_task])
         result = song.finish()
-        current = self.song is None  # a newer song's status is not overwritten
+        current = self.song is None and self.live is None  # a newer song's status is not overwritten
         if result is None:
             if current:
                 song.reported = False
                 self._report_drop(song, name)
             return
-        info = song.info
-        key = dossier_key(info["song"]["uris"]) if info else None
-        blocked = self.manager.queue.blocked(key) if info else song.info_error
-        if blocked:
-            if current:
-                self._set("skipped", name, line=blocked)
-            return
-        job = await self.manager.queue.add_job(
-            song={**info["song"], "duration": info["song"]["duration"] or song.duration},
-            lyrics=info["lyrics"],
-            samples=result.samples,
-            sample_rate=result.sample_rate,
-            start_s=result.start_s,
-            relay_beats=result.relay_beats,
-            palette=palette_from(self.palette),
-            cover=song.cover,
-        )
         notes = []
         if result.holes:
             notes.append(f"{result.holes} short holes in the relay's audio ({result.filled_s:.2f} s) were filled with silence.")
         if result.trimmed_s:
             notes.append(f"{result.trimmed_s:.2f} s the relay sent before a pause was never heard and was cut.")
-        _LOGGER.info("Curtain Studio: captured %s on %s (%d Hz, %.1f s from %.2f s); job %s. %s", name, self.player,
-                     result.sample_rate, len(result.samples) / result.sample_rate, result.start_s, job["job_id"], " ".join(notes))
-        if current:
-            self._set("queued", name, details=notes)
+        await self._queue(song, result.samples, result.sample_rate, result.start_s, result.relay_beats, self.palette, 1, notes)
+
+    async def _queue(self, song: SongCapture | LiveSong, samples: bytes, rate: int, start_s: float, beats: list[dict[str, Any]], palette: Any,
+                     width: int, notes: list[str] | None = None) -> None:
+        """A complete recording becomes the worker's job, unless the song needs none by now."""
+        info = song.info
+        blocked = self.manager.queue.blocked(dossier_key(info["song"]["uris"])) if info else song.info_error
+        if blocked:
+            if self.song is None and self.live is None:
+                self._set("skipped", song.name, line=blocked)
+            return
+        job = await self.manager.queue.add_job(
+            song={**info["song"], "duration": info["song"]["duration"] or song.duration},
+            lyrics=info["lyrics"],
+            samples=samples,
+            sample_rate=rate,
+            start_s=start_s,
+            relay_beats=beats,
+            palette=palette_from(palette),
+            cover=song.cover,
+            width=width,
+        )
+        _LOGGER.info("Curtain Studio: captured %s on %s (%d Hz, %.1f s from %.2f s); job %s. %s", song.name, self.player,
+                     rate, len(samples) / width / rate, start_s, job["job_id"], " ".join(notes or []))
+        if self.song is None and self.live is None:
+            self._set("queued", song.name, details=notes)
 
     async def stop(self) -> None:
         self.finish_song()
@@ -525,11 +627,14 @@ class CaptureManager:
         queue: WorkerQueue,
         time_source: TimeSource = REAL_TIME,
         relay_factory: Callable[..., Any] = RelaySession,
+        store: Any = None,
     ) -> None:
         self.hass = hass
         self.queue = queue
         self.time = time_source
         self.relay_factory = relay_factory
+        self.store = store  # showmodel.ShowStore: the delays of the players
+        self.ears: Any = None  # listening.LiveBeats: the players' listeners
         self.players: dict[str, PlayerCapture] = {}
         self._tasks: set[asyncio.Task] = set()
 

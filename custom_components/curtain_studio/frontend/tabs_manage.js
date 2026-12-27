@@ -1033,7 +1033,7 @@ class SettingsTab extends Tab {
         <div id="au_res"></div>
       </details>
       <h3 id="li_top">Follow songs you play for the first time</h3>
-      <p class="hint">Scenes and the beat light can follow any song, also from the Spotify app, a few seconds after it starts. The listener, a small program on another computer, hears the same music as your speaker and finds the beats. Leave its address empty to switch this off.</p>
+      <p class="hint">Scenes and the beat light can follow any song a few seconds after it starts, even from the Spotify app. The listener is a small program on another computer. It hears the same music as your speaker and finds the beats. It also records songs from the Spotify app for the worker, so those songs can get their own choreographies. To switch this off, leave the address empty.</p>
       <div class="field"><label for="li_addr">Listener address</label>
         <input type="text" id="li_addr" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="http://192.0.2.10:8791" maxlength="200" style="font-size:16px"></div>
       <div class="field"><label for="li_spk">Its silent speaker</label>
@@ -1595,6 +1595,7 @@ data: { scene: 18, speed: 60 }</pre>
       line = `<b>${esc(st.song)}</b> on ${esc(name)}${st.live ? ", from the Spotify app" : ""}`;
       if (st.looking) line += "<br>Finding the beats…";
       else if (!st.beats && st.listening?.in_time) line += "<br>The listener finds the beats while the song plays. The lights follow by themselves, so you don't have to tap.";
+      else if (st.measured) line += "<br>Curtain Studio measured the delay from the sound, so you don't have to tap.";
       else if (!st.beats) line += `<br>This song's beats aren't known, so you can't tap along. Play a song that has its own choreography or that you have played to the end from Music Assistant. Or move the slider by ear.${st.why ? ` <span class="hint">${esc(st.why)}</span>` : ""}`;
     } else if (st) line = `Nothing is playing on ${esc(name)}. Start a song.`;
     if (this.$("#sy_song").innerHTML !== line) this.$("#sy_song").innerHTML = line;
@@ -2057,7 +2058,7 @@ class MusicTab extends Tab {
         <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
           <button id="mu_more" class="act hide">More songs</button></details>
         <h3>Songs and their choreographies</h3>
-        <p class="hint">Ask for a choreography, then play the song from start to end in Music Assistant, not in the Spotify app. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on above. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
+        <p class="hint">Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on above. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
         <p class="hint" id="mu_rec" role="status"></p>
         <div id="mu_own"></div>

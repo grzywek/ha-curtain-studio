@@ -220,6 +220,11 @@ class SongClock:
                 pos += self._glide_err * left
         return pos
 
+    @property
+    def zero(self) -> float:
+        """When (monotonic seconds) the song was at 0 according to the player's last report, as if it had played on without a pause."""
+        return self._anchor_mono - self._anchor_pos
+
     def mono_at(self, position: float) -> float:
         """When (monotonic seconds) the clock will reach `position`, if it keeps playing.
 

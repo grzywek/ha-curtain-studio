@@ -7,14 +7,21 @@ the beats to the shows on that player that do not know the song's own beats (`Sh
 The listener answers ``GET <address>/state`` with JSON: ``now`` (its clock, in seconds), ``state`` ("in time", "not sure of the beat",
 "silence" or "no music"), ``beats`` (a list of ``{"at": seconds on that clock, "bar": starts a bar}``) and ``lead_s`` (how long before it is
 heard the sound arrives). Beats are timed by the sound itself, so the delays of docs/adr/022 play no part in them.
+
+A listener may also keep what it heard. Then its answer has ``keeps_s`` (for how long), and ``GET <address>/sound?from=<seconds>&to=<seconds>``
+gives what was heard between two times on its clock: a mono WAV with 16 bits per sample and the header ``X-Heard-At``, the time at which
+its first sample was heard. It is one piece without a break and may be shorter than asked for. Otherwise the answer is an HTTP error with the reason
+as text, for example when some of the sound got lost: every beat after that would be at the wrong time. `recording.py` takes whole songs from it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
+import wave
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 import aiohttp
@@ -35,6 +42,8 @@ EVERY_S = 0.5  # how often the listener is asked while the player plays
 AGAIN_S = 5.0  # and how soon again when it did not answer
 ANSWER_S = 2.0  # it has this long to answer
 MAX_ANSWER = 100_000  # bytes
+SOUND_S = 60.0  # how long a whole song may take to come over the home network
+MAX_SOUND = 110_000_000  # bytes: 20 minutes at 44.1 kHz
 MAX_AHEAD_S = 30.0  # a beat further away than this is a mistake
 KEPT_S = 8.0  # beats stay this long after they were heard: the scenes let them fade out
 FIXED_S = 0.35  # a beat this close is not moved any more: the curtain may be on its way to it
@@ -46,6 +55,14 @@ SAYS = {
 }
 
 Ask = Callable[[str], Awaitable[dict[str, Any]]]
+Fetch = Callable[[str], Awaitable[tuple[bytes, float]]]
+
+
+def _samples(body: bytes) -> tuple[bytes, int]:
+    with wave.open(io.BytesIO(body)) as wav:
+        if wav.getnchannels() != 1 or wav.getsampwidth() != 2:
+            raise ValueError("its sound is not 16-bit mono")
+        return wav.readframes(wav.getnframes()), wav.getframerate()
 
 
 def reason(err: Exception) -> str:
@@ -63,6 +80,7 @@ class Player:
         self.error = ""
         self.join_error = ""
         self.lead: float | None = None
+        self.keeps = 0.0  # seconds of sound that it keeps
         self.task: asyncio.Task | None = None
 
     def take(self, answer: dict[str, Any], asked: float, answered: float) -> None:
@@ -73,6 +91,8 @@ class Player:
         self.state = str(answer["state"])
         lead = answer.get("lead_s")
         self.lead = float(lead) if isinstance(lead, (int, float)) else None
+        keeps = answer.get("keeps_s")
+        self.keeps = float(keeps) if isinstance(keeps, (int, float)) else 0.0
         kept = [b for b in self.beats if answered - KEPT_S < b[0] < answered + FIXED_S]
         new = sorted((float(b["at"]) - ahead, bool(b["bar"])) for b in answer["beats"][:200]) if self.state == IN_TIME else []
         new = [b for b in new if answered < b[0] < answered + MAX_AHEAD_S]
@@ -96,9 +116,11 @@ class Player:
 class LiveBeats:
     """Asks the listeners of all players that have one."""
 
-    def __init__(self, hass: HomeAssistant, store: ShowStore, manager: ShowManager, ask: Ask | None = None, time_source: TimeSource = REAL_TIME) -> None:
+    def __init__(self, hass: HomeAssistant, store: ShowStore, manager: ShowManager, ask: Ask | None = None, time_source: TimeSource = REAL_TIME,
+                 fetch: Fetch | None = None) -> None:
         self.hass, self.store, self.manager, self.time = hass, store, manager, time_source
         self.ask = ask or self._ask
+        self.fetch = fetch or self._fetch
         self.players: dict[str, Player] = {}
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
@@ -159,6 +181,26 @@ class LiveBeats:
             one.task.cancel()
         one.task, one.beats, one.state, one.error = None, [], "", ""
 
+    def has(self, player: str) -> bool:
+        """Whether a listener is set for this player."""
+        return player in self.players
+
+    async def sound(self, player: str, since: float, until: float) -> tuple[bytes, int, float]:
+        """What the speaker played between two monotonic times: 16-bit mono samples, their rate and when the first one was heard.
+        Raises ValueError with the reason."""
+        one = self.players.get(player)
+        if one is None or not one.clocks:
+            raise ValueError("The listener hasn't answered yet.")
+        if not one.keeps:
+            raise ValueError("This listener doesn't save what it hears. Songs from the Spotify app need one that does.")
+        ahead = min(one.clocks)[1]
+        try:
+            body, heard = await self.fetch(f"{one.address}/sound?from={since + ahead:.4f}&to={until + ahead:.4f}")
+            samples, rate = await self.hass.async_add_executor_job(_samples, body)
+        except (HomeAssistantError, aiohttp.ClientError, TimeoutError, ValueError, EOFError, wave.Error) as err:
+            raise ValueError(f"The listener couldn't provide the song: {reason(err)}.") from err
+        return samples, rate, heard - ahead
+
     def status(self, player: str) -> dict[str, Any] | None:
         """For the page; None: this player has no listener."""
         one = self.players.get(player)
@@ -207,15 +249,26 @@ class LiveBeats:
             _LOGGER.warning("Curtain Studio: %s", one.join_error)
 
     async def _ask(self, address: str) -> dict[str, Any]:
-        async with async_get_clientsession(self.hass).get(f"{address}/state", timeout=aiohttp.ClientTimeout(total=ANSWER_S), allow_redirects=False) as reply:
-            if reply.status != 200:
-                raise ValueError(f"HTTP {reply.status}")
-            body = bytearray()
-            async for part in reply.content.iter_chunked(16384):
-                body += part
-                if len(body) > MAX_ANSWER:
-                    raise ValueError("the answer is too long")
-        answer = json_loads(bytes(body))
+        body, _ = await self._get(f"{address}/state", ANSWER_S, MAX_ANSWER)
+        answer = json_loads(body)
         if not isinstance(answer, dict):
             raise ValueError("the answer is not a JSON object")
         return answer
+
+    async def _fetch(self, url: str) -> tuple[bytes, float]:
+        body, headers = await self._get(url, SOUND_S, MAX_SOUND)
+        if "X-Heard-At" not in headers:
+            raise ValueError("it doesn't say when the sound was heard")
+        return body, float(headers["X-Heard-At"])
+
+    async def _get(self, url: str, limit_s: float, most: int) -> tuple[bytes, Mapping[str, str]]:
+        async with async_get_clientsession(self.hass).get(url, timeout=aiohttp.ClientTimeout(total=limit_s), allow_redirects=False) as reply:
+            if reply.status != 200:
+                said = (await reply.content.read(200)).decode("utf-8", "replace").strip() if url.partition("?")[0].endswith("/sound") else ""
+                raise ValueError(said or f"HTTP {reply.status}")
+            body = bytearray()
+            async for part in reply.content.iter_chunked(65536):
+                body += part
+                if len(body) > most:
+                    raise ValueError("the answer is too long")
+            return bytes(body), reply.headers

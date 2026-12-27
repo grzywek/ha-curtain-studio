@@ -188,8 +188,8 @@ async def test_a_song_that_is_not_found_is_said_so(hass: HomeAssistant, mass, ri
 
 
 # -------------------------------------------------------- recording and counting
-def test_its_sound_is_not_recorded(hass: HomeAssistant) -> None:
-    capture = PlayerCapture(SimpleNamespace(hass=hass, spawn=lambda c: c.close(), notify=lambda: None), MA_PLAYER)
+def test_its_sound_is_not_recorded_without_a_listener(hass: HomeAssistant) -> None:
+    capture = PlayerCapture(SimpleNamespace(hass=hass, spawn=lambda c: c.close(), notify=lambda: None, ears=None), MA_PLAYER)
     capture.song_started(live("Neon Harbour"))
     assert capture.status["state"] == "skipped" and capture.status["line"] == LIVE_NOT_RECORDED
     assert capture.session is None

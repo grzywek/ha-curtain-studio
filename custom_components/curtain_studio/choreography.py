@@ -252,6 +252,7 @@ class Choreographies:
         self._unfit: set[str] = set()  # analysed songs that no file can be made for
         self._files = asyncio.Lock()
         self.recordings: Any = None  # worker_api.WorkerQueue: what became of a song's recording
+        self.records_live: Callable[[], bool] = lambda: False  # whether a player has a listener, which records songs from the Spotify app
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -364,7 +365,7 @@ class Choreographies:
             return ""
         analysed = [k for k in keys if self.dossiers.has(k)]
         if not analysed:
-            return "This song isn't analysed yet. Play it from start to end in Music Assistant, not in the Spotify app."
+            return f"This song isn't analysed yet. Play it from start to end{self._where}."
         failed = self.failed.get(f"{analysed[0]}:{pick}")
         if failed and failed["version"] == self.universal[pick]["version"]:
             return f"The worker couldn't draw it: {failed['reason']}"
@@ -867,6 +868,11 @@ class Choreographies:
         self._tell(None, DRAWN if on else GONE)
 
     # ----------------------------------------------------------------- status
+    @property
+    def _where(self) -> str:
+        """Where a song must be played to be recorded. With a listener, the Spotify app will do too (recording.py)."""
+        return "" if self.records_live() else " in Music Assistant, not in the Spotify app"
+
     def line(self, key: str) -> str:
         """What the panel says about a song."""
         entry = self.songs.get(key)
@@ -879,17 +885,17 @@ class Choreographies:
             return step
         if request and request["state"] == "waiting":
             if request["record_again"]:
-                return "Waiting for you to play the song again from start to end in Music Assistant, not in the Spotify app. The worker lost its measurements."
+                return f"Waiting for you to play the song again from start to end{self._where}. The worker lost its measurements."
             if key in self._ready()[1]:
                 return "Today's playlist limit is reached. Waiting for another day."
-            return "Waiting for the worker." if self.dossiers.has(key) else "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app."
+            return "Waiting for the worker." if self.dossiers.has(key) else f"Waiting for you to play the song from start to end{self._where}."
         if request:
             return f"Not made: {request['reason']}"
         if made:
             if not entry["on"]:
                 return "Switched off."
             return "Plays with the song." if self.choice(key).plays == OWN else "Its own choreography is ready."
-        return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else "Not analysed yet. Play the song from start to end in Music Assistant, not in the Spotify app."
+        return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else f"Not analysed yet. Play the song from start to end{self._where}."
 
     def status(self) -> list[dict[str, Any]]:
         """Every song that is analysed, asked for or has a choreography; the latest first."""

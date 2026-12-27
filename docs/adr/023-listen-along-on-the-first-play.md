@@ -1,6 +1,6 @@
 # 023: Lights in time on a song's first play, by listening along
 
-Date: 2026-12-27. Status: accepted for the scenes and the beat light. Steps 1 to 3 of the proposal are built, step 4 is not.
+Date: 2026-12-27. Status: accepted for the scenes and the beat light. All four steps are built; step 4 has its own decision, docs/adr/024.
 
 The owner approved a trial first, because the proposal adds a program to the home server and a second speaker to the group in Music Assistant. The same day, he confirmed that the speaker plays cleanly in the group, and Curtain Studio was connected.
 
