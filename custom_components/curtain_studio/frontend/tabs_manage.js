@@ -1288,9 +1288,12 @@ data: { scene: 18, speed: 60 }</pre>
       return;
     }
     const when = (iso) => (iso ? new Date(iso).toLocaleString() : "");
-    this.$("#wk_seen").textContent = st.worker
-      ? `Last worker: ${st.worker.name}, seen ${when(st.worker.seen)}. Songs analysed: ${st.dossiers}.`
-      : `No worker has connected yet. Songs analysed: ${st.dossiers}.`;
+    const who = [st.worker ? `Last worker: ${st.worker.name}, seen ${when(st.worker.seen)}.` : "No worker has connected yet."];
+    if (st.stand_in) {
+      const turn = st.stand_in_working ? "The worker is away, so the stand-in works now." : "It works when the worker has not called for an hour.";
+      who.push(`Stand-in: ${st.stand_in.name}, seen ${when(st.stand_in.seen)}. ${turn}`);
+    }
+    this.$("#wk_seen").textContent = `${who.join(" ")} Songs analysed: ${st.dossiers}.`;
     const lines = (st.jobs || []).map((j) =>
       j.state === "leased" ? `${j.song}: being analysed by ${j.worker} (its turn ends at ${when(j.lease_until)}).` : `${j.song}: waiting for the worker since ${when(j.created)}.`,
     );

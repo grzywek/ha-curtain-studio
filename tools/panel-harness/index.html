@@ -116,6 +116,7 @@ const answers = {
   }),
   "curtain_studio/worker/status": () => ({
     worker: { name: "curtain-studio-worker 0.1.0+5f3bd83", seen: now() }, recording: true, recording_note: null,
+    stand_in: { name: "curtain-studio-worker 0.1.0+5f3bd83", seen: now() }, stand_in_working: false,
     waiting: 1, leased: 0,
     jobs: [{ job_id: "j1", song: "Test Artist – Test Song", state: "waiting", created: now(), lease_until: null,
              worker: null, duration_s: 214.5, attempts: 1 }],
