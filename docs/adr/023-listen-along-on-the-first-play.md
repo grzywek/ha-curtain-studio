@@ -1,8 +1,8 @@
 # 023: Lights in time on a song's first play, by listening along
 
-Date: 2026-12-27. Status: proposed. Nothing is built.
+Date: 2026-12-27. Status: proposed. A trial runs since the same day; Curtain Studio does not use it yet.
 
-The owner needs to approve this because it adds a program to the home server and a second speaker to the group in Music Assistant.
+The owner approved the trial, and has to approve the rest because it adds a program to the home server and a second speaker to the group in Music Assistant.
 
 ## Context
 
@@ -33,10 +33,26 @@ AirPlay sends the sound about 2 seconds before it is heard. If the receiver also
 
 These results only compare the model with itself. Nobody has checked them by ear.
 
+## The trial
+
+`trials/listen` in the worker's repository contains the silent speaker, the program that finds the beats and a page that flashes on them. It runs from an unpacked folder on the home server. Music Assistant found the speaker by itself.
+
+We tested it with a song sent from the same computer:
+
+- One round takes 0.3 to 0.6 seconds, at worst 1 second.
+- 94 to 98 % of the predicted beats were right.
+
+In this test, the sound arrived only 0.2 seconds before it was heard.
+
+Two questions remain until the owner adds the silent speaker to the group:
+
+- How early does Music Assistant send the sound?
+- Does the real speaker play as cleanly in a group?
+
 ## Open questions
 
 - Does the A26 (the owner's living-room speaker) play as cleanly with a second member in its group?
-- How early does the receiver get the sound, and how long does a round take on the home server?
+- How early does the receiver get the sound from Music Assistant?
 - How do the universal choreographies look with beats alone? The scenes need only the beats, but the choreographies also use the song's parts, chords and voice, which only the full analysis provides.
 
 ## Rejected
