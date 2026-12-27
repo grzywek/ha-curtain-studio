@@ -48,6 +48,7 @@ from .const import (
 from .font import FONTS
 from .gallery import CATEGORIES
 from .library import Library
+from .listening import LiveBeats
 from .player import CurtainEngine, curtain_device
 from .plays import Plays
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
@@ -812,6 +813,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     data["plays"] = plays
     auto_shows = AutoShows(hass, shows, show_manager, capture=capture, choreographies=choreographies, plays=plays)
     data["auto_shows"] = auto_shows
+    # Beats found while a song plays, for songs that nobody has analysed (docs/adr/023).
+    live_beats = LiveBeats(hass, shows, show_manager)
+    data["live_beats"] = live_beats
     # Another app's colours while it plays a song (docs/adr/010).
     backdrop = BackdropManager(hass, show_manager)
     await backdrop.async_load()
@@ -832,6 +836,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         # Auto shows wait for Home Assistant to start, so Music Assistant and its players are there.
         auto_shows.start()
         plays.start()
+        live_beats.start()
 
     if hass.state is CoreState.running:
         await _start_scheduler()
@@ -842,6 +847,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
         await backdrop.shutdown()
+        await live_beats.shutdown()
         await auto_shows.shutdown()
         await plays.shutdown()
         await show_manager.shutdown()

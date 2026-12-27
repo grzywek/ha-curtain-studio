@@ -16,7 +16,7 @@ from .calibrate import song_tap_delay, usual_gap
 from .clicktrack import BEATS_PER_BAR, BPM
 from .clock import MediaClock, Track
 from .const import DOMAIN
-from .showmodel import MAX_OFFSET_MS, ShowStore
+from .showmodel import MAX_OFFSET_MS, ShowStore, normalize_listener
 from .ws import _guard
 
 ACTIVE = ("playing", "paused", "buffering")
@@ -71,6 +71,8 @@ async def ws_sync_state(hass, connection, msg):
         "looking": looking,
         "beat_ms": round(60000 / BPM) if clicks else round(usual_gap(bars) * 1000 / BEATS_PER_BAR) if len(bars) > 1 else None,
         "delay_ms": _delay_ms(hass.data[DOMAIN]["shows"], player, live and not clicks),
+        "listener": hass.data[DOMAIN]["shows"].listeners().get(player),
+        "listening": hass.data[DOMAIN]["live_beats"].status(player) if "live_beats" in hass.data[DOMAIN] else None,
     }
 
 
@@ -144,4 +146,27 @@ async def ws_sync_delay(hass, connection, msg):
     return {"media_player": player, "live": msg["live"], "delay_ms": msg["delay_ms"]}
 
 
-SYNC_WS = (ws_sync_state, ws_sync_taps, ws_sync_delay)
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/sync/listener",
+        vol.Required("media_player"): str,
+        vol.Required("address"): vol.All(str, vol.Length(max=200)),
+        vol.Optional("speaker"): vol.Any(None, str),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_sync_listener(hass, connection, msg):
+    """Set the listener of a player (docs/adr/023), after a try whether it answers. An empty address removes it."""
+    player = _player(msg)
+    listener = normalize_listener({"address": msg["address"], "speaker": msg.get("speaker")})
+    if listener is not None:
+        if listener["speaker"] == player:
+            raise ValueError("Choose a silent speaker that is not the one you listen to.")
+        await hass.data[DOMAIN]["live_beats"].try_out(listener["address"])
+    await hass.data[DOMAIN]["shows"].save_settings({"players": {player: {"listener": listener}}})
+    return {"media_player": player, "listener": listener}
+
+
+SYNC_WS = (ws_sync_state, ws_sync_taps, ws_sync_delay, ws_sync_listener)

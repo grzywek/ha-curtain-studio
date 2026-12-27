@@ -605,7 +605,7 @@ The show ends when the song ends, another song starts or the player stops. The l
 
 **Songs from the Spotify app.** With Music Assistant's *Spotify Connect* plugin, its players appear as speakers in the Spotify app. Shows, scenes, cover colours and choreographies follow these songs too. Their plays also count towards the playlist of songs that you play often. Two things differ from songs you start in Music Assistant:
 
-- **Beats and new choreographies.** Music Assistant doesn't analyse these songs or pass on their sound. To get a song's beats or a choreography for it, play it once to the end from Music Assistant. After that, both also work from the Spotify app.
+- **Beats and new choreographies.** Music Assistant doesn't analyse songs from the Spotify app or pass on their sound. To get a song's beats or a choreography for it, play it once to the end from Music Assistant. After that, the beats and the choreography also work from the Spotify app. Scenes can follow the beat without this, see *Songs you play for the first time*.
 - **The sound comes later.** Music Assistant reports where Spotify is in the song, and the speaker can be up to a few seconds behind. While such a song plays, tap along with it once (see *Sync with the music*).
 
 If the speaker repeats a few seconds of a song, it ran out of audio to play. From then on, the lights will be ahead of the music. To help prevent this, try one of these speaker settings in Music Assistant:
@@ -640,6 +640,19 @@ If the plugin is off or sends no beats, Curtain Studio estimates a beat grid fro
 - The look changes every 8 bars, on a downbeat. The looks are smooth effects in the album art's colours, as far as a curtain can show them (it shows saturated colours and white).
 - The brightness pulses on every beat, most strongly on downbeats. If a fixture's budget (see *Limits per light*) does not allow two commands per beat, only downbeats pulse. On a curtain, the pulses pause for the bar before the next look while that look uploads.
 - Lights take the album art's colours and pulse the same way.
+
+**Songs you play for the first time.** Curtain Studio doesn't know the beats of a new song, so its scene moves without them. An optional program, the listener, can find the beats while the song plays. A few seconds into the song, the scene starts to follow the music, and after about 7 seconds the beat light does too. This also works from the Spotify app, and you don't need to tap along.
+
+The listener runs on another computer in your home. It joins your speaker's group as a silent AirPlay speaker, and that is how it gets the music.
+
+1. Start the listener. It isn't part of Curtain Studio. You can use any program that answers `GET /state` as [`listening.py`](custom_components/curtain_studio/listening.py) describes.
+2. In *Settings*, pick your speaker under *Auto shows*. Under *Follow songs you play for the first time*, enter the listener's address, for example `http://192.0.2.10:8791`.
+3. Pick the listener's silent speaker. Curtain Studio then adds it to your speaker's group when the music starts. To group them yourself in Music Assistant, leave *I'll group it myself* selected.
+4. Press *Save*. Curtain Studio saves the address only if the listener answers.
+
+Choreographies still need the analysis that follows a full play from Music Assistant, because they also use the song's parts, chords and voice. If a song already has beats from an analysis or a choreography, Curtain Studio uses those.
+
+If the status in *Settings* says that the listener hears silence, check the volume in the Spotify app. When *Sync Spotify app volume* is on in Music Assistant, the app sends silence at volume 0.
 
 **Sync with the music.** A speaker plays a little later than its player reports, so the lights have to wait for it. To set this delay:
 

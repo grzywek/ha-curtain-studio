@@ -1032,6 +1032,15 @@ class SettingsTab extends Tab {
         <p class="hint">The capture downloads Music Assistant's data about the playing song, keeping the timing of the lyrics but not their words, and records the player's position for 15 seconds. Attach the file to a bug report, so Curtain Studio can be tested against your Music Assistant version.</p>
         <div id="au_res"></div>
       </details>
+      <h3 id="li_top">Follow songs you play for the first time</h3>
+      <p class="hint">Scenes and the beat light can follow any song, also from the Spotify app, a few seconds after it starts. The listener, a small program on another computer, hears the same music as your speaker and finds the beats. Leave its address empty to switch this off.</p>
+      <div class="field"><label for="li_addr">Listener address</label>
+        <input type="text" id="li_addr" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="http://192.0.2.10:8791" maxlength="200" style="font-size:16px"></div>
+      <div class="field"><label for="li_spk">Its silent speaker</label>
+        <select id="li_spk"></select></div>
+      <p class="hint">Curtain Studio adds this speaker to the group when the music starts. It makes no sound.</p>
+      <div class="row"><button class="act" id="li_save"><ha-icon icon="mdi:content-save"></ha-icon>Save</button></div>
+      <p id="li_state" role="status" style="margin:6px 0"></p>
       <h3 id="sy_top">Sync with the music</h3>
       <p class="hint">Tap the button on every strong beat, about once every 2 seconds. After 6 taps, the lights follow the music.</p>
       <p id="sy_song" role="status" style="margin:6px 0"></p>
@@ -1155,6 +1164,8 @@ data: { scene: 18, speed: 60 }</pre>
     tap.addEventListener("click", (ev) => ev.detail === 0 && this._tap());  // Enter, or a screen reader
     this.$("#sy_delay").addEventListener("input", (ev) => this._dragDelay(Number(ev.target.value)));
     this.$("#sy_delay").addEventListener("change", (ev) => this._setDelay(Number(ev.target.value)));
+    this.$("#li_save").addEventListener("click", () => this._saveListener());
+    for (const id of ["#li_addr", "#li_spk"]) this.$(id).addEventListener("input", () => { this._liTouched = true; });
     this.$("#sy_minus").addEventListener("click", () => this._setDelay(this._delay - this._sync.beat_ms));
     this.$("#sy_plus").addEventListener("click", () => this._setDelay(this._delay + this._sync.beat_ms));
     this.$("#ca_dev").addEventListener("change", () => this._showDevOffset());
@@ -1532,6 +1543,48 @@ data: { scene: 18, speed: 60 }</pre>
     }
     this._sync = st;
     this._renderSync();
+    this._renderListener();
+  }
+  // ---------------------------------------------- beats found while a song plays
+  _renderListener() {
+    const st = this._sync;
+    const player = this._autoPlayer();
+    if (this._liPlayer !== player) {
+      this._liPlayer = player;
+      this._liTouched = false;
+    }
+    const sel = this.$("#li_spk");
+    const speakers = (this._show?.available?.players || []).filter((p) => p.entity_id !== player);
+    const options = `<option value="">I'll group it myself</option>` + speakers.map((p) => `<option value="${esc(p.entity_id)}">${esc(p.name)}</option>`).join("");
+    if (this._liOptions !== options) {
+      const keep = sel.value;
+      sel.innerHTML = this._liOptions = options;
+      sel.value = keep;
+    }
+    if (!this._liTouched) {
+      this.$("#li_addr").value = st?.listener?.address || "";
+      const speaker = st?.listener?.speaker || "";
+      if (speaker && ![...sel.options].some((o) => o.value === speaker)) sel.add(new Option(speaker, speaker));
+      sel.value = speaker;
+    }
+    this.$("#li_save").disabled = !st;
+    const now = st?.listening;
+    const line = !st ? "First, pick the speaker under Auto shows." : now ? (st.playing || now.join_error ? now.line : "Waiting for music.") : "Off.";
+    this.$("#li_state").textContent = [line, now?.join_error].filter(Boolean).join(" ");
+  }
+  async _saveListener() {
+    const player = this._autoPlayer();
+    const address = this.$("#li_addr").value.trim();
+    this.$("#li_save").disabled = true;
+    try {
+      await this.app.ws({ type: "curtain_studio/sync/listener", media_player: player, address, speaker: this.$("#li_spk").value || null });
+      this._liTouched = false;
+      this.app.toast(address ? "Saved. The listener answers." : "Switched off.");
+    } catch {
+      // The toast says why; what was typed stays.
+    }
+    this.$("#li_save").disabled = false;
+    await this._pollSync();
   }
   _renderSync() {
     const st = this._sync;
@@ -1541,6 +1594,7 @@ data: { scene: 18, speed: 60 }</pre>
     else if (st?.song) {
       line = `<b>${esc(st.song)}</b> on ${esc(name)}${st.live ? ", from the Spotify app" : ""}`;
       if (st.looking) line += "<br>Finding the beats…";
+      else if (!st.beats && st.listening?.in_time) line += "<br>The listener finds the beats while the song plays. The lights follow by themselves, so you don't have to tap.";
       else if (!st.beats) line += `<br>This song's beats aren't known, so you can't tap along. Play a song that has its own choreography or that you have played to the end from Music Assistant. Or move the slider by ear.${st.why ? ` <span class="hint">${esc(st.why)}</span>` : ""}`;
     } else if (st) line = `Nothing is playing on ${esc(name)}. Start a song.`;
     if (this.$("#sy_song").innerHTML !== line) this.$("#sy_song").innerHTML = line;

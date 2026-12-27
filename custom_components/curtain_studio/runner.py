@@ -176,6 +176,12 @@ class ShowRunner:
         self.end_t = show_end(show)
         self.beat_light = bool(store.settings().get("beat_light"))
         self.downbeats = downbeats(show["analysis"], 0.0, max(self.end_t, show["analysis"].get("duration") or 0.0) + 1.0)
+        # Beats found while the song plays (listening.py), for a show that does not know the song's own: when each is heard (monotonic
+        # seconds) and whether it starts a bar, and the same in song time for the scenes.
+        self.knows_beats = bool(self.downbeats)
+        self._heard_at: list[tuple[float, bool]] = []
+        self.heard: tuple[list[float], list[float]] | None = None
+        self.listening = ""  # what the program that finds them says, if there is one
         self.no_beats = ""  # why the show does not know the song's beats, when somebody has looked for them (autoshow.py)
         # The colours of the song's scene, once they are known (autoshow.py). They replace those in its look.
         self.palette = palette
@@ -213,6 +219,7 @@ class ShowRunner:
             self.live_delay = seconds
         else:
             self.speaker_delay = seconds
+        self._place_heard()
         for worker in self.workers:
             worker.wake.set()
         self._wake.set()
@@ -229,15 +236,41 @@ class ShowRunner:
     def set_bars(self, bars: list[float]) -> None:
         """The song's beats became known after the show started, or better ones than the show had: the beat light follows them."""
         self.downbeats = sorted(bars)
+        self.knows_beats, self.heard = bool(bars), None
         self.no_beats = ""
         for worker in self.workers:
             worker.wake.set()
+
+    @callback
+    def hear(self, beats: list[tuple[float, bool]]) -> None:
+        """What was just heard and what comes next, in monotonic seconds. The delay of the speaker plays no part: these beats are timed by the
+        sound itself, so they are turned into the song time that the curtain will show at that moment."""
+        if self.knows_beats or self.done:
+            return
+        self._heard_at = beats
+        if beats:
+            self._place_heard()
+        else:
+            self.heard, self.downbeats = ([], []), []
+        for worker in self.workers:
+            worker.wake.set()
+
+    @callback
+    def _place_heard(self) -> None:
+        """Again whenever the clock or the delay is set anew. While the song is paused, the beats stay where they are in it."""
+        if self.knows_beats or not self._heard_at or not self.clock.playing:
+            return
+        times = [(self.clock.position(at) - self.player_offset, bar) for at, bar in self._heard_at]
+        self.heard = ([t for t, _ in times], [t for t, bar in times if bar])
+        self.downbeats = self.heard[1]
 
     @property
     def beat_note(self) -> str | None:
         """Why the beat light stays dark although it is switched on, for the page."""
         if not self.beat_light or self.trigger == "calibration":
             return None
+        if not self.downbeats and self.listening:
+            return f"The beat light will start when the listener finds the strong beat. {'' if self.heard and self.heard[0] else self.listening}".rstrip()
         if not self.downbeats:
             why = self.no_beats or ("the singing app hasn't sent any." if self.pushed else "this show has none of its own.")
             return f"The beat light stays off because this song's beats aren't known: {why}"
@@ -341,7 +374,10 @@ class ShowRunner:
             self.free_since = None
             moved = self._paused_at is None or abs(self.clock.position() - self._paused_at) >= GLIDE_LIMIT
             self._paused_at = None
+            self._heard_at = []  # they were timed by the sound before the pause
             kind = "seek" if moved else "resume"
+        else:
+            self._place_heard()
         for worker in self.workers:
             worker.poke(kind)
         self._wake.set()
@@ -779,7 +815,8 @@ class CurtainWorker(LaneWorker):
             return self.lit_until - seconds
         beats = self.runner.downbeats
         i = bisect.bisect_left(beats, pos + seconds - BEAT_LATE_S)
-        while i < len(beats) and beats[i] <= self.last_beat + EPS:
+        # A beat found while the song plays may come back a few hundredths later, when the clock is set again. It has had its light.
+        while i < len(beats) and beats[i] <= self.last_beat + (0.2 if self.runner.heard else EPS):
             i += 1
         return beats[i] - seconds if i < len(beats) else None
 
@@ -861,6 +898,7 @@ class CurtainWorker(LaneWorker):
         source = self.engine.source(
             look, repeat=True, position=self._position,
             palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] in FOLLOWS else None,
+            beats=(lambda: self.runner.heard) if look["type"] in FOLLOWS else None,
             goes_on=self._goes_on(look),
         )
         try:

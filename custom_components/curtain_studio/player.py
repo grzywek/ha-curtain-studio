@@ -218,16 +218,17 @@ class CurtainEngine:
 
     def source(
         self, action: dict[str, Any], *, repeat: bool = False, place: dict[str, Any] | None = None,
-        position: Callable[[], float] | None = None, palette: Callable[[], list[str] | None] | None = None, goes_on: bool = False,
+        position: Callable[[], float] | None = None, palette: Callable[[], list[str] | None] | None = None,
+        beats: Callable[[], tuple[list[float], list[float]] | None] | None = None, goes_on: bool = False,
     ) -> AsyncIterator[Show]:
         """The steps of an action for this curtain: text drawn at the visible area's size, and every step
-        carrying its placement (the action's own, with `place`, a playlist step's, over it). `position`, `palette` and
-        `goes_on` are for a song's scene (sources.action_source)."""
+        carrying its placement (the action's own, with `place`, a playlist step's, over it). `position`, `palette`, `beats`
+        and `goes_on` are for a song's scene (sources.action_source)."""
         merged = merge_place(own_place(self.hass, action), place)
         return _placed(
             action_source(
                 self.hass, action, repeat=repeat, canvas=self.view.canvas(merged), time_source=self.time, shown=self._shown(merged),
-                position=position, palette=palette, goes_on=goes_on, rgb=self.board(),
+                position=position, palette=palette, beats=beats, goes_on=goes_on, rgb=self.board(),
             ),
             merged,
         )

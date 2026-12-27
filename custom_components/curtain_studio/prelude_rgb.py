@@ -540,6 +540,11 @@ class PreludeRGB:
         self._from = self._colors(now)
         self.palette, self._light, self._turned_at = palette, palette_light(self.style, palette), now
 
+    def hear(self, times: list[float], strong: list[float]) -> None:
+        """The beats in song time, as they are found while the song plays (docs/adr/023). Both lists are sorted; `times` has the bar starts too."""
+        first = set(strong)
+        self.beats, self.first = [t * self.rate for t in times], [t in first for t in times]
+
     def _colors(self, now: float) -> Palette:
         if self._turned_at is None:
             return self._light

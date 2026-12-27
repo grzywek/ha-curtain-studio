@@ -353,6 +353,10 @@ class Prelude:
         self.palette, self._table_before, self._table = palette, self._table, byte_table(self.style, palette)
         self._recoloured_at = now
 
+    def hear(self, times: list[float], strong: list[float]) -> None:
+        """The beats in song time, as they are found while the song plays (docs/adr/023)."""
+        self.times, self.strong = [t * self.rate for t in times], [t * self.rate for t in strong]
+
     def frame(self, position: float, previous: list[int] | None = None, now: float = 0.0) -> list[int]:
         """The picture at a position in the song. After `previous`, it changes no more LEDs than fit in one message.
 

@@ -103,13 +103,20 @@ const delays = { offset_ms: 510, live_delay_ms: null };
 // Sync with the music: ?song=none, looking or unknown shows the other states; the speaker is 1.35 s late.
 const songState = new URLSearchParams(location.search).get("song") || "known";
 let clicksPlay = false;
+let listener = null;
 const inUse = () => clicksPlay || delays.live_delay_ms == null ? delays.offset_ms : delays.live_delay_ms;
 const answers = {
   "curtain_studio/sync/state": (msg) => ({
     media_player: msg.media_player, song: clicksPlay || songState === "none" ? null : "Test Artist – Test Song", playing: true, live: !clicksPlay, clicks: !!clicksPlay,
     beats: !clicksPlay && songState === "known", looking: songState === "looking", why: songState === "unknown" ? "Music Assistant hasn't analysed this song." : "",
-    beat_ms: clicksPlay ? 500 : songState === "known" ? 508 : null, delay_ms: inUse(),
+    beat_ms: clicksPlay ? 500 : songState === "known" ? 508 : null, delay_ms: inUse(), listener,
+    listening: listener && { in_time: songState !== "looking", line: songState === "looking" ? "The listener hears the music and is finding the beat." : "In time with the music.", lead_s: 1.7, join_error: null },
   }),
+  "curtain_studio/sync/listener": (msg) => {
+    if (msg.address && !msg.address.includes(":8791")) throw new Error(`No answer from the listener at ${msg.address}: no reply in time. Check the address and that the listener is running.`);
+    listener = msg.address ? { address: msg.address, speaker: msg.speaker } : null;
+    return { media_player: msg.media_player, listener };
+  },
   "curtain_studio/sync/delay": (msg) => { if (msg.save !== false) delays[msg.live ? "live_delay_ms" : "offset_ms"] = msg.delay_ms; return msg; },
   "curtain_studio/sync/taps": (msg) => {
     const gaps = msg.taps.slice(1).map((t, i) => t - msg.taps[i]);

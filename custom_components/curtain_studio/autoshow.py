@@ -408,7 +408,7 @@ class AutoShows:
         """The shows on a player whose beat light is on and has no beats to follow, except those for which there are none."""
         if not self.store.settings().get("beat_light"):
             return []
-        return [r for r in self.manager.running_on(player) if r.trigger != "calibration" and not r.downbeats and not r.no_beats]
+        return [r for r in self.manager.running_on(player) if r.trigger != "calibration" and not r.knows_beats and not r.no_beats]
 
     @callback
     def _give_beats(self, player: str) -> None:
@@ -457,7 +457,7 @@ class AutoShows:
         if track is None or not key:
             return [], "", False
         for runner in self.manager.running_on(player):
-            if runner.trigger != "calibration" and runner.downbeats:
+            if runner.trigger != "calibration" and runner.knows_beats:
                 return runner.downbeats, "", False
         asked = self._tap_bars.get(player)
         if asked is None or asked[0] != key:

@@ -194,6 +194,7 @@ async def action_source(
     shown: Frame | None = None,
     position: Callable[[], float] | None = None,
     palette: Callable[[], list[str] | None] | None = None,
+    beats: Callable[[], tuple[list[float], list[float]] | None] | None = None,
     goes_on: bool = False,
     rgb: Board | None = None,
 ) -> AsyncIterator[Show]:
@@ -204,7 +205,7 @@ async def action_source(
     picture on the curtain now, for a look that grows out of it.
 
     For a song's scene: `position` is where the song is, `palette` its colours now (they can arrive after the scene has
-    started), and `goes_on` says that the curtain shows this same scene already. `rgb` is the board of a curtain by
+    started), `beats` the beats heard so far and the next ones (all of them, and the bar starts), and `goes_on` says that the curtain shows this same scene already. `rgb` is the board of a curtain by
     wire: the scene is drawn in full colour for it."""
     t = action.get("type")
     if t == "picture":
@@ -272,6 +273,8 @@ async def action_source(
             at = position() if position is not None else now - began
             if palette is not None:
                 scene.wear(palette(), now)
+            if beats is not None and (heard := beats()) is not None:
+                scene.hear(*heard)
             if rgb is None:
                 shown = scene.frame(at, shown, now)
                 yield Show(shown, FRAME_S)

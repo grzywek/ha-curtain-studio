@@ -68,6 +68,9 @@ shows commit hashes in place of versions (2026-12-27).
   `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio` and serves that one file without a login (`ClickTrackView`);
   `calibrate.py` has the tap maths, `OffsetSearch` (a device's reaction time from "which lit up first?" answers) and `ClickSession`.
   The player lists show only Music Assistant players (`mass_player_type`).
+- Beats of songs that nobody has analysed (docs/adr/023): `listening.py` `LiveBeats` asks a program on another computer, which hears the same
+  sound as the speaker, when the next beats are heard, and gives them to the shows without beats (`ShowRunner.hear`, `PreludeRGB.hear`).
+  The setting is a player's `listener` (address, silent speaker). The program itself is `trials/listen` in the worker's repository.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
@@ -130,6 +133,8 @@ shows commit hashes in place of versions (2026-12-27).
   reaction was rejected there. AI drafts go through `ai_task` and a deterministic compiler (docs/adr/003).
 - A live source (`…://audio_source/…`, Spotify Connect) has one address for all its songs. Tell songs apart through `Track`, which leaves
   `content_id` empty for them, and not by `media_content_id` (2026-12-27: the curtain took every song for the same one).
+- Beats from the listener are timed by the sound (monotonic seconds) and are placed again in song time whenever the clock or the delay changes. No
+  speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
 - Show code reads time only through a `TimeSource` (`engine.time`, `upload_frame(time_source=)`), so tests play
   whole shows on virtual time (`tests/fakes.py`). `send()` and the runner's estimates share `upload_plan()`.
 - A curtain gets a brightness packet without an upload only after its Brightness test passed

@@ -67,6 +67,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util.color import color_name_to_rgb
+from yarl import URL
 
 from .clock import Track
 from .color import RAINBOW, parse_color
@@ -610,10 +611,36 @@ def normalize_player_settings(raw: Any) -> dict[str, Any]:
     if live is None and raw.get("live_offset_ms"):
         # 2.20.0 kept what came on top of the speaker's delay.
         live = max(-MAX_OFFSET_MS, min(MAX_OFFSET_MS, offset + int(_num(raw["live_offset_ms"], "Spotify Connect offset", -MAX_OFFSET_MS, MAX_OFFSET_MS))))
+    listener = normalize_listener(raw.get("listener"))
     return {
         "offset_ms": offset,
         "live_delay_ms": None if live is None else int(_num(live, "Spotify Connect delay", -MAX_OFFSET_MS, MAX_OFFSET_MS)),
+        **({"listener": listener} if listener else {}),
     }
+
+
+def normalize_listener(raw: Any) -> dict[str, Any] | None:
+    """The program that finds the beats while this player plays (listening.py): its address, and the silent speaker to put in the group."""
+    if raw is None or raw == {}:
+        return None
+    if not isinstance(raw, dict):
+        raise ValueError("a listener has an address")
+    address = str(raw.get("address") or "").strip()
+    if not address:
+        return None
+    if "://" not in address:
+        address = f"http://{address}"
+    try:
+        url = URL(address)
+        good = url.scheme in ("http", "https") and bool(url.host) and not url.user and not url.query_string and not url.fragment
+    except ValueError:
+        good = False
+    if not good or len(address) > 200:
+        raise ValueError("Enter the listener's address like this: http://192.0.2.10:8791")
+    speaker = str(raw.get("speaker") or "").strip() or None
+    if speaker is not None and not speaker.startswith("media_player."):
+        raise ValueError(f"{speaker} is not a media player")
+    return {"address": address.rstrip("/"), "speaker": speaker}
 
 
 MAX_AUTO_FIXTURES = 16
@@ -766,6 +793,10 @@ class ShowStore:
         """The speaker's delay for the songs of a live source, whose position is where the source is. None: not set, so the usual one."""
         ms = self.data["settings"]["players"].get(entity_id, {}).get("live_delay_ms")
         return None if ms is None else ms / 1000.0
+
+    def listeners(self) -> dict[str, dict[str, Any]]:
+        """By media player: the programs that find the beats while it plays."""
+        return {p: s["listener"] for p, s in self.data["settings"]["players"].items() if s.get("listener")}
 
     def fixture_settings(self, fixture_id: str) -> dict[str, Any]:
         stored = self.data["settings"]["fixtures"].get(fixture_id, {})
