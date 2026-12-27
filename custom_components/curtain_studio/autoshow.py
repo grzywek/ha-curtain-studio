@@ -292,13 +292,13 @@ class AutoShows:
         wanted = store.find(track).id
         if change == NEW:
             return wanted == key  # also when it plays already: this is another version of it
-        if not self._by_wire(player):
+        if not self.by_wire(player):
             return False
         if change == DRAWN:
             return shown is None and wanted is not None
         return store.is_song(key, track) and wanted != shown
 
-    def _by_wire(self, player: str) -> bool:
+    def by_wire(self, player: str) -> bool:
         """Whether a curtain of a player's auto shows can play a choreography."""
         found = self.manager.resolve_fixtures((self.store.auto_settings().get(player) or {}).get("fixtures"))[0]
         return any(fx.kind == KIND_CURTAIN and fx.engine.capabilities["rgb"] for fx in found)
@@ -462,18 +462,18 @@ class AutoShows:
         while True:  # one that cannot be read is left out the next time
             choice = self.choreographies.find(track)
             if choice.why:
-                name = "The song's own choreography" if choice.pick == OWN_CHOREOGRAPHY else self._universal_name(choice.pick)
-                notes = [f"{name}, which you chose for this song, cannot play: {choice.why}"]
+                name = "the song's own choreography" if choice.pick == OWN_CHOREOGRAPHY else self._universal_name(choice.pick)
+                notes = [f"Your choice for this song, {name}, can't play: {choice.why}"]
             if choice.id is None:
                 return None, " ".join(notes)
-            if not self._by_wire(player):
-                return None, "This song has a choreography, but no curtain here is connected by wire."
+            if not self.by_wire(player):
+                return None, "This song has a choreography, but no curtain here is connected by wire, so the scene plays."
             try:
                 bars = await self.choreographies.bars(choice.id)
             except ChoreographyError as err:
                 _LOGGER.warning("Curtain Studio cannot play the choreography of %s: %s", track.describe(), err)
                 name = self.choreographies.name(choice.id)
-                notes.append(f"{f'“{name}”' if name else "The song's own choreography"} cannot play: {err}")
+                notes.append(f"{f'“{name}”' if name else "The song's own choreography"} can't play: {err}")
                 continue
             self._shown[player] = choice.id
             if bars := bars or await self.choreographies.analysed_bars(track):
@@ -482,7 +482,7 @@ class AutoShows:
 
     def _universal_name(self, uid: str) -> str:
         piece = self.choreographies.universal.get(uid)
-        return f"“{piece['name']}”" if piece else "The universal choreography"
+        return f"“{piece['name']}”" if piece else "a universal choreography"
 
     async def _decide(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str, *, again: bool = False) -> None:
         # `again`: the song's choreography has changed, so the show that this class started for the song gives way.

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Curtain Studio panel harness</title>
 <style>
   body { margin: 0; font-family: system-ui, sans-serif; background: #f4f4f4;
@@ -44,13 +45,46 @@ const info = { version: "harness", curtains: only === "wired" ? [wired] : curtai
 const now = () => new Date().toISOString();
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 const made = { made: now(), designer: "a model", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
+// What Home Assistant decides for a song (Choreographies.find), in short: the choice if it can play, else the first one there is.
+data.universal = [
+  { id: "tide", name: "Tide", on: true, songs: 3, idea: "Water rises with the loudness and falls back in the quiet parts.", preview: { song_key: "k1", title: "Test Song", artist: "Test Artist" } },
+  { id: "ember", name: "Ember", on: true, songs: 2, idea: "Glowing pieces drift up and flare on the beat.", preview: { song_key: "k1", title: "Test Song", artist: "Test Artist" } },
+  { id: "loom", name: "Loom", on: false, songs: 1, idea: "Threads cross and make a cloth of the chords.", preview: { song_key: "k1", title: "Test Song", artist: "Test Artist" } },
+  { id: "reef", name: "Reef", on: true, songs: 0, idea: "Shapes open and close like corals.", preview: null },
+];
+const choicesOf = (song) => {
+  const drawn = song.drawn || [];
+  const unavailable = {};
+  if (!song.made) unavailable.own = "This song has no choreography of its own.";
+  else if (!song.on) unavailable.own = "It is switched off.";
+  for (const u of data.universal) {
+    if (!u.on) unavailable[u.id] = "It is switched off.";
+    else if (!song.analysed) unavailable[u.id] = "This song isn't analysed yet. Play it from start to end.";
+    else if (!drawn.includes(u.id)) unavailable[u.id] = "The worker hasn't drawn it for this song yet. It does so when your computer is on.";
+  }
+  const pick = song.pick ?? null;
+  const auto = !unavailable.own ? "own" : drawn.find((u) => !unavailable[u]) || "scene";
+  const plays = pick && !unavailable[pick] ? pick : auto;
+  const line = song.line === "Plays with the song." && plays !== "own" ? "Its own choreography is ready." : song.line;
+  return { ...song, line, pick, drawn, unavailable, why: (pick && unavailable[pick]) || "", plays };
+};
+const shows = [{ id: "s1", name: "Evening show", song: { title: "Test Song", artist: "Test Artist", uris: [] } }];
+const started = Date.now() - 20000;
+const playing = () => {
+  const st = hass.states["media_player.a26_2"];
+  if (st.state === "idle") return null;
+  const song = choicesOf(data.songs[0]);
+  const names = { own: "Playing the song's own choreography.", scene: "Playing a rule-based draft." };
+  return { ...song, now: song.plays === "scene" ? null : song.plays, auto: true, wired: true, state: "choreography", beat_note: null, details: [],
+           line: names[song.plays] || `Playing the universal choreography “${data.universal.find((u) => u.id === song.plays).name}”.` };
+};
 data.songs = [  // every state a song's own choreography can have
-  { key: "k1", title: "Test Song", artist: "Test Artist", analysed: true, on: true, made, request: null, line: "Plays with the song." },
-  { key: "k2", title: "Second Song", artist: "Test Artist", analysed: true, on: false, made, request: null, line: "Switched off." },
-  { key: "k3", title: "Third Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "working" }, line: "Being designed. This takes about 10 minutes." },
+  { key: "k1", title: "Test Song", artist: "Test Artist", analysed: true, on: true, made, drawn: ["tide", "ember", "loom"], request: null, line: "Plays with the song." },
+  { key: "k2", title: "Second Song", artist: "Test Artist", analysed: true, on: false, made, drawn: ["tide", "ember"], request: null, line: "Switched off." },
+  { key: "k3", title: "Third Song", artist: "Test Artist", analysed: true, on: true, made: null, drawn: ["tide"], pick: "reef", request: { state: "working" }, line: "Being designed. This takes about 10 minutes." },
   { key: "k4", title: "Fourth Song", artist: "Test Artist", analysed: false, on: true, made: null, request: { state: "waiting" }, line: "Waiting for you to play the song from start to end." },
   { key: "k5", title: "Fifth Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "failed" }, line: "Not made: The lines were blurred." },
-  { key: "k6", title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", analysed: true, on: true, made: null, request: null, line: "Analysed. It has no choreography yet." },
+  { key: "k6", title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", analysed: true, on: true, made: null, request: null, line: "Analysed. It has no choreography of its own yet." },
 ];
 window.calls = [];
 window.reply = {};
@@ -60,7 +94,8 @@ const answers = {
   "curtain_studio/info": () => info,
   "curtain_studio/catalogue": () => data.catalogue,
   "curtain_studio/library/get": () => ({ items: [], playlists: [] }),
-  "curtain_studio/shows": () => ({ shows: [] }),
+  "curtain_studio/shows": () => ({ shows }),
+  "curtain_studio/shows/delete": (msg) => { shows.splice(shows.findIndex((s) => s.id === msg.show_id), 1); return {}; },
   "curtain_studio/shows/status": () => ({ running: [], auto: {} }),
   "curtain_studio/shows/settings/save": ({ type, ...changes }) => Object.assign(forAll, changes),
   "curtain_studio/shows/settings": () => ({
@@ -78,7 +113,23 @@ const answers = {
     songs: {}, last_error: null, recent: [], dossiers: 1,
     captures: { "media_player.a26_2": { state: "recording", song: "Test Artist – Playing Song", line: "Recording the song for the worker…", details: [] } },
   }),
-  "curtain_studio/choreographies": () => ({ songs: data.songs }),
+  "curtain_studio/choreographies": (msg) => ({ songs: data.songs.map(choicesOf), universal: data.universal, playing: msg.media_player ? playing() : null }),
+  "curtain_studio/choreographies/pick": (msg) => {
+    const song = msg.song_key ? data.songs.find((s) => s.key === msg.song_key) : data.songs[0];
+    song.pick = msg.pick;
+    const { key, pick, plays, why } = choicesOf(song);
+    return { key, pick, plays, why };
+  },
+  "curtain_studio/choreographies/delete": (msg) => {
+    Object.assign(data.songs.find((s) => s.key === msg.song_key), { made: null, on: true, line: "Analysed. It has no choreography of its own yet." });
+    return {};
+  },
+  "curtain_studio/choreographies/universal/switch": (msg) => { data.universal.find((u) => u.id === msg.universal_id).on = msg.on; return {}; },
+  "curtain_studio/choreographies/pictures": async (msg) => {
+    await new Promise((done) => setTimeout(done, 300));
+    const { total, fps, piece, pieces } = data.choreography;
+    return { start: msg.start, count: Math.min(piece, total - msg.start), total, fps, strongest: 30, pictures: pieces[msg.start / piece] };
+  },
   "curtain_studio/choreographies/request": (msg) => {
     const line = "Waiting for you to play the song from start to end.";
     let song = data.songs.find((s) => s.key === msg.song_key);
@@ -88,7 +139,7 @@ const answers = {
   },
   "curtain_studio/choreographies/cancel": (msg) => {
     const song = data.songs.find((s) => s.key === msg.song_key);
-    Object.assign(song, { request: null, line: song.made ? "Plays with the song." : "Analysed. It has no choreography yet." });
+    Object.assign(song, { request: null, line: song.made ? "Plays with the song." : "Analysed. It has no choreography of its own yet." });
     return {};
   },
   "curtain_studio/choreographies/switch": (msg) => {
@@ -121,7 +172,10 @@ const answers = {
 };
 const hass = {
   user: { is_admin: true }, language: "en", themes: { darkMode: false },
-  states: { "media_player.a26_2": { state: "idle", attributes: { volume_level: 0.06, is_volume_muted: false, friendly_name: "A26" } } },
+  states: { "media_player.a26_2": {  // ?idle: nothing plays
+    state: new URLSearchParams(location.search).has("idle") ? "idle" : "playing",
+    attributes: { volume_level: 0.06, is_volume_muted: false, friendly_name: "A26", media_title: "Test Song", media_artist: "Test Artist",
+                  media_content_id: "test://track/1", media_duration: 75, media_position: 0, media_position_updated_at: new Date(started).toISOString() } } },
   async callWS(msg) {
     window.calls.push(msg);
     if (window.reply[msg.type]) return window.reply[msg.type](msg);

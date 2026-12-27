@@ -357,18 +357,18 @@ class Choreographies:
                 return "It is switched off."
             return "" if any(k not in self._broken for k in on) else self._broken[on[0]]
         if pick not in self.universal:
-            return "The worker does not have it any more."
+            return "The worker no longer has it."
         if not self.universal[pick]["on"]:
             return "It is switched off."
         if any(pick in e["universal"] for e in entries):
             return ""
         analysed = [k for k in keys if self.dossiers.has(k)]
         if not analysed:
-            return "This song is not analysed yet. Play it from start to end."
+            return "This song isn't analysed yet. Play it from start to end."
         failed = self.failed.get(f"{analysed[0]}:{pick}")
         if failed and failed["version"] == self.universal[pick]["version"]:
-            return f"The worker could not draw it: {failed['reason']}"
-        return "The worker has not drawn it for this song yet."
+            return f"The worker couldn't draw it: {failed['reason']}"
+        return "The worker hasn't drawn it for this song yet. It does so when your computer is on."
 
     def find(self, track: Track | None) -> Choice:
         """What plays with a track: the owner's choice for the song, else Automatic's (docs/adr/017)."""
@@ -824,7 +824,9 @@ class Choreographies:
         if request:
             return f"Not made: {request['reason']}"
         if made:
-            return "Plays with the song." if entry["on"] else "Switched off."
+            if not entry["on"]:
+                return "Switched off."
+            return "Plays with the song." if self.choice(key).plays == OWN else "Its own choreography is ready."
         return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else "Not analysed yet. Play the song from start to end."
 
     def status(self) -> list[dict[str, Any]]:

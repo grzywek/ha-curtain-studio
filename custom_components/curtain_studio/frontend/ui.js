@@ -82,6 +82,7 @@ export class LedGrid {
     this.frame = BLANK();
     this.view = null;
     this.mini = mini;
+    this.onScreen = false; // the frames' red, green and blue are screen values already, not light
     this.onPaint = onPaint;
     this.onStrokeEnd = onStrokeEnd;
     this.onHover = onHover;
@@ -105,7 +106,7 @@ export class LedGrid {
     const i = (v?.flip_vertical ? H - 1 - y : y) * W + (fx ? W - 1 - x : x);
     if (!isRgb(this.frame)) return this.frame[i] === OFF ? null : byteToRgb(this.frame[i]);
     const light = this.frame.slice(i * 3, i * 3 + 3);
-    return light.some((c) => c > 0) ? light.map((c) => SCREEN[c]) : null;
+    return light.some((c) => c > 0) ? (this.onScreen ? light : light.map((c) => SCREEN[c])) : null;
   }
   /** Dim what the audience cannot see and outline the visible area. */
   _drawArea(ctx, cell, size) {
@@ -550,6 +551,27 @@ h3:first-child { margin-top:0; }
 @media (max-width: 700px) { .plgrid { grid-template-columns: 1fr; } }
 .editor { display:grid; grid-template-columns: minmax(220px, 420px) 1fr; gap:16px; }
 @media (max-width: 1100px) { .editor { grid-template-columns: 1fr; } .editor canvas.grid { max-width:420px; } }
+/* Music → Songs & shows (songs.js) */
+.songrow { border-bottom:1px solid var(--divider-color); padding:10px 0; margin:0; }
+.songname { flex:1 1 160px; min-width:0; overflow-wrap:anywhere; }
+.songacts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.songacts select { max-width:100%; }
+.choices { display:grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap:8px; margin:8px 0 4px; }
+.choice { display:flex; flex-direction:column; gap:2px; text-align:left; padding:9px 12px; border-radius:var(--fe-box-r); border:2px solid transparent; cursor:pointer;
+  background: var(--secondary-background-color); color:inherit; font:inherit; min-width:0; overflow-wrap:anywhere; }
+.choice.on { border-color: var(--primary-color); }
+.choice:disabled { opacity:1; }
+.choice:disabled .t { opacity:.55; }
+.choice .t { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:14px; font-weight:500; }
+.choice .d { font-size:12px; line-height:1.4; color: var(--secondary-text-color); }
+.choice .plays { font-size:11px; padding:1px 7px; border-radius:6px; background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.songplayer { display:flex; flex-direction:column; gap:10px; }
+.songplayer .head { display:flex; align-items:center; gap:8px; }
+.songplayer h2 { flex:1; margin:0; min-width:0; overflow-wrap:anywhere; }
+.songplayer canvas.grid { width:min(100%, 62vh); margin:0 auto; }
+.songplayer .bar { display:flex; align-items:center; gap:10px; }
+.songplayer .bar input { flex:1; min-width:0; }
+.songplayer output { font-size:13px; font-variant-numeric: tabular-nums; }
 .hide { display:none !important; }
 kbd { font-size:11px; padding:1px 5px; border-radius:4px; border:1px solid var(--divider-color); background: var(--secondary-background-color); }
 `;

@@ -57,6 +57,7 @@ async def found(stage, reason: str | None = None) -> Any:  # noqa: F811
         assert not runner.downbeats and reason in runner.beat_note
     else:
         assert runner.downbeats and runner.beat_note is None
+        await stage.time.advance(0.5)  # beats that come right after a bar began light it late (BEAT_LATE_S)
     return runner
 
 
@@ -175,7 +176,7 @@ async def test_a_song_without_known_beats_is_explained(hass: HomeAssistant, stag
     await start_song(hass, stage, analysed=False)
     await settle(stage, "choreography")
     runner = await found(stage, "has not analysed")
-    assert runner.beat_note.startswith("The beat light stays dark, because the song's beats are not known: ")
+    assert runner.beat_note.startswith("The beat light stays off because this song's beats aren't known: ")
     assert stage.manager.status()[0]["beat_note"] == runner.beat_note
     asked = len(mark(stage))
     await run_out(stage.time, stage.store.save_settings({"scene_colours": "own"}))  # another setting asks nothing again
@@ -255,4 +256,4 @@ async def test_on_bluetooth_a_moving_scene_leaves_it_dark_and_the_page_says_so(h
             break
         await asyncio.sleep(0.01)
         await home.time.advance(0.02)
-    assert runner.beat_note == "The beat light stays dark on Home curtain, because its picture moves. On Bluetooth, it needs a still one."
+    assert runner.beat_note == "The beat light stays off on Home curtain because the picture moves. Over Bluetooth, it needs a still one."

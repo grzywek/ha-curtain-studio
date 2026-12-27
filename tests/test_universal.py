@@ -147,7 +147,7 @@ async def test_a_drawing_that_failed_waits_for_a_new_analysis_or_a_new_version(d
     assert await desk.store.universal_fail(KEY, "tide", "1", "It fell over.")
     assert await desk.store.universal_next([TIDE]) is None
     assert desk.store.choice(KEY).plays == SCENE
-    assert "could not draw it: It fell over." in desk.store.status()[0]["unavailable"]["tide"]
+    assert "couldn't draw it: It fell over." in desk.store.status()[0]["unavailable"]["tide"]
     assert (await desk.store.universal_next([piece("tide", "2")]))["version"] == "2"
     assert await desk.store.universal_next([TIDE]) is None
     await desk.store.recorded(KEY)
@@ -203,13 +203,13 @@ async def test_a_choice_that_cannot_play_falls_back_to_automatic_and_says_why(de
     await desk.store.universal_next([TIDE, EMBER])
     await desk.store.universal_store(drawing("tide"))
     await desk.store.pick(KEY, "ember")
-    assert desk.store.find(track()) == (f"{KEY}:tide", "ember", "The worker has not drawn it for this song yet.")
+    assert desk.store.find(track()) == (f"{KEY}:tide", "ember", "The worker hasn't drawn it for this song yet. It does so when your computer is on.")
     await desk.store.universal_store(drawing("ember"))
     assert desk.store.find(track()) == (f"{KEY}:ember", "ember", "")
     await desk.store.universal_switch("ember", False)
     assert desk.store.find(track()) == (f"{KEY}:tide", "ember", "It is switched off.")
     await desk.store.universal_next([TIDE])
-    assert desk.store.find(track()) == (f"{KEY}:tide", "ember", "The worker does not have it any more.")
+    assert desk.store.find(track()) == (f"{KEY}:tide", "ember", "The worker no longer has it.")
     await desk.store.pick(KEY, OWN)
     assert desk.store.find(track()) == (f"{KEY}:tide", OWN, "This song has no choreography of its own.")
 

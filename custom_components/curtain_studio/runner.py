@@ -227,11 +227,11 @@ class ShowRunner:
         if not self.beat_light or self.trigger == "calibration":
             return None
         if not self.downbeats:
-            why = self.no_beats or ("the singing app has sent none." if self.pushed else "this show has none of its own.")
-            return f"The beat light stays dark, because the song's beats are not known: {why}"
+            why = self.no_beats or ("the singing app hasn't sent any." if self.pushed else "this show has none of its own.")
+            return f"The beat light stays off because this song's beats aren't known: {why}"
         dark = [w.fixture.name for w in self.workers if isinstance(w, CurtainWorker) and not w.by_wire and w.look_type() in MOVES_ON]
         if dark:
-            return f"The beat light stays dark on {', '.join(dark)}, because its picture moves. On Bluetooth, it needs a still one."
+            return f"The beat light stays off on {', '.join(dark)} because the picture moves. Over Bluetooth, it needs a still one."
         return None
 
     @callback

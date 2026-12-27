@@ -42,6 +42,11 @@ async def test_the_list_says_what_there_is_and_what_plays(desk, ask) -> None:  #
     tide, ember = got["universal"]
     assert (tide["id"], tide["name"], tide["idea"], tide["on"], tide["songs"]) == ("tide", "Tide", "The idea of tide.", True, 1)
     assert tide["preview"] == {"song_key": KEY, "title": "Test Song", "artist": "Test Artist"} and ember["preview"] is None
+    await desk.store.store(file())
+    await desk.store.pick(KEY, "tide")
+    assert desk.store.line(KEY) == "Its own choreography is ready."  # another one plays
+    await desk.store.pick(KEY, None)
+    assert desk.store.line(KEY) == "Plays with the song."
     assert await ask("/universal/switch", universal_id="tide", on=False) == {}
     assert (await ask(""))["universal"][0]["on"] is False
     assert "does not know" in await ask("/universal/switch", universal_id="none", on=False)

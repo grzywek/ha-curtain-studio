@@ -39,7 +39,7 @@ def playing(hass: HomeAssistant, player: str) -> dict[str, Any] | None:
     running = hass.data[DOMAIN]["show_manager"].running_on(player) if "show_manager" in hass.data[DOMAIN] else []
     return {
         **choreographies(hass).of_track(track), "now": auto.shows(player) if auto is not None else None,
-        "auto": status is not None, "state": (status or {}).get("state"), "line": (status or {}).get("line"),
+        "auto": status is not None, "wired": auto is not None and auto.by_wire(player), "state": (status or {}).get("state"), "line": (status or {}).get("line"),
         "details": (status or {}).get("details") or [], "beat_note": next((r.beat_note for r in running if r.beat_note), None),
     }
 

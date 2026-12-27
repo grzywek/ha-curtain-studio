@@ -2,6 +2,7 @@
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
+const { choiceMenu, choiceName, playerPosition, playingCard, previewSong, previews, songName, universalList } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -1880,18 +1881,24 @@ class MusicTab extends Tab {
       </section>
       <section id="mu_songs" class="hide">
         <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
+        <h3>Playing now</h3>
+        <div class="row hide" id="mu_on_row"><select id="mu_on" aria-label="Player of the song that plays now"></select></div>
+        <div id="mu_now"></div>
+        <h3>Universal choreographies</h3>
+        <p class="hint">These go with any song. The worker on your computer draws them for every analysed song, without using your AI plan's limit. If a song has no choreography of its own, Automatic picks one of these and keeps it for that song. Any you switch off won't play.</p>
+        <div id="mu_universal"></div>
         <h3>Music Assistant · full choreography</h3>
         <div class="row"><select id="mu_player" aria-label="Music Assistant player"></select>
           <select id="mu_playlist" aria-label="Source playlist"></select>
           <button class="act" id="mu_use">Save selection</button></div>
         <p id="mu_note" class="hint" role="status"></p><div id="mu_tracks"></div>
         <button id="mu_more" class="act hide">More tracks</button>
-        <h3>Songs with their own choreography</h3>
+        <h3>Songs and their choreographies</h3>
         <p class="hint">Ask for a choreography, then play the song from start to end. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit, so the worker makes only the ones you ask for. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
         <p class="hint" id="mu_rec" role="status"></p>
         <div id="mu_own"></div>
-        <div id="mu_rows"></div>
+        <div id="mu_rows" style="margin-top:18px"></div>
         <div id="mu_cues"></div>
       </section>`;
   }
@@ -1921,9 +1928,16 @@ class MusicTab extends Tab {
     this.$("#mu_use").onclick = () => this.tracks(0, true);
     this.$("#mu_more").onclick = () => this.tracks(this.nextPage);
     this.$("#mu_use").hidden = this.$("#mu_make").hidden = !this.app.isAdmin;
+    this.$("#mu_player").addEventListener("change", () => this.playing());
+    this.$("#mu_on").onchange = (ev) => {
+      this.$("#mu_player").value = ev.target.value;
+      this.$("#mu_player").dispatchEvent(new Event("change"));
+    };
     this.$("#mu_make").onclick = () => this.ask({ media_player: this.$("#mu_player").value }, "Choreography for the playing song");
     this.app.on((event) => {
       if (event === "curtain" && this.app.current === this && this.style) this.preview(this.style);
+      // The card follows the player: another song, or something else that plays with it. The page asks for the shows every 2 seconds.
+      if (event === "shows" && this.app.current === this && this.page === "songs" && this.universal && this.seen !== this.whatPlays()) this.playing();
     });
   }
   show() {
@@ -2027,26 +2041,127 @@ class MusicTab extends Tab {
     const text = (s) => [s?.artist, s?.title].filter(Boolean).join(" – ");
     const row = (name, status, i) => `<div class="row" style="border-bottom:1px solid var(--divider-color);padding:10px 0">
       <span style="flex:1;min-width:120px;overflow-wrap:anywhere">${esc(name)}</span><span class="hint">${esc(status)}</span>
-      ${i == null ? "" : `<button class="act" data-show="${i}">Scenes</button>`}</div>`;
+      ${i == null ? "" : `<button class="act" data-show="${i}">Scenes</button>${delShow(i)}`}</div>`;
     const empty = (obj) => `<p class="hint">${obj ? "No songs yet." : "Unavailable"}</p>`;
     const shows = this.shows = library?.shows || [];
     const player = this.$("#mu_player");
-    player.replaceChildren(...(settings?.available?.players || []).map(p => new Option(p.name, p.entity_id)));
+    const players = settings?.available?.players || [];
+    const chosen = player.value;
+    player.replaceChildren(...players.map(p => new Option(p.name, p.entity_id)));
     this.selected = settings?.music_list;
-    if (this.selected?.player) player.value = this.selected.player;
+    if (players.some(p => p.entity_id === chosen)) player.value = chosen;
+    else if (this.selected?.player) player.value = this.selected.player;
+    else player.value = (players.find(p => this.app.hass.states[p.entity_id]?.state === "playing") || players[0])?.entity_id || "";
+    this.$("#mu_on").replaceChildren(...players.map(p => new Option(p.name, p.entity_id)));
+    this.$("#mu_on_row").classList.toggle("hide", players.length < 2);
     this.playlists(this.selected?.uri || "");
     const recent = wokal?.recent || (wokal?.session ? [wokal.session] : []);
     const jobs = (worker?.jobs || []).map((j) => row(j.song, j.state === "leased" ? "Analysing" : "Queued"));
+    const delShow = (i) => (this.app.isAdmin ? `<button class="sec" data-del="${i}">Delete</button>` : "");
     this.$("#mu_rows").innerHTML =
       `<h3>Saved shows</h3>${shows.map((s, i) => row(text(s.song) || s.name, s.name, i)).join("") || empty(library)}
       <h3>Wokal · recent songs</h3>${recent.map((s) => row(text(s), s.duration ? fmtTime(s.duration) : "")).join("") || empty(wokal)}
       ${jobs.length ? `<h3>Recorded, waiting for the analysis</h3>${jobs.join("")}` : ""}`;
-    this.own(own);
+    this.choreographies(own);
     this.worker = worker;
     this.recording();
     this.$$("[data-show]").forEach((btn) => {
       btn.onclick = () => this.scenes(shows[Number(btn.dataset.show)]);
     });
+    this.$$("[data-del]").forEach((btn) => {
+      btn.onclick = () => this.deleteShow(shows[Number(btn.dataset.del)]);
+    });
+  }
+  /** The choreographies again, after a change of one: the rest of the page stays as it is. */
+  async reload() {
+    const serial = this.serial;
+    try {
+      const own = await this.app.ws({ type: "curtain_studio/choreographies" }, { quiet: true });
+      if (serial === this.serial) this.choreographies(own);
+    } catch (e) {
+      this.$("#mu_state").textContent = e.message || "The choreographies are unavailable. Try refreshing.";
+    }
+  }
+  choreographies(own) {
+    this.universal = own?.universal || [];
+    if (own) this.showUniversal();
+    else this.$("#mu_universal").innerHTML = `<p class="hint">Unavailable</p>`;
+    this.playing();
+    this.own(own);
+  }
+  /** What the card of the playing song depends on, as far as the page knows it without asking. */
+  whatPlays() {
+    const player = this.$("#mu_player").value, st = this.app.hass.states[player], shows = this.app._shows;
+    const notes = (shows?.running || []).filter((r) => r.media_player === player).map((r) => r.beat_note);
+    return JSON.stringify([player, st?.state, st?.attributes.media_content_id, st?.attributes.media_title, shows?.auto?.[player]?.at, notes]);
+  }
+  /** The card of the song that plays on the chosen player. */
+  async playing() {
+    const player = this.$("#mu_player").value, box = this.$("#mu_now");
+    this.$("#mu_on").value = player;
+    this.seen = this.whatPlays();
+    const request = this.cardRequest = (this.cardRequest || 0) + 1;
+    let now = null;
+    if (player) {
+      try {
+        now = (await this.app.ws({ type: "curtain_studio/choreographies", media_player: player }, { quiet: true })).playing;
+      } catch (e) {
+        if (request === this.cardRequest) box.innerHTML = `<p class="hint">${esc(e.message || "Unavailable")}</p>`;
+        return;
+      }
+    }
+    if (request !== this.cardRequest) return;
+    this.now = now;
+    const focus = box.contains(this.app.shadowRoot.activeElement) && this.app.shadowRoot.activeElement.dataset.pick;
+    playingCard(box, now, this.universal, {
+      player: this.$("#mu_player").selectedOptions[0]?.textContent,
+      choose: this.app.isAdmin ? (pick) => this.pick({ media_player: player }, pick) : null,
+      preview: (song) => this.previewSong(song),
+    });
+    if (typeof focus === "string") box.querySelector(`[data-pick="${focus}"]`)?.focus();
+  }
+  async pick(which, pick) {
+    try {
+      const res = await this.app.ws({ type: "curtain_studio/choreographies/pick", ...which, pick });
+      this.app.toast(`${choiceName(pick, this.universal)}${res.why ? " · can't play now" : ""}`);
+    } catch {
+      // The page has shown why. Below, the menus go back to what still holds.
+    }
+    this.reload();
+  }
+  showUniversal() {
+    universalList(this.$("#mu_universal"), this.universal, {
+      flip: this.app.isAdmin ? (one, on) => this.change("universal/switch", { universal_id: one.id, on }) : null,
+      preview: (one) => previewSong(this.app, {
+        song_key: one.preview.song_key, name: songName(one.preview), versions: [{ id: one.id, name: one.name }], position: this.positionOf(one.preview.song_key),
+      }),
+    });
+  }
+  /** Where a song is on the chosen player, if it plays there now, else its start. */
+  positionOf(key) {
+    return (this.now?.key === key && playerPosition(this.app.hass.states[this.$("#mu_player").value])) || 0;
+  }
+  previewSong(song) {
+    previewSong(this.app, { song_key: song.key, name: songName(song), versions: previews(song, this.universal), position: this.positionOf(song.key) });
+  }
+  async deleteSong(song, name) {
+    const yes = await dialog(this.app.shadowRoot, {
+      heading: `Delete the choreography of ${name}?`,
+      body: "You can't undo this. The song will play as if you had never asked for a choreography. Making a new one uses part of your AI plan's limit.",
+      ok: "Delete", danger: true,
+    });
+    if (yes && (await this.change("delete", { song_key: song.key }))) this.app.toast("Choreography deleted");
+  }
+  async deleteShow(show) {
+    const yes = await dialog(this.app.shadowRoot, { heading: `Delete the show “${show.name}”?`, body: "You can't undo this.", ok: "Delete", danger: true });
+    if (!yes) return;
+    try {
+      await this.app.ws({ type: "curtain_studio/shows/delete", show_id: show.id });
+    } catch {
+      return;  // the page has shown why
+    }
+    this.app.toast("Show deleted");
+    this.refresh();
   }
   /** What the recording of the chosen player's songs does: a requested song needs one. */
   recording() {
@@ -2065,27 +2180,29 @@ class MusicTab extends Tab {
       return;
     }
     for (const song of list.songs) {
-      const name = [song.artist, song.title].filter(Boolean).join(" – ");
+      const name = songName(song);
       const busy = ["waiting", "working"].includes(song.request?.state);
       const line = document.createElement("div");
-      line.className = "row";
-      line.style.cssText = "border-bottom:1px solid var(--divider-color);padding:10px 0";
-      line.innerHTML = `<div style="flex:1;min-width:160px;overflow-wrap:anywhere">${esc(name)}<div class="hint">${esc(song.line)}</div>${
+      line.className = "row songrow";
+      const other = song.plays === "own" ? "" : song.plays === "scene" ? " Plays the scene." : ` Plays ${choiceName(song.plays, list.universal)}.`;
+      line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(song.line + other)}</div>${
         song.made?.idea ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea)}</div></details>` : ""}</div>`;
       const buttons = document.createElement("div");
-      buttons.style.cssText = "display:flex;flex-wrap:wrap;gap:8px";
-      const button = (label, act) => {
+      buttons.className = "songacts";
+      const button = (label, act, cls = "sec") => {
         const btn = document.createElement("button");
-        btn.className = "act";
+        btn.className = cls;
         btn.textContent = label;
         btn.onclick = act;
         buttons.append(btn);
       };
-      if (song.made) button("Preview", () => this.app.previewAction({ type: "choreography", id: song.key }, { count: 150, label: name }));
+      if (previews(song, list.universal).length) button("Preview", () => this.previewSong(song), "act");
       if (this.app.isAdmin) {
+        buttons.append(choiceMenu(song, list.universal, name, (pick) => this.pick({ song_key: song.key }, pick)));
         if (song.made) button(song.on ? "Switch off" : "Switch on", () => this.change("switch", { song_key: song.key, on: !song.on }));
         if (song.request?.state === "waiting") button("Cancel request", () => this.change("cancel", { song_key: song.key }));
-        if (!busy) button(song.made ? "Ask for a new one" : song.request ? "Try again" : "Ask for choreography", () => this.ask({ song_key: song.key }, name));
+        if (!busy) button(song.made ? "Make again" : song.request ? "Try again" : "Ask for choreography", () => this.ask({ song_key: song.key }, name));
+        if (song.made) button("Delete", () => this.deleteSong(song, name));
       }
       line.append(buttons);
       box.append(line);
@@ -2107,9 +2224,11 @@ class MusicTab extends Tab {
       const res = await this.app.ws({ type: "curtain_studio/choreographies/" + what, ...fields });
       if (res.line) this.app.toast(res.line);
     } catch {
-      return;  // the page has shown why
+      this.reload();  // the page has shown why; a switch goes back
+      return false;
     }
-    this.refresh();
+    this.reload();
+    return true;
   }
   async scenes(info) {
     const serial = ++this.serial;

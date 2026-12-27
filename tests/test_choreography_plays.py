@@ -264,7 +264,7 @@ async def test_an_unreadable_file_gives_the_scene_and_the_reason(hass: HomeAssis
     await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": True, "fixtures": [BOARD], "fallback": SCENE, "draft": False}}})
     await start_song(hass, stage)
     status = await settle(stage, "fallback")
-    assert any("own choreography cannot play" in line for line in status["details"])
+    assert any("own choreography can't play" in line for line in status["details"])
     assert look_of(stage)["type"] == "prelude"
 
 
@@ -449,7 +449,7 @@ async def test_a_choice_that_cannot_play_is_explained(hass: HomeAssistant, stage
     await stage.choreographies.pick(key, "ember")
     await start_song(hass, stage)
     status = await settle(stage, "choreography")
-    assert status["details"] == ["“Ember”, which you chose for this song, cannot play: This song is not analysed yet. Play it from start to end."]
+    assert status["details"] == ["Your choice for this song, “Ember”, can't play: This song isn't analysed yet. Play it from start to end."]
     assert stage.auto.shows(MA_PLAYER) == "tide"
 
 
@@ -460,7 +460,7 @@ async def test_an_unreadable_own_one_gives_the_universal_one(hass: HomeAssistant
     stage.choreographies._pictures.clear()
     await start_song(hass, stage)
     status = await settle(stage, "choreography")
-    assert "The song's own choreography cannot play" in status["details"][0]
+    assert "The song's own choreography can't play" in status["details"][0]
     await playing(stage, f"{key}:tide")
 
 
