@@ -59,7 +59,7 @@ const choicesOf = (song) => {
   else if (!song.on) unavailable.own = "It is switched off.";
   for (const u of data.universal) {
     if (!u.on) unavailable[u.id] = "It is switched off.";
-    else if (!song.analysed) unavailable[u.id] = "This song isn't analysed yet. Play it from start to end in Music Assistant, not in the Spotify app.";
+    else if (!song.analysed) unavailable[u.id] = "This song isn't analysed yet. Play it from start to end.";
     else if (!drawn.includes(u.id)) unavailable[u.id] = "The worker hasn't drawn it for this song yet. It does so when your computer is on.";
   }
   const pick = song.pick ?? null;
@@ -82,10 +82,11 @@ data.songs = [  // every state a song's own choreography can have
   { key: "k1", title: "Test Song", artist: "Test Artist", analysed: true, on: true, made, drawn: ["tide", "ember", "loom"], request: null, line: "Plays with the song." },
   { key: "k2", title: "Second Song", artist: "Test Artist", analysed: true, on: false, made, drawn: ["tide", "ember"], request: null, line: "Switched off." },
   { key: "k3", title: "Third Song", artist: "Test Artist", analysed: true, on: true, made: null, drawn: ["tide"], pick: "reef", request: { state: "working" }, line: "Being designed. This takes about 10 minutes." },
-  { key: "k4", title: "Fourth Song", artist: "Test Artist", analysed: false, on: true, made: null, request: { state: "waiting" }, line: "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app." },
+  { key: "k4", title: "Fourth Song", artist: "Test Artist", analysed: false, on: true, made: null, request: { state: "waiting" }, line: "Waiting for you to play the song from start to end." },
   { key: "k7", title: "Seventh Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "waiting", by: "playlist" }, line: "Today's playlist limit is reached. Waiting for another day." },
   { key: "k5", title: "Fifth Song", artist: "Test Artist", analysed: true, on: true, made: null, request: { state: "failed" }, line: "Not made: The lines were blurred." },
   { key: "k6", title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", analysed: true, on: true, made: null, request: null, line: "Analysed. It has no choreography of its own yet." },
+  { key: "k8", title: "Eighth Song", artist: "Test Artist", analysed: true, on: true, made: null, drawn: ["tide", "ember", "loom"], request: null, line: "Analysed. It has no choreography of its own yet." },
 ];
 // Songs that are played often: a playlist that can be changed, one that cannot, and every state of a song.
 data.plays = {
@@ -188,8 +189,8 @@ const answers = {
     return { start: msg.start, count: Math.min(piece, total - msg.start), total, fps, strongest: 30, pictures: pieces[msg.start / piece] };
   },
   "curtain_studio/choreographies/request": (msg) => {
-    const line = "Waiting for you to play the song from start to end in Music Assistant, not in the Spotify app.";
     let song = data.songs.find((s) => s.key === msg.song_key);
+    const line = song?.analysed ? "Waiting for the worker." : "Waiting for you to play the song from start to end.";
     if (!song) data.songs.unshift((song = { key: "new", title: "Playing Song", artist: "Test Artist", analysed: false, on: true, made: null }));
     Object.assign(song, { request: { state: "waiting", note: msg.note, reason: null }, line });
     return { key: song.key, line };

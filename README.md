@@ -728,11 +728,11 @@ The click track is a WAV file of about 7.9 MB. Curtain Studio saves it in Home A
 
 **A song's own choreography.** A curtain connected by wire can play a choreography made for one song: finished pictures, 15 a second, from start to end. An AI model designs it, and Curtain Studio plays it instead of the song's scene. You need the analysis worker, a separate program for your computer that is not published yet.
 
-1. Open *Music → Custom* and press *Ask for the playing song*. You can add a wish, for example "calmer, more blue".
+1. Open *Music → Custom* and press *Ask for the playing song*. If the song is already analysed, you can also find it under *Music → Default → Songs without their own choreography* and press *Ask for choreography*. You can add a wish, for example "calmer, more blue".
 2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
 3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
 
-From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list on the same page shows the progress of each song. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
+From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list under *Music → Custom* shows the progress of each song you asked for. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
 
 - The worker starts the AI program you use on your computer, such as Claude Code or Codex. That program sends its provider a description of the song (beats, parts, chords, lyrics) and the album cover. The recording stays with you.
 - Each design uses part of your AI plan's limit. The worker makes only what you ask for, song by song or with a playlist (below), and tries each request once. If a design fails, the list says why, and you decide whether to try again.
@@ -758,7 +758,7 @@ The colours come from the album cover. Set how strong they are in *Settings → 
 
 The curtain fades to your choice at the same place in the song, and Curtain Studio remembers it for this song. If your choice cannot play, for example because the worker has not drawn it yet, Automatic plays and the page says why.
 
-*Music → Custom* has the same choice for every song in its list.
+You can make the same choice for other songs. Songs with their own choreography, or with a request for one, are under *Music → Custom*. All other analysed songs are under *Music → Default → Songs without their own choreography*.
 
 - **Storage:** all drawings of a song together take about 4 MB in Home Assistant's config folder, so they are included in its backups. Curtain Studio keeps drawings for the 40 most recently played songs, about 170 MB. If you play an older song again, the worker redraws it. Until the drawings are ready, the scene plays.
 - **Deletion:** a song's own choreography stays until you delete it.
