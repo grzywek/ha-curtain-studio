@@ -1,10 +1,11 @@
-"""tools/room-preview/model.py turns an OBJ file into a model for a room file (docs/room-file.md)."""
+"""tools/room-preview/model.py turns an OBJ or GLB file into a model for a room file (docs/room-file.md)."""
 
 from __future__ import annotations
 
 import base64
 import importlib.util
 import json
+import struct
 from array import array
 from pathlib import Path
 from typing import Any
@@ -74,6 +75,56 @@ def test_a_file_with_another_axis_up() -> None:
     assert tool.pack(tool.read_obj(OBJ, scale=0.01, z_up=True))["size"] == [0.4, 0.3, 0.5]
 
 
+def test_a_material_holds_until_the_next_one() -> None:
+    lines = ["v 0 0 0", "v 1 0 0", "v 0 1 0", "usemtl oak", "o first", "f 1 2 3", "o second", "f 1 2 3"]
+    assert {name: len(found) for name, found in tool.read_obj(lines)["parts"].items()} == {"oak": 2}
+
+
+def glb(**more: Any) -> bytes:
+    """A leaf of one triangle, 100 units high, that a node lays down and makes a hundred times smaller; and a pot."""
+    points, normals = struct.pack("<9f", 0, 0, 0, 50, 0, 0, 0, 0, 100), struct.pack("<9f", *(0, -1, 0) * 3)
+    places, corners, picture = struct.pack("<6f", 0, 1, 0.5, 1, 0, 0), struct.pack("<3H", 0, 1, 2), b"a picture of a leaf"
+    data, views = b"", []
+    for piece in (points, normals, places, corners, picture):
+        views.append({"buffer": 0, "byteOffset": len(data), "byteLength": len(piece)})
+        data += piece + bytes(-len(piece) % 4)
+    primitive = {"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3}
+    document = {
+        "asset": {"version": "2.0"}, "scenes": [{"nodes": [0]}], "buffers": [{"byteLength": len(data)}], "bufferViews": views,
+        "nodes": [{"children": [1, 2], "scale": [0.01, 0.01, 0.01], "rotation": [-(0.5**0.5), 0, 0, 0.5**0.5]}, {"mesh": 0}, {"mesh": 1, "translation": [0, 0, -100]}],
+        "meshes": [{"primitives": [{**primitive, "material": 0}]}, {"name": "pot", "primitives": [{"attributes": {"POSITION": 0}}]}],
+        "materials": [{"name": "leaf", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}], "textures": [{"source": 0}], "images": [{"bufferView": 4, "mimeType": "image/jpeg"}],
+        "accessors": [{"bufferView": i, "componentType": 5126, "count": 3, "type": kind} for i, kind in enumerate(("VEC3", "VEC3", "VEC2"))] + [{"bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR"}],
+        **more,
+    }
+    text = json.dumps(document).encode()
+    text += b" " * (-len(text) % 4)
+    return struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(data)) + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(data), b"BIN\0") + data
+
+
+def test_a_glb_file_stands_as_its_nodes_put_it() -> None:
+    """The leaf lies along z in the file, and its node lifts it up."""
+    read = tool.read_glb(glb())
+    assert {name: len(found) for name, found in read["parts"].items()} == {"leaf": 1, "pot": 1}
+    assert [pytest.approx(p, abs=1e-6) for p in read["points"][:3]] == [(0, 0, 0), (0.5, 0, 0), (0, 1, 0)]
+    assert read["points"][3] == pytest.approx((0, -1, 0), abs=1e-6)
+    assert read["normals"][0] == pytest.approx((0, 0, 1), abs=1e-6)
+
+
+def test_a_painted_texture_keeps_its_places_and_a_model_its_proportions() -> None:
+    model = tool.pack(tool.read_glb(glb()), drop=["pot"], height=0.4, picture=True)
+    assert model["size"][:2] == [0.2, 0.4]
+    place = numbers(model)["place"]
+    assert {(place[i] / 4000, place[i + 1] / 4000) for i in range(0, 6, 2)} == {(0, 0), (0.5, 0), (0, 1)}  # from the bottom, where GLB counts from the top
+    assert tool.images_of(glb()) == {"leaf.jpeg": b"a picture of a leaf"}
+
+
 def test_a_file_that_gives_no_model_is_refused() -> None:
     with pytest.raises(ValueError, match="no faces"):
         tool.read_obj(["v 0 0 0"])
+    with pytest.raises(ValueError, match="not a GLB file"):
+        tool.read_glb(b"solid")
+    with pytest.raises(ValueError, match="KHR_draco_mesh_compression"):
+        tool.read_glb(glb(extensionsRequired=["KHR_draco_mesh_compression"]))
+    with pytest.raises(ValueError, match="in another file"):
+        tool.read_glb(glb(buffers=[{"uri": "leaf.bin", "byteLength": 4}]))

@@ -51,13 +51,27 @@ Shadows always use the plain box shape.
 
 ## Models
 
-A model is a mesh, for furniture that boxes cannot show. `tools/room-preview/model.py` makes one from an OBJ file:
+A model is a mesh, for furniture that boxes cannot show. `tools/room-preview/model.py` makes one from an OBJ or GLB file:
 
 ```bash
 python3 tools/room-preview/model.py stool.obj --block seat:-0.22,0.66,-0.2,0.44,0.07,0.4 > stool.json
 ```
 
-After `--block` come the part that the box belongs to, the corner of the box with the smallest x, y and z, and its width, height and depth. You can give several boxes. The tool prints the size of the model. If the size is wrong, the file is not in metres: add `--scale`, for example `--scale 0.001` for millimetres.
+- `--block` takes the part that the box belongs to, the corner of the box with the smallest x, y and z, and its width, height and depth. You can give several boxes.
+- `--scale` corrects the size. The tool prints the size of the model; if it is wrong, the file is not in metres. For millimetres, add `--scale 0.001`.
+- `--height` sets the height in metres, if that is the only size you know.
+
+Some models come with a picture painted for them, such as the leaves of a plant. Choose GLB for these, because the file then contains the picture:
+
+```bash
+python3 tools/room-preview/model.py plant.glb --drop pot --height 0.35 --picture --images . > plant.json
+```
+
+- `--picture` keeps the picture in its place on the model.
+- `--images` saves the pictures from the file in a folder. Put the picture into the room file as an image, and give its material `"covers": [1, 1]`.
+- `--drop` leaves out a part.
+
+The tool cannot read compressed GLB files (Draco or Meshopt), and the panel shows the transparent parts of a picture as solid.
 
 Put the result into the room file under `models`. Then add one entry to `objects` for each place where the model stands:
 

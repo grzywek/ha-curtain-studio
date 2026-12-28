@@ -101,7 +101,7 @@ shows commit hashes in place of versions (2026-12-27).
 - An analyst on a computer with a graphics card (docs/adr/027) does all analyses as long as it keeps calling (`analyst_works`). It gets nothing else.
 - The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights. `room.py`
-  checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ files into models. `tests/frontend/room.mjs` runs the page's code in Node.
+  checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room.mjs` runs the page's code in Node.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
