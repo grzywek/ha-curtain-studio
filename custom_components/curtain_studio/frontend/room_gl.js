@@ -13,7 +13,7 @@ const GROUP = 8;
 const RICH = 0.25;
 const QUICK = { direct: 2, bounces: [6, 6, 10], blur: 2 };
 const FINE = { direct: 8, bounces: [12, 14, 18, 70], blur: 2 };
-const FINEST = { direct: 20, bounces: [12, 14, 40, 280], blur: 2 }; // for the lamps that light the whole room: their grain would be seen on every wall
+const FINEST = { direct: 20, bounces: [12, 14, 40, 280], blur: 2 }; // for the lamps that light the whole room, and strips that do it by way of the ceiling: their grain would be seen on every wall
 const PER_DRAW = 8; // rays of one draw for direct light
 
 const HEAD = `#version 300 es
@@ -59,13 +59,19 @@ void main(){
     if(uKind==1){ // a lamp: a small disc
       vec3 a=normalize(abs(uFacing.y)<.9?cross(uFacing,vec3(0,1,0)):cross(uFacing,vec3(1,0,0))), b=cross(uFacing,a);
       float k=.022*sqrt(r.x), w=6.2831853*r.y; at+=a*cos(w)*k+b*sin(w)*k;
-    } else {
-      float u=uTent.z>0.?uTent.x+tent(r.x)*uTent.z:r.x, v=uTent.w>0.?uTent.y+tent(r.y)*uTent.w:(uKind==2?.5:r.y);
+    } else if(uKind!=2){
+      float u=uTent.z>0.?uTent.x+tent(r.x)*uTent.z:r.x, v=uTent.w>0.?uTent.y+tent(r.y)*uTent.w:r.y;
       if(u<0.||u>1.||v<0.||v>1.) continue;
       at+=uRight*u+uDown*v;
     }
+    float share=1.;
+    if(uKind==2){ // a strip: equal steps of the angle in which a point sees it, because its nearest part gives most of the light
+      float L=length(uRight), a=uTent.z>0.?max(0.,uTent.x-uTent.z):0., b=uTent.z>0.?min(1.,uTent.x+uTent.z):1.; vec3 w=uRight/L, h=o-uAt; float foot=dot(h,w), D=max(length(h-w*foot),.002);
+      float t0=atan((a*L-foot)/D), t1=atan((b*L-foot)/D), t=D*tan(mix(t0,t1,r.x)), u=(foot+t)/L;
+      at=uAt+uRight*u; share=(uTent.z>0.?max(0.,1.-abs(u-uTent.x)/uTent.z)/uTent.z:1.)*(t1-t0)*(D*D+t*t)/(D*L);
+    }
     vec3 d=at-o; float dd=dot(d,d), far=sqrt(dd); d/=far; float c=dot(n,d); if(c<=0.) continue;
-    float power=uPower;
+    float power=uPower*share;
     if(uKind==1){ float w=acos(clamp(dot(-d,uFacing),-1.,1.)); if(w>1.5) continue; power*=exp(-.693147*(w/uBeam)*(w/uBeam))+.012*cos(w); }
     else if(uKind==2||uKind==3){ float e=dot(-d,uFacing); if(e<=0.) continue; power*=e; }
     if(blocked(o,d,far-.004)) continue;
@@ -561,7 +567,8 @@ export class RoomView3D {
   }
 
   _fine(part) {
-    return this.parts[part].light.show ? FINE : FINEST;
+    const { light } = this.parts[part];
+    return light.show && !(light.kind === "strip" && light.facing[1] > 0.5) ? FINE : FINEST;
   }
 
   *_bakeSteps(all) {
