@@ -70,6 +70,13 @@ def test_where_another_box_covers_a_model_it_is_dark(page: dict[str, Any]) -> No
     assert page["covered"]["top"] == [0.08]
 
 
+def test_light_comes_from_the_nearest_surface(page: dict[str, Any]) -> None:
+    """2026-12-28: the piping in a sofa's seam shone, because it looked towards the sofa's far end and took the light from there; and a poster in a frame
+    had the light of the wall behind it, with a shadow that nothing threw."""
+    assert page["nearest"]["fold"] == ["0", "+x"]
+    assert page["nearest"]["poster"] == ["1", "+x"]
+
+
 def test_every_corner_has_a_place_in_the_light_map(page: dict[str, Any]) -> None:
     assert page["bad"] == 0 and page["stride"]
     assert page["uv"][0] >= 0 and page["uv"][1] <= 1

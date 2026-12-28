@@ -65,6 +65,26 @@ function stoolOf(on = []) {
     footOnFloor: corners.filter((c) => c[1] < 0.01).every(onFloor), topOnFloor: corners.filter((c) => c[1] > 0.48).some(onFloor),
   };
 }
+/** From which face of which box the last thing in a small room takes most of its light: ["1", "+x"] is the right side of the second box. */
+function lightOfTheLast(file) {
+  const { vertices, stride, faces, size } = buildScene(readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [4, 2.5, 3] }], materials: { m: { color: "#808080" } }, ...file }), 256), last = [...vertices.slice(-stride)];
+  const most = [12, 13, 14].reduce((a, b) => (last[b] > last[a] ? b : a)) - 12, [x, y] = [last[6 + most * 2] * size, last[7 + most * 2] * size];
+  const face = faces.find(({ chart: c }) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
+  return [String(face.box), ["+x", "-x", "+y", "-y", "+z", "-z"][face.side]];
+}
+/** One triangle at the right end of a sofa of two metres, as in a fold, that looks to the left. */
+function fold() {
+  const bytes = new Uint8Array(3 * 14 + 6), at = new Uint16Array(bytes.buffer, 0, 9);
+  at.set([65000, 20000, 30000, 65000, 40000, 30000, 65535, 0, 65535]);
+  new Uint16Array(bytes.buffer, 30, 3).set([0, 1, 2]);
+  new Int8Array(bytes.buffer, 36, 9).set([-127, 0, 0, -127, 0, 0, -127, 0, 0]);
+  bytes.fill(255, 45);
+  return { size: [2, 0.4, 0.8], points: 3, parts: [{ name: "cloth", triangles: 1 }], blocks: [{ at: [-1, 0, -0.4], size: [2, 0.4, 0.8] }], data: btoa(String.fromCharCode(...bytes)) };
+}
+const nearest = {
+  fold: lightOfTheLast({ models: { sofa: fold() }, objects: [{ model: "sofa", at: [2, 0.1, 1.5], materials: { cloth: "m" } }] }),
+  poster: lightOfTheLast({ boxes: [{ at: [-0.1, 0, 0], size: [0.1, 2.5, 3], material: "m" }, { at: [0, 1, 1], size: [0.012, 1, 0.7], material: "m" }], drawings: [{ at: [0.012, 1.1, 1.6], right: [0, 0, -1], up: [0, 1, 0], areas: [{ rect: [0, 0, 0.5, 0.7], color: "#ff0000" }] }] }),
+};
 const scene = buildScene(read, 256), uv = [], bad = [...scene.vertices].filter((v) => !Number.isFinite(v)).length;
 for (let i = 0; i < scene.vertices.length; i += scene.stride) uv.push(...scene.vertices.slice(i + 6, i + 12));
 
@@ -94,6 +114,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  nearest, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));

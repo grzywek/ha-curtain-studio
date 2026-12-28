@@ -414,11 +414,12 @@ function meshOf(room, faces, size) {
    * The light on a rounded thing: a corner takes that of the faces it looks to, as much as it looks to them. `p` is seen from the middle of the box, before
    * the box is turned. `away`: for each axis, whether the light of the face at its lower end is meant; the corners of a triangle have to agree on that.
    * `seen`: how much of what the corner looks to is there at all. A face without a chart is covered by another box, so no light comes from it.
+   * `instead`: for each axis, the face to take in place of the one that is meant, or -1.
    */
-  const lightOn = (i, p, n, away) => {
+  const lightOn = (i, p, n, away, instead = [-1, -1, -1]) => {
     const b = room.boxes[i], sides = ofBox.get(i);
     const light = [0, 1, 2].map((axis) => {
-      const side = axis * 2 + (away[axis] ? 1 : 0), f = sides[side], along = (d) => 0.5 + dot(p, d) / (2 * dot(b.half, d.map(Math.abs)));
+      const side = instead[axis] < 0 ? axis * 2 + (away[axis] ? 1 : 0) : instead[axis], f = sides[side], along = (d) => 0.5 + dot(p, d) / (2 * dot(b.half, d.map(Math.abs)));
       return f ? { uv: inMap(f, along(FACES[side].u), along(FACES[side].v)), share: Math.max(0, away[axis] ? -n[axis] : n[axis]) ** 2 + 1e-4 } : { uv: null, share: 0 };
     });
     const known = light.find((l) => l.uv), all = n.reduce((sum, v) => sum + v * v, 0);
@@ -464,14 +465,21 @@ function meshOf(room, faces, size) {
         });
         if (block < 0 && !ground) block = blocks.findIndex((i) => ofBox.has(i));
         if (block < 0 && !ground) continue; // nothing of it is in the room
-        const way = (block + 1) * 8 + away.reduce((sum, v, a) => sum + (v ? 1 << a : 0), 0);
+        // A fold at one end of a sofa may look towards its other end. The light there is not the light here: the nearest face stands in for one far away.
+        let instead = -1, far = [false, false, false];
+        if (block >= 0) {
+          const { centre, half } = model.blocks[block], sides = ofBox.get(blocks[block]), q = sub(middle, centre), to = (side) => half[side >> 1] - (side & 1 ? -1 : 1) * q[side >> 1];
+          far = away.map((v, a) => to(a * 2 + (v ? 1 : 0)) > 0.12);
+          instead = [0, 1, 2, 3, 4, 5].filter((side) => sides[side]).sort((a, b) => Math.abs(to(a)) - Math.abs(to(b)))[0];
+        }
+        const way = (block + 1) * 512 + (instead + 1) * 64 + [...away, ...far].reduce((sum, v, a) => sum + (v ? 1 << a : 0), 0), taken = far.map((v) => (v ? instead : -1));
         for (const k of c) {
-          const key = k * (BLOCKS + 1) * 8 + (block < 0 ? 0 : way);
+          const key = k * (BLOCKS + 1) * 512 + (block < 0 ? 0 : way);
           if (!known.has(key)) {
             known.set(key, count());
             const p = add(at, spin(P[k], turn)), metres = [model.place[k * 2] / 4000, model.place[k * 2 + 1] / 4000];
             const inBlock = block < 0 ? null : sub(P[k], model.blocks[block].centre);
-            const { light, seen } = block < 0 ? { light: lightFrom(ground, p), seen: 1 } : lightOn(blocks[block], inBlock, N[k], away) || { ...lightOn(blocks[block], inBlock, mul(N[k], -1), away.map((v) => !v)), seen: 0 };
+            const { light, seen } = block < 0 ? { light: lightFrom(ground, p), seen: 1 } : lightOn(blocks[block], inBlock, N[k], away, taken) || { ...lightOn(blocks[block], inBlock, mul(N[k], -1), away.map((v) => !v)), seen: 0 };
             corner({ p, n: spin(N[k], turn), light, metres, shade: (model.shade[k] / 255) * (0.1 + 0.9 * seen), image: onImage(m, ...metres), m });
           }
           indices.push(known.get(key));
@@ -498,10 +506,12 @@ function meshOf(room, faces, size) {
   // Drawings lie on a surface and take its light.
   for (const d of room.drawings) {
     const n = normalize(cross(d.right, d.up));
-    const face = faces.find((f) => dot(f.n, n) > 0.99 && Math.abs(dot(sub(d.at, f.corner), n)) < 0.02 && [f.u, f.v].every((axis, i) => {
+    // The face it lies on: a poster in a frame is as good as on the wall behind it, so the nearest one counts.
+    const off = (f) => Math.abs(dot(sub(d.at, f.corner), n));
+    const face = faces.filter((f) => dot(f.n, n) > 0.99 && off(f) < 0.02 && [f.u, f.v].every((axis, i) => {
       const along = dot(sub(d.at, f.corner), axis);
       return along > -0.01 && along < [f.lu, f.lv][i] + 0.01;
-    }));
+    })).sort((a, b) => off(a) - off(b))[0];
     if (!face) continue;
     let height = 0.0015;
     const point = (x, y, colour, image = [0, 0, -1]) => {
