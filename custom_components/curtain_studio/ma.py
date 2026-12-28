@@ -344,7 +344,38 @@ async def fetch_track(hass: HomeAssistant, player: str, uri: str) -> dict[str, A
     return {**_playlist_song(track), "uris": _track_uris(uri, track)}
 
 
+async def speakers(hass: HomeAssistant, player: str) -> list[dict[str, Any]]:
+    """The speakers behind a player, itself first and then those grouped with it: name, entity id if Home Assistant has one, and address in the
+    network. The address is None where Music Assistant does not know it."""
+    mass, registry = find_client(hass, player), er.async_get(hass)
+    entity = registry.async_get(player)
+    own = {e.unique_id: e.entity_id for e in er.async_entries_for_config_entry(registry, entity.config_entry_id)} if entity.config_entry_id else {}
+    out: list[dict[str, Any]] = []
+    waiting = [entity.unique_id]
+    while waiting and len(out) < MOST_SPEAKERS:
+        one = await _send(mass, "players/get", player_id=waiting.pop(0))
+        if not isinstance(one, dict):
+            continue
+        info = one.get("device_info") if isinstance(one.get("device_info"), dict) else {}
+        known = info.get("identifiers") if isinstance(info.get("identifiers"), dict) else {}
+        found = str(one.get("player_id") or "")
+        out.append({"name": str(one.get("name") or found), "entity": own.get(found), "host": known.get("ip_address") or info.get("ip_address") or None})
+        if len(out) == 1:
+            members = one.get("group_members") or one.get("group_childs") or []
+            waiting = [str(m) for m in members if m != found]
+    return out
+
+
+def server_address(hass: HomeAssistant, player: str) -> str | None:
+    """Where the Music Assistant server of a player is, as Home Assistant's integration has it."""
+    entity = er.async_get(hass).async_get(player)
+    entry = hass.config_entries.async_get_entry(entity.config_entry_id) if entity is not None and entity.config_entry_id else None
+    url = entry.data.get("url") if entry is not None and entry.domain == MA_DOMAIN else None
+    return str(url) if url else None
+
+
 SEARCH_LIMIT = 25
+MOST_SPEAKERS = 8
 
 
 async def _find(mass: Any, wanted: Track, raw: dict[str, Any] | None = None) -> str:

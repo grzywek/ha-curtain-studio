@@ -56,6 +56,7 @@ from .render import image_to_frames, render_clock, render_marquee, render_static
 from .runner import ShowManager
 from .scheduler import Scheduler
 from .showmodel import ShowStore
+from .sync_watch import SyncWatch
 from .home import HOME_SCHEMA, action_from_service as home_action_from_service
 from .render import CLOCK_STYLES, SECONDS_MODES
 from .sources import validate_action
@@ -819,6 +820,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # Beats found while a song plays, for songs that nobody has analysed (docs/adr/023).
     live_beats = LiveBeats(hass, shows, show_manager, drawings=LiveDrawings(hass, show_manager, choreographies))
     data["live_beats"] = capture.ears = live_beats
+    # Whether the lights are in step with the sound, and how the devices are reached (docs/adr/030).
+    sync_watch = SyncWatch(hass, shows, show_manager, live_beats)
+    data["sync_watch"] = sync_watch
     choreographies.records_live = lambda: bool(shows.listeners())
     # Another app's colours while it plays a song (docs/adr/010).
     backdrop = BackdropManager(hass, show_manager, choreographies=choreographies)
@@ -851,6 +855,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
         await backdrop.shutdown()
+        await sync_watch.shutdown()
         await live_beats.shutdown()
         await auto_shows.shutdown()
         await plays.shutdown()

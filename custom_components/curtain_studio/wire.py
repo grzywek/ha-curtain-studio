@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections import deque
 from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Any, NamedTuple, Protocol
@@ -50,6 +51,7 @@ DRGB, KEEP = 2, 255  # the packet's kind; 255 instead of a number of seconds kee
 
 PICTURE_S = 1 / 15  # no picture leaves sooner after the last one: the curtain needs up to 70 ms for each
 REPEAT_S = 1.0
+PACE_KEPT = 150  # pictures: ten seconds of them
 ANSWER_S = 10.0  # how long the light may take to do what Home Assistant asked
 SETTLE_S = 0.2  # the board opens its port a moment after its light reports the effect
 RESTART_S = 60.0  # a second restart sooner than this after the first: the light itself may be what restarts the board
@@ -278,6 +280,7 @@ class WiredLink:
         self.available = False
         self.last_error: str | None = OFFLINE
         self.packets = 0
+        self.left_at: deque[float] = deque(maxlen=PACE_KEPT)  # when the last pictures left, for the page Sync
         # Called when the light is no longer ours: the running job ends. With the reason if it was not somebody's choice.
         self.on_taken: Callable[[str | None], None] | None = None
         self._connect = connect
@@ -510,6 +513,7 @@ class WiredLink:
             rows = self._with_beat_light(rows, *self._beat)
         self._sent, self._sent_at = rows, now
         self.packets += 1
+        self.left_at.append(now)
         self._sender.sendto(packet(rows, self.first_strand))
         return look
 
@@ -727,6 +731,22 @@ class WiredLink:
         self.state["power"] = on
         self._judge()
         self._notify()
+
+    def pace(self, seconds: float = 5.0) -> tuple[float, float] | None:
+        """How many pictures left each second lately, and the longest time between two of them. None: hardly any."""
+        now = self.time.now()
+        times = [t for t in self.left_at if t >= now - seconds]
+        if len(times) < 3:
+            return None
+        gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+        return len(gaps) / (times[-1] - times[0]), max(*gaps, now - times[-1])
+
+    def host(self) -> str | None:
+        """The board's address in the network, if Home Assistant knows it."""
+        try:
+            return self._address()
+        except CurtainLinkError:
+            return None
 
     def seconds(self, rows: bytes, brightness: int = 100) -> float:
         """How long the board will take to send a picture to the curtain."""

@@ -8,6 +8,7 @@ until captures from the owner's server replace these shapes:
   ``provider_mappings`` with ``item_id``, ``provider_domain``, ``provider_instance``.
 - ``player_queues/get`` → ``PlayerQueue.to_dict()`` with ``current_item.streamdetails``
   (``provider``, ``item_id``) and ``current_item.media_item`` (the track).
+- ``players/get`` → ``PlayerState.to_dict()``, or None for a player it does not know.
 - ``audio_analysis/wave_form`` → 1800 floats (0-1) or None. Analysis is stored under the
   streaming provider's domain; a ``library`` id resolves to no music provider and gives None
   (``AudioAnalysisController.get_audio_analysis``).
@@ -173,6 +174,16 @@ class FakePlaylist:
         }
 
 
+def ma_player(player_id: str, name: str, host: str | None, members: tuple[str, ...] = ()) -> dict[str, Any]:
+    """PlayerState.to_dict(), shortened: a device's address is one of its identifiers (models 1.1.205, DeviceInfo)."""
+    known = {"mac_address": "AA:BB:CC:00:00:01"} | ({"ip_address": host} if host else {})
+    return {
+        "player_id": player_id, "provider": "airplay", "type": "player", "name": name, "available": True, "playback_state": "playing",
+        "device_info": {"model": "A26", "manufacturer": "Somebody", "software_version": None, "model_id": None, "manufacturer_id": None, "identifiers": known},
+        "group_members": list(members),
+    }
+
+
 class FakeMass:
     """MusicAssistantClient.send_command over the fake server's data."""
 
@@ -181,6 +192,7 @@ class FakeMass:
         self.waves: dict[tuple[str, str], list[float]] = {}  # (item_id, provider domain)
         self.lyrics: dict[str, str] = {}
         self.queues: dict[str, dict[str, Any]] = {}
+        self.players: dict[str, dict[str, Any]] = {MA_PLAYER_ID: ma_player(MA_PLAYER_ID, "Living room A26", "192.0.2.20")}
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail: dict[str, Exception] = {}
         self.server_info = SimpleNamespace(to_dict=lambda: {
@@ -273,6 +285,8 @@ class FakeMass:
             elif "work" in task:
                 task["status"] = "running"
             return {k: v for k, v in task.items() if k not in ("polls", "work")}
+        if command == "players/get":
+            return self.players.get(args["player_id"])
         if command == "player_queues/get":
             return self.queues.get(args["queue_id"])
         if command == "music/tracks/get":

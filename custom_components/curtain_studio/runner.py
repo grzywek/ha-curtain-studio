@@ -35,7 +35,7 @@ from __future__ import annotations
 import asyncio
 import bisect
 import logging
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import uuid4
@@ -69,6 +69,7 @@ from .wired_player import START_FADE_S
 
 if TYPE_CHECKING:
     from .live_drawing import Drawing
+    from .sync_watch import SyncWatch
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -193,6 +194,8 @@ class ShowRunner:
         self.live: Drawing | None = None
         self.live_due = 0.0  # until then (monotonic seconds), one is expected that nobody has asked for yet
         self.no_beats = ""  # why the show does not know the song's beats, when somebody has looked for them (autoshow.py)
+        self.jumps = 0  # how often the player's position has jumped in this song
+        self.last_jump = 0.0  # and how far the last time: ahead or back, in seconds
         # The colours of the song's scene, once they are known (autoshow.py). They replace those in its look.
         self.palette = palette
         self.free_since: float | None = None  # the song has not started or was closed, and its scene moves on by itself
@@ -232,12 +235,21 @@ class ShowRunner:
         else:
             self.speaker_delay = seconds
         self._plan_again()
+        self.note("delay", f"The delay was set to {seconds:.2f} s.")
 
     @callback
     def song_began(self, heard: float | None) -> None:
         """The sound says when the song began, which is not the usual time after somebody skipped to it or paused it."""
         self.began = heard
         self._plan_again()
+        if heard is not None:
+            self.note("found", f"The sound showed the position in the song. You hear it {self.player_offset:.2f} s later than the player reports.")
+
+    @callback
+    def note(self, kind: str, text: str, level: str | None = None) -> None:
+        """For the diary on the page Sync."""
+        if self.trigger != "calibration":
+            self.manager.note(self.player, kind, text, level)
 
     def _plan_again(self) -> None:
         self._place_heard()
@@ -405,6 +417,7 @@ class ShowRunner:
         if kind == "pause":
             self.state = "paused"
             self._paused_at = self.clock.position()
+            self.note("pause", "The music was paused.")
         elif kind == "resume":
             self.state = "playing"
             self.free_since = None
@@ -413,8 +426,12 @@ class ShowRunner:
             self._heard_at = []  # they were timed by the sound before the pause
             self.began = None
             kind = "seek" if moved else "resume"
+            self.note("resume", "The music is playing again.")
         else:
             self._place_heard()
+            if kind == "seek":
+                self.jumps, self.last_jump = self.jumps + 1, self.clock.jumped
+                self.note("jump", f"The player's position jumped {'ahead' if self.last_jump > 0 else 'back'} by {abs(self.last_jump):.2f} s.", "warn")
         for worker in self.workers:
             worker.poke(kind)
         self._wake.set()
@@ -500,12 +517,14 @@ class ShowRunner:
         )
         del self.late[:-MAX_REPORTS]
         _LOGGER.info("Curtain Studio show %s: %s", self.show["name"], message)
+        self.note("late", message + ".", "warn")
 
     def fixture_error(self, worker: LaneWorker, err: BaseException) -> None:
         message = f"{worker.fixture.name}: {err}"
         self.errors.append(message)
         del self.errors[:-MAX_REPORTS]
         _LOGGER.warning("Curtain Studio show %s: %s", self.show["name"], message)
+        self.note("error", message, "bad")
 
     def worker_left(self, worker: LaneWorker, why: str) -> None:
         """A lane ended before the show (its curtain was taken over, or failed)."""
@@ -513,6 +532,7 @@ class ShowRunner:
             return
         self.counts["fixtures_left"] += 1
         self.errors.append(f"{worker.fixture.name} left the show: {why}")
+        self.note("left", self.errors[-1], "warn")
         if all(w.finished for w in self.workers):
             self._request_stop(NO_FIXTURE_LEFT)
 
@@ -1269,6 +1289,7 @@ class LightWorker(LaneWorker):
         self.index = 0
         self.skipped_hits: set[Hit] = set()
         self.last_sent = -1e9  # monotonic
+        self.answers: deque[float] = deque(maxlen=20)  # how long the last commands took
         self.task: asyncio.Task | None = None
 
     async def start(self) -> None:
@@ -1393,6 +1414,7 @@ class LightWorker(LaneWorker):
         self.last_sent = self.runner.time.now()
         try:
             await self.fixture.call(service, data)
+            self.answers.append(self.runner.time.now() - self.last_sent)
         except (HomeAssistantError, vol.Invalid) as err:
             # One refused command must not end the lane; it is reported in the show's status.
             self.runner.fixture_error(self, err)
@@ -1410,12 +1432,19 @@ class ShowManager:
         self.runners: dict[str, ShowRunner] = {}
         self.clicks: dict[str, Any] = {}  # media player → calibrate.ClickSession
         self.began: dict[str, float] = {}  # media player → when position 0 of its song was heard, if the sound says it
+        self.watch: SyncWatch | None = None  # what the page Sync knows about the shows (docs/adr/030)
 
     def status(self) -> list[dict[str, Any]]:
         return [r.snapshot_status() for r in self.runners.values()]
 
     def ended(self, runner: ShowRunner) -> None:
         self.runners.pop(runner.id, None)
+
+    @callback
+    def note(self, player: str, kind: str, text: str, level: str | None = None) -> None:
+        """Something happened that can put lights and music out of step."""
+        if self.watch is not None:
+            self.watch.note(player, kind, text, level)
 
     # ------------------------------------------------------------- fixtures
     def _fixtures(self, ref: str) -> list[CurtainFixture | LightFixture]:
@@ -1605,6 +1634,7 @@ class ShowManager:
         except Exception as err:
             self.runners.pop(runner.id, None)
             raise HomeAssistantError(f"Could not start {show['name']}: {err}") from err
+        runner.note("show", f"Started: {show['name']}.")
         return runner
 
     async def stop(self, *, player: str | None = None, show: str | None = None) -> int:

@@ -212,6 +212,7 @@ class SongClock:
         self._glide_err = 0.0
         self._glide_start = 0.0
         self._glide_len = 0.0
+        self.jumped = 0.0  # how far the last jump went, in seconds: ahead or back (docs/adr/030)
         self._listeners: set[Callable[[str], None]] = set()
 
     # ----------------------------------------------------------------- set-up
@@ -273,6 +274,7 @@ class SongClock:
         self._anchor_pos, self._anchor_mono = target, now
         if jump or abs(diff) >= GLIDE_LIMIT:
             self._glide_err = 0.0
+            self.jumped = diff
             return True
         # Keep showing `current` and close the gap slowly.
         self._glide_err = -diff

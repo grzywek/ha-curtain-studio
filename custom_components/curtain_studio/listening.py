@@ -136,6 +136,7 @@ class LiveBeats:
         self.fetch = fetch or self._fetch
         self.drawings = drawings or LiveDrawings(hass, manager)
         self.players: dict[str, Player] = {}
+        self.heard: Callable[[str, list[tuple[float, bool]], str], None] = lambda *_: None  # sync_watch.py: after every answer, and after none
         manager.expects_live = self._expects
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
@@ -253,6 +254,7 @@ class LiveBeats:
                 if runner.trigger != "calibration":
                     runner.listening = one.line
                     runner.hear(one.beats)
+            self.heard(player, one.beats, one.error)
             if not one.error:
                 self.drawings.follow(player, one)
             await self.time.sleep(AGAIN_S if one.error else EVERY_S)

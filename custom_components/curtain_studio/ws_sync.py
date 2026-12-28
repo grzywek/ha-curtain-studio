@@ -170,4 +170,20 @@ async def ws_sync_listener(hass, connection, msg):
     return {"media_player": player, "listener": listener}
 
 
-SYNC_WS = (ws_sync_state, ws_sync_taps, ws_sync_delay, ws_sync_listener)
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/sync/report", vol.Required("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_sync_report(hass, connection, msg):
+    """Everything on the page Sync (sync_watch.py): lights against the sound, what each part follows, the devices, the diary."""
+    return hass.data[DOMAIN]["sync_watch"].report(_player(msg))
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/sync/mark", vol.Required("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_sync_mark(hass, connection, msg):
+    """The owner saw something go wrong just now: put what is known at this moment into the diary."""
+    return {"text": hass.data[DOMAIN]["sync_watch"].mark(_player(msg))}
+
+
+SYNC_WS = (ws_sync_state, ws_sync_taps, ws_sync_delay, ws_sync_listener, ws_sync_report, ws_sync_mark)
