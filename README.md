@@ -710,7 +710,7 @@ Curtain Studio keeps one delay for Music Assistant and another for the Spotify a
 - **Devices and network** shows how fast each device answers, how many pings got lost and how strong its signal is. To show the signal, the device needs a Wi-Fi signal sensor in Home Assistant. While a show plays or this page is open, Curtain Studio pings Music Assistant's server, the speakers, the listener and the curtains' boards every 2 seconds.
 - **What happened** lists jumps in the song, pauses, late pictures and lost devices, with their times. If something goes wrong, press *Something is off now* to save what is known at that moment and look at it later. Restarting Home Assistant clears the list, including what you saved.
 
-The page compares the lights with the nearest beat only, so it can't tell if they are a whole beat off. If the pictures change a whole beat too early, press *One beat later* in *Settings → Sync with the music*. If they change too late, press *One beat earlier*.
+The page only checks whether the lights flash on a beat, not whether it is the right one. If they are exactly one beat late or early, it still says that they are in step. If the pictures change a whole beat too early, press *One beat later* in *Settings → Sync with the music*. If they change too late, press *One beat earlier*.
 
 **No song with known beats?** Choose *Use a click track instead*:
 
