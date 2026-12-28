@@ -198,6 +198,25 @@ To check the update:
 If the board fails to start ten times in a row, ESPHome starts it in safe mode for five minutes. The curtain stays dark, but you can still
 update the board over Wi-Fi. Then the board tries to start normally again.
 
+## Choreographies from the board
+
+Curtain Studio sends the pictures of a song's choreography about 20 seconds ahead, and the board shows them by its own clock. This way, a busy network or Home Assistant can't delay them.
+
+Curtain Studio sends these pictures to the board's TCP port 21325. **Keep the board in your home network:** this port has no password, and neither does UDP port 21324, which receives single pictures.
+
+`curtain_buffer` sets how much memory the board uses for these pictures:
+
+- The default, `64kB`, is enough for 13 to 30 seconds, depending on how detailed the pictures are. Pictures that don't fit yet follow as soon as there is room.
+- The board needs another 30 kB to unpack the pictures.
+- If your board has PSRAM and your configuration turns it on, the pictures are stored there.
+
+To free the memory for something else, set `curtain_buffer` to `"0"`. The board then closes port 21325, and Curtain Studio sends each picture at the moment it is due:
+
+    substitutions:
+      curtain_buffer: "0"
+
+When the board starts, the log shows the setting as `Memory for pictures ahead of time`. If it says 0 bytes and you did not turn the feature off, the board did not have enough memory. Curtain Studio then sends each picture when it is due, or you can try a smaller buffer, down to `32kB`.
+
 ## Tuning
 
 Six sliders in Home Assistant let you adjust the signal, the current limit and the brightness of single LEDs while the curtain is lit. To get them, add
