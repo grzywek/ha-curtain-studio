@@ -15,6 +15,12 @@ const OPENINGS = [
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RULE_COLORS = ["#ef5350", "#ffa726", "#d4e157", "#66bb6a", "#26c6da", "#42a5f5", "#7e57c2", "#ec407a", "#8d6e63", "#26a69a"];
 
+/** Who designed a choreography, and when: the model, its effort and the version of the brief. Files from before 2026-12-28 name only the model. */
+function designedBy(made) {
+  if (!made.designer) return "";
+  const day = new Date(made.made);
+  return `<div class="hint" style="margin-top:6px">Designed by ${esc(made.designer)}${isNaN(day) ? "" : ` on ${day.toLocaleDateString()}`}</div>`;
+}
 function fmtTime(s) {
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 }
@@ -2521,7 +2527,7 @@ class MusicTab extends Tab {
     // Under Default, "Analysed, without a choreography of its own" is what the whole list is about.
     const status = [custom || !song.analysed ? song.line : "", plays].filter(Boolean).join(" ");
     line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(status)}</div>${
-      song.made?.idea ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea)}</div></details>` : ""}</div>`;
+      song.made?.idea || song.made?.designer ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea || "")}</div>${designedBy(song.made)}</details>` : ""}</div>`;
     const buttons = document.createElement("div");
     buttons.className = "songacts";
     const button = (label, act, cls = "sec") => {

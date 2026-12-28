@@ -44,7 +44,7 @@ const only = new URLSearchParams(location.search).get("only");  // ?only=wired: 
 const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
-const made = { made: now(), designer: "a model", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
+const made = { made: now(), designer: "a model, medium, brief 8", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
 // What Home Assistant decides for a song (Choreographies.find), in short: the choice if it can play, else the first one there is.
 data.universal = [
   { id: "tide", name: "Tide", on: true, songs: 3, idea: "Water rises with the loudness and falls back in the quiet parts.", preview: { song_key: "k1", title: "Test Song", artist: "Test Artist" } },

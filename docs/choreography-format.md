@@ -26,7 +26,7 @@ A choreography file holds the pictures of one song for a curtain of 20 × 20 LED
 | `strongest` | the second at which the preview starts |
 | `made` | when the file was made, ISO 8601 with a time zone |
 | `by` | the program that wrote the file, with its version |
-| `designer` | the model that designed it, or an empty text |
+| `designer` | who designed it, or an empty text. The worker writes the model, its effort and the version of its brief, such as `a-model, medium, brief 8`. Older files have only the model. |
 | `idea` | the designer's description, at most 4000 characters |
 
 The header may also have `beats`: `{"times", "bars"}`. The beat light follows these beats while the choreography plays.
