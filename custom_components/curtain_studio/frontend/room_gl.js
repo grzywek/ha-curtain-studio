@@ -9,6 +9,8 @@ const { add, sub, mul, dot, cross, normalize, length, partsOf, partColour, LAYOU
 /** The sum of a curtain's values that its board allows (docs/curtain-by-wire-pictures.md): its lumens are given for this much. */
 const CURTAIN_SUM = 68000;
 const GROUP = 8;
+/** The colours of a show are drawn this much richer than calculated: the owner found the calculated ones pale (2026-12-28). Normal lamps keep theirs. */
+const RICH = 0.25;
 const QUICK = { direct: 2, bounces: [6, 6, 10], blur: 2 };
 const FINE = { direct: 8, bounces: [12, 14, 18, 70], blur: 2 };
 const FINEST = { direct: 20, bounces: [12, 14, 40, 280], blur: 2 }; // for the lamps that light the whole room: their grain would be seen on every wall
@@ -255,11 +257,12 @@ vec3 at(vec2 p){ vec3 c=min(texture(uFrom,p).rgb,vec3(4000.)); return uFirstOne>
 void main(){ vec2 p=gl_FragCoord.xy*uStepSize*2., s=uStepSize; o=vec4(at(p)*.25+(at(p+s*vec2(1,1))+at(p+s*vec2(-1,1))+at(p+s*vec2(1,-1))+at(p+s*vec2(-1,-1)))*.125+(at(p+s*vec2(2,0))+at(p-s*vec2(2,0))+at(p+s*vec2(0,2))+at(p-s*vec2(0,2)))*.0625,1.); }`;
 const UP = HEAD + `uniform sampler2D uFrom; uniform vec2 uSize; uniform float uShare; out vec4 o;
 void main(){ vec2 p=gl_FragCoord.xy/uSize, s=1./vec2(textureSize(uFrom,0)); vec3 c=vec3(0); for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) c+=texture(uFrom,p+vec2(x,y)*s).rgb*float((2-abs(x))*(2-abs(y))); o=vec4(c/16.*uShare,1.); }`;
-const SHOWN = HEAD + `uniform sampler2D uFrom, uHalo; uniform vec2 uSize; uniform float uExposure, uHaloShare; uniform vec3 uWhite; out vec4 o;
+const SHOWN = HEAD + `uniform sampler2D uFrom, uHalo; uniform vec2 uSize; uniform float uExposure, uHaloShare, uRich; uniform vec3 uWhite; out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453); }
 void main(){
   vec2 p=gl_FragCoord.xy/uSize; vec3 c=(texture(uFrom,p).rgb+texture(uHalo,p).rgb*uHaloShare)*uExposure*uWhite; float top=max(max(c.r,c.g),max(c.b,1e-6)), shown=1.-exp(-top);
   c=mix(c/top*shown,vec3(shown),.72*smoothstep(1.2,14.,top)); // bright colours turn pale, as they do for the eye and a camera
+  c=max(mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,uRich),vec3(0));
   c=mix(c*12.92,1.055*pow(max(c,vec3(0)),vec3(1./2.4))-.055,step(.0031308,c)); o=vec4(c+(hash(gl_FragCoord.xy)-.5)/255.,1.);
 }`;
 
@@ -329,6 +332,7 @@ export class RoomView3D {
     this.adapt = true;
     this.eyeLight = null;
     this.shine = true;
+    this.rich = RICH;
     this.quota = 6;
     this.empty = gl.createVertexArray();
     canvas.addEventListener("webglcontextlost", (e) => {
@@ -732,8 +736,19 @@ export class RoomView3D {
       if (light.show || light.kind === "curtain") return;
       for (let c = 0; c < 3; c++) sum[c] += this.colours[i * 3 + c] * part.sum * (light.lumens / (light.w * light.h));
     });
-    const level = 0.2126 * sum[0] + 0.7152 * sum[1] + 0.0722 * sum[2], share = level / Math.max(1e-6, this._flux());
+    const level = 0.2126 * sum[0] + 0.7152 * sum[1] + 0.0722 * sum[2], share = this._lampShare();
     return level > 0 ? sum.map((v) => (level / Math.max(v, level * 0.05)) ** (0.72 * share)) : [1, 1, 1];
+  }
+
+  /** How much of the light comes from the normal lamps of the room, 0 to 1. */
+  _lampShare() {
+    let lamps = 0;
+    this.parts.forEach(({ light, part }, i) => {
+      if (light.show || light.kind === "curtain") return;
+      const [r, g, b] = [0, 1, 2].map((c) => this.colours[i * 3 + c]);
+      lamps += (0.2126 * r + 0.7152 * g + 0.0722 * b) * part.sum * (light.lumens / (light.w * light.h));
+    });
+    return Math.min(1, lamps / Math.max(1e-6, this._flux()));
   }
 
   /** Draw a frame. `camera`: {eye, look, up, fov}. `seconds`: the time since the last one. */
@@ -813,7 +828,7 @@ export class RoomView3D {
     gl.disable(gl.BLEND);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, f.w, f.h);
-    this._use(this._program("shown", FULL, SHOWN), { uFrom: f.flat, uHalo: f.halos[0] || f.flat, uSize: [f.w, f.h], uExposure: exposure, uHaloShare: 0.06, uWhite: this.adapt ? this._white() : [1, 1, 1] });
+    this._use(this._program("shown", FULL, SHOWN), { uFrom: f.flat, uHalo: f.halos[0] || f.flat, uSize: [f.w, f.h], uExposure: exposure, uHaloShare: 0.06, uWhite: this.adapt ? this._white() : [1, 1, 1], uRich: 1 + this.rich * (1 - this._lampShare()) });
     this._cover();
   }
 
