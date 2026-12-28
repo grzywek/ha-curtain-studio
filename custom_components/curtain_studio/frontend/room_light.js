@@ -9,12 +9,13 @@ const PICTURE = LEDS * 3;
 const STEP = 0.5; // seconds: how often the colours of the pictures are looked at
 const HUES = 12;
 
+/** The first one is what a room begins with (the owner's order, 2026-12-28). */
 export const IDEAS = [
+  { id: "spill", name: "The picture flows out", about: "The colours at the curtain's edges continue on the strips and lamps." },
+  { id: "round", name: "Round the room", about: "Each beat moves to the next light, so the rhythm travels round the room." },
   { id: "calm", name: "Quiet colours", about: "The room takes the song's colours and changes slowly, without the beat." },
   { id: "pulse", name: "Beat in the light", about: "The same colours, a little brighter on every beat and more on the first beat of a bar." },
   { id: "wave", name: "Wave from the curtain", about: "On the first beat of a bar, light leaves the curtain and runs through the room." },
-  { id: "round", name: "Round the room", about: "Each beat moves to the next light, so the rhythm travels round the room." },
-  { id: "spill", name: "The picture flows out", about: "The colours at the curtain's edges continue on the strips and lamps." },
 ];
 
 /** How fast a light can follow, by its connection. `every`: seconds between two commands, `fade`: seconds until the lamp has the new colour. */

@@ -5,8 +5,9 @@
 // The event "room-changed" carries the room file with the lights as the user has set them.
 const V = new URL(import.meta.url).search;
 const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
-const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, cross, length } = await load("room_scene.js");
+const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, length } = await load("room_scene.js");
 const { RoomView3D } = await load("room_gl.js");
+const { EYES, Fingers, between, clickTo, fits, lookOf, planOf, standNear, stepOf, stepTo, wayOf } = await load("room_walk.js");
 const { IDEAS, LINKS, FPS, Follower, beatAt, demoSong, ideaAt, makeSong, pictureAt, placesOf, readChoreography } = await load("room_light.js");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -16,7 +17,11 @@ const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const STRENGTH = { curtain: 1, spot: 0.12, strip: 0.12, screen: 0.5 };
 const ICONS = {
   play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', more: '<path d="M7 10l5 5 5-5z"/>', silent: '<path d="M4 9v6h4l5 5V4L8 9zm12.6 3l2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/>', full: '<path d="M7 14H5v5h5v-2H7zM5 10h2V7h3V5H5zM17 17h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/>',
+  ArrowUp: '<path d="M12 5l7 7-1.4 1.4L13 8.8V19h-2V8.8l-4.6 4.6L5 12z"/>', ArrowDown: '<path d="M12 19l-7-7 1.4-1.4 4.6 4.6V5h2v10.2l4.6-4.6L19 12z"/>',
+  e: '<path d="M12 4l6 6-1.4 1.4L12 6.8l-4.6 4.6L6 10zM12 11l6 6-1.4 1.4-4.6-4.6-4.6 4.6L6 17z"/>', q: '<path d="M12 20l-6-6 1.4-1.4 4.6 4.6 4.6-4.6L18 14zM12 13L6 7l1.4-1.4 4.6 4.6 4.6-4.6L18 7z"/>',
+  ArrowLeft: '<path d="M8.5 4.5L4 9l4.500 4.500V10.500H14a4 4 0 0 1 0 8h-3v2h3a6 6 0 0 0 0-12H8.500z"/>', ArrowRight: '<path d="M15.500 4.500L20 9l-4.500 4.500V10.500H10a4 4 0 0 0 0 8h3v2h-3a6 6 0 0 1 0-12h5.500z"/>',
 };
+const WALKS = [["ArrowLeft", "Turn left"], ["ArrowUp", "Walk forward"], ["ArrowRight", "Turn right"], ["q", "Move down (Q)"], ["ArrowDown", "Walk back"], ["e", "Move up (E)"]];
 const icon = (name) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const IMAGE_SIZE = 300000; // letters: more is not seen in the room
@@ -46,8 +51,17 @@ canvas:active { cursor:grabbing; }
 .chip { border:none; border-radius:16px; background:rgba(0,0,0,.55); color:#fff; padding:0 12px; height:32px; font:inherit; font-size:13px; cursor:pointer; }
 .chip:hover { background:rgba(40,40,44,.8); }
 .chip[aria-pressed=true] { background:#fff; color:#111; }
-.busy { position:absolute; left:50%; transform:translateX(-50%); bottom:84px; background:rgba(0,0,0,.65); color:#fff; padding:6px 14px; border-radius:16px; font-size:13px; white-space:nowrap; }
-.bar { position:absolute; left:12px; right:12px; bottom:12px; display:flex; align-items:center; gap:10px; background:rgba(0,0,0,.6); color:#fff; border-radius:12px; padding:8px 12px; }
+.mark { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.mark path { fill:rgba(255,255,255,.16); stroke:#fff; stroke-width:2; vector-effect:non-scaling-stroke; opacity:.85; }
+/* From below: the song, above it the plan and the buttons for walking, and between those the hint. */
+.low { position:absolute; left:12px; right:12px; bottom:12px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:end; pointer-events:none; }
+.low > :not(.busy) { pointer-events:auto; }
+.busy { grid-area:1 / 2; justify-self:center; background:rgba(0,0,0,.65); color:#fff; padding:6px 14px; border-radius:16px; font-size:13px; text-align:center; pointer-events:none; }
+canvas.plan { position:static; grid-area:1 / 1; width:auto; height:auto; background:rgba(0,0,0,.55); border-radius:12px; cursor:pointer; }
+.pad { grid-area:1 / 3; display:grid; grid-template-columns:repeat(3,44px); gap:4px; }
+.pad button { display:grid; place-items:center; height:44px; border:none; border-radius:12px; background:rgba(0,0,0,.55); color:#fff; cursor:pointer; touch-action:none; user-select:none; -webkit-user-select:none; }
+.pad button:hover { background:rgba(40,40,44,.8); } .pad button:active { background:var(--accent); color:#06121c; }
+.bar { grid-area:2 / 1 / 3 / 4; display:flex; align-items:center; gap:10px; background:rgba(0,0,0,.6); color:#fff; border-radius:12px; padding:8px 12px; }
 .bar button { flex:none; display:grid; place-items:center; width:38px; height:38px; border:none; border-radius:10px; background:rgba(255,255,255,.14); color:#fff; cursor:pointer; }
 .bar button:hover { background:rgba(255,255,255,.26); }
 .bar .song { min-width:0; flex:0 1 230px; }
@@ -90,8 +104,8 @@ input[type=range] { width:100%; accent-color:var(--accent); height:24px; margin:
 .buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .warn { color:var(--warning-color, #ffb74d); } .error { padding:24px; max-width:60ch; }
 [hidden] { display:none !important; }
-@container (max-width: 520px) { .bar { flex-wrap:wrap; } .bar .song { order:-1; flex:1 1 100%; } .busy { bottom:132px; } }
-@container (max-width: 860px) { .room, :host([page]) .room { grid-template-columns:1fr; grid-template-rows:auto auto; height:auto; } .stage { height:min(62vh, 110vw); } :host([page]) .stage { position:sticky; top:0; z-index:1; } .side { border-left:none; overflow:visible; } select, .field { font-size:16px; } }
+@container (max-width: 520px) { .bar { flex-wrap:wrap; } .bar .song { order:-1; flex:1 1 100%; } .busy { grid-area:1 / 1 / 2 / 4; } canvas.plan { grid-area:2 / 1; } .pad { grid-area:2 / 3; } .bar { grid-area:3 / 1 / 4 / 4; } }
+@container (max-width: 860px) { .room, :host([page]) .room { grid-template-columns:1fr; grid-template-rows:auto auto; height:auto; } .stage { height:min(62vh, 110vw); } :host([page]) .stage { height:min(68dvh, 140vw); position:sticky; top:0; z-index:1; } .side { border-left:none; overflow:visible; } select, .field { font-size:16px; } }
 @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition:none; } }
 `;
 
@@ -99,13 +113,15 @@ export class CurtainRoom extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.idea = "pulse";
+    this.idea = IDEAS[0].id;
     this.mode = "preview";
     this._songs = [];
     this.song = null;
     this.at = 0;
     this.names = false;
-    this.house = false;
+    this.map = true;
+    this.house = true; // a song often begins in the dark, so the room opens with its normal lights on
+    this.houseLevel = 1;
     this.followers = {};
     this.audio = new Audio();
     this.audio.preload = "auto";
@@ -120,6 +136,10 @@ export class CurtainRoom extends HTMLElement {
   }
   get room() {
     return this.raw;
+  }
+  /** On the page for friends (tools/room-preview/publish.mjs) there is nothing to open and nothing to save. */
+  get guest() {
+    return this.hasAttribute("guest");
   }
   set live(adapter) {
     this._live = adapter;
@@ -138,8 +158,8 @@ export class CurtainRoom extends HTMLElement {
   // ------------------------------------------------------------ start and stop
   _start() {
     this._stop();
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="room"><div class="stage"><canvas tabindex="0" aria-label="The room in 3D. Drag to look around, scroll to move."></canvas><div class="names"></div>
-      <div class="top"></div><div class="busy" hidden></div><div class="bar"></div></div><div class="side"></div></div>`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="room"><div class="stage"><canvas tabindex="0" aria-label="The room in 3D. Click where you want to stand, drag to look around, or walk with the arrow keys."></canvas><svg class="mark" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path/></svg><div class="names"></div>
+      <div class="top"></div><div class="low"><div class="busy" role="status" hidden></div><canvas class="plan" title="Click a place on the plan to go there" aria-hidden="true"></canvas><div class="pad">${WALKS.map(([key, name]) => `<button data-walk="${key}" aria-label="${name}" title="${name}">${icon(key)}</button>`).join("")}</div><div class="bar"></div></div></div><div class="side"></div></div>`;
     try {
       this.data = readRoom(this.raw);
       this.view3d = new RoomView3D(this.$("canvas"), { onProgress: (p) => this._progress(p) });
@@ -154,7 +174,8 @@ export class CurtainRoom extends HTMLElement {
     for (const l of this.data.lights) l.strength ??= this.raw.lights.find((r) => r.id === l.id).strength ?? STRENGTH[l.kind];
     this.places = placesOf(this.data.lights);
     this.scale = Math.min(devicePixelRatio || 1, matchMedia("(pointer: coarse)").matches ? 1.25 : 2);
-    this._setView(this.data.views.find((v) => v.id === this.viewId) || this.data.views[0]);
+    this.way = this.plan = null;
+    this._setView(this.data.views.find((v) => v.id === this.viewId) || this.data.views[0], true);
     this._render();
     this._pointer();
     this.sizes = new ResizeObserver(() => this._resize());
@@ -201,7 +222,9 @@ export class CurtainRoom extends HTMLElement {
   _progress(p) {
     const busy = this.$(".busy");
     if (!busy) return;
-    busy.hidden = p.share === 1;
+    this.baking = p.lost || p.share < 1;
+    if (!this.baking) return this._hint();
+    busy.hidden = false;
     busy.textContent = p.lost ? "The browser stopped the 3D graphics. Reload the page." : `Calculating the light… ${Math.round(p.share * 100)} %`;
   }
   _resize() {
@@ -209,6 +232,7 @@ export class CurtainRoom extends HTMLElement {
     if (!stage || !stage.clientWidth) return;
     canvas.width = Math.max(2, Math.round(stage.clientWidth * this.scale));
     canvas.height = Math.max(2, Math.round(stage.clientHeight * this.scale));
+    this._makePlan();
   }
 
   // ------------------------------------------------------------ the controls
@@ -227,9 +251,11 @@ export class CurtainRoom extends HTMLElement {
         ${lights.some((l) => !l.show) ? `<div class="light"><label class="row"><span class="grow"><span class="name">Normal room lights</span><span class="muted">Kitchen, ceiling and hanging lamps, for comparison</span></span><input type="checkbox" class="switch" id="house" ${this.house ? "checked" : ""}></label></div>` : ""}</section>
       <section><h3>Picture</h3><div class="edit" style="padding-left:0"><label for="exposure">Exposure</label><input type="range" id="exposure" min="-3" max="3" step="0.1" value="${this.view3d.exposure}"><output id="exposureout">${this._ev()}</output></div>
         <label class="row" style="padding:6px 0"><span class="grow">The eye gets used to the light</span><input type="checkbox" class="switch" id="adapt" ${this.view3d.adapt ? "checked" : ""}></label>
+        <label class="row" style="padding:6px 0"><span class="grow">Plan of the room</span><input type="checkbox" class="switch" id="map" ${this.map ? "checked" : ""}></label>
         <label class="row" style="padding:6px 0"><span class="grow">Light names</span><input type="checkbox" class="switch" id="names" ${this.names ? "checked" : ""}></label></section>
-      <section><h3>Files</h3><p class="muted">Open a choreography (.csch) with its recording, or another room (.json). You can also drop the files on the picture.</p>
-        <div class="buttons"><button class="plain" id="open">Open files…</button><button class="plain" id="save">Save the room file</button></div><input type="file" id="files" multiple hidden accept=".csch,.json,audio/*"><p class="muted warn" id="fileerror" role="alert"></p></section>`;
+      <section>${this.guest ? "" : `<h3>Files</h3><p class="muted">Open a choreography (.csch) with its recording, or another room (.json). You can also drop the files on the picture.</p>
+        <div class="buttons"><button class="plain" id="open">Open files…</button><button class="plain" id="save">Save the room file</button></div><input type="file" id="files" multiple hidden accept=".csch,.json,audio/*">`}<p class="muted warn" id="fileerror" role="alert"></p>
+        ${this.data.credits.map((c) => `<p class="muted">${esc(c)}</p>`).join("")}</section>`;
     this._wire();
     this._transport();
     this._labels();
@@ -323,19 +349,29 @@ export class CurtainRoom extends HTMLElement {
       this.$("#exposureout").textContent = this._ev();
     };
     this.$("#adapt").onchange = (e) => (this.view3d.adapt = e.target.checked);
+    this.$("#map").onchange = (e) => {
+      this.map = e.target.checked;
+      this.plan = null;
+      this._makePlan();
+    };
     this.$("#names").onchange = (e) => {
       this.names = e.target.checked;
       this._labels();
     };
-    if (this.$("#house")) this.$("#house").onchange = (e) => (this.house = e.target.checked);
-    this.$("#open").onclick = () => this.$("#files").click();
-    this.$("#files").onchange = (e) => this._files([...e.target.files]);
-    this.$("#save").onclick = () => this._saveFile();
+    if (this.$("#house")) this.$("#house").onchange = (e) => {
+      this.house = e.target.checked;
+      this.houseChosen = true;
+    };
+    if (!this.guest) {
+      this.$("#open").onclick = () => this.$("#files").click();
+      this.$("#files").onchange = (e) => this._files([...e.target.files]);
+      this.$("#save").onclick = () => this._saveFile();
+    }
     const stage = this.$(".stage");
     stage.ondragover = (e) => e.preventDefault();
     stage.ondrop = (e) => {
       e.preventDefault();
-      this._files([...e.dataTransfer.files]);
+      if (!this.guest) this._files([...e.dataTransfer.files]);
     };
   }
   _openLight(id) {
@@ -418,22 +454,27 @@ export class CurtainRoom extends HTMLElement {
     const bar = this.$(".bar");
     if (!bar) return;
     bar.hidden = this.mode === "live";
-    const known = [...this._songs, { id: "demo", title: "Test loop", artist: "" }];
+    const known = this._songs.length ? [...this._songs] : [{ id: "demo", title: "Test loop", artist: "" }];
     if (this.song && !known.some((s) => s.id === this.songId)) known.unshift({ id: this.songId || "file", title: this.song.title, artist: this.song.artist });
     bar.innerHTML = `<button id="play" aria-label="Play">${icon("play")}</button><span class="beat" title="Beat"></span><span class="song"><select id="song" aria-label="Song">${known.map((s) => `<option value="${esc(s.id)}" ${s.id === this.songId ? "selected" : ""}>${esc([s.artist, s.title].filter(Boolean).join(" – "))}</option>`).join("")}</select></span>
-      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><output id="time">0:00</output><span class="silent" role="img" aria-label="No sound" title="There is no recording of this song here, so it plays without sound. You can open one under Files." ${this.silent ? "" : "hidden"}>${icon("silent")}</span><button id="full" aria-label="Full screen">${icon("full")}</button>`;
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><output id="time">0:00</output><span class="silent" role="img" aria-label="No sound" title="There is no recording of this song here, so it plays without sound.${this.guest ? "" : " You can open one under Files."}" ${this.silent ? "" : "hidden"}>${icon("silent")}</span>${document.fullscreenEnabled ? `<button id="full" aria-label="Full screen">${icon("full")}</button>` : ""}`;
     this.$("#play").onclick = () => this.toggle();
     this.$("#song").onchange = (e) => {
       this.touched = true;
       this._choose(e.target.value, true);
     };
     this.$("#seek").oninput = (e) => this.seek((Number(e.target.value) / 1000) * (this.song?.duration || 0));
-    this.$("#full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : this.requestFullscreen?.());
+    if (this.$("#full")) this.$("#full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : this.requestFullscreen?.());
     this._playIcon();
   }
   async _choose(id, play = false) {
     const wanted = (this.wanted = {}), entry = this._songs.find((s) => s.id === id);
     this.songId = id;
+    const say = (text) => {
+      this.waits = text;
+      this._hint();
+    };
+    const slow = setTimeout(say, 400, "Loading the song…");
     try {
       const { song, audio } = entry ? await entry.load() : { song: demoSong(), audio: await demoSound() };
       if (wanted !== this.wanted) return; // another song was chosen meanwhile
@@ -442,6 +483,9 @@ export class CurtainRoom extends HTMLElement {
       const said = this.$("#fileerror");
       if (said) said.textContent = `Could not open the song: ${e.message}`;
       console.error(e);
+    } finally {
+      clearTimeout(slow);
+      if (wanted === this.wanted) say(null);
     }
   }
   _use(song, audio, id = "file", play = false) {
@@ -453,8 +497,15 @@ export class CurtainRoom extends HTMLElement {
     if (audio) this.audio.src = audio;
     this.silent = !audio;
     this.running = false;
+    this._house(true);
     this._transport();
     if (play) this.toggle();
+  }
+  /** The normal lights go out when the song starts, unless the user has decided about them. */
+  _house(on) {
+    if (this.houseChosen) return;
+    this.house = on;
+    if (this.$("#house")) this.$("#house").checked = on;
   }
   /** Stop the song, for a page that is left. */
   pause() {
@@ -468,8 +519,9 @@ export class CurtainRoom extends HTMLElement {
   toggle() {
     if (!this.song) return;
     this.running = !this.running;
+    this._house(!this.running && !this.at);
     if (!this.silent) {
-      if (this.running) this.audio.play().catch((e) => ((this.running = false), this._playIcon(), console.warn("The room preview could not play the sound:", e)));
+      if (this.running) this.audio.play().catch((e) => ((this.running = false), this._playIcon(), this._house(!this.at), console.warn("The room preview could not play the sound:", e)));
       else this.audio.pause();
     }
     this._playIcon();
@@ -478,6 +530,7 @@ export class CurtainRoom extends HTMLElement {
     this.at = Math.max(0, Math.min(this.song?.duration || 0, t));
     if (!this.silent) this.audio.currentTime = this.at;
     this.followers = {};
+    this._house(false);
   }
   _playIcon() {
     const b = this.$("#play");
@@ -499,6 +552,7 @@ export class CurtainRoom extends HTMLElement {
     this._render();
   }
   _goLive() {
+    this._house(false);
     this._unlive?.();
     this.recent = [];
     this.now = null;
@@ -536,7 +590,8 @@ export class CurtainRoom extends HTMLElement {
     this._walk(seconds);
     if (this.mode === "live") this._showLive(now);
     else if (this.song) this._showSong(seconds);
-    for (const l of this.data.lights) if (!l.show) this._shine(l, this.house ? l.white || [1, 1, 1] : [0, 0, 0]);
+    this.houseLevel += Math.max(-seconds / 0.8, Math.min(seconds / 0.8, (this.house ? 1 : 0) - this.houseLevel));
+    for (const l of this.data.lights) if (!l.show) this._shine(l, mul(l.white || [1, 1, 1], this.houseLevel));
     this.view3d.draw(this.camera, seconds);
     this._placeLabels();
     if ((this.dots = (this.dots || 0) + 1) % 6 === 0) this._dots();
@@ -635,7 +690,7 @@ export class CurtainRoom extends HTMLElement {
   }
   _placeLabels() {
     if (!this.names) return;
-    const high = this.$(".stage").clientHeight, top = (this.$(".top").offsetHeight + 30) / high, below = (this.$(".bar").offsetHeight + 26) / high; // not under the buttons
+    const high = this.$(".stage").clientHeight, top = (this.$(".top").offsetHeight + 30) / high, below = (this.$(".low").offsetHeight + 26) / high; // not under the buttons
     for (const b of this.$(".names").children) {
       const l = this.data.lights.find((o) => o.id === b.dataset.name), at = this.view3d.project(pixelAt(l, (l.w - 1) / 2, (l.h - 1) / 2));
       const seen = at && at[0] > 0 && at[0] < 1 && at[1] > top && at[1] < 1 - below;
@@ -645,10 +700,39 @@ export class CurtainRoom extends HTMLElement {
   }
 
   // ------------------------------------------------------------ the camera
-  _setView(v) {
+  /** Go to a view. The camera glides there, so that one sees where it is. `now`: without the way. */
+  _setView(v, now = false) {
     this.viewId = v.id;
-    this.camera = { eye: v.eye.slice(), look: v.look.slice(), fov: v.fov, up: v.up, outside: v.outside };
-    for (const b of this.shadowRoot.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === v.id);
+    const camera = { eye: v.eye.slice(), look: v.look.slice(), fov: v.fov, up: v.up, outside: v.outside };
+    if (now || !this.camera) this.camera = camera;
+    else this._glide(camera);
+    this._showView();
+  }
+  _showView() {
+    for (const b of this.shadowRoot.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", b.dataset.view === this.viewId);
+  }
+  _glide(camera) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) this.camera = camera;
+    else this.way = { from: this.camera, to: camera, done: 0, seconds: Math.max(0.45, Math.min(1.1, 0.35 + 0.16 * length(sub(camera.eye, this.camera.eye)))) };
+  }
+  /** Whoever moves by themselves leaves the view, and the hint has done its work. */
+  _walked() {
+    this.way = null;
+    if (this.viewId) {
+      this.viewId = null;
+      this._showView();
+    }
+    if (!this.knowsHow) {
+      this.knowsHow = true;
+      this._hint();
+    }
+  }
+  /** Walk to a place on the floor, at the height that the user chose. The head keeps its direction and rises to look straight on. */
+  _goTo(place) {
+    if (!place) return;
+    this._walked();
+    const { yaw, pitch } = lookOf(this.camera), own = [place[0], this.high ?? EYES, place[1]], eye = fits(this.data, own) ? own : [place[0], EYES, place[1]];
+    this._glide({ eye, look: add(eye, mul(wayOf(yaw, Math.max(-0.2, Math.min(0.2, pitch))), 2)), fov: this.camera.outside ? 66 : this.camera.fov, up: [0, 1, 0], outside: false });
   }
   /** Inside, a drag turns the head; from outside it turns the room. */
   _turn(dx, dy) {
@@ -657,69 +741,210 @@ export class CurtainRoom extends HTMLElement {
     const k = ((c.outside ? 180 : c.fov) * Math.PI) / 180 / this.$(".stage").clientHeight;
     yaw += (c.outside ? -1 : 1) * dx * k;
     pitch = Math.max(c.outside ? 0.05 : -1.45, Math.min(1.45, pitch + dy * k));
-    const to = mul([Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)], far);
+    const to = mul(wayOf(yaw, pitch), far);
     if (c.outside) c.eye = add(c.look, to);
     else c.look = add(c.eye, to);
   }
+  /** Walk along the floor, wherever the head looks: metres ahead, to the right and up. From outside, `ahead` comes nearer. */
   _move(ahead, aside = 0, up = 0) {
-    const c = this.camera, to = normalize(sub(c.look, c.eye));
+    const c = this.camera;
     if (c.outside) {
-      const far = Math.max(2, Math.min(14, length(sub(c.eye, c.look)) - ahead));
-      c.eye = sub(c.look, mul(to, far));
+      if (up) this._turn(0, up * 260);
+      const to = normalize(sub(c.look, c.eye));
+      c.eye = sub(c.look, mul(to, Math.max(2, Math.min(14, length(sub(c.eye, c.look)) - 2 * ahead))));
       return;
     }
-    const side = normalize(cross(to, [0, 1, 0])), step = add(add(mul(to, ahead), mul(side, aside)), [0, up, 0]);
-    const next = add(c.eye, step), inside = this.data.spaces.some((s) => [0, 1, 2].every((i) => next[i] > s.min[i] + 0.08 && next[i] < s.min[i] + s.size[i] - 0.08));
-    if (!inside) return;
-    c.eye = next;
-    c.look = add(c.look, step);
+    const eye = stepTo(this.data, c.eye, stepOf(c, ahead, aside, up));
+    c.look = add(c.look, sub(eye, c.eye));
+    c.eye = eye;
+    if (up) this.high = eye[1];
+  }
+  _zoom(by) {
+    if (this.camera.outside) this._move(-by * 0.6);
+    else this.camera.fov = Math.max(26, Math.min(95, this.camera.fov * Math.exp(by * 0.6)));
   }
   _pointer() {
-    const canvas = this.$("canvas"), fingers = new Map();
-    let pinch = 0;
+    const canvas = this.$("canvas"), fingers = new Map(), wheel = new Fingers(/Mac|iP/.test(navigator.platform));
+    let pinch = 0, press = null;
+    const place = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r.width / r.height];
+    };
+    this.push = { walk: 0, turn: 0 };
     canvas.onpointerdown = (e) => {
       canvas.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      press = fingers.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
       pinch = 0;
+      this._mark(null);
     };
     canvas.onpointermove = (e) => {
       const was = fingers.get(e.pointerId);
-      if (!was) return;
+      if (!was) {
+        if (e.pointerType === "mouse") this.pointsAt = place(e);
+        return;
+      }
+      if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 6) return; // still a click
+      if (press) this._walked();
+      press = null;
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
       if (fingers.size === 1) this._turn(e.clientX - was[0], e.clientY - was[1]);
       else {
         const [a, b] = [...fingers.values()], apart = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (pinch) this._move((apart - pinch) * 0.012);
+        if (pinch) this._zoom((pinch - apart) * 0.008);
         pinch = apart;
       }
     };
     canvas.onpointerup = canvas.onpointercancel = (e) => {
       fingers.delete(e.pointerId);
       pinch = 0;
+      if (press && e.type === "pointerup" && e.timeStamp - press.at < 600) this._goTo(clickTo(this.data, this.camera, ...place(e)));
+      press = null;
     };
+    canvas.onpointerleave = () => this._mark((this.pointsAt = null));
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
-      this._move(Math.max(-0.4, Math.min(0.4, -e.deltaY * 0.004)));
+      const { walk = 0, turn = 0, zoom = 0 } = wheel.read(e);
+      if (walk || turn || zoom) this._walked();
+      this.push.walk += walk;
+      this.push.turn += turn;
+      if (zoom) this._zoom(Math.max(-0.2, Math.min(0.2, zoom * 0.015)));
     }, { passive: false });
     this.keys = new Set();
     canvas.onkeydown = (e) => {
       if (e.key === " ") {
         e.preventDefault();
         if (this.mode !== "live") this.toggle();
-      } else if (/^(Arrow(Up|Down|Left|Right)|[wasdqe])$/.test(e.key)) {
+      } else if (/^(Arrow(Up|Down|Left|Right)|[wasdqe])$/i.test(e.key) && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
-        this.keys.add(e.key);
+        this._walked();
+        this.keys.add(e.key.length === 1 ? e.key.toLowerCase() : e.key);
       }
     };
-    canvas.onkeyup = (e) => this.keys.delete(e.key);
+    canvas.onkeyup = (e) => this.keys.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
     canvas.onblur = () => this.keys.clear();
+    // The buttons walk as long as they are held. The keyboard and a screen reader press them without holding: one step.
+    // Pressing one takes the focus from the picture, which forgets its keys, so the buttons have a list of their own.
+    this.held = new Set();
+    for (const b of this.shadowRoot.querySelectorAll("[data-walk]")) {
+      const key = b.dataset.walk;
+      b.onpointerdown = (e) => {
+        b.setPointerCapture(e.pointerId);
+        this._walked();
+        this.held.add(key);
+      };
+      b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => this.held.delete(key);
+      b.oncontextmenu = (e) => e.preventDefault(); // a long press on a phone
+      b.onclick = (e) => {
+        if (e.detail) return;
+        this._walked();
+        if (key === "e" || key === "q") this._move(0, 0, key === "e" ? 0.2 : -0.2);
+        else if (key === "ArrowUp" || key === "ArrowDown") this.push.walk += key === "ArrowUp" ? 0.4 : -0.4;
+        else this.push.turn += key === "ArrowRight" ? 90 : -90;
+      };
+    }
   }
   _walk(seconds) {
-    if (!this.keys?.size) return;
-    const on = (...k) => (k.some((key) => this.keys.has(key)) ? 1 : 0), step = 1.6 * seconds;
-    this._move((on("w", "ArrowUp") - on("s", "ArrowDown")) * step, (on("d") - on("a")) * step, (on("e") - on("q")) * step);
-    const turn = on("ArrowLeft") - on("ArrowRight");
-    if (turn) this._turn(turn * seconds * 420, 0);
+    if (this.way) {
+      this.way.done = Math.min(1, this.way.done + seconds / this.way.seconds);
+      this.camera = this.way.done < 1 ? between(this.way.from, this.way.to, this.way.done) : this.way.to;
+      if (this.way.done === 1) this.way = null;
+    }
+    // What the fingers asked for comes over a few frames, so that the picture glides instead of jumping.
+    const share = 1 - Math.exp(-seconds * 14), { push } = this;
+    if (push && Math.abs(push.walk) + Math.abs(push.turn) > 1e-3) {
+      this._move(push.walk * share);
+      this._turn(-push.turn * share, 0);
+      push.walk *= 1 - share;
+      push.turn *= 1 - share;
+    }
+    if (this.keys?.size || this.held?.size) {
+      const on = (...k) => (k.some((key) => this.keys.has(key) || this.held.has(key)) ? 1 : 0), step = 1.5 * seconds;
+      this._move((on("w", "ArrowUp") - on("s", "ArrowDown")) * step, (on("d") - on("a")) * step, (on("e") - on("q")) * step * 0.6);
+      const turn = on("ArrowLeft") - on("ArrowRight");
+      if (turn) this._turn(turn * seconds * 420, 0);
+    }
+    if (this.pointsAt) {
+      const said = [...this.pointsAt, ...this.camera.eye, ...this.camera.look].join();
+      if (said !== this.pointed) {
+        this.pointed = said;
+        this._mark(this.way ? null : clickTo(this.data, this.camera, ...this.pointsAt));
+      }
+    }
+    this._drawPlan();
+  }
+  /** The ring on the floor where a click would lead. */
+  _mark(place) {
+    const line = this.$(".mark path");
+    if (!line) return;
+    if (!place) this.pointed = null;
+    const ring = place && Array.from({ length: 28 }, (_, k) => this.view3d.project([place[0] + 0.2 * Math.cos((k * Math.PI) / 14), 0.02, place[1] + 0.2 * Math.sin((k * Math.PI) / 14)]));
+    line.setAttribute("d", ring && ring.every(Boolean) ? `M${ring.map((p) => `${(p[0] * 1000).toFixed(1)} ${(p[1] * 1000).toFixed(1)}`).join("L")}Z` : "");
+  }
+  /** What to do, until somebody has done it. The place is that of "Calculating the light", which goes first. */
+  _hint() {
+    const busy = this.$(".busy");
+    if (!busy || this.baking) return;
+    busy.hidden = !!this.knowsHow && !this.waits;
+    busy.textContent = this.waits || (matchMedia("(pointer: coarse)").matches ? "Tap where you want to stand. Drag to look around." : "Click where you want to stand. Drag to look around.");
+  }
+
+  // ------------------------------------------------------------ the plan in the corner
+  _makePlan() {
+    const canvas = this.$(".plan"), width = this.$(".stage").clientWidth < 560 ? 112 : 172, sharp = Math.min(3, devicePixelRatio || 1);
+    canvas.hidden = !this.map;
+    if (!this.map || this.plan?.width === width) return;
+    this.plan = planOf(this.data, width);
+    canvas.width = Math.round(width * sharp);
+    canvas.height = Math.round(this.plan.height * sharp);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${this.plan.height}px`;
+    canvas.onclick = (e) => {
+      const r = canvas.getBoundingClientRect(), [x, z] = this.plan.back(e.clientX - r.left, e.clientY - r.top);
+      this._goTo(standNear(this.data, [x, 0, z]));
+    };
+    this.planShows = null;
+  }
+  _drawPlan() {
+    if (!this.map || !this.plan) return;
+    const { eye, outside, fov } = this.camera, { yaw } = lookOf(this.camera), lights = this.data.lights.filter((l) => l.show && l.on);
+    const shows = [...eye, yaw, fov, outside, ...lights.map((l) => l.id), ...lights.flatMap((l) => l.at || l.from)].join();
+    if (shows === this.planShows) return;
+    this.planShows = shows;
+    const canvas = this.$(".plan"), g = canvas.getContext("2d"), { at, k, floors, things } = this.plan;
+    g.setTransform(canvas.width / this.plan.width, 0, 0, canvas.width / this.plan.width, 0, 0);
+    g.clearRect(0, 0, this.plan.width, this.plan.height);
+    g.fillStyle = "#4a4c53";
+    for (const [x, y, w, h] of floors) g.fillRect(x, y, w, h);
+    for (const { corners, high } of things) {
+      g.fillStyle = `hsl(220 6% ${Math.round(42 + 20 * Math.min(1, high))}%)`;
+      g.beginPath();
+      corners.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.fill();
+    }
+    g.strokeStyle = g.fillStyle = "#ffd58a";
+    g.lineWidth = 2;
+    g.lineCap = "round";
+    for (const l of lights) {
+      const [from, to] = l.kind === "strip" ? [l.from, l.to] : l.right ? [l.at, add(l.at, l.right)] : [l.at, null];
+      g.beginPath();
+      if (to) (g.moveTo(...at(from[0], from[2])), g.lineTo(...at(to[0], to[2])), g.stroke());
+      else (g.arc(...at(from[0], from[2]), 2.2, 0, 7), g.fill());
+    }
+    if (outside) return;
+    const [x, y] = at(eye[0], eye[2]), half = Math.min(1.2, Math.atan(Math.tan((fov * Math.PI) / 360) * Math.max(1, this.$(".stage").clientWidth / this.$(".stage").clientHeight))), ahead = Math.PI / 2 - yaw;
+    g.fillStyle = "rgba(77,182,255,.35)";
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, 1.1 * k, ahead - half, ahead + half);
+    g.fill();
+    g.fillStyle = "#4db6ff";
+    g.strokeStyle = "#fff";
+    g.lineWidth = 1.5;
+    g.beginPath();
+    g.arc(x, y, 4.2, 0, 7);
+    g.fill();
+    g.stroke();
   }
 }
 

@@ -193,7 +193,9 @@ export function readRoom(raw) {
     const s = spaces[0];
     views.push({ id: "corner", name: "Corner", eye: add(s.min, [0.3, 1.6, 0.3]), look: add(s.min, mul(s.size, 0.5)), fov: 70, outside: false, up: [0, 1, 0] });
   }
-  return { name: raw.name || "Room", materials, spaces, boxes, lights, drawings, views, images, rods, objects, sockets: raw.sockets || null };
+  const credits = raw.credits || [];
+  if (!Array.isArray(credits) || credits.length > 20 || !credits.every((c) => typeof c === "string" && c.length <= 200)) throw new RoomError("“credits” has to be a list of up to 20 texts, each up to 200 characters long.");
+  return { name: raw.name || "Room", credits, materials, spaces, boxes, lights, drawings, views, images, rods, objects, sockets: raw.sockets || null };
 }
 
 const spin = (p, turn) => {

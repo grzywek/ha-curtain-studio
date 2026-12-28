@@ -184,13 +184,19 @@ The card's *Stop* button stops the show.
 
 The tab **Room** shows a room with its curtain, LED strips and lamps, and the light they cast on walls and furniture. You see an invented room until an administrator opens and saves your own room file under *Files*.
 
-- **Preview** plays one of your songs that has a choreography. The song is silent unless you open its recording under *Files*. Choose what the other lights do:
+- **Preview** plays one of your songs that has a choreography. The song is silent unless you open its recording under *Files*. The room's normal lights are on until the song starts. Choose what the other lights do:
+  - the curtain's picture flowing out over the lights (the first choice)
+  - a rhythm that moves round the room
   - quiet colours
   - the beat
   - a wave that starts at the curtain
-  - a rhythm that moves round the room
-  - the curtain's picture flowing out over the lights
 - **Live** shows what the curtain shows now, and the lamps as Home Assistant reports them. Choose each lamp's entity in the list of lights. A lamp without an entity plays the idea you chose, so you can try a lamp before you buy it.
+- **Walking**: click where you want to stand.
+  - **Mouse**: drag to look around.
+  - **Touchpad**: slide two fingers to walk forward or back, or to turn left or right. Pinch to zoom.
+  - **Buttons on the picture**: walk, turn or change your height.
+  - **Keyboard**: the up and down arrows walk, and the left and right ones turn. A and D step sideways. E moves you up and Q down.
+  - **Plan in the corner**: shows where you are. Click a place on it to go there.
 - **List of lights**: switch each light on or off, move it, turn it or change its brightness. An administrator's changes are saved. Other people's last until they leave the page.
 
 This tab does not send anything to your lamps. To describe your own room, with 3D models of your furniture if you have them, see [docs/room-file.md](docs/room-file.md).

@@ -11,6 +11,7 @@ A room file describes a room for the panel's **Room** tab (docs/adr/029): its wa
 | --- | --- |
 | `version` | `1` |
 | `name` | The room's name |
+| `credits` | Optional. The people to credit for the models and images, as a list of up to 20 texts, each up to 200 characters long. The page shows them below its settings. |
 | `spaces` | The boxes of air that make up the room: `{at, size}`. Only surfaces that touch this air are drawn and lit. |
 | `materials` | By name: `color`, and optionally `pattern`, `gloss` (0 to 1), `scale` (above 1 makes the pattern finer), `image` and `covers` |
 | `images` | By name: pictures stored in the file (`data:image/jpeg;base64,…`, also PNG and WebP). At most 48. Images and models together: at most 3 MB, as written in the file. |

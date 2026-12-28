@@ -176,6 +176,7 @@ ROOM = vol.All(
     _object({
         vol.Required("version"): vol.All(_number, ROOM_VERSION),
         vol.Optional("name"): _name,
+        vol.Optional("credits"): vol.All([_name], vol.Length(max=20)),
         vol.Required("spaces"): vol.All([_object({vol.Required("at"): _place, vol.Required("size"): _size})], vol.Length(min=1, max=50)),
         vol.Optional("materials"): {str: _object({vol.Required("color"): _colour, vol.Optional("pattern"): vol.In(PATTERNS), vol.Optional("gloss"): _number, vol.Optional("scale"): _above_zero, vol.Optional("image"): _name, vol.Optional("covers"): _pair})},
         vol.Optional("boxes"): vol.All([_object({

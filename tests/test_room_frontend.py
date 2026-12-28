@@ -16,14 +16,23 @@ HERE = Path(__file__).parent
 CASES = json.loads((HERE / "fixtures" / "room_files.json").read_text(encoding="utf-8"))["cases"]
 
 
-@pytest.fixture(scope="module")
-def page() -> dict[str, Any]:
+def said_by(script: str) -> dict[str, Any]:
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node is not installed, so the page's code cannot run.")
-    done = subprocess.run([node, str(HERE / "frontend" / "room.mjs")], capture_output=True, text=True, timeout=60)
+    done = subprocess.run([node, str(HERE / "frontend" / script)], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
+
+
+@pytest.fixture(scope="module")
+def page() -> dict[str, Any]:
+    return said_by("room.mjs")
+
+
+@pytest.fixture(scope="module")
+def walk() -> dict[str, Any]:
+    return said_by("room_walk.mjs")
 
 
 def test_the_page_reads_a_room_file_as_the_server_does(page: dict[str, Any]) -> None:
@@ -97,7 +106,7 @@ def test_every_corner_has_a_place_in_the_light_map(page: dict[str, Any]) -> None
 
 
 def test_ideas_stay_within_what_a_light_can_give(page: dict[str, Any]) -> None:
-    assert len(page["ideas"]) == 5
+    assert list(page["ideas"]) == ["spill", "round", "calm", "pulse", "wave"]  # the order in the panel; a room begins with the first one
     for idea, (least, most) in page["ideas"].items():
         assert 0 <= least and most <= 1, idea
 
@@ -113,3 +122,50 @@ def test_live_shows_the_curtain_as_the_people_in_the_room_see_it(page: dict[str,
     assert live["away"]["lit"] == [] and "cannot be reached" in live["away"]["note"]
     assert live["scene"]["lit"] == [] and "not known here" in live["scene"]["note"]
     assert live["moving"]["lit"] == [0] and "stays still" in live["moving"]["note"]
+
+
+def test_nobody_walks_through_a_wall_or_a_cupboard(walk: dict[str, Any]) -> None:
+    assert walk["lost"] == 0 and walk["inside"] == 0
+    # A wall takes away only the part of the step that goes into it. Before, the step was refused and one stuck to the wall.
+    assert walk["slides"] == pytest.approx([3.87, 1.5, 2.1], abs=0.02)
+    assert walk["stops"] == pytest.approx([3.87, 1.5, 1.5], abs=0.03)
+    assert walk["stuck"] == pytest.approx([0.35, 1.5, 1.5]), "a view may begin close to a wall, and one can walk away from there"
+
+
+def test_a_step_stays_level_wherever_the_head_looks(walk: dict[str, Any]) -> None:
+    """On a touchpad, one drifted to the floor or the ceiling and got lost (the owner, 2026-12-28)."""
+    assert walk["level"] == pytest.approx([0.894, 0, 0.447], abs=0.001)
+    assert walk["right"] == pytest.approx([0, 0, 1])
+
+
+def test_the_height_changes_between_the_floor_and_the_ceiling(walk: dict[str, Any]) -> None:
+    assert walk["lift"] == [0, 0.5, 0]
+    assert 2.3 < walk["top"][1] < 2.5 and 0 < walk["bottom"][1] < 0.2
+
+
+def test_a_click_leads_to_the_floor_there_or_beside_the_furniture(walk: dict[str, Any]) -> None:
+    assert walk["floor"] == pytest.approx([3.2, 2.7], abs=0.02)
+    assert walk["stands"] == {"table": False, "carpet": True, "cupboard": False, "wall": False, "lamp": False}
+    # On the side of the table from which somebody comes.
+    assert walk["table"] == pytest.approx([1.35, 1.5], abs=0.05) and walk["nearTable"] == pytest.approx([1.35, 1.5], abs=0.05)
+    # From above, the ceiling is not drawn, so a click goes through it.
+    assert walk["above"] == pytest.approx([0.6, 1.5], abs=0.03) and walk["aboveSees"][1] == pytest.approx(0.45)
+
+
+def test_two_fingers_do_one_thing_at_a_time(walk: dict[str, Any]) -> None:
+    # Fingers that go away from you walk ahead, on a Mac and elsewhere.
+    assert walk["mac"] == [{"walk": 0.05}] * 2 and walk["other"] == [{"walk": 0.05}]
+    assert walk["turn"] == [{"turn": 12}] * 2, "whoever turns does not start to walk"
+    assert walk["next"] == [{"turn": 12}, {"walk": 0.06}]
+    assert walk["pinch"] == [{"zoom": -4}] and walk["tiny"] == [{}]
+
+
+def test_the_camera_turns_the_shorter_way(walk: dict[str, Any]) -> None:
+    assert walk["half"]["eye"] == [0.5, 1.5, 0.5] and walk["half"]["fov"] == 53
+    assert walk["half"]["yaw"] == pytest.approx(3.1416, abs=0.001)  # from 3 to -3 through 3.14, not through 0
+    assert walk["arrives"] == [1, 1.5, 0.8]
+
+
+def test_the_plan_leads_to_the_place_that_was_clicked(walk: dict[str, Any]) -> None:
+    assert walk["plan"]["back"] == pytest.approx([1.25, 2.5])
+    assert walk["plan"]["things"] == 2, "the table and the cupboard; the carpet and the lamp would only hide the floor"

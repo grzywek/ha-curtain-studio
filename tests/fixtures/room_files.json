@@ -377,6 +377,34 @@
    "fine": true
   },
   {
+   "name": "credits",
+   "path": [
+    "credits"
+   ],
+   "value": [
+    "The stool: by somebody, CC BY 4.0"
+   ],
+   "fine": true
+  },
+  {
+   "name": "credits that are one text",
+   "path": [
+    "credits"
+   ],
+   "value": "by somebody",
+   "fine": false
+  },
+  {
+   "name": "a credit that is a number",
+   "path": [
+    "credits"
+   ],
+   "value": [
+    4
+   ],
+   "fine": false
+  },
+  {
    "name": "no version",
    "path": [
     "version"
