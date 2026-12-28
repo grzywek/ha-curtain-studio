@@ -329,6 +329,7 @@ export class CurtainRoom extends HTMLElement {
     for (const b of all("[data-idea]"))
       b.onclick = () => {
         this.idea = b.dataset.idea;
+        this._anew();
         for (const o of all("[data-idea]")) o.setAttribute("aria-checked", o === b);
       };
     for (const box of all("[data-light]")) {
@@ -406,10 +407,15 @@ export class CurtainRoom extends HTMLElement {
     this.$(".side").scrollTop = top;
     if (id) this.shadowRoot.querySelector(`[data-light="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
   }
+  /** In a paused song the time stands still, and the lamps with it. After a change they have to begin anew, or it would not be seen. */
+  _anew() {
+    if (this.mode !== "live" && !this.running) this.followers = {};
+  }
   /** A slider of a light. Its light on the walls is worked out again only when the slider is let go. */
   _change(light, key, value, output, done) {
     if (key === "strength") {
       light.strength = value / 100;
+      this._anew();
       output.textContent = `${value} %`;
       if (done) this._keep(light, { strength: light.strength });
       return;
