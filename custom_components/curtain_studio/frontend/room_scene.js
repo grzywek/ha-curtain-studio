@@ -529,12 +529,12 @@ export function buildScene(room, size = 512) {
 }
 
 /**
- * Where the light map has the light that falls on the curtain's wires: on the surface behind them, or null when they hang free. A place on the curtain,
+ * Where the light map has the light that falls on the curtain's wires: on the first surface behind them (the wall behind a blind is dark), or null when they hang free. A place on the curtain,
  * `right` and `down` from 0 to 1, is at `from` + right · `across` + down · `along`, kept between `least` and `most`.
  */
 function lightBehind(curtain, faces, size) {
   const middle = add(curtain.at, mul(add(curtain.right, curtain.down), 0.5)), off = (f) => Math.hypot(...[[f.u, f.lu], [f.v, f.lv]].map(([axis, long]) => { const s = dot(sub(middle, f.corner), axis); return Math.max(0, -s, s - long); }));
-  const f = faces.filter((g) => g.behind).sort((a, b) => off(a) - off(b) || b.lu * b.lv - a.lu * a.lv)[0];
+  const far = (f) => dot(sub(middle, f.corner), f.n), f = faces.filter((g) => g.behind && far(g) > 0).sort((a, b) => off(a) - off(b) || far(a) - far(b))[0];
   if (!f) return null;
   const { x, y, w, h } = f.chart, place = (d) => [(dot(d, f.u) / f.lu) * ((w - 1) / size), (dot(d, f.v) / f.lv) * ((h - 1) / size)], least = [(x + 0.5) / size, (y + 0.5) / size], from = place(sub(curtain.at, f.corner));
   return { from: [least[0] + from[0], least[1] + from[1]], across: place(curtain.right), along: place(curtain.down), least, most: [(x + w - 0.5) / size, (y + h - 0.5) / size] };

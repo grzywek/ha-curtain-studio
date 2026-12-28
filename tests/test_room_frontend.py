@@ -110,9 +110,13 @@ def test_the_light_is_drawn_into_as_many_maps_as_the_device_takes(page: dict[str
     assert page["together"] == [8, 4, 4, 1]
 
 
-def test_the_curtains_wires_take_the_light_of_the_wall_behind_them(page: dict[str, Any]) -> None:
-    """They had a least brightness of their own and glowed in a dark room (the owner, 2026-12-28)."""
+def test_the_curtains_wires_take_the_light_of_the_first_surface_behind_them(page: dict[str, Any]) -> None:
+    """They had a least brightness of their own and glowed in a dark room (the owner, 2026-12-28).
+
+    The first repair took the light of the wall behind the blind, where it is dark, so the wires were black under every lamp.
+    """
     assert page["wires"]["off"] < 0.05
+    assert page["wires"]["blind"] < 0.03  # the wall is 4 cm behind the blind
     assert page["wires"]["free"] is None
 
 

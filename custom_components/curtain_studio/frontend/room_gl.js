@@ -261,13 +261,24 @@ void main(){
 }`;
 const GLOW = HEAD + `in vec2 uv; uniform sampler2D uPixels; uniform float uGlow; uniform int uRound; out vec4 o;
 void main(){ float k=1.; if(uRound==1){ float d=length(uv-.5)*2.; k=1.-smoothstep(.85,1.,d); if(k<=0.) discard; } o=vec4(texture(uPixels,uRound==1?vec2(.5):uv).rgb*uGlow*k,1.); }`;
+// The curtain's wires: clear cable, 2.5 mm wide, with two twisted silver cores. A strand is a ribbon that turns to the eye. It bends at its LEDs.
 const WIRE_VERTEX = HEAD + `
-uniform mat4 uView; uniform vec3 uAt, uRight, uDown; uniform vec2 uFrom, uAcross, uAlong, uLeast, uMost; uniform float uEven, uPerMetre; uniform sampler2D uLight; out vec4 L;
-// A wire is 1.6 mm thick and gives back a third of the light that falls on it. It is thinner than a pixel, so it covers only a part of it.
-void main(){ int s=gl_VertexID/42, k=gl_VertexID%42; k=(k+1)/2; float y=float(k)/20.; vec3 across=normalize(uRight);
-  vec3 p=uAt+uRight*float(s)/19.+uDown*(y*1.05-.05)+across*(.012*sin(float(k)*2.3+float(s)*1.7)); gl_Position=uView*vec4(p,1.);
-  vec3 e=uEven>=0.?vec3(uEven):max(textureLod(uLight,clamp(uFrom+uAcross*float(s)/19.+uAlong*y,uLeast,uMost),0.).rgb,0.); float part=clamp(.0016*uPerMetre/max(.05,gl_Position.w),0.,1.); L=vec4(vec3(1.,.95,.85)*e*.3/PI*part,part); }`;
-const WIRE = HEAD + `in vec4 L; out vec4 o; void main(){ o=L; }`;
+uniform mat4 uView; uniform vec3 uAt, uRight, uDown, uEye; uniform vec2 uFrom, uAcross, uAlong, uLeast, uMost; uniform float uEven, uPerMetre; uniform sampler2D uLight; out vec3 E; out vec2 q; out float wide; flat out int strand;
+vec3 place(float t){ float i=floor(t), s=float(strand), bow=fract(sin(i*12.9898+s*78.233)*43758.5453)*2.-1.; return uAt+uRight*s/19.+uDown*t/19.+normalize(uRight)*.007*bow*sin(PI*(t-i)); }
+void main(){
+  strand=gl_InstanceID; float t=float(gl_VertexID>>1)/4.-1., side=float(gl_VertexID&1)*2.-1.; vec3 p=place(t); vec4 middle=uView*vec4(p,1.);
+  wide=.0025*uPerMetre/max(.05,middle.w); // in pixels; it is drawn at least 1.2 pixels wide, or it would break into dashes
+  p+=normalize(cross(place(t+.02)-place(t-.02),uEye-p))*side*.00125*max(1.,1.2/wide); q=vec2(side,t); gl_Position=uView*vec4(p,1.);
+  E=uEven>=0.?vec3(uEven):max(textureLod(uLight,clamp(uFrom+uAcross*float(strand)/19.+uAlong*t/19.,uLeast,uMost),0.).rgb,0.);
+}`;
+const WIRE = HEAD + `
+in vec3 E; in vec2 q; in float wide; flat in int strand; uniform sampler2D uLeds; uniform vec3 uDown; uniform float uLed; out vec4 o;
+void main(){
+  // The light of the room, and of the LEDs above and below, which sit 3 mm off the wire's middle. It gives nothing by itself: in a dark room it must not be seen.
+  vec3 e=E; int i=int(floor(q.y)); for(int k=max(0,i-1);k<=min(19,i+2);k++){ float d=max(.006,abs(q.y-float(k))*length(uDown)/19.), dd=d*d+9e-6; e+=texelFetch(uLeds,ivec2(strand,k),0).rgb*uLed*.003/(dd*sqrt(dd)); }
+  float r=(abs(q.x)-.5)*2., core=1.-smoothstep(.55,.7,abs(r)), twist=.5+.5*sin(q.y*length(uDown)/19.*2100.+r*2.5), fine=smoothstep(4.,10.,wide);
+  float back=mix(.55,mix(.30,.50+.35*twist*sqrt(max(0.,1.-r*r)),core),fine), part=mix(.8,mix(.35,1.,core),fine)*min(1.,wide/1.2); o=vec4(vec3(.98,.99,1.)*back*e/PI*part,part);
+}`;
 
 const DOWN = HEAD + `uniform sampler2D uFrom; uniform vec2 uStepSize; uniform float uFirstOne; out vec4 o;
 vec3 at(vec2 p){ vec3 c=min(texture(uFrom,p).rgb,vec3(4000.)); return uFirstOne>0.?c/(1.+max(c.r,max(c.g,c.b))*uFirstOne):c; }
@@ -827,8 +838,8 @@ export class RoomView3D {
       // The wires only give back light: in a dark room they must not be seen. Where nothing is behind them, they get what is usual in a room of this light.
       const wires = this.scene.wires || { from: [0, 0], across: [0, 0], along: [0, 0], least: [0, 0], most: [0, 0] };
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-      this._use(this._program("wire", WIRE_VERTEX, WIRE), { uView: view, ...led, uLight: m.light, uFrom: wires.from, uAcross: wires.across, uAlong: wires.along, uLeast: wires.least, uMost: wires.most, uEven: this.scene.wires ? -1 : 0.02 * this._flux(), uPerMetre: f.h / 2 / Math.tan((fov * Math.PI) / 360) });
-      for (let s = 0; s < 20; s++) gl.drawArrays(gl.LINES, s * 42, 40);
+      this._use(this._program("wire", WIRE_VERTEX, WIRE), { uView: view, uEye: eye, ...led, uLight: m.light, uFrom: wires.from, uAcross: wires.across, uAlong: wires.along, uLeast: wires.least, uMost: wires.most, uEven: this.scene.wires ? -1 : 0.02 * this._flux(), uPerMetre: f.h / 2 / Math.tan((fov * Math.PI) / 360) });
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 162, 20);
       gl.blendFunc(gl.ONE, gl.ONE);
       this._use(this._program("led", LED_VERTEX, LED), { uView: view, uEye: eye, uPixels: [f.w, f.h], uFocal: 1 / Math.tan((fov * Math.PI) / 360), ...led });
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 400);

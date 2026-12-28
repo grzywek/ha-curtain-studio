@@ -180,14 +180,16 @@ function flowOf(gap) {
 }
 /** How far the place in the light map that lights a wire is from the wall right behind it, in metres; and what a curtain gets that hangs free. */
 function wiresOf() {
-  const room = (x) => readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [6, 2.6, 3] }], materials: { m: { color: "#808080" } }, boxes: [{ at: [6, 0, 0], size: [0.2, 2.6, 3], material: "m" }, { at: [0, -0.1, 0], size: [6, 0.1, 3], material: "m" }],
+  const room = (x, blind = []) => readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [6, 2.6, 3] }], materials: { m: { color: "#808080" } }, boxes: [{ at: [6, 0, 0], size: [0.2, 2.6, 3], material: "m" }, { at: [0, -0.1, 0], size: [6, 0.1, 3], material: "m" }, ...blind],
     lights: [{ id: "c", kind: "curtain", at: [x, 2.4, 0.5], right: [0, 0, 1.9], down: [0, -1.9, 0], lumens: 60 }] });
-  const { wires, size, position } = buildScene(room(5.92), 256);
-  const off = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].map(([s, t]) => {
-    const [x, y] = [0, 1].map((i) => Math.floor((wires.from[i] + s * wires.across[i] + t * wires.along[i]) * size)), k = (y * size + x) * 4;
-    return apart([...position.slice(k, k + 3)], [6, 2.4 - 1.9 * t, 0.5 + 1.9 * s]);
-  });
-  return { off: Math.max(...off), free: buildScene(room(3), 256).wires };
+  const off = (scene, wall, places) => Math.max(...places.map(([s, t]) => {
+    const { wires, size, position } = scene, [x, y] = [0, 1].map((i) => Math.floor((wires.from[i] + s * wires.across[i] + t * wires.along[i]) * size)), k = (y * size + x) * 4;
+    return apart([...position.slice(k, k + 3)], [wall, 2.4 - 1.9 * t, 0.5 + 1.9 * s]);
+  }));
+  return {
+    off: off(buildScene(room(5.92), 256), 6, [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]), free: buildScene(room(3), 256).wires,
+    blind: off(buildScene(room(5.92, [{ at: [5.96, 0.8, 0.7], size: [0.03, 1.7, 1.5], material: "m" }]), 256), 5.96, [[0.2, 0.1], [0.8, 0.1], [0.5, 0.5], [0.8, 0.7]]),
+  };
 }
 /** What the page says about a drawing that lies on nothing, beside one that lies on the floor. */
 function lostDrawings() {
