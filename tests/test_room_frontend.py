@@ -137,6 +137,12 @@ def test_nobody_walks_through_a_wall_or_a_cupboard(walk: dict[str, Any]) -> None
     assert walk["stuck"] == pytest.approx([0.35, 1.5, 1.5]), "a view may begin close to a wall, and one can walk away from there"
 
 
+def test_one_slides_along_a_wall_that_runs_askew(walk: dict[str, Any]) -> None:
+    """The hallway has three of them. Along such a wall, neither the x nor the z of a step is free on its own."""
+    assert walk["askewFits"]
+    assert walk["askew"][0] < 1.6 and walk["askew"][2] > 1.7
+
+
 def test_a_step_stays_level_wherever_the_head_looks(walk: dict[str, Any]) -> None:
     """On a touchpad, one drifted to the floor or the ceiling and got lost (the owner, 2026-12-28)."""
     assert walk["level"] == pytest.approx([0.894, 0, 0.447], abs=0.001)

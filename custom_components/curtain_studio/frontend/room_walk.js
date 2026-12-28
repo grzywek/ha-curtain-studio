@@ -30,13 +30,18 @@ export function floorAt(room, x, z) {
     return b.centre[1] + b.half[1] > 0.1 && b.centre[1] - b.half[1] < EYES && Math.abs(q[0]) < b.half[0] + BODY && Math.abs(q[2]) < b.half[2] + BODY;
   });
 }
+/** What is left of a step that goes off by an angle, as along a wall that runs askew. */
+const aside = ([x, y, z], angle) => {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return [c * (c * x + s * z), y, c * (c * z - s * x)];
+};
 /** Where a step leads. A wall takes away only the part of the step that goes into it, so one slides along it. */
 export function stepTo(room, from, step) {
   let at = from;
   const parts = Math.max(1, Math.ceil(length(step) / 0.04)), part = mul(step, 1 / parts);
   for (let k = 0; k < parts; k++) {
     const free = !fits(room, at); // a view may begin in a corner where nobody fits: from there every way inside the room is open
-    const ways = [part, [part[0], part[1], 0], [0, part[1], part[2]]].map((way) => add(at, way));
+    const ways = [part, [part[0], part[1], 0], [0, part[1], part[2]], ...[0.6, -0.6, 0.95, -0.95].map((angle) => aside(part, angle))].map((way) => add(at, way));
     const next = ways.find((q) => (free ? within(room, q) : fits(room, q)) && length(sub(q, at)) > 1e-6);
     if (!next) return at;
     at = next;

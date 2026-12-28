@@ -37,8 +37,12 @@ const swipe = (mac, ...moves) => {
   return moves.map((m) => fingers.read({ timeStamp: (t += m.after ?? 10), ...m }));
 };
 const plan = planOf(room, 200), half = between(at([0, 1, 0], [Math.sin(3), 1, Math.cos(3)]), at([1, 2, 1], [1 + Math.sin(-3), 2, 1 + Math.cos(-3)], { fov: 40 }), 0.5);
+// A wall that runs askew, as in the owner's hallway: 45 degrees across the corner at 0, 0.
+const askew = readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [4, 2.5, 3] }], materials: { m: { color: "#808080" } }, boxes: [{ at: [-0.6, 0, 0.25], size: [3.2, 2.5, 0.5], turn: 45, material: "m" }] });
+let slid = [2.6, EYES, 1.4];
+for (let k = 0; k < 40; k++) slid = stepTo(askew, slid, [-0.1, 0, 0]);
 console.log(JSON.stringify({
-  lost, inside,
+  lost, inside, askew: slid, askewFits: fits(askew, slid),
   slides: stepTo(room, [3.5, EYES, 1.5], [1, 0, 0.6]), stops: stepTo(room, [3.5, EYES, 1.5], [1, 0, 0]),
   top: stepTo(room, [0.6, EYES, 1.5], [0, 3, 0]), bottom: stepTo(room, [0.6, EYES, 1.5], [0, -3, 0]), stuck: stepTo(room, [0.05, EYES, 1.5], [0.3, 0, 0]),
   level: stepOf(down, 1), right: stepOf(at([0, 1, 0], [1, 1, 0]), 0, 1), lift: stepOf(down, 0, 0, 0.5),
