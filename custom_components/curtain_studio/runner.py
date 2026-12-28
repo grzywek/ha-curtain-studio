@@ -61,6 +61,7 @@ from .budget import (
 from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track, in_music_assistant
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .ground import FRAME_S
+from .place import Measured, shift
 from .prelude import select_style
 from .showmodel import KIND_LIGHT, SIGNAL_SHOWS, ShowStore, downbeats, fixture_kind, level_at, show_end, track_matches
 from .sources import Show, library
@@ -166,7 +167,9 @@ class ShowRunner:
         self.speaker_delay = store.player_offset(player)
         self.live_delay = store.live_delay(player)
         self.usual_delay = store.usual_delay(player)
-        self.began = manager.began.get(player)  # when position 0 of this song of a live source was heard, if the sound says it (capture.py)
+        # When the first second of this song of a live source was heard, if the sound says it (capture.py), and the song's analysis if that is
+        # what it was compared with.
+        self.sound_began, self.measured = manager.began.get(player, (None, None))
         self.state = "preparing"  # preparing, waiting, playing, paused, stopping, ended
         self.mode = "follow"
         self.reason: str | None = None
@@ -182,10 +185,11 @@ class ShowRunner:
         self.snapshot = LightSnapshot(hass, f"curtain_studio_show_{self.id}", lights)
         self.end_t = show_end(show)
         self.beat_light = bool(store.settings().get("beat_light"))
-        self.downbeats = downbeats(show["analysis"], 0.0, max(self.end_t, show["analysis"].get("duration") or 0.0) + 1.0)
+        self.downbeats: list[float] = downbeats(show["analysis"], 0.0, max(self.end_t, show["analysis"].get("duration") or 0.0) + 1.0)
         # Beats found while the song plays (listening.py), for a show that does not know the song's own: when each is heard (monotonic
         # seconds) and whether it starts a bar, and the same in song time for the scenes.
         self.knows_beats = bool(self.downbeats)
+        self._shift: float | None = None  # how much later this show's bars are than those of the analysis, once `began` has worked it out
         self._heard_at: list[tuple[float, bool]] = []
         self.heard: tuple[list[float], list[float]] | None = None
         self.listening = ""  # what the program that finds them says, if there is one
@@ -209,6 +213,15 @@ class ShowRunner:
         self._stop_task: asyncio.Task | None = None
 
     # ------------------------------------------------------------------ time
+    @property
+    def began(self) -> float | None:
+        """When position 0 of this show was heard. It is not the analysis's if the show was made from another recording of the song."""
+        if self.sound_began is None or self.measured is None or not self.knows_beats:
+            return self.sound_began
+        if self._shift is None:
+            self._shift = shift(self.downbeats, self.measured)
+        return self.sound_began - self._shift
+
     @property
     def player_offset(self) -> float:
         """How much later than the reported position the song is heard."""
@@ -238,9 +251,9 @@ class ShowRunner:
         self.note("delay", f"The delay was set to {seconds:.2f} s.")
 
     @callback
-    def song_began(self, heard: float | None) -> None:
+    def song_began(self, heard: float | None, measured: Measured | None = None) -> None:
         """The sound says when the song began, which is not the usual time after somebody skipped to it or paused it."""
-        self.began = heard
+        self.sound_began, self.measured, self._shift = heard, measured, None
         self._plan_again()
         if heard is not None:
             self.note("found", f"The sound showed the position in the song. You hear it {self.player_offset:.2f} s later than the player reports.")
@@ -268,7 +281,7 @@ class ShowRunner:
     @callback
     def set_bars(self, bars: list[float]) -> None:
         """The song's beats became known after the show started, or better ones than the show had: the beat light follows them."""
-        self.downbeats = sorted(bars)
+        self.downbeats, self._shift = sorted(bars), None
         self.knows_beats, self.heard = bool(bars), None
         self.no_beats = ""
         for worker in self.workers:
@@ -424,7 +437,7 @@ class ShowRunner:
             moved = self._paused_at is None or abs(self.clock.position() - self._paused_at) >= GLIDE_LIMIT
             self._paused_at = None
             self._heard_at = []  # they were timed by the sound before the pause
-            self.began = None
+            self.sound_began = self.measured = None
             kind = "seek" if moved else "resume"
             self.note("resume", "The music is playing again.")
         else:
@@ -1439,7 +1452,9 @@ class ShowManager:
         self.time = time_source
         self.runners: dict[str, ShowRunner] = {}
         self.clicks: dict[str, Any] = {}  # media player → calibrate.ClickSession
-        self.began: dict[str, float] = {}  # media player → when position 0 of its song was heard, if the sound says it
+        # media player → when the first second of its song was heard, if the sound says it, and the analysis that it was compared with
+        self.began: dict[str, tuple[float, Measured | None]] = {}
+        self.unlike: set[str] = set()  # media players whose song sounds unlike its analysis
         self.watch: SyncWatch | None = None  # what the page Sync knows about the shows (docs/adr/030)
 
     def status(self) -> list[dict[str, Any]]:
@@ -1540,14 +1555,25 @@ class ShowManager:
         return await self.start(show, player, fixtures=fixtures, start=start, trigger=trigger)
 
     @callback
-    def song_began(self, player: str, heard: float | None) -> None:
-        """When position 0 of the song that plays was heard (monotonic seconds). None: a new song, or nobody knows it any more."""
+    def song_began(self, player: str, heard: float | None, measured: Measured | None = None) -> None:
+        """When the first second of the song that plays was heard (monotonic seconds), and the analysis if its sound was compared with that. None: a
+        new song, or nobody knows it any more."""
+        self.unlike.discard(player)
         if heard is None:
             self.began.pop(player, None)
         else:
-            self.began[player] = heard
+            self.began[player] = (heard, measured)
         for runner in self.running_on(player):
-            runner.song_began(heard)
+            runner.song_began(heard, measured)
+
+    @callback
+    def song_unlike(self, player: str, unlike: bool) -> None:
+        """Whether the song that plays sounds unlike its analysis, so its place in the song cannot be found."""
+        if unlike:
+            self.unlike.add(player)
+            self.note(player, "unlike", "The sound doesn't match the analysis of this song. It may be another version of it.", "warn")
+        else:
+            self.unlike.discard(player)
 
     def running_on(self, player: str) -> list[ShowRunner]:
         return [r for r in self.runners.values() if r.player == player and not r.done]

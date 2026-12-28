@@ -809,7 +809,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await worker.async_load()
     data["worker"] = worker
     capture = CaptureManager(hass, worker, store=shows)
-    capture.song_began = show_manager.song_began
+    capture.song_began, capture.song_unlike = show_manager.song_began, show_manager.song_unlike
+
+    async def _measured(track):
+        """The analysis of the song that plays, for finding the place in it by its sound (place.py)."""
+        return None if track is None or worker.measurements is None else await choreographies.measured(track, worker.measurements.bands)
+
+    capture.measured = _measured
     data["capture"] = capture
     # Songs played often go to a playlist, and its songs can get their own choreography (docs/adr/018).
     plays = Plays(hass, shows, choreographies)

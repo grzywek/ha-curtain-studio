@@ -77,6 +77,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
   After a skip or a pause it also finds out where the song is, and `ShowManager.song_began` moves the shows there.
+- The place in an analysed Spotify song comes from its sound (docs/adr/031): `place.py` has the rules (`Keeper`), `capture._keep_place` asks the listener
+  (`LiveBeats.place`) with the song's `bands.npy` (`measurements.bands`), and `ShowManager.song_began` moves the shows.
 - The page Sync (docs/adr/030): `sync_watch.py` `SyncWatch` compares each bar of a show with the beats that the listener hears (`Steps`), collects what
   each part follows, and keeps a diary (`ShowManager.note`). `network.py` pings the devices, each in a thread of its own. `frontend/sync.js` draws the page.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
@@ -151,6 +153,8 @@ shows commit hashes in place of versions (2026-12-27).
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
 - A speaker often has several players: Music Assistant's, those of other integrations and its groups. Auto shows follow only Music Assistant's, and one of
   a group runs the lights (`AutoShows._leader`): the one with a listener, else the speaker. On 2026-12-28 three of them took the curtain from each other.
+- Spotify's delay is different in every song. Never treat one value as measured for all; only the sound says it (`song_began`). A new song has the
+  length of the one before it for a moment, so whatever looks a song up must look again when the length changes (`AutoShows._heard_length`).
 - Songs from the Spotify app are recorded as the owner listens to them, with a crossfade and with pauses (2026-12-27: a whole evening gave no recording).
   Do not make a recording wait for a setting, a second play or a measurement. What does have to be right is where each part of the sound belongs,
   or every beat of that song would be wrong for good (docs/adr/024).

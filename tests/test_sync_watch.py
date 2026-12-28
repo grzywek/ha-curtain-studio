@@ -151,7 +151,7 @@ async def test_a_song_that_only_the_listener_knows_is_timed_by_the_sound(hass: H
     assert (report["step"]["state"], report["step"]["level"], report["step"]["ms"]) == ("sound", "ok", None)
     assert part(report, "Beats")["follows"] == "The listener"
     follows = part(report, "Living room A26")
-    assert follows["follows"] == "The Spotify app's position" and follows["level"] == "warn" and "hasn't been measured" in follows["facts"][0]
+    assert follows["follows"] == "The Spotify app's position" and follows["level"] == "ok" and "not this position" in follows["facts"][0]
 
 
 async def test_without_a_listener_it_says_that_nobody_hears_the_music(hass: HomeAssistant, watch) -> None:

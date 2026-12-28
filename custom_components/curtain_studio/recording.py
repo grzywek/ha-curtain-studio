@@ -12,6 +12,8 @@ Songs are recorded as people listen to them (owner, 2026-12-27):
 - With a crossfade, the last seconds of a song have the next one in them. They fade out in the recording.
 - A pause leaves a hole: the speaker throws away what it had not played yet. The sound after the pause is put where it belongs, and the hole
   stays silent.
+
+The sound of a song that was analysed says itself where in the song it is (place.py). What is described here is for the others.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .clock import LONGEST_FADE_S, Track
+from .place import Keeper
 
 START_LIMIT_S = 10.0  # how much of a song's start may be missing: the listener's speaker joins a moment after the music starts
 END_LIMIT_S = LONGEST_FADE_S + 2.0  # how much of its end: a crossfade takes up to 12 s of it
@@ -126,6 +129,8 @@ class LiveSong:
     ended: float | None = None
     whole: bool = False  # it played to its end
     change: float | None = None  # when the source reported position 0 of the next song
+    learned: bool = False  # its delay counts already
+    old_length: bool = False  # the length may still be that of the song before
     began: float | None = None  # when position 0 was heard, if the sound of the song that still plays says so
     dropped: str | None = None
     skipped: str | None = None
@@ -135,8 +140,10 @@ class LiveSong:
     info_task: asyncio.Task | None = field(default=None, repr=False)
     cover: bytes | None = field(default=None, repr=False)
     stretches: list[Stretch] = field(default_factory=list)
+    keeper: Keeper = field(init=False, repr=False)  # where the sound says it is
 
     def __post_init__(self) -> None:
+        self.keeper = Keeper(self.started)
         self.duration = self.track.duration
         self.zero = self._now_zero = self.clock.zero
         self._latest = self.zero  # after a pause: the latest that position 0 can be, as if the music had gone on only now
@@ -162,6 +169,10 @@ class LiveSong:
         """The clock changed (clock.SongClock). True: this song is over, one way or another."""
         if self.ended is not None:
             return True
+        if kind not in ("track", "gone") and (track := self.clock.track) is not None and track.duration != self.track.duration:
+            self.track = track  # the source gives the length of a song a moment after its name
+            if self.info is None:
+                self.duration = track.duration
         if kind in ("track", "gone") or (kind == "pause" and self._over(now)):
             return self.end(now)
         if kind == "pause":

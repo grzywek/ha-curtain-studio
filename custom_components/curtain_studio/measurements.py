@@ -3,7 +3,8 @@
 Measurements stay on the computer that analysed the song. The other worker needs them to design or draw for it, so the worker sends a copy
 here after an analysis, and one that lacks them fetches it (`worker_api.py`: ``PUT`` and ``GET songs/<key>``).
 
-A copy is a ZIP file. Curtain Studio does not look inside: whoever fetches it checks what it holds. The files are
+A copy is a ZIP file, and whoever fetches it checks what it holds. Curtain Studio takes only `bands.npy` out of it, how loud three bands of the
+song are 50 times a second, to find the place in the song by its sound (place.py). The files are
 ``.cache/curtain_studio/measurements/<key>.zip`` in the configuration folder, so backups leave them out.
 """
 
@@ -20,6 +21,7 @@ from homeassistant.core import HomeAssistant
 from .choreography import Choreographies
 from .const import DOMAIN
 from .dossier import DossierStore
+from .place import bands_of
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +51,11 @@ class Measurements:
     async def get(self, key: str) -> bytes | None:
         """A song's copy, or None if there is none."""
         return await self.hass.async_add_executor_job(_read, self._path(key)) if key_ok(key) else None
+
+    async def bands(self, key: str) -> bytes | None:
+        """A song's `bands.npy`, or None if there is no copy or it lacks one."""
+        copy = await self.get(key)
+        return None if copy is None else await self.hass.async_add_executor_job(bands_of, copy)
 
     async def put(self, key: str, data: bytes) -> None:
         async with self._files:

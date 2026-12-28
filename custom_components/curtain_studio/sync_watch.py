@@ -428,6 +428,8 @@ class SyncWatch:
             facts.append(f"You hear the song {delay} later than reported. You set that.")
         elif live and self.store.delay_is_measured(player):
             facts.append(f"You hear the song {delay} later than reported. That was measured in earlier songs.")
+        elif live and self.ears.has(player) and not runner.knows_beats:
+            facts.append("This song hasn't been analysed, so the lights follow the beats the listener hears and not this position.")
         elif live:
             facts.append(f"Curtain Studio assumes you hear the song {delay} later than reported. That is the usual delay for Spotify; it hasn't been measured on this speaker.")
             level, guess = "warn", True
@@ -436,6 +438,9 @@ class SyncWatch:
         else:
             facts.append("No delay is set for this speaker, so Curtain Studio assumes you hear the song at once.")
             level, guess = "warn", True
+        if live and player in self.manager.unlike:
+            facts.append("The sound doesn't match the analysis of this song, so its place in the song can't be found. It may be another version of it.")
+            level = "warn"
         facts += self._jumps(runner)
         if runner.jumps > 2:
             level = "bad"

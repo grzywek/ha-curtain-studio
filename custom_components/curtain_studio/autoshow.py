@@ -149,6 +149,7 @@ class AutoShows:
         self.status: dict[str, dict[str, Any]] = {}
         self._players: tuple[str, ...] = ()
         self._keys: dict[str, str | None] = {}
+        self._tracks: dict[str, Track] = {}  # the same song with its length, which may be corrected
         self._tasks: dict[str, asyncio.Task] = {}
         # Per player, while its song's scene plays: the task that reads the cover, the colours it found, or why there are none.
         self._cover_tasks: dict[str, asyncio.Task] = {}
@@ -343,9 +344,12 @@ class AutoShows:
             return  # paused or buffering: a running show pauses with the player
         track = Track.from_state(state)
         key = song_key(track)
-        if not key or key == self._keys.get(player):
+        if not key:
             return
-        self._keys[player] = key
+        if key == self._keys.get(player):
+            self._heard_length(player, track, key)
+            return
+        self._keys[player], self._tracks[player] = key, track
         self._cancel(player)
         if self.capture is not None:
             self.capture.song_started(player, track)
@@ -353,6 +357,22 @@ class AutoShows:
             self.hass.async_create_task(self.choreographies.has_played(track), f"curtain_studio song played {player}")
         self._tasks[player] = self.hass.async_create_background_task(
             self._run(player, track, key), name=f"curtain_studio auto show {player}"
+        )
+
+    @callback
+    def _heard_length(self, player: str, track: Track, key: str) -> None:
+        """A live source names the next song a moment before it gives its length. Until then, the length is that of the song before, and songs are
+        told apart by it: on 2026-12-28, a song's own choreography was not found, and another picture played for the whole song."""
+        before = self._tracks.get(player)
+        if not track.source or before is None or track.duration == before.duration:
+            return
+        self._tracks[player] = track
+        if self.choreographies is None or self.choreographies.same_songs(before, track):
+            return
+        self._cancel(player)
+        self.hass.async_create_task(self.choreographies.has_played(track), f"curtain_studio song played {player}")
+        self._tasks[player] = self.hass.async_create_background_task(
+            self._run(player, track, key, again=True), name=f"curtain_studio song's length {player}"
         )
 
     @callback

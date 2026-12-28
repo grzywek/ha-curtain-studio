@@ -25,9 +25,10 @@ import math
 import os
 import re
 import shutil
+import statistics
 import zlib
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -41,6 +42,7 @@ from homeassistant.util import dt as dt_util
 from .clock import REAL_TIME, TimeSource, Track, plain
 from .const import DOMAIN, PIXELS
 from .dossier import DossierStore, dossier_key
+from .place import Measured
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -370,6 +372,10 @@ class Choreographies:
                 same.append((abs(song["duration"] - track.duration), key))
         return by_uri, [key for _off, key in sorted(same, key=lambda one: one[0])]
 
+    def same_songs(self, one: Track, other: Track) -> bool:
+        """Whether two tracks are the same songs of the list."""
+        return self._matches(one) == self._matches(other)
+
     def is_song(self, key: str, track: Track) -> bool:
         return any(key in keys for keys in self._matches(track))
 
@@ -562,6 +568,17 @@ class Choreographies:
             if bars := [float(bar["start"]) for bar in tempo.get("bars") or []]:
                 return bars
         return []
+
+    async def measured(self, track: Track, bands: Callable[[str], Awaitable[bytes | None]]) -> Measured | None:
+        """What place.py needs of a track's analysis; `bands` reads the measurements of a song (measurements.py). None: there is no analysis."""
+        for key in [k for group in self._matches(track) for k in group if self.dossiers.has(k)]:
+            if (found := await bands(key)) is None:
+                continue
+            tempo = ((await self.dossiers.async_get(key)) or {}).get("tempo") or {}
+            beats = [float(b["t"]) for b in tempo.get("beats") or []]
+            beat = statistics.median(b - a for a, b in zip(beats, beats[1:], strict=False)) if len(beats) > 1 else 0.0
+            return Measured(found, [float(bar["start"]) for bar in tempo.get("bars") or []], beat)
+        return None
 
     async def adopt(self, track: Track, uris: list[str]) -> None:
         """Give this track's songs without a URI the track's URIs and key (docs/adr/017), with their files, request and choice."""
