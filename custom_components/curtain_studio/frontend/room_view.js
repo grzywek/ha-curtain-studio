@@ -16,7 +16,7 @@ const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 /** How much of its full light a light uses in a show, unless the user says otherwise: a GU10 gives far more light than the whole curtain. */
 const STRENGTH = { curtain: 1, spot: 0.12, strip: 0.12, screen: 0.5 };
 const ICONS = {
-  play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', more: '<path d="M7 10l5 5 5-5z"/>', silent: '<path d="M4 9v6h4l5 5V4L8 9zm12.6 3l2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/>', full: '<path d="M7 14H5v5h5v-2H7zM5 10h2V7h3V5H5zM17 17h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/>',
+  play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', more: '<path d="M7 10l5 5 5-5z"/>', silent: '<path d="M4 9v6h4l5 5V4L8 9zm12.6 3l2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/>', small: '<path d="M5 16h3v3h2v-5H5zM8 8H5v2h5V5H8zM14 19h2v-3h3v-2h-5zM16 8V5h-2v5h5V8z"/>', full: '<path d="M7 14H5v5h5v-2H7zM5 10h2V7h3V5H5zM17 17h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/>',
   ArrowUp: '<path d="M12 5l7 7-1.4 1.4L13 8.8V19h-2V8.8l-4.6 4.6L5 12z"/>', ArrowDown: '<path d="M12 19l-7-7 1.4-1.4 4.6 4.6V5h2v10.2l4.6-4.6L19 12z"/>',
   e: '<path d="M12 4l6 6-1.4 1.4L12 6.8l-4.6 4.6L6 10zM12 11l6 6-1.4 1.4-4.6-4.6-4.6 4.6L6 17z"/>', q: '<path d="M12 20l-6-6 1.4-1.4 4.6 4.6 4.6-4.6L18 14zM12 13L6 7l1.4-1.4 4.6 4.6 4.6-4.6L18 7z"/>',
   ArrowLeft: '<path d="M8.5 4.5L4 9l4.500 4.500V10.500H14a4 4 0 0 1 0 8h-3v2h3a6 6 0 0 0 0-12H8.500z"/>', ArrowRight: '<path d="M15.500 4.500L20 9l-4.500 4.500V10.500H10a4 4 0 0 0 0 8h3v2h-3a6 6 0 0 1 0-12h5.500z"/>',
@@ -46,7 +46,7 @@ canvas { position:absolute; inset:0; width:100%; height:100%; display:block; tou
 canvas:active { cursor:grabbing; }
 .names { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
 .names button { position:absolute; transform:translate(-50%,-50%); pointer-events:auto; border:1px solid rgba(255,255,255,.35); border-radius:14px; background:rgba(0,0,0,.62); color:#fff; padding:3px 9px; font:12px/1.3 inherit; font-family:inherit; cursor:pointer; white-space:nowrap; }
-.top { position:absolute; left:12px; right:12px; top:12px; display:flex; flex-wrap:wrap; gap:6px; pointer-events:none; }
+.top { position:absolute; left:max(12px, env(safe-area-inset-left)); right:max(12px, env(safe-area-inset-right)); top:max(12px, env(safe-area-inset-top)); display:flex; flex-wrap:wrap; gap:6px; pointer-events:none; }
 .top > * { pointer-events:auto; }
 .chip { border:none; border-radius:16px; background:rgba(0,0,0,.55); color:#fff; padding:0 12px; height:32px; font:inherit; font-size:13px; cursor:pointer; }
 .chip:hover { background:rgba(40,40,44,.8); }
@@ -54,7 +54,7 @@ canvas:active { cursor:grabbing; }
 .mark { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .mark path { fill:rgba(255,255,255,.16); stroke:#fff; stroke-width:2; vector-effect:non-scaling-stroke; opacity:.85; }
 /* From below: the song, above it the plan and the buttons for walking, and between those the hint. */
-.low { position:absolute; left:12px; right:12px; bottom:12px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:end; pointer-events:none; }
+.low { position:absolute; left:max(12px, env(safe-area-inset-left)); right:max(12px, env(safe-area-inset-right)); bottom:max(12px, env(safe-area-inset-bottom)); display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:10px; align-items:end; pointer-events:none; }
 .low > :not(.busy) { pointer-events:auto; }
 .busy { grid-area:1 / 2; justify-self:center; background:rgba(0,0,0,.65); color:#fff; padding:6px 14px; border-radius:16px; font-size:13px; text-align:center; pointer-events:none; }
 canvas.plan { position:static; grid-area:1 / 1; width:auto; height:auto; background:rgba(0,0,0,.55); border-radius:12px; cursor:pointer; }
@@ -106,7 +106,13 @@ input[type=range] { width:100%; accent-color:var(--accent); height:24px; margin:
 [hidden] { display:none !important; }
 @container (max-width: 520px) { .bar { flex-wrap:wrap; } .bar .song { order:-1; flex:1 1 100%; } .busy { grid-area:1 / 1 / 2 / 4; } canvas.plan { grid-area:2 / 1; } .pad { grid-area:2 / 3; } .bar { grid-area:3 / 1 / 4 / 4; } }
 @container (max-width: 860px) { .room, :host([page]) .room { grid-template-columns:1fr; grid-template-rows:auto auto; height:auto; } .stage { height:min(62vh, 110vw); } :host([page]) .stage { height:min(68dvh, 140vw); position:sticky; top:0; z-index:1; } .side { border-left:none; overflow:visible; } select, .field { font-size:16px; } }
-@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition:none; } }
+/* Full screen on a phone: the picture alone. Safari on an iPhone gives it only to videos, so there the picture fills the page ("filled"). */
+:host([filled]) { position:fixed; inset:0; z-index:100; }
+:host([filled]) .room { display:block; height:100dvh; border-radius:0; } :host([filled]) .stage { position:relative; height:100%; } :host([filled]) .side { display:none; }
+@container (max-width: 860px) { :host(:fullscreen) .room { display:block; height:100dvh; } :host(:fullscreen) .stage { position:relative; height:100%; } :host(:fullscreen) .side { display:none; } }
+.top, .low { transition:opacity .4s, visibility 0s; }
+:host([idle]) :is(.top, .low) { opacity:0; visibility:hidden; transition:opacity .4s, visibility 0s .4s; }
+@media (prefers-reduced-motion: reduce) { .top, .low { transition:none !important; } .switch, .switch::after { transition:none; } }
 `;
 
 export class CurtainRoom extends HTMLElement {
@@ -125,6 +131,14 @@ export class CurtainRoom extends HTMLElement {
     this.followers = {};
     this.audio = new Audio();
     this.audio.preload = "auto";
+    // Whoever touches the picture while the buttons are gone wants them back, and does not want to walk.
+    const used = (e) => {
+      this.woke = e.type === "pointerdown" && this.hasAttribute("idle");
+      this.usedAt = performance.now();
+      this.removeAttribute("idle");
+    };
+    for (const type of ["pointerdown", "pointermove", "keydown"]) this.addEventListener(type, used, true);
+    this._onFull = () => this._fullIcon();
   }
   set songs(list) {
     this._songs = list || [];
@@ -146,9 +160,12 @@ export class CurtainRoom extends HTMLElement {
     if (this.view3d) this._render();
   }
   connectedCallback() {
+    document.addEventListener("fullscreenchange", this._onFull);
     if (this.raw) this._start();
   }
   disconnectedCallback() {
+    document.removeEventListener("fullscreenchange", this._onFull);
+    if (this.hasAttribute("filled")) this._full(false);
     this._stop();
   }
   $(sel) {
@@ -165,9 +182,7 @@ export class CurtainRoom extends HTMLElement {
       this.view3d = new RoomView3D(this.$("canvas"), { onProgress: (p) => this._progress(p) });
       this.view3d.setScene(buildScene(this.data, matchMedia("(pointer: coarse)").matches ? 448 : 640));
     } catch (e) {
-      console.error(e);
-      this.view3d = null;
-      this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="error" role="alert">${esc(e.message)}</div>`;
+      this._broken(e);
       return;
     }
     this._images(this.view3d);
@@ -184,11 +199,21 @@ export class CurtainRoom extends HTMLElement {
     this.last = performance.now();
     const loop = (now) => {
       this.frame = requestAnimationFrame(loop);
-      this._tick(now);
+      try {
+        this._tick(now);
+      } catch (e) {
+        this._broken(e); // or the room would stay black without a word
+      }
     };
     this.frame = requestAnimationFrame(loop);
     if (this.mode === "live") this._goLive();
     else if (!this.song) this._choose(this._songs[0]?.id || "demo");
+  }
+  /** Say why there is no room. */
+  _broken(e) {
+    console.error(e);
+    this._stop();
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="error" role="alert">${esc(e.message)}</div>`;
   }
   _stop() {
     cancelAnimationFrame(this.frame);
@@ -457,15 +482,41 @@ export class CurtainRoom extends HTMLElement {
     const known = this._songs.length ? [...this._songs] : [{ id: "demo", title: "Test loop", artist: "" }];
     if (this.song && !known.some((s) => s.id === this.songId)) known.unshift({ id: this.songId || "file", title: this.song.title, artist: this.song.artist });
     bar.innerHTML = `<button id="play" aria-label="Play">${icon("play")}</button><span class="beat" title="Beat"></span><span class="song"><select id="song" aria-label="Song">${known.map((s) => `<option value="${esc(s.id)}" ${s.id === this.songId ? "selected" : ""}>${esc([s.artist, s.title].filter(Boolean).join(" – "))}</option>`).join("")}</select></span>
-      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><output id="time">0:00</output><span class="silent" role="img" aria-label="No sound" title="There is no recording of this song here, so it plays without sound.${this.guest ? "" : " You can open one under Files."}" ${this.silent ? "" : "hidden"}>${icon("silent")}</span>${document.fullscreenEnabled ? `<button id="full" aria-label="Full screen">${icon("full")}</button>` : ""}`;
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><output id="time">0:00</output><span class="silent" role="img" aria-label="No sound" title="There is no recording of this song here, so it plays without sound.${this.guest ? "" : " You can open one under Files."}" ${this.silent ? "" : "hidden"}>${icon("silent")}</span><button id="full"></button>`;
     this.$("#play").onclick = () => this.toggle();
     this.$("#song").onchange = (e) => {
       this.touched = true;
       this._choose(e.target.value, true);
     };
     this.$("#seek").oninput = (e) => this.seek((Number(e.target.value) / 1000) * (this.song?.duration || 0));
-    if (this.$("#full")) this.$("#full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : this.requestFullscreen?.());
+    this.$("#full").onclick = () => this._full(!this._isFull());
+    this._fullIcon();
     this._playIcon();
+  }
+  // ------------------------------------------------------------ full screen
+  _isFull() {
+    return this.hasAttribute("filled") || !!document.fullscreenElement;
+  }
+  _full(on) {
+    if (document.fullscreenEnabled) {
+      if (on) this.requestFullscreen().catch((e) => console.warn("The room preview could not fill the screen:", e));
+      else document.exitFullscreen();
+      return; // the event "fullscreenchange" follows
+    }
+    this.toggleAttribute("filled", on);
+    document.documentElement.style.overflow = on ? "hidden" : ""; // the page behind would move with every drag
+    this._fullIcon();
+  }
+  _fullIcon() {
+    const b = this.$("#full"), on = this._isFull(), name = on ? "Exit full screen" : "Full screen";
+    if (!b) return;
+    b.innerHTML = icon(on ? "small" : "full");
+    b.title = name;
+    b.setAttribute("aria-label", name);
+  }
+  /** On the full screen, the buttons go away while the song plays and nobody touches anything. */
+  _rest(now) {
+    this.toggleAttribute("idle", this._isFull() && this.running && !this.held?.size && now - (this.usedAt || 0) > 4000);
   }
   async _choose(id, play = false) {
     const wanted = (this.wanted = {}), entry = this._songs.find((s) => s.id === id);
@@ -594,6 +645,7 @@ export class CurtainRoom extends HTMLElement {
     for (const l of this.data.lights) if (!l.show) this._shine(l, mul(l.white || [1, 1, 1], this.houseLevel));
     this.view3d.draw(this.camera, seconds);
     this._placeLabels();
+    this._rest(now);
     if ((this.dots = (this.dots || 0) + 1) % 6 === 0) this._dots();
   }
   /** Fewer pixels when the device cannot keep up. When that does not help, something else is slow (a page in the background), and the pixels come back. */
@@ -774,7 +826,7 @@ export class CurtainRoom extends HTMLElement {
     canvas.onpointerdown = (e) => {
       canvas.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
-      press = fingers.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
+      press = fingers.size === 1 && e.button === 0 && !this.woke ? { x: e.clientX, y: e.clientY, at: e.timeStamp } : null;
       pinch = 0;
       this._mark(null);
     };

@@ -6,6 +6,7 @@ const { LAYOUT, PATTERNS, buildScene, partsOf, readRoom } = await import(new URL
 const { EXAMPLE_ROOM } = await import(new URL("room_example.js", from));
 const { IDEAS, demoSong, ideaAt, placesOf } = await import(new URL("room_light.js", from));
 const { curtainLight } = await import(new URL("tabs_room.js", from));
+const { widest } = await import(new URL("room_gl.js", from));
 const { room, cases } = JSON.parse(readFileSync(new URL("../fixtures/room_files.json", import.meta.url), "utf8"));
 
 function changed({ path, remove, value }) {
@@ -134,6 +135,14 @@ const live = {
   away: lit({ link: { available: false } }), scene: lit({ native: { type: "scene", label: "Scene 4" } }), moving: lit({ motion: { x: 1 } }),
 };
 
+/** A graphics chip that says it can draw into `says` maps at once, but does it only for `does`. */
+function chip(says, does) {
+  let drawn = 0;
+  const known = { getParameter: () => says, drawBuffers: (list) => (drawn = list.length), checkFramebufferStatus: () => (drawn <= does ? "FRAMEBUFFER_COMPLETE" : "FRAMEBUFFER_UNSUPPORTED"), COLOR_ATTACHMENT0: 0 };
+  return new Proxy(known, { get: (o, name) => (name in o ? o[name] : /^[A-Z]/.test(name) ? name : () => ({})) });
+}
+const together = [widest(chip(8, 8), 8), widest(chip(8, 4), 8), widest(chip(4, 4), 8), widest(chip(8, 1), 8)];
+
 let example = null;
 try {
   buildScene(readRoom(EXAMPLE_ROOM), 128);
@@ -141,6 +150,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));

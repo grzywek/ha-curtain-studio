@@ -105,6 +105,11 @@ def test_every_corner_has_a_place_in_the_light_map(page: dict[str, Any]) -> None
     assert page["uv"][0] >= 0 and page["uv"][1] <= 1
 
 
+def test_the_light_is_drawn_into_as_many_maps_as_the_device_takes(page: dict[str, Any]) -> None:
+    """An iPhone's chip said 8 and took 4: the light was never calculated and the room stayed black (2026-12-28)."""
+    assert page["together"] == [8, 4, 4, 1]
+
+
 def test_ideas_stay_within_what_a_light_can_give(page: dict[str, Any]) -> None:
     assert list(page["ideas"]) == ["spill", "round", "calm", "pulse", "wave"]  # the order in the panel; a room begins with the first one
     for idea, (least, most) in page["ideas"].items():

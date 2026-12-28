@@ -277,6 +277,30 @@ function times(a, b) {
   return o;
 }
 
+/**
+ * Into how many maps at once this device draws. Its limits are not enough to know: a graphics chip can also limit the bytes of all maps
+ * together, and then says only that the maps do not work. On an iPhone, the room stayed black for that reason (2026-12-28).
+ */
+export function widest(gl, most) {
+  const texture = gl.createTexture(), frame = gl.createFramebuffer();
+  const n = Math.min(most, gl.getParameter(gl.MAX_DRAW_BUFFERS), gl.getParameter(gl.MAX_COLOR_ATTACHMENTS));
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA16F, 4, 4, n);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  const works = (count) => {
+    const all = Array.from({ length: n }, (_, i) => i);
+    for (const i of all) gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, i < count ? texture : null, 0, i < count ? i : 0);
+    gl.drawBuffers(all.slice(0, count).map((i) => gl.COLOR_ATTACHMENT0 + i));
+    return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  };
+  let count = n;
+  while (count > 1 && !works(count)) count = count >> 1;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(frame);
+  gl.deleteTexture(texture);
+  return count;
+}
+
 /** What a lamp's beam sends in its middle, in candela for one lumen. The same curve as in DIRECT. */
 export function candelaPerLumen(beam) {
   const half = (beam * Math.PI) / 360, N = 2000, top = 1.5;
@@ -297,7 +321,7 @@ export class RoomView3D {
     this.small = !!gl.getExtension("EXT_color_buffer_float"); // then a picture can have 4 bytes a pixel in place of 8
     if (!this.small && !gl.getExtension("EXT_color_buffer_half_float")) throw new Error("This device's graphics cannot store the room's light (no half-float buffers).");
     gl.getExtension("OES_texture_float_linear");
-    this.group = Math.min(GROUP, gl.getParameter(gl.MAX_DRAW_BUFFERS), gl.getParameter(gl.MAX_COLOR_ATTACHMENTS));
+    this.group = widest(gl, GROUP);
     this.programs = {};
     this.pixels = {};
     this.colours = [];
