@@ -49,7 +49,8 @@ EFFECT = "Curtain Studio"  # the effect's name in firmware/esphome/curtain.yaml
 PORT = 21324
 DRGB, KEEP = 2, 255  # the packet's kind; 255 instead of a number of seconds keeps the picture
 
-PICTURE_S = 1 / 15  # no picture leaves sooner after the last one: the curtain needs up to 70 ms for each
+PICTURE_S = 1 / 15  # a picture's slot: the curtain needs up to 70 ms for each
+CATCH_UP_S = 0.02  # a picture that left so much late does not move the slots after it; the board keeps one picture while it sends another
 REPEAT_S = 1.0
 PACE_KEPT = 150  # pictures: ten seconds of them
 ANSWER_S = 10.0  # how long the light may take to do what Home Assistant asked
@@ -306,6 +307,7 @@ class WiredLink:
         self._fade: Fade | None = None
         self._beat: tuple[int, bool] | None = None  # the beat light: which LED, and whether it is on
         self._kept_free: float | None = None  # when a picture has to leave on time
+        self._slot = -1e9  # when the last picture should have left
         self._looked_at = -1e9  # when _keep_showing last drew the movement
         self._refused_at: float | None = None
 
@@ -498,9 +500,13 @@ class WiredLink:
             self._notify()
 
     async def _transmit(self, look: Look) -> Look:
-        """Send what `look` shows now, no sooner than PICTURE_S after the last picture. Caller holds the lock."""
+        """Send what `look` shows now, in the next slot. Caller holds the lock.
+
+        Every wait ends a few milliseconds late. Counted from the last picture, those add up: 14.2 pictures a second reached the owner's curtain, and
+        40 of a choreography's 900 a minute were left out (2026-12-28)."""
         await self._open()
-        wait = self._sent_at + PICTURE_S - self.time.now()
+        slot = self._slot + PICTURE_S
+        wait = slot - self.time.now()
         if wait > 0:
             await self.time.sleep(wait)
         if self._returning:
@@ -512,6 +518,7 @@ class WiredLink:
         if self._beat is not None:
             rows = self._with_beat_light(rows, *self._beat)
         self._sent, self._sent_at = rows, now
+        self._slot = slot if now - slot <= CATCH_UP_S else now
         self.packets += 1
         self.left_at.append(now)
         self._sender.sendto(packet(rows, self.first_strand))
@@ -532,7 +539,7 @@ class WiredLink:
 
     def next_slot(self) -> float:
         """When the next picture can leave."""
-        return max(self.time.now(), self._sent_at + PICTURE_S)
+        return max(self.time.now(), self._slot + PICTURE_S)
 
     def _fade_on(self) -> None:
         """Another brightness during a fade: from what the curtain shows now, in the time that is left. Without this, the
@@ -569,9 +576,9 @@ class WiredLink:
         due = self._sent_at + REPEAT_S
         if self._refused_at is None and not self._returning:
             if look.movement != "still":
-                due = max(self._sent_at, self._looked_at) + PICTURE_S
+                due = max(self._slot, self._looked_at) + PICTURE_S
             elif self._fade is not None:
-                due = self._sent_at + PICTURE_S
+                due = self._slot + PICTURE_S
                 if self._next_at is not None and due > self._next_at - PICTURE_S + EPS:
                     due = max(due, self._next_at + 2 * PICTURE_S)  # the caller's next picture carries the fade on
         free = self._kept_free

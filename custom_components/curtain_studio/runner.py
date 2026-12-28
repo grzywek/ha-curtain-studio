@@ -827,12 +827,20 @@ class CurtainWorker(LaneWorker):
         if beat is not None and self.by_wire:
             # Pictures leave PICTURE_S apart. So a cue or a scene's picture that is due around the beat carries the light.
             with_cue = start_at is not None and abs(beat - start_at) < PICTURE_S - EPS
+            if not with_cue and frame_due is not None and self.cues[self.shown or 0]["look"]["type"] in FOLLOWS:
+                # These pictures leave slot by slot, and the one nearest to the beat carries the light. Sent at exactly the beat, it would leave a gap
+                # before it: the curtain stopped for a moment in every bar (2026-12-28).
+                if frame_due <= pos + EPS and beat < pos + self.engine.sends_in() + PICTURE_S / 2:
+                    self._mark_beat(beat)
+                beat = beat_from = None
+        if beat is not None and self.by_wire:
             fresh = not with_cue and frame_due is not None and frame_due < beat + PICTURE_S - EPS
             if fresh:
                 beat_from = beat - self.ready_s
                 if frame_due + self.ready_s > beat - PICTURE_S + EPS:
                     frame_due = None
-            self.engine.link.keep_free(None if with_cue else self.runner.deadline(beat, self.fixture.offset))
+        if self.by_wire:
+            self.engine.link.keep_free(None if with_cue or beat is None else self.runner.deadline(beat, self.fixture.offset))
         if frame_due is not None and self.by_wire and start_at is not None and frame_due + self.ready_s > start_at - PICTURE_S + EPS:
             frame_due = None  # the next look is due by then
         if with_cue:

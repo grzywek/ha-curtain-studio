@@ -39,6 +39,9 @@ The two connections differ in more than how a picture travels:
 - **At most 15 pictures a second, enforced where pictures are sent.** Effects and scrolling text ask for the next
   picture without a pause. Bluetooth slowed them down. By wire, without a limit, they would send pictures nonstop and
   Home Assistant would stop responding.
+  Home Assistant wakes up a few milliseconds late each time, so each picture's turn is counted from when the last one
+  should have left. Counted from when it was sent, only 14.2 pictures a second instead of 15 reached the owner's curtain
+  (2026-12-28). If a picture is more than 20 ms late, the next turn is counted from that picture.
 - **Effects keep the speed they have on Bluetooth.** They move one step per picture, so by wire a step without its own
   pause takes 0.25 s. This is decided in one place: `WiredEngine.source`.
 - **Home Assistant draws the movements.** Nobody has measured how fast the Bluetooth controller moves pictures at a

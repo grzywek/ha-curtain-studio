@@ -128,6 +128,8 @@ shows commit hashes in place of versions (2026-12-27).
   the same light in the same time (`one_break_at_`). Otherwise, a picture with one bright side flickers.
 - A curtain by wire gets at most 15 pictures a second, and `WiredLink` does the waiting inside `send`: effects ask for the
   next picture without a pause and `wait(0)` does not yield, so without it a job stops Home Assistant (docs/adr/014).
+- Pictures by wire leave in even slots (`WiredLink._slot`). Do not count from the last send, and do not hold a moving picture back for a beat or anything
+  else: both made the owner's curtain stutter (2026-12-28).
 - Whoever switches the board's light off or changes its effect ends the running job. Nothing but a new command takes the
   light again; a retry or a waiting picture must not (`TakenOver`). A board restart is the exception: the light is off, but
   it was unavailable before, so Curtain Studio sends the last picture again (at most once a minute).

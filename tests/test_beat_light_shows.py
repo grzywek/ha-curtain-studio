@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from custom_components.curtain_studio.autoshow import AutoShows
 from custom_components.curtain_studio.choreography import ChoreographyError, read_file, song_key
 from custom_components.curtain_studio.const import WHITE
-from custom_components.curtain_studio.wire import BEAT_LIGHT
+from custom_components.curtain_studio.wire import BEAT_LIGHT, PICTURE_S
 
 from .conftest import HOME
 from .fakes import FakeScenes, picture
@@ -76,7 +76,8 @@ async def lit_at(stage, seconds: float = 6) -> list[float]:  # noqa: F811
 
 
 def on_bars(times: list[float], first: float, bar: float = 2.0) -> bool:
-    return len(times) >= 2 and all(abs((t - first + bar / 2) % bar - bar / 2) < 0.02 for t in times)
+    """The picture nearest to the beat carries the light."""
+    return len(times) >= 2 and all(abs((t - first + bar / 2) % bar - bar / 2) < PICTURE_S / 2 + 0.012 for t in times)
 
 
 def mark(stage) -> list[str]:  # noqa: F811

@@ -48,7 +48,11 @@ The same day he compared two versions of the twelve scenes on the curtain and ch
 
 ### The beat light
 
-- **By wire, the runner decides when the LED lights, and the link draws it over the picture it sends.** A scene's next picture waits for the beat and includes the light. While the light is in use, a scene therefore shows one or two pictures fewer in each bar. If a cue is due within one picture of the beat, its picture includes the light too. The light may then be up to 67 ms late, because the show's own timing comes first.
+- **By wire, the runner decides when the LED lights, and the link draws it over the picture it sends.** In a scene or a choreography, the light goes into the picture sent nearest to the beat, so it is up to 33 ms early or late.
+
+  Until 2026-12-28, the picture waited for the beat. The light was exact, but the picture before it was skipped, and the owner saw the movement stop briefly in almost every bar.
+
+  If a cue is due within one picture of the beat, the light goes into the cue's picture instead. The light may then be up to 67 ms late, because the show's own timing comes first.
 - **On Bluetooth, the LED lights only if on and off both fit before the next picture.** So it works on still pictures and stays dark in a moving scene.
 - **Bars are not guessed for Wokal.** When Wokal sends beats, it also says which ones start a bar. Its loud moments (`onsets`) do not, so there is no light.
 
