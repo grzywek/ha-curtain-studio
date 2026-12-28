@@ -648,7 +648,10 @@ function meshOf(room, faces, size, samples) {
       const along = dot(sub(d.at, f.corner), axis);
       return along > -0.01 && along < [f.lu, f.lv][i] + 0.01;
     })).sort((a, b) => off(a) - off(b))[0];
-    if (!face) continue;
+    if (!face) {
+      console.warn(`The room preview left out a drawing: there is no surface at ${d.at.join(", ")}.`);
+      continue;
+    }
     let height = 0.0015;
     const point = (x, y, colour, image = [0, 0, -1]) => {
       const p = add(add(d.at, mul(d.right, x)), mul(d.up, y)), q = sub(p, face.corner);

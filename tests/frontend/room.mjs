@@ -178,6 +178,14 @@ function flowOf(gap) {
   }
   return flow;
 }
+/** What the page says about a drawing that lies on nothing, beside one that lies on the floor. */
+function lostDrawings() {
+  const said = [], warn = console.warn, line = { right: [1, 0, 0], up: [0, 0, -1], lines: [[[0, 0], [0.5, 0]]] };
+  console.warn = (text) => said.push(text);
+  buildScene(readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [2, 2, 2] }], materials: { m: { color: "#808080" } }, boxes: [{ at: [0, -0.1, 0], size: [2, 0.1, 2], material: "m" }], drawings: [{ at: [1, 0, 1], ...line }, { at: [1, 0.5, 1], ...line }] }), 256);
+  console.warn = warn;
+  return said;
+}
 let example = null;
 try {
   buildScene(readRoom(EXAMPLE_ROOM), 128);
@@ -185,6 +193,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  lost: lostDrawings(), mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));
