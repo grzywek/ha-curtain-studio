@@ -5,7 +5,8 @@
 It serves the panel's own files, so what is seen here is what the panel shows. The owner's own files are in `local/`, which git ignores:
 
 - `room.json` (or the only other room file there): his room. Without one, the panel's invented room is shown.
-- `songs.json`: `[{"id", "pictures", "audio"}]`, with paths of choreography files (docs/choreography-format.md) and recordings.
+- `songs.json`: `[{"id", "pictures", "audio"}]`, with paths of choreography files (docs/choreography-format.md) and recordings, seen from
+  `local/`. The page lists them in this order. Without `audio`, the song plays without sound.
 """
 
 from __future__ import annotations
@@ -35,11 +36,11 @@ def room_file() -> Path | None:
     return own[0] if own else None
 
 
-def songs() -> dict[str, dict[str, Path]]:
+def songs() -> dict[str, dict[str, Path | None]]:
     listed = LOCAL / "songs.json"
     if not listed.exists():
         return {}
-    return {s["id"]: {"pictures": Path(s["pictures"]), "audio": Path(s["audio"])} for s in json.loads(listed.read_text(encoding="utf-8"))}
+    return {s["id"]: {"pictures": LOCAL / s["pictures"], "audio": LOCAL / s["audio"] if s.get("audio") else None} for s in json.loads(listed.read_text(encoding="utf-8"))}
 
 
 def heading(path: Path) -> dict:
@@ -62,14 +63,17 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/songs":
             found, missing = [], []
             for key, s in songs().items():
-                (found if s["pictures"].exists() and s["audio"].exists() else missing).append(key)
+                (found if s["pictures"].exists() and (s["audio"] is None or s["audio"].exists()) else missing).append(key)
             if missing:
                 print("Left out, because their files are not there:", ", ".join(missing))
-            listed = {k: heading(songs()[k]["pictures"]) for k in found}
-            self._send(json.dumps([{"id": k, "title": h["title"], "artist": h["artist"], "duration": h["duration"]} for k, h in listed.items()]).encode(), "application/json")
+            listed = []
+            for key in found:
+                song, h = songs()[key], heading(songs()[key]["pictures"])
+                listed.append({"id": key, "title": h["title"], "artist": h["artist"], "duration": h["duration"], "sound": song["audio"] is not None})
+            self._send(json.dumps(listed).encode(), "application/json")
         elif match := re.fullmatch(r"/songs/([\w-]+)/(pictures|audio)", path):
             song = songs().get(match[1])
-            self._file(song[match[2]]) if song else self.send_error(404)
+            self._file(song[match[2]]) if song and song[match[2]] else self.send_error(404)
         elif match := re.fullmatch(r"/frontend/([\w-]+\.js)", path):
             self._file(FRONTEND / match[1])
         else:

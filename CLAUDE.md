@@ -26,6 +26,7 @@ node --check custom_components/curtain_studio/frontend/*.js
 PYTHONPATH=. .venv/bin/python tools/panel-harness/make_data.py   # then: python3 -m http.server 8781 --bind 127.0.0.1
 # open http://127.0.0.1:8781/tools/panel-harness/index.html: the real panel against a fake Home Assistant
 python3 tools/room-preview/serve.py   # the 3D room with real songs, http://127.0.0.1:8782/; the owner's room is in its local/, outside git
+node tools/room-preview/publish.mjs   # the same as a folder for friends, locked with a password that the owner types himself
 python3 tools/try_on_curtain.py --home <Home Assistant's address> <song file>   # colours of a song on the real curtain
 PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html   # movements in time with a song, to compare with its sound
 python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a curtain by wire; --songs for a song

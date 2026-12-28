@@ -24,7 +24,7 @@ const get = async (path) => {
 try {
   const own = await fetch("/room.json"), { EXAMPLE_ROOM } = await import("/frontend/room_example.js");
   const text = own.ok ? await own.text() : JSON.stringify(EXAMPLE_ROOM), room = JSON.parse(text), key = "room-preview", kept = JSON.parse(localStorage.getItem(key) || "null");
-  view.songs = (await (await get("/songs")).json()).map((s) => ({ ...s, load: async () => ({ song: await readChoreography(await (await get(`/songs/${s.id}/pictures`)).arrayBuffer()), audio: `/songs/${s.id}/audio` }) }));
+  view.songs = (await (await get("/songs")).json()).map((s) => ({ ...s, load: async () => ({ song: await readChoreography(await (await get(`/songs/${s.id}/pictures`)).arrayBuffer()), audio: s.sound ? `/songs/${s.id}/audio` : null }) }));
   const lightsOf = (r) => ({ name: r.name, lights: r.lights }), original = lightsOf(JSON.parse(text)); // only the lights: images would not fit in the browser's store
   view.addEventListener("room-changed", (e) => e.detail.name === original.name && localStorage.setItem(key, JSON.stringify({ from: original, room: lightsOf(e.detail) })));
   // The room file may be new since the last visit: what was changed here for a light goes into it, field by field.
