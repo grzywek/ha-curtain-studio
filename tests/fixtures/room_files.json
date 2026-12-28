@@ -20,6 +20,42 @@
   "images": {
    "oak": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
   },
+  "models": {
+   "stool": {
+    "size": [
+     0.4,
+     0.49,
+     0.3
+    ],
+    "points": 48,
+    "parts": [
+     {
+      "name": "cushion",
+      "triangles": 12
+     },
+     {
+      "name": "stool",
+      "triangles": 12
+     }
+    ],
+    "blocks": [
+     {
+      "part": "cushion",
+      "at": [
+       -0.2,
+       0.39,
+       -0.15
+      ],
+      "size": [
+       0.4,
+       0.1,
+       0.3
+      ]
+     }
+    ],
+    "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+   }
+  },
   "materials": {
    "wall": {
     "color": "#e8e8e8"
@@ -124,6 +160,22 @@
     ],
     "width": 0.012,
     "material": "wall"
+   }
+  ],
+  "objects": [
+   {
+    "name": "stool",
+    "model": "stool",
+    "at": [
+     2.5,
+     0,
+     1.5
+    ],
+    "turn": 90,
+    "materials": {
+     "cushion": "cloth",
+     "stool": "oak"
+    }
    }
   ],
   "drawings": [
@@ -737,6 +789,1343 @@
     "at"
    ],
    "remove": true,
+   "fine": false
+  },
+  {
+   "name": "no objects",
+   "path": [
+    "objects"
+   ],
+   "remove": true,
+   "fine": true
+  },
+  {
+   "name": "a model without blocks",
+   "path": [
+    "models",
+    "stool",
+    "blocks"
+   ],
+   "remove": true,
+   "fine": true
+  },
+  {
+   "name": "an object that is not turned",
+   "path": [
+    "objects",
+    0,
+    "turn"
+   ],
+   "remove": true,
+   "fine": true
+  },
+  {
+   "name": "an object of a model that is not there",
+   "path": [
+    "objects",
+    0,
+    "model"
+   ],
+   "value": "table",
+   "fine": false
+  },
+  {
+   "name": "a part without a material",
+   "path": [
+    "objects",
+    0,
+    "materials"
+   ],
+   "value": {
+    "cushion": "cloth"
+   },
+   "fine": false
+  },
+  {
+   "name": "a part of an unknown material",
+   "path": [
+    "objects",
+    0,
+    "materials",
+    "stool"
+   ],
+   "value": "gold",
+   "fine": false
+  },
+  {
+   "name": "an object without materials",
+   "path": [
+    "objects",
+    0,
+    "materials"
+   ],
+   "remove": true,
+   "fine": false
+  },
+  {
+   "name": "an object without a place",
+   "path": [
+    "objects",
+    0,
+    "at"
+   ],
+   "remove": true,
+   "fine": false
+  },
+  {
+   "name": "a model without points",
+   "path": [
+    "models",
+    "stool",
+    "points"
+   ],
+   "value": 0,
+   "fine": false
+  },
+  {
+   "name": "a model of too many points",
+   "path": [
+    "models",
+    "stool",
+    "points"
+   ],
+   "value": 65536,
+   "fine": false
+  },
+  {
+   "name": "a model without parts",
+   "path": [
+    "models",
+    "stool",
+    "parts"
+   ],
+   "value": [],
+   "fine": false
+  },
+  {
+   "name": "a part without triangles",
+   "path": [
+    "models",
+    "stool",
+    "parts",
+    0,
+    "triangles"
+   ],
+   "value": 0,
+   "fine": false
+  },
+  {
+   "name": "a model whose data is no base64",
+   "path": [
+    "models",
+    "stool",
+    "data"
+   ],
+   "value": "?",
+   "fine": false
+  },
+  {
+   "name": "a model with too little data",
+   "path": [
+    "models",
+    "stool",
+    "data"
+   ],
+   "value": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////",
+   "fine": false
+  },
+  {
+   "name": "a triangle of a point that is not there",
+   "path": [
+    "models",
+    "stool",
+    "data"
+   ],
+   "value": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAMAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////",
+   "fine": false
+  },
+  {
+   "name": "a model without height",
+   "path": [
+    "models",
+    "stool",
+    "size"
+   ],
+   "value": [
+    0.4,
+    0,
+    0.3
+   ],
+   "fine": false
+  },
+  {
+   "name": "a block of an unknown part",
+   "path": [
+    "models",
+    "stool",
+    "blocks",
+    0,
+    "part"
+   ],
+   "value": "arm",
+   "fine": false
+  },
+  {
+   "name": "a block without height",
+   "path": [
+    "models",
+    "stool",
+    "blocks",
+    0,
+    "size"
+   ],
+   "value": [
+    0.4,
+    0,
+    0.3
+   ],
+   "fine": false
+  },
+  {
+   "name": "too many blocks",
+   "path": [
+    "models",
+    "stool",
+    "blocks"
+   ],
+   "value": [
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    },
+    {
+     "at": [
+      0,
+      0,
+      0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      0.1
+     ]
+    }
+   ],
+   "fine": false
+  },
+  {
+   "name": "too many models",
+   "path": [
+    "models"
+   ],
+   "value": {
+    "m0": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m1": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m2": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m3": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m4": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m5": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m6": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m7": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m8": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m9": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m10": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m11": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m12": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m13": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m14": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m15": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m16": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m17": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m18": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m19": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m20": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m21": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m22": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "m23": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    },
+    "stool": {
+     "size": [
+      0.4,
+      0.49,
+      0.3
+     ],
+     "points": 48,
+     "parts": [
+      {
+       "name": "cushion",
+       "triangles": 12
+      },
+      {
+       "name": "stool",
+       "triangles": 12
+      }
+     ],
+     "blocks": [
+      {
+       "part": "cushion",
+       "at": [
+        -0.2,
+        0.39,
+        -0.15
+       ],
+       "size": [
+        0.4,
+        0.1,
+        0.3
+       ]
+      }
+     ],
+     "data": "///BywAA/////wAA///////////By///AADBywAAAADBy///AAD/////AAD//wAAAAD//wAAAAD//////////////////wAAAADBywAA///BywAA///By///AADBy///AADBy//////By///////////AAD/////AADBywAAAAD//wAA/////wAA///BywAAzIwAAO5uzIzBy+5uzIzByxCRzIwAABCRM3MAAO5uM3MAABCRM3PByxCRM3PBy+5uM3PBy+5uM3PByxCRzIzByxCRzIzBy+5uM3MAAO5uzIwAAO5uzIwAABCRM3MAABCRM3MAABCRzIwAABCRzIzByxCRM3PByxCRM3MAAO5uM3PBy+5uzIzBy+5uzIwAAO5uqP1ABqj90AdYAtAHWAJABqj9QAZYAkAGWALQB6j90Afg/Kj94PxYAiADWAIgA6j94Pyo/SADqP0gA1gC4PxYAuD8QAYgA0AGIAPQB+D80Afg/EAG4PzQByAD0AcgA0AGsP8oALD/QAZQAEAGUAAoALD/KABQACgAUABABrD/QAaw/7D/sP9QAFAAUABQALD/sP+w/1AAsP9QAFAAsP9QALD/KABQACgAUABABrD/QAaw/ygAsP9ABlAAQAZQACgAAAABAAIAAAACAAMABAAFAAYABAAGAAcACAAJAAoACAAKAAsADAANAA4ADAAOAA8AEAARABIAEAASABMAFAAVABYAFAAWABcAGAAZABoAGAAaABsAHAAdAB4AHAAeAB8AIAAhACIAIAAiACMAJAAlACYAJAAmACcAKAApACoAKAAqACsALAAtAC4ALAAuAC8AfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBfwAAfwAAfwAAfwAAgQAAgQAAgQAAgQAAAH8AAH8AAH8AAH8AAIEAAIEAAIEAAIEAAAB/AAB/AAB/AAB/AACBAACBAACBAACBzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzM////////////////////////////////"
+    }
+   },
+   "fine": false
+  },
+  {
+   "name": "a border of a cushion",
+   "path": [
+    "boxes",
+    3,
+    "rim"
+   ],
+   "value": 0.03,
+   "fine": true
+  },
+  {
+   "name": "a border below zero",
+   "path": [
+    "boxes",
+    3,
+    "rim"
+   ],
+   "value": -0.01,
    "fine": false
   }
  ]

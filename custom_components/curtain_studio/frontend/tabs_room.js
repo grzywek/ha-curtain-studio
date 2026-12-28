@@ -4,9 +4,15 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { Tab, audienceFrame, byteToRgb, debounce, esc, isRgb } = await load("ui.js");
 const { Pictures } = await load("songs.js");
 
-const IMAGE_BYTES = 3 * 2 ** 20; // the same as in room.py: Home Assistant closes the connection at a message above 4 MB
+const HEAVY_BYTES = 3 * 2 ** 20; // the same as in room.py: Home Assistant closes the connection at a message above 4 MB
 const toLight = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const FROM_SCREEN = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * toLight(i / 255)));
+
+/** The images and models of a room file, the rest of it, and the text by which a change of the heavy part shows. */
+function heavyOf({ images = {}, models = {}, ...rest }) {
+  const heavy = { images, models };
+  return { heavy, rest, now: JSON.stringify(heavy) };
+}
 
 /**
  * What a curtain gives off now, from its snapshot: linear light of its LEDs as somebody in the room sees them, 0 to 1.
@@ -66,7 +72,7 @@ export class RoomTab extends Tab {
     try {
       const [{ room }, { makeSong }, { EXAMPLE_ROOM }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_view.js")]);
       this.example = !room;
-      this.images = JSON.stringify(room?.images || {});
+      this.heavy = heavyOf(room || {}).now;
       const view = (this.view = document.createElement("curtain-room"));
       view.addEventListener("room-changed", (ev) => this._changed(ev.detail));
       view.live = { curtain: (fn) => this._follow(fn), states: () => this.app._hass.states };
@@ -117,15 +123,15 @@ export class RoomTab extends Tab {
     if (this.app.isAdmin) this.save(room);
   }
   async _save(room) {
-    // The images are most of the file, so they go only when they are new. Without them in the message, the stored ones stay.
-    const { images = {}, ...rest } = room, now = JSON.stringify(images), fresh = now !== this.images;
-    if (fresh && now.length > IMAGE_BYTES) {
-      this.$("#roomnote").textContent = `This room was not saved: its images are larger than ${IMAGE_BYTES / 2 ** 20} MB in total. Make them smaller and open the file again.`;
+    // Images and models are most of the file, so they go only when they are new. Without them in the message, the stored ones stay.
+    const { heavy, rest, now } = heavyOf(room), fresh = now !== this.heavy;
+    if (fresh && now.length > HEAVY_BYTES) {
+      this.$("#roomnote").textContent = `This room was not saved: its images and models are larger than ${HEAVY_BYTES / 2 ** 20} MB in total. Make them smaller and open the file again.`;
       return;
     }
     try {
-      await this.app.ws({ type: "curtain_studio/room/save", room: fresh ? { ...rest, images } : rest });
-      this.images = now;
+      await this.app.ws({ type: "curtain_studio/room/save", room: fresh ? { ...rest, ...heavy } : rest });
+      this.heavy = now;
       this.example = false;
       this._note();
     } catch {} // the page has said why (panel.js, ws)

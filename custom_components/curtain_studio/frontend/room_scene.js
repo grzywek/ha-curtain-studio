@@ -3,6 +3,9 @@
 
 export const ROOM_VERSION = 1;
 export const IMAGES = 48; // at most
+const MODELS = 24;
+const POINTS = 65535; // of one model: its triangles name them in 16 bits
+const BLOCKS = 20;
 const KINDS = ["curtain", "spot", "strip", "screen"];
 const SHAPES = ["box", "round", "pillow"]; // how a box is drawn; for the light it stays a box
 
@@ -40,6 +43,38 @@ export function linearColour(hex, what = "A colour") {
 }
 
 export const PATTERNS = ["plain", "planks", "wood", "fabric", "blind", "battens", "metal", "rug"];
+/**
+ * A piece of furniture as a mesh. `data` holds, in this order and in little-endian numbers: the points (three times 16 bits, 0 to 65535 over `size`), their
+ * places on the cloth (twice 16 bits with a sign, in quarters of a millimetre), the triangles (three times the 16-bit number of a point), the normals (three
+ * signed bytes) and how much light reaches a point in a crease (a byte). The model stands on y = 0, its middle at x = z = 0.
+ */
+function readModel(name, m) {
+  const what = `Model “${name}”`, whole = (v) => Number.isInteger(v) && v > 0;
+  if (!m || typeof m !== "object" || !whole(m.points) || m.points > POINTS) throw new RoomError(`${what}: “points” has to be a whole number from 1 to ${POINTS}.`);
+  const size = vec(m.size, `${what}: “size”`);
+  if (size.some((v) => v <= 0)) throw new RoomError(`${what}: every side of “size” has to be above 0.`);
+  if (!Array.isArray(m.parts) || !m.parts.length || !m.parts.every((p) => p && typeof p.name === "string" && whole(p.triangles))) throw new RoomError(`${what}: every one of its “parts” needs a “name” and its number of “triangles”.`);
+  const triangles = m.parts.reduce((sum, p) => sum + p.triangles, 0), P = m.points;
+  let bytes;
+  try {
+    bytes = Uint8Array.from(atob(m.data), (c) => c.charCodeAt(0));
+  } catch {
+    throw new RoomError(`${what}: its “data” cannot be read.`);
+  }
+  if (bytes.length !== 14 * P + 6 * triangles) throw new RoomError(`${what}: its “data” does not fit its “points” and “parts”.`);
+  const at = new Uint16Array(bytes.buffer, 0, 3 * P), place = new Int16Array(bytes.buffer, 6 * P, 2 * P), corners = new Uint16Array(bytes.buffer, 10 * P, 3 * triangles);
+  const normal = new Int8Array(bytes.buffer, 10 * P + 6 * triangles, 3 * P), shade = new Uint8Array(bytes.buffer, 13 * P + 6 * triangles, P);
+  if (corners.some((c) => c >= P)) throw new RoomError(`${what}: a triangle uses a point that the model does not have.`);
+  const blocks = (m.blocks || []).map((b, i) => {
+    const min = vec(b.at, `${what}, block ${i + 1}: “at”`), side = vec(b.size, `${what}, block ${i + 1}: “size”`);
+    if (side.some((v) => v <= 0)) throw new RoomError(`${what}, block ${i + 1}: every side of “size” has to be above 0.`);
+    if (b.part !== undefined && !m.parts.some((p) => p.name === b.part)) throw new RoomError(`${what}, block ${i + 1}: the model has no part “${b.part}”.`);
+    return { centre: add(min, mul(side, 0.5)), half: mul(side, 0.5), part: b.part ?? m.parts[0].name };
+  });
+  if (blocks.length > BLOCKS) throw new RoomError(`${what} can have ${BLOCKS} blocks.`);
+  return { name, size, parts: m.parts, blocks, at, place, corners, normal, shade };
+}
+
 // The faces of a box: its normal, and the two directions along it (u × v = normal). Walls have v upwards.
 export const FACES = [
   { name: "+x", n: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
@@ -92,7 +127,19 @@ export function readRoom(raw) {
     if (!SHAPES.includes(shape)) throw new RoomError(`${what}: “shape” has to be one of ${SHAPES.join(", ")}.`);
     const round = Array.isArray(b.round) ? vec(b.round, `${what}: “round”`) : new Array(3).fill(positive(b.round, `${what}: “round”`, 0.03));
     if (round.some((v) => v <= 0)) throw new RoomError(`${what}: “round” has to be above 0.`);
-    return { shape, round, puff: b.puff || 0, lean: b.lean || 0, name: b.name || "", centre: add(at, mul(size, 0.5)), half: mul(size, 0.5), turn: ((b.turn || 0) * Math.PI) / 180, material: material(b.material, what), faces };
+    if (b.rim !== undefined && (!isNumber(b.rim) || b.rim < 0 || b.rim > 1)) throw new RoomError(`${what}: “rim” has to be a number from 0 to 1.`);
+    return { shape, round, puff: b.puff || 0, lean: b.lean || 0, rim: b.rim || 0, name: b.name || "", centre: add(at, mul(size, 0.5)), half: mul(size, 0.5), turn: ((b.turn || 0) * Math.PI) / 180, material: material(b.material, what), faces };
+  });
+  // Pieces of furniture. For the light, the blocks of its model stand in for each: they get and throw light as boxes do, but are not drawn.
+  const models = Object.fromEntries(Object.entries(raw.models || {}).map(([name, m]) => [name, readModel(name, m)]));
+  if (Object.keys(models).length > MODELS) throw new RoomError(`A room can have ${MODELS} models.`);
+  const objects = (raw.objects || []).map((o, i) => {
+    const what = `Object ${i + 1}${o.name ? ` (${o.name})` : ""}`, model = Object.hasOwn(models, o.model) ? models[o.model] : null;
+    if (!model) throw new RoomError(`${what} uses the model “${o.model}”, which the file does not have.`);
+    const at = vec(o.at, `${what}: “at”`), turn = ((o.turn || 0) * Math.PI) / 180, cloth = {};
+    for (const { name } of model.parts) cloth[name] = material(o.materials?.[name], `${what}, part “${name}”,`);
+    const blocks = model.blocks.map((b) => boxes.push({ shape: "block", round: [0, 0, 0], puff: 0, lean: 0, name: o.name || "", centre: add(at, spin(b.centre, turn)), half: b.half, turn, material: cloth[b.part], faces: {} }) - 1);
+    return { name: o.name || "", model, at, turn, materials: cloth, blocks };
   });
   const ids = new Set();
   const lights = (raw.lights || []).map((l, i) => {
@@ -142,7 +189,7 @@ export function readRoom(raw) {
     const s = spaces[0];
     views.push({ id: "corner", name: "Corner", eye: add(s.min, [0.3, 1.6, 0.3]), look: add(s.min, mul(s.size, 0.5)), fov: 70, outside: false, up: [0, 1, 0] });
   }
-  return { name: raw.name || "Room", materials, spaces, boxes, lights, drawings, views, images, rods, sockets: raw.sockets || null };
+  return { name: raw.name || "Room", materials, spaces, boxes, lights, drawings, views, images, rods, objects, sockets: raw.sockets || null };
 }
 
 const spin = (p, turn) => {
@@ -332,17 +379,17 @@ export function buildScene(room, size = 512) {
 }
 
 /** The numbers of one corner of the drawn room: see `corner` in meshOf. */
-export const LAYOUT = [3, 3, 2, 2, 2, 3, 2, 3, 3, 4];
+export const LAYOUT = [3, 3, 2, 2, 2, 3, 3, 3, 3, 4];
 const STRIDE = LAYOUT.reduce((a, b) => a + b);
 
 /**
  * Corners and triangles of what is drawn. Each corner has: its position and normal; its places in the light map for up to three faces and how much of
- * each it takes (a rounded edge has light from both sides); metres along the face; its place in an image and which one; colour; and pattern, gloss,
- * scale and "right behind the curtain".
+ * each it takes (a rounded edge has light from both sides); metres along the face, and how much light reaches it in a crease; its place in an image and
+ * which one; colour; and pattern, gloss, scale and "right behind the curtain".
  */
 function meshOf(room, faces, size) {
   const vertices = [], indices = [];
-  const corner = ({ p, n, light, metres, image, m, colour, behind }) => vertices.push(...p, ...n, ...light.flatMap((l) => l.uv), ...light.map((l) => l.share), ...metres, ...image, ...(colour || m.colour), m.pattern, m.gloss, m.scale, behind ? 1 : 0);
+  const corner = ({ p, n, light, metres, shade = 1, image, m, colour, behind }) => vertices.push(...p, ...n, ...light.flatMap((l) => l.uv), ...light.map((l) => l.share), ...metres, shade, ...image, ...(colour || m.colour), m.pattern, m.gloss, m.scale, behind ? 1 : 0);
   const plain = { colour: [0, 0, 0], pattern: 0, gloss: 0, scale: 1 }, count = () => vertices.length / STRIDE;
   const alone = (uv) => [{ uv, share: 1 }, { uv, share: 0 }, { uv, share: 0 }];
   /** The place in the light map for a point of a whole face, 0 to 1 along both sides, held inside the part that has light. */
@@ -363,20 +410,33 @@ function meshOf(room, faces, size) {
     }
     indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
   }
-  // Rounded things: every corner takes the light of the faces it looks to, as much as it looks to them.
+  /**
+   * The light on a rounded thing: a corner takes that of the faces it looks to, as much as it looks to them. `p` is seen from the middle of the box, before
+   * the box is turned. `away`: for each axis, whether the light of the face at its lower end is meant; the corners of a triangle have to agree on that.
+   * `seen`: how much of what the corner looks to is there at all. A face without a chart is covered by another box, so no light comes from it.
+   */
+  const lightOn = (i, p, n, away) => {
+    const b = room.boxes[i], sides = ofBox.get(i);
+    const light = [0, 1, 2].map((axis) => {
+      const side = axis * 2 + (away[axis] ? 1 : 0), f = sides[side], along = (d) => 0.5 + dot(p, d) / (2 * dot(b.half, d.map(Math.abs)));
+      return f ? { uv: inMap(f, along(FACES[side].u), along(FACES[side].v)), share: Math.max(0, away[axis] ? -n[axis] : n[axis]) ** 2 + 1e-4 } : { uv: null, share: 0 };
+    });
+    const known = light.find((l) => l.uv), all = n.reduce((sum, v) => sum + v * v, 0);
+    for (const l of light) l.uv ||= known?.uv;
+    return known ? { light, seen: Math.min(1, light.reduce((sum, l) => sum + l.share, 0) / all) } : null;
+  };
+  /** The surface under a point, for thin things that take the light of what they stand on. */
+  const under = (p) => faces.filter((f) => f.n[1] > 0.99 && f.corner[1] <= p[1] + 0.01 && [f.u, f.v].every((d, i) => { const q = dot(sub(p, f.corner), d); return q >= 0 && q <= [f.lu, f.lv][i]; })).sort((x, y) => y.corner[1] - x.corner[1])[0];
+  const lightFrom = (f, p) => {
+    const q = sub(p, f.corner), [s, t] = [dot(q, f.u) / f.lu, dot(q, f.v) / f.lv].map((v) => Math.min(1, Math.max(0, v)));
+    return alone([(f.chart.x + 0.5 + s * (f.chart.w - 1)) / size, (f.chart.y + 0.5 + t * (f.chart.h - 1)) / size]);
+  };
   room.boxes.forEach((b, i) => {
-    if (b.shape === "box" || !ofBox.has(i)) return;
+    if (b.shape === "box" || b.shape === "block" || !ofBox.has(i)) return;
     for (const sheet of b.shape === "pillow" ? pillow(b) : rounded(b)) {
       const first = count(), m = room.materials[b.faces[FACES[sheet.side].name] || b.material];
       for (const { p, n, metres } of sheet.points) {
-        const light = [0, 1, 2].map((axis) => {
-          const side = axis * 2 + (n[axis] < 0 ? 1 : 0), f = ofBox.get(i)[side];
-          if (!f) return { uv: null, share: 0 };
-          const along = (d) => 0.5 + dot(p, d) / (2 * dot(b.half, d.map(Math.abs)));
-          return { uv: inMap(f, along(FACES[side].u), along(FACES[side].v)), share: n[axis] * n[axis] + 1e-4 };
-        });
-        const known = light.find((l) => l.uv);
-        for (const l of light) l.uv ||= known.uv;
+        const { light } = lightOn(i, p, n, n.map((v) => v < 0)) || lightOn(i, p, mul(n, -1), n.map((v) => v >= 0));
         const leaning = [p[0], p[1], p[2] + b.lean * (p[1] + b.half[1])];
         corner({ p: add(b.centre, spin(leaning, b.turn)), n: spin(n, b.turn), light, metres, image: onImage(m, ...metres), m });
       }
@@ -384,19 +444,53 @@ function meshOf(room, faces, size) {
       for (let q = 0; q + w < sheet.points.length; q++) if ((q + 1) % w) indices.push(first + q, first + q + 1, first + q + w + 1, first + q, first + q + w + 1, first + q + w);
     }
   });
+  for (const o of room.objects) meshOfObject(o);
+  function meshOfObject({ model, at, turn, materials, blocks }) {
+    const ground = under(add(at, [0, 0.03, 0])), P = [], N = [], known = new Map();
+    for (let k = 0; k < model.shade.length; k++) {
+      P.push([0, 1, 2].map((a) => (model.at[k * 3 + a] / 65535 - (a === 1 ? 0 : 0.5)) * model.size[a]));
+      N.push(normalize([0, 1, 2].map((a) => model.normal[k * 3 + a] / 127)));
+    }
+    let t = 0;
+    for (const part of model.parts) {
+      const m = room.materials[materials[part.name]];
+      for (const end = t + part.triangles; t < end; t++) {
+        // A triangle takes its light from the block it is nearest to, all three corners from the same faces. A leg far from every block takes the floor's.
+        const c = [0, 1, 2].map((k) => model.corners[t * 3 + k]), middle = mul(add(add(P[c[0]], P[c[1]]), P[c[2]]), 1 / 3), away = [0, 1, 2].map((a) => N[c[0]][a] + N[c[1]][a] + N[c[2]][a] < 0);
+        let block = -1, near = 0.1;
+        model.blocks.forEach((b, i) => {
+          const far = Math.hypot(...[0, 1, 2].map((a) => Math.max(0, Math.abs(middle[a] - b.centre[a]) - b.half[a])));
+          if (far < near && ofBox.has(blocks[i])) [block, near] = [i, far];
+        });
+        if (block < 0 && !ground) block = blocks.findIndex((i) => ofBox.has(i));
+        if (block < 0 && !ground) continue; // nothing of it is in the room
+        const way = (block + 1) * 8 + away.reduce((sum, v, a) => sum + (v ? 1 << a : 0), 0);
+        for (const k of c) {
+          const key = k * (BLOCKS + 1) * 8 + (block < 0 ? 0 : way);
+          if (!known.has(key)) {
+            known.set(key, count());
+            const p = add(at, spin(P[k], turn)), metres = [model.place[k * 2] / 4000, model.place[k * 2 + 1] / 4000];
+            const inBlock = block < 0 ? null : sub(P[k], model.blocks[block].centre);
+            const { light, seen } = block < 0 ? { light: lightFrom(ground, p), seen: 1 } : lightOn(blocks[block], inBlock, N[k], away) || { ...lightOn(blocks[block], inBlock, mul(N[k], -1), away.map((v) => !v)), seen: 0 };
+            corner({ p, n: spin(N[k], turn), light, metres, shade: (model.shade[k] / 255) * (0.1 + 0.9 * seen), image: onImage(m, ...metres), m });
+          }
+          indices.push(known.get(key));
+        }
+      }
+      known.clear(); // the next part has another material
+    }
+  }
   // Thin bars take the light of what is under them.
   for (const r of room.rods) {
     const m = room.materials[r.material], along = normalize(sub(r.to, r.from)), a = normalize(cross(along, Math.abs(along[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), c = cross(along, a);
-    const middle = mul(add(r.from, r.to), 0.5);
-    const under = faces.filter((f) => f.n[1] > 0.99 && f.corner[1] <= middle[1] + 0.01 && [f.u, f.v].every((d, i) => { const q = dot(sub(middle, f.corner), d); return q >= 0 && q <= [f.lu, f.lv][i]; })).sort((x, y) => y.corner[1] - x.corner[1])[0];
-    if (!under) continue;
+    const ground = under(mul(add(r.from, r.to), 0.5));
+    if (!ground) continue;
     const N = 6;
     for (let k = 0; k < N; k++) {
       const first = count();
       for (const [step, end] of [[k, r.from], [k + 1, r.from], [k + 1, r.to], [k, r.to]]) {
-        const angle = (2 * Math.PI * step) / N, n = add(mul(a, Math.cos(angle)), mul(c, Math.sin(angle))), p = add(end, mul(n, r.width / 2)), q = sub(p, under.corner);
-        const uv = [dot(q, under.u) / under.lu, dot(q, under.v) / under.lv].map((v) => Math.min(1, Math.max(0, v)));
-        corner({ p, n, light: alone([(under.chart.x + 0.5 + uv[0] * (under.chart.w - 1)) / size, (under.chart.y + 0.5 + uv[1] * (under.chart.h - 1)) / size]), metres: [0, 0], image: [0, 0, -1], m });
+        const angle = (2 * Math.PI * step) / N, n = add(mul(a, Math.cos(angle)), mul(c, Math.sin(angle))), p = add(end, mul(n, r.width / 2));
+        corner({ p, n, light: lightFrom(ground, p), metres: [0, 0], image: [0, 0, -1], m });
       }
       indices.push(first, first + 1, first + 2, first, first + 2, first + 3);
     }
@@ -473,13 +567,14 @@ function rounded(b) {
   });
 }
 
-/** A cushion that stands in its box: thick in the middle, thin at the seam, with four corners that stick out. Its front looks along z. */
+/** A cushion that stands in its box: thick in the middle, thin at the seam, with four corners that stick out. Its front looks along z. `rim`: a flat border. */
 function pillow(b) {
-  const [w, h, d] = b.half, N = 20;
+  const [w, h, d] = b.half, N = b.rim ? 32 : 20;
   const at = (a, c, sign) => {
     const x = w * a * (1 - 0.06 * (1 - c * c) * a * a), y = h * c * (1 - 0.08 * (1 - a * a) * c * c);
-    const thick = Math.pow(Math.max(0, (1 - a * a) * (1 - c * c)), 0.42);
-    return [x, y, sign * d * thick * (1 + 0.04 * Math.sin(5 * a + 3 * c) * (1 - a * a))];
+    const [e, g] = b.rim ? [a / (1 - b.rim / w), c / (1 - b.rim / h)] : [a, c], thick = Math.pow(Math.max(0, 1 - e * e) * Math.max(0, 1 - g * g), 0.42);
+    const border = b.rim ? 0.003 * Math.min(1, 40 * (1 - a * a) * (1 - c * c)) : 0, wave = b.rim ? 0.006 * Math.sin(9 * a + 4 * c) * Math.sin(7 * c - 3 * a) * (1 - Math.min(1, thick * 1.5)) : 0;
+    return [x, y, sign * (Math.max(border, d * thick * (1 + 0.04 * Math.sin(5 * a + 3 * c) * (1 - a * a)))) + wave];
   };
   return [1, -1].map((sign) => {
     const points = [];

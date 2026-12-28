@@ -13,8 +13,10 @@ A room file describes a room for the panel's **Room** tab (docs/adr/029): its wa
 | `name` | The room's name |
 | `spaces` | The boxes of air that make up the room: `{at, size}`. Only surfaces that touch this air are drawn and lit. |
 | `materials` | By name: `color`, and optionally `pattern`, `gloss` (0 to 1), `scale` (above 1 makes the pattern finer), `image` and `covers` |
-| `images` | By name: pictures stored in the file (`data:image/jpeg;base64,…`, also PNG and WebP). At most 48, and 3 MB in total as they are written in the file. |
+| `images` | By name: pictures stored in the file (`data:image/jpeg;base64,…`, also PNG and WebP). At most 48. Images and models together: at most 3 MB, as written in the file. |
+| `models` | By name: pieces of furniture as meshes, see Models. At most 24. |
 | `boxes` | Walls and furniture, see Boxes |
+| `objects` | Where the models stand, see Models |
 | `rods` | Thin bars in any direction, such as table legs: `{from, to, width, material}`. They cast no shadow. |
 | `drawings` | Lines, areas, discs and pictures on a surface, see Drawings |
 | `lights` | See Lights |
@@ -43,8 +45,42 @@ Only `at`, `size` and `material` are required.
 | `round` | The radius of the edges: one number, or one for each axis |
 | `puff` | How far the faces of a round box bulge, in metres |
 | `lean` | How far a cushion leans for each metre of height. A negative number leans it towards smaller z. |
+| `rim` | The width of a cushion's flat border, in metres |
 
 Shadows always use the plain box shape.
+
+## Models
+
+A model is a mesh, for furniture that boxes cannot show. `tools/room-preview/model.py` makes one from an OBJ file:
+
+```bash
+python3 tools/room-preview/model.py stool.obj --block seat:-0.22,0.66,-0.2,0.44,0.07,0.4 > stool.json
+```
+
+After `--block` come the part that the box belongs to, the corner of the box with the smallest x, y and z, and its width, height and depth. You can give several boxes. The tool prints the size of the model. If the size is wrong, the file is not in metres: add `--scale`, for example `--scale 0.001` for millimetres.
+
+Put the result into the room file under `models`. Then add one entry to `objects` for each place where the model stands:
+
+```json
+{"model": "stool", "at": [2.8, 0, 1.4], "turn": -90, "materials": {"seat": "tweed", "legs": "black"}}
+```
+
+| Key of an object | What it is |
+| --- | --- |
+| `model` | The name of the model |
+| `at` | The position of the centre of its underside |
+| `turn` | Rotation around the vertical line through `at`, as for boxes. Optional. |
+| `materials` | A material for each part of the model. None may be missing. The tool lists the parts. |
+
+A mesh has too many surfaces to calculate light for, so a model uses `blocks`: invisible boxes in the places of its larger parts. They catch the light and cast the shadow. A model without blocks casts no shadow and takes the light of the floor under it.
+
+| Key of a model | What it is |
+| --- | --- |
+| `size` | Width, height and depth |
+| `points` | How many points it has, at most 65535 |
+| `parts` | `{name, triangles}` for each part, in the order of the data |
+| `blocks` | `{at, size, part}`, at most 20. `at` is measured from the centre of the model's underside. `part` names the part whose material the block uses. Optional. |
+| `data` | The mesh in base64. `readModel` in `frontend/room_scene.js` describes its order. |
 
 ## Drawings
 

@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.plays`, `curtain_studio.room`, `curtain_studio.room_images`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -101,7 +101,7 @@ shows commit hashes in place of versions (2026-12-27).
 - An analyst on a computer with a graphics card (docs/adr/027) does all analyses as long as it keeps calling (`analyst_works`). It gets nothing else.
 - The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights. `room.py`
-  checks and stores the file, `ws_room.py` has the panel's commands. `tests/frontend/room.mjs` runs the page's code in Node.
+  checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ files into models. `tests/frontend/room.mjs` runs the page's code in Node.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
@@ -197,7 +197,7 @@ shows commit hashes in place of versions (2026-12-27).
 - The backdrop API (`/api/curtain_studio/backdrop/v1`) has its own key under the same rules as the worker's token. Its
   show is timed in wall-clock seconds (position / rate). A curtain that something else took during a song stays with
   it until the next song; a curtain that was off when the app took it is switched off at the end.
-- Keep the owner's room file, his photos and any parts of them out of git (`tools/room-preview/local/`). The repository is public, and this is his home.
+- Keep the owner's room file, photos and furniture models, and any parts of them, out of git (`tools/room-preview/local/`). The repository is public, and this is his home.
 - `readRoom` (page) and `room.check` (server) must accept the same room files: change both, with a case in `tests/fixtures/room_files.json`.
 - In the tab Room, Live shows only what is known. If the curtain's picture is unknown, the curtain is dark and the page says why.
 - A websocket command never takes a top-level `id`: Home Assistant uses it as the message id (2.6.0 "Save and play"

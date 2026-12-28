@@ -153,11 +153,11 @@ void main(){
 
 const SCENE_VERTEX = HEAD + `
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aX; layout(location=3) in vec2 aY; layout(location=4) in vec2 aZ; layout(location=5) in vec3 aShare;
-layout(location=6) in vec2 aMetres; layout(location=7) in vec3 aImage; layout(location=8) in vec3 aColour; layout(location=9) in vec4 aKind;
-uniform mat4 uView; out vec3 P, N, C, share; out vec2 ux, uy, uz, m, onImage; flat out vec4 kind; flat out float image;
-void main(){ P=aP; N=aN; ux=aX; uy=aY; uz=aZ; share=aShare; m=aMetres; onImage=aImage.xy; image=aImage.z; C=aColour; kind=aKind; gl_Position=uView*vec4(aP,1.); }`;
+layout(location=6) in vec3 aMetres; layout(location=7) in vec3 aImage; layout(location=8) in vec3 aColour; layout(location=9) in vec4 aKind;
+uniform mat4 uView; out vec3 P, N, C, share; out vec2 ux, uy, uz, m, onImage; out float shade; flat out vec4 kind; flat out float image;
+void main(){ P=aP; N=aN; ux=aX; uy=aY; uz=aZ; share=aShare; m=aMetres.xy; shade=aMetres.z; onImage=aImage.xy; image=aImage.z; C=aColour; kind=aKind; gl_Position=uView*vec4(aP,1.); }`;
 const SCENE = HEAD + RAYS + `
-in vec3 P, N, C, share; in vec2 ux, uy, uz, m, onImage; flat in vec4 kind; flat in float image;
+in vec3 P, N, C, share; in vec2 ux, uy, uz, m, onImage; in float shade; flat in vec4 kind; flat in float image;
 uniform sampler2DArray uImages; uniform int uImagesThere;
 uniform sampler2D uLight, uLeds; uniform vec3 uEye, uAt, uRight, uDown; uniform float uLed; uniform int uCurtain, uShine;
 out vec4 o;
@@ -193,7 +193,7 @@ vec3 surface(){
   return c;
 }
 void main(){
-  vec3 n=normalize(N), c=surface(), e=max(texture(uLight,ux).rgb,0.);
+  vec3 n=normalize(N), c=surface()*shade, e=max(texture(uLight,ux).rgb,0.);
   if(share.x<.999) e=(e*share.x+max(texture(uLight,uy).rgb,0.)*share.y+max(texture(uLight,uz).rgb,0.)*share.z)/(share.x+share.y+share.z);
   vec3 across=normalize(uRight), along=normalize(uDown); float w=length(uRight), h=length(uDown);
   if(uCurtain==1&&kind.w>.5){ // the LEDs right in front of this surface, one by one

@@ -12,7 +12,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio.const import DOMAIN
-from custom_components.curtain_studio.room import MAX_BYTES, MAX_IMAGE_BYTES, Room, check
+from custom_components.curtain_studio.room import MAX_BYTES, MAX_HEAVY_BYTES, Room, check
 from custom_components.curtain_studio.ws_room import ROOM_WS
 
 from .test_choreography import desk, file  # noqa: F401 - desk is a fixture
@@ -38,8 +38,9 @@ def changed(case: dict[str, Any]) -> dict[str, Any]:
     return room
 
 
-def without_images(room: dict[str, Any], **more: Any) -> dict[str, Any]:
-    return {**{key: value for key, value in room.items() if key != "images"}, **more}
+def light(room: dict[str, Any], **more: Any) -> dict[str, Any]:
+    """Without the heavy part of the file."""
+    return {**{key: value for key, value in room.items() if key not in ("images", "models")}, **more}
 
 
 @pytest.mark.parametrize("case", CASES["cases"], ids=lambda case: case["name"])
@@ -66,34 +67,42 @@ def test_what_the_page_knows_and_the_server_does_not_is_kept() -> None:
 
 
 def test_a_file_that_is_too_large_is_refused() -> None:
-    with pytest.raises(ValueError, match="without its images it is larger than 512 KB"):
+    with pytest.raises(ValueError, match="without its images and models it is larger than 512 KB"):
         check({**ROOM, "note": "x" * MAX_BYTES})
-    with pytest.raises(ValueError, match="images are larger than 3 MB"):
-        check({**ROOM, "images": {"oak": IMAGE + "A" * MAX_IMAGE_BYTES}})
+    half = MAX_HEAVY_BYTES // 2
+    check({**ROOM, "images": {"oak": IMAGE + "A" * half}})
+    with pytest.raises(ValueError, match="images and models are larger than 3 MB"):  # one message carries both
+        check({**ROOM, "images": {"oak": IMAGE + "A" * half}, "models": {"stool": {**ROOM["models"]["stool"], "note": "x" * half}}})
 
 
-async def test_a_room_without_the_key_images_keeps_the_stored_ones(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
-    """A slider saves the room after every move: it must neither send two megabytes nor lose the images."""
+async def test_a_room_without_images_and_models_keeps_the_stored_ones(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:
+    """A slider saves the room after every move: it must neither send two megabytes nor lose the images and models."""
     store = Room(hass)
     await store.async_load()
     assert store.file is None
     with pytest.raises(ValueError, match="uses the image “oak”"):  # nothing is stored that it could keep
-        await store.save(without_images(ROOM))
+        await store.save(light(ROOM))
+    with pytest.raises(ValueError, match="uses the model “stool”"):
+        await store.save(light(ROOM, images=ROOM["images"]))
     assert store.file is None and not hass_storage
     await store.save(ROOM)
-    await store.save(without_images(ROOM, name="Moved"))
+    await store.save(light(ROOM, name="Moved"))
     assert store.file == {**ROOM, "name": "Moved"}
-    assert "images" not in hass_storage[f"{DOMAIN}.room"]["data"]["room"]
+    assert not {"images", "models"} & set(hass_storage[f"{DOMAIN}.room"]["data"]["room"])
     again = Room(hass)
     await again.async_load()
     assert again.file == store.file
-    # Images leave with an empty list, once nothing uses them.
+    # They leave with an empty list, once nothing uses them.
     with pytest.raises(ValueError, match="uses the image “oak”"):
         await again.save({**ROOM, "images": {}})
+    with pytest.raises(ValueError, match="uses the model “stool”"):
+        await again.save({**ROOM, "models": {}})
     assert again.file == store.file
-    plain = without_images(ROOM, images={}, drawings=[], materials={**ROOM["materials"], "oak": {"color": "#c3a88d"}})
+    plain = light(ROOM, images={}, drawings=[], materials={**ROOM["materials"], "oak": {"color": "#c3a88d"}})
     await again.save(plain)
-    assert again.file == without_images(plain)
+    assert again.file == light(plain, models=ROOM["models"])
+    await again.save({**plain, "models": {}, "objects": []})
+    assert again.file == light(plain, objects=[])
 
 
 async def test_the_integration_sets_the_room_up(hass: HomeAssistant) -> None:

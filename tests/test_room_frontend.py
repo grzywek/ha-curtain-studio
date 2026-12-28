@@ -49,7 +49,25 @@ def test_every_pixel_belongs_to_the_parts_of_its_light_once(page: dict[str, Any]
 
 def test_rounded_things_have_no_gaps(page: dict[str, Any]) -> None:
     """2026-12-28: a bright line ran round the backs of the stools, where the bulge had pulled two sheets apart, and cushions were open at the seam."""
-    assert page["open"] == {"round": 0, "even": 0, "pillow": 0}
+    assert page["open"] == {"round": 0, "even": 0, "pillow": 0, "border": 0}
+
+
+def test_a_model_stands_where_the_file_says(page: dict[str, Any]) -> None:
+    """The stool is 40 cm wide and 30 cm deep, and turned by 90 degrees."""
+    stool = page["stool"]
+    assert [value for span in stool["span"] for value in span] == pytest.approx([2.35, 2.65, 0, 0.49, 1.3, 1.7], abs=1e-4)
+    assert stool["triangles"] == stool["outwards"] == 24  # the page draws only the side that looks outwards
+
+
+def test_a_model_takes_the_light_of_its_blocks_and_of_the_floor(page: dict[str, Any]) -> None:
+    stool = page["stool"]
+    assert stool["top"] == [0.8] and stool["foot"] == [1]  # the crease from the OBJ file
+    assert stool["footOnFloor"] and not stool["topOnFloor"]
+
+
+def test_where_another_box_covers_a_model_it_is_dark(page: dict[str, Any]) -> None:
+    """2026-12-28: bright wedges showed under the back of the sofa, where no light can get."""
+    assert page["covered"]["top"] == [0.08]
 
 
 def test_every_corner_has_a_place_in_the_light_map(page: dict[str, Any]) -> None:

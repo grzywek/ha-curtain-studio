@@ -45,6 +45,26 @@ function openEdges(box) {
     }
   return [...seen.values()].filter((n) => n === 1).length;
 }
+/** The stool of the test room alone on its floor, and `on` it another box: where it is, which way it looks, and what light its corners take. */
+function stoolOf(on = []) {
+  const { vertices, indices, stride, faces, size } = buildScene(readRoom({ ...room, boxes: [room.boxes[0], ...on], rods: [], drawings: [], lights: [] }), 256);
+  const corners = Array.from({ length: vertices.length / stride }, (_, i) => [...vertices.slice(i * stride, (i + 1) * stride)]).slice(4 + 20 * on.length); // the floor has four, a box that stands on something twenty
+  const floor = faces.find((f) => f.box === 0).chart, shade = LAYOUT.slice(0, 6).reduce((a, b) => a + b) + 2;
+  const onFloor = (c) => c[6] * size > floor.x && c[6] * size < floor.x + floor.w && c[7] * size > floor.y && c[7] * size < floor.y + floor.h;
+  let outwards = 0, triangles = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const at = [0, 1, 2].map((k) => corners[indices[i + k] - (4 + 20 * on.length)]);
+    if (at.includes(undefined)) continue;
+    const [u, w] = [1, 2].map((k) => [0, 1, 2].map((d) => at[k][d] - at[0][d])), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    triangles++;
+    if (n[0] * at[0][3] + n[1] * at[0][4] + n[2] * at[0][5] > 0) outwards++;
+  }
+  const span = [0, 1, 2].map((k) => [Math.min(...corners.map((c) => c[k])), Math.max(...corners.map((c) => c[k]))]), of = (test) => [...new Set(corners.filter(test).map((c) => Math.round(c[shade] * 100) / 100))];
+  return {
+    span, triangles, outwards, top: of((c) => c[1] > 0.48 && c[4] > 0.9), foot: of((c) => c[1] < 0.01),
+    footOnFloor: corners.filter((c) => c[1] < 0.01).every(onFloor), topOnFloor: corners.filter((c) => c[1] > 0.48).some(onFloor),
+  };
+}
 const scene = buildScene(read, 256), uv = [], bad = [...scene.vertices].filter((v) => !Number.isFinite(v)).length;
 for (let i = 0; i < scene.vertices.length; i += scene.stride) uv.push(...scene.vertices.slice(i + 6, i + 12));
 
@@ -74,6 +94,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
-  open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }) },
+  stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));
