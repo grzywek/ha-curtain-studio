@@ -80,6 +80,11 @@ def _why(hass: HomeAssistant, song: dict[str, Any], drawn: Drawing | None) -> st
     return "Nothing has been drawn for this song yet."
 
 
+def _named(msg: dict[str, Any]) -> str:
+    """The choreography that a command names: a universal one's drawing for the song, or the song's own."""
+    return f"{msg['song_key']}:{msg['universal_id']}" if "universal_id" in msg else msg["song_key"]
+
+
 async def _known(hass: HomeAssistant, key: str) -> dict[str, Any] | None:
     """What the analysis of a song found, for the page Playing: tempo, key and parts."""
     dossier = await hass.data[DOMAIN]["dossiers"].async_get(key) if "dossiers" in hass.data[DOMAIN] else None
@@ -258,7 +263,7 @@ async def ws_universal_switch(hass, connection, msg):
 async def ws_pictures(hass, connection, msg):
     """Some of a choreography's pictures for the panel's player: red, green and blue as a screen shows them, packed with zlib, as base64."""
     store = choreographies(hass)
-    choreography = f"{msg['song_key']}:{msg['universal_id']}" if "universal_id" in msg else msg["song_key"]
+    choreography = _named(msg)
     pictures = await store.pictures(choreography)
     part = pictures[msg["start"] * PICTURE_BYTES : (msg["start"] + msg["count"]) * PICTURE_BYTES]
     data = await hass.async_add_executor_job(lambda: base64.b64encode(zlib.compress(part.translate(ON_SCREEN), 1)).decode())
@@ -268,6 +273,16 @@ async def ws_pictures(hass, connection, msg):
     }
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/choreographies/beats", vol.Required("song_key"): str, vol.Optional("universal_id"): str}
+)
+@websocket_api.async_response
+@_guard
+async def ws_beats(hass, connection, msg):
+    """The song's beats as a choreography's file has them, for the preview of the room (docs/adr/029): ``times`` in seconds, ``bars`` as numbers of beats."""
+    return await choreographies(hass).beats(_named(msg))
+
+
 CHOREOGRAPHY_WS = (
-    ws_choreographies, ws_playing, ws_request, ws_cancel, ws_switch, ws_delete, ws_pick, ws_universal_switch, ws_pictures,
+    ws_choreographies, ws_playing, ws_request, ws_cancel, ws_switch, ws_delete, ws_pick, ws_universal_switch, ws_pictures, ws_beats,
 )

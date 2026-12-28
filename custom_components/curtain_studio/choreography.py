@@ -186,9 +186,14 @@ def read_file(data: bytes) -> tuple[dict[str, Any], bytes]:
     return header, pictures
 
 
+def beats_of(header: dict[str, Any]) -> dict[str, list[Any]]:
+    """The song's beats in seconds (``times``) and which of them start a bar (``bars``). Empty lists: the file does not say."""
+    return header.get("beats") or {"times": [], "bars": []}
+
+
 def bar_times(header: dict[str, Any]) -> list[float]:
     """When the song's bars start, if the file says so."""
-    beats = header.get("beats") or {"times": [], "bars": []}
+    beats = beats_of(header)
     return [float(beats["times"][n]) for n in beats["bars"]]
 
 
@@ -485,14 +490,18 @@ class Choreographies:
 
     async def bars(self, choreography: str) -> list[float]:
         """When the song's bars start, as the choreography's file has it: empty in a file without beats. Raises ChoreographyError."""
+        return bar_times({"beats": await self.beats(choreography)})
+
+    async def beats(self, choreography: str) -> dict[str, list[Any]]:
+        """The song's beats as the choreography's file has them (see `beats_of`). Raises ChoreographyError."""
         return (await self._read(choreography))[1]
 
     async def diary(self, choreography: str) -> dict[str, Any] | None:
         """What a universal choreography heard in this song and did because of it. None: its file does not say. Raises ChoreographyError."""
         return (await self._read(choreography))[2]
 
-    async def _read(self, choreography: str) -> tuple[bytes, list[float], dict[str, Any] | None]:
-        """A choreography's pictures, bars and diary. The last ones stay in memory.
+    async def _read(self, choreography: str) -> tuple[bytes, dict[str, list[Any]], dict[str, Any] | None]:
+        """A choreography's pictures, beats and diary. The last ones stay in memory.
 
         One that cannot be read does not play. A drawing of a universal one is forgotten, so the worker draws it again."""
         choreography = self._home(choreography)
@@ -505,9 +514,9 @@ class Choreographies:
 
             path = self._path(choreography)
 
-            def read() -> tuple[bytes, list[float], dict[str, Any] | None]:
+            def read() -> tuple[bytes, dict[str, list[Any]], dict[str, Any] | None]:
                 header, pictures = read_file(path.read_bytes())
-                return pictures, bar_times(header), header.get("universal", {}).get("diary")
+                return pictures, beats_of(header), header.get("universal", {}).get("diary")
 
             try:
                 found = await self.hass.async_add_executor_job(read)
@@ -524,8 +533,8 @@ class Choreographies:
             self._remember(choreography, *found)
             return found
 
-    def _remember(self, choreography: str, pictures: bytes, bars: list[float], said: dict[str, Any] | None = None) -> None:
-        self._pictures[choreography] = (pictures, bars, said)
+    def _remember(self, choreography: str, pictures: bytes, beats: dict[str, list[Any]], said: dict[str, Any] | None = None) -> None:
+        self._pictures[choreography] = (pictures, beats, said)
         self._pictures.move_to_end(choreography)
         while len(self._pictures) > KEPT:
             self._pictures.popitem(last=False)
@@ -791,7 +800,7 @@ class Choreographies:
             }
             entry["on"], entry["request"] = True, None
             self._broken.pop(key, None)
-            self._remember(key, pictures, bar_times(header))
+            self._remember(key, pictures, beats_of(header))
             await self._save()
         self._tell(key, NEW)
         return key
