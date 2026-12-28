@@ -38,5 +38,7 @@ You need `ffmpeg`, which makes the recordings smaller.
 Good to know:
 
 - **What the password protects:** the room with its images and models, the titles, the choreographies and the recordings are encrypted. The page's code is not; it is the same as in this repository. Use a long password: anyone who knows the address can download the encrypted files and try passwords for as long as they like.
+- **To update only the page's code,** for example after updating this repository, run `node tools/room-preview/publish.mjs --code`. You don't need a password. Then upload `index.html`, `js` and `data/lock.json` to your web server again. `data/lock.json` tells browsers to load the new code.
+- **On an iPhone,** Safari allows full screen only for videos, so the button in the picture makes the picture fill the page. To hide the browser's bars too, add the page to the Home Screen and open it from there.
 - **To change something,** run the script again and upload the whole folder again. If you set a new password, the old one no longer opens the page. It still opens any old files someone has already downloaded.
 - **Recordings and models have their own rights.** The password keeps strangers out, but it does not give you the right to share a song or someone's 3D model. Models under a licence such as CC BY need their author's name: put it in the room file's `credits`, and the page shows it.

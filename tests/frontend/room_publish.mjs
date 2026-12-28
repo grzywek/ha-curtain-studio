@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WrongPassword, unlock } from "../../tools/room-preview/guest/locked.js";
-import { CODE, collect, makePassword, write } from "../../tools/room-preview/publish.mjs";
+import { CODE, collect, makePassword, renew, write } from "../../tools/room-preview/publish.mjs";
 
 const FEW = 1000; // turns, so that the test is quick
 const work = mkdtempSync(join(tmpdir(), "room-test-")), local = join(work, "local"), to = join(work, "publish");
@@ -52,6 +52,17 @@ try {
   const broken = data("room.bin");
   broken[40] ^= 1;
   out.changed = await tried(() => open("room.bin", broken));
+
+  // Only the code again: the files that friends already have stay as they are, and the password still opens them.
+  writeFileSync(join(to, "js/visit.js"), "old");
+  const number = JSON.parse(readFileSync(join(to, "data/lock.json"), "utf8")).files, room = data("room.bin");
+  await new Promise((done) => setTimeout(done, 5));
+  renew(to);
+  const after = JSON.parse(readFileSync(join(to, "data/lock.json"), "utf8"));
+  out.renewed = {
+    code: readFileSync(join(to, "js/visit.js"), "utf8") !== "old", number: after.files !== number, same: data("room.bin").equals(room), files: listed().length === out.files.length,
+    opens: await unlock(password, after.lock).then((again) => again("room.bin", data("room.bin"))).then(() => true, () => false), empty: await tried(() => renew(join(work, "nowhere"))),
+  };
 
   // Once more with another password: the old files go, and the old password opens nothing.
   await write({ "room.bin": files["room.bin"] }, `${password}y`, to, FEW);

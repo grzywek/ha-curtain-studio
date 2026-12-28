@@ -59,3 +59,9 @@ def test_a_folder_with_other_files_is_left_alone(made: dict[str, Any]) -> None:
 
 def test_a_missing_file_is_named(made: dict[str, Any]) -> None:
     assert "songs.json names files that are not there" in made["lost"] and "songs/gone.csch" in made["lost"]
+
+
+def test_the_code_can_be_renewed_without_the_password(made: dict[str, Any]) -> None:
+    renewed = made["renewed"]
+    assert "There is no page" in renewed.pop("empty")
+    assert renewed == {"code": True, "number": True, "same": True, "files": True, "opens": True}

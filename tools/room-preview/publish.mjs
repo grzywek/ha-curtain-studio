@@ -2,6 +2,7 @@
 //
 //     node tools/room-preview/publish.mjs            asks for the password in the terminal and writes tools/room-preview/local/publish/
 //     node tools/room-preview/publish.mjs --to DIR   writes to an empty folder of your choice
+//     node tools/room-preview/publish.mjs --code     renews only the page's code in the folder, without a password
 //
 // The room, the choreographies and the recordings come from local/ (see serve.py). They are encrypted, because anyone who knows the
 // address can download the files. Only the page's code stays readable; it is public anyway. Needs ffmpeg to make the recordings smaller.
@@ -67,6 +68,22 @@ export async function collect(from = LOCAL, sound = smaller) {
   return { files, songs };
 }
 
+/** Writes the page and its code, and a new number for the files, so that no browser mixes old ones with new ones. */
+function writeCode(to, lock) {
+  mkdirSync(join(to, "js"), { recursive: true });
+  for (const name of CODE) writeFileSync(join(to, "js", name), readFileSync(join(FRONTEND, name)));
+  for (const name of GUEST) writeFileSync(join(to, "js", name), readFileSync(join(HERE, "guest", name)));
+  writeFileSync(join(to, "index.html"), readFileSync(join(HERE, "guest", "index.html")));
+  writeFileSync(join(to, "data", "lock.json"), JSON.stringify({ files: Date.now().toString(36), lock }));
+}
+
+/** Renews the code of a page that is already there. Its locked files and its password stay. */
+export function renew(to) {
+  const at = join(to, "data", "lock.json");
+  if (!existsSync(at)) throw new Error(`There is no page in ${to} yet. Run the script without --code first.`);
+  writeCode(to, JSON.parse(readFileSync(at, "utf8")).lock);
+}
+
 /** Writes the page and its locked files. Does not touch a folder made by something else. */
 export async function write(files, password, to, turns) {
   if (password.length < SHORTEST) throw new Error(`The password needs at least ${SHORTEST} characters, because anyone can download the locked files and try to guess it.`);
@@ -75,13 +92,9 @@ export async function write(files, password, to, turns) {
     for (const made of ["index.html", "js", "data"]) rmSync(join(to, made), { recursive: true, force: true });
   }
   const { lock, locked } = await lockAll(files, password, turns);
-  mkdirSync(join(to, "js"), { recursive: true });
-  mkdirSync(join(to, "data"));
-  for (const name of CODE) writeFileSync(join(to, "js", name), readFileSync(join(FRONTEND, name)));
-  for (const name of GUEST) writeFileSync(join(to, "js", name), readFileSync(join(HERE, "guest", name)));
-  writeFileSync(join(to, "index.html"), readFileSync(join(HERE, "guest", "index.html")));
+  mkdirSync(join(to, "data"), { recursive: true });
   for (const [name, bytes] of Object.entries(locked)) writeFileSync(join(to, "data", name), bytes);
-  writeFileSync(join(to, "data", "lock.json"), JSON.stringify({ files: Date.now().toString(36), lock }));
+  writeCode(to, lock);
 }
 
 /** Asks a question in the terminal and hides what is typed. */
@@ -116,6 +129,11 @@ function ask(question) {
 
 async function main() {
   const at = process.argv.indexOf("--to"), to = resolve(at > 0 ? process.argv[at + 1] : join(LOCAL, "publish"));
+  if (process.argv.includes("--code")) {
+    renew(to);
+    console.log(`Page code updated in ${to}\nUpload index.html, the js folder and data/lock.json to your web server again. The password and the other files in data stay the same.`);
+    return;
+  }
   if (!process.stdin.isTTY) throw new Error("Run this in a terminal, so it can ask for the password.");
   console.log("Preparing the songs…");
   const { files, songs } = await collect();
