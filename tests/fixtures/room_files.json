@@ -1,0 +1,743 @@
+{
+ "about": "One complete room and what may happen to it. room_scene.js (readRoom) and room.py (check) have to agree on every case.",
+ "room": {
+  "version": 1,
+  "name": "Test room",
+  "spaces": [
+   {
+    "at": [
+     0,
+     0,
+     0
+    ],
+    "size": [
+     4,
+     2.5,
+     3
+    ]
+   }
+  ],
+  "images": {
+   "oak": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+  },
+  "materials": {
+   "wall": {
+    "color": "#e8e8e8"
+   },
+   "oak": {
+    "color": "#c3a88d",
+    "pattern": "wood",
+    "gloss": 0.1,
+    "image": "oak",
+    "covers": [
+     0.6,
+     0.6
+    ]
+   },
+   "cloth": {
+    "color": "#808080",
+    "pattern": "fabric"
+   }
+  },
+  "boxes": [
+   {
+    "name": "floor",
+    "at": [
+     0,
+     -0.1,
+     0
+    ],
+    "size": [
+     4,
+     0.1,
+     3
+    ],
+    "material": "oak"
+   },
+   {
+    "name": "wall",
+    "at": [
+     4,
+     0,
+     0
+    ],
+    "size": [
+     0.1,
+     2.5,
+     3
+    ],
+    "material": "wall",
+    "faces": {
+     "-x": "cloth"
+    }
+   },
+   {
+    "name": "seat",
+    "at": [
+     1,
+     0.05,
+     0.1
+    ],
+    "size": [
+     1.5,
+     0.4,
+     0.9
+    ],
+    "material": "cloth",
+    "shape": "round",
+    "round": [
+     0.03,
+     0.04,
+     0.05
+    ],
+    "puff": 0.01
+   },
+   {
+    "name": "cushion",
+    "at": [
+     1.2,
+     0.46,
+     0.4
+    ],
+    "size": [
+     0.45,
+     0.45,
+     0.15
+    ],
+    "material": "cloth",
+    "shape": "pillow",
+    "lean": -0.1,
+    "turn": 10
+   }
+  ],
+  "rods": [
+   {
+    "from": [
+     3,
+     0,
+     1
+    ],
+    "to": [
+     3.2,
+     0.7,
+     1.2
+    ],
+    "width": 0.012,
+    "material": "wall"
+   }
+  ],
+  "drawings": [
+   {
+    "at": [
+     1.5,
+     0,
+     2
+    ],
+    "right": [
+     1,
+     0,
+     0
+    ],
+    "up": [
+     0,
+     0,
+     -1
+    ],
+    "color": "#101010",
+    "width": 0.01,
+    "lines": [
+     [
+      [
+       0,
+       0
+      ],
+      [
+       0.2,
+       0.1
+      ]
+     ]
+    ],
+    "areas": [
+     {
+      "rect": [
+       0,
+       0,
+       0.1,
+       0.1
+      ],
+      "color": "#ff0000"
+     }
+    ],
+    "discs": [
+     {
+      "at": [
+       0.3,
+       0.3
+      ],
+      "r": 0.05
+     }
+    ],
+    "pictures": [
+     {
+      "rect": [
+       0,
+       0,
+       0.4,
+       0.3
+      ],
+      "image": "oak"
+     }
+    ]
+   }
+  ],
+  "lights": [
+   {
+    "id": "curtain",
+    "kind": "curtain",
+    "at": [
+     3.9,
+     2.2,
+     0.5
+    ],
+    "right": [
+     0,
+     0,
+     1.9
+    ],
+    "down": [
+     0,
+     -1.9,
+     0
+    ],
+    "lumens": 60
+   },
+   {
+    "id": "strip",
+    "name": "Strip",
+    "kind": "strip",
+    "from": [
+     3,
+     1.5,
+     0.1
+    ],
+    "to": [
+     1,
+     1.5,
+     0.1
+    ],
+    "facing": [
+     0,
+     -1,
+     0
+    ],
+    "lumens": 600,
+    "parts": 14,
+    "entity": "light.strip"
+   },
+   {
+    "id": "spot",
+    "kind": "spot",
+    "at": [
+     2,
+     2.45,
+     1
+    ],
+    "aim": [
+     0,
+     -1,
+     0
+    ],
+    "beam": 38,
+    "lumens": 400,
+    "on": false,
+    "strength": 0.2,
+    "link": "hue"
+   },
+   {
+    "id": "beamer",
+    "kind": "screen",
+    "at": [
+     1,
+     2,
+     2.99
+    ],
+    "right": [
+     2,
+     0,
+     0
+    ],
+    "down": [
+     0,
+     -1.1,
+     0
+    ],
+    "lumens": 300,
+    "show": false,
+    "white": "#ffd2a1"
+   }
+  ],
+  "views": [
+   {
+    "id": "door",
+    "name": "Door",
+    "eye": [
+     0.3,
+     1.6,
+     0.3
+    ],
+    "look": [
+     3,
+     1,
+     2
+    ],
+    "fov": 65
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "complete",
+   "path": [],
+   "fine": true
+  },
+  {
+   "name": "only spaces and a version are needed: no boxes",
+   "path": [
+    "boxes"
+   ],
+   "remove": true,
+   "fine": true
+  },
+  {
+   "name": "no lights",
+   "path": [
+    "lights"
+   ],
+   "remove": true,
+   "fine": true
+  },
+  {
+   "name": "no views",
+   "path": [
+    "views"
+   ],
+   "remove": true,
+   "fine": true
+  },
+  {
+   "name": "no version",
+   "path": [
+    "version"
+   ],
+   "remove": true,
+   "fine": false
+  },
+  {
+   "name": "a later version",
+   "path": [
+    "version"
+   ],
+   "value": 2,
+   "fine": false
+  },
+  {
+   "name": "no spaces",
+   "path": [
+    "spaces"
+   ],
+   "remove": true,
+   "fine": false
+  },
+  {
+   "name": "empty spaces",
+   "path": [
+    "spaces"
+   ],
+   "value": [],
+   "fine": false
+  },
+  {
+   "name": "a space of two numbers",
+   "path": [
+    "spaces",
+    0,
+    "size"
+   ],
+   "value": [
+    4,
+    3
+   ],
+   "fine": false
+  },
+  {
+   "name": "a box without height",
+   "path": [
+    "boxes",
+    0,
+    "size"
+   ],
+   "value": [
+    4,
+    0,
+    3
+   ],
+   "fine": false
+  },
+  {
+   "name": "text for a number",
+   "path": [
+    "boxes",
+    0,
+    "at"
+   ],
+   "value": [
+    0,
+    "1",
+    0
+   ],
+   "fine": false
+  },
+  {
+   "name": "true for a number",
+   "path": [
+    "boxes",
+    0,
+    "at"
+   ],
+   "value": [
+    0,
+    true,
+    0
+   ],
+   "fine": false
+  },
+  {
+   "name": "a box of an unknown material",
+   "path": [
+    "boxes",
+    0,
+    "material"
+   ],
+   "value": "gold",
+   "fine": false
+  },
+  {
+   "name": "a face of an unknown material",
+   "path": [
+    "boxes",
+    1,
+    "faces"
+   ],
+   "value": {
+    "-x": "gold"
+   },
+   "fine": false
+  },
+  {
+   "name": "an unknown face",
+   "path": [
+    "boxes",
+    1,
+    "faces"
+   ],
+   "value": {
+    "left": "wall"
+   },
+   "fine": false
+  },
+  {
+   "name": "an unknown shape",
+   "path": [
+    "boxes",
+    2,
+    "shape"
+   ],
+   "value": "ball",
+   "fine": false
+  },
+  {
+   "name": "one radius for all sides",
+   "path": [
+    "boxes",
+    2,
+    "round"
+   ],
+   "value": 0.03,
+   "fine": true
+  },
+  {
+   "name": "a radius of zero",
+   "path": [
+    "boxes",
+    2,
+    "round"
+   ],
+   "value": 0,
+   "fine": false
+  },
+  {
+   "name": "a rod of an unknown material",
+   "path": [
+    "rods",
+    0,
+    "material"
+   ],
+   "value": "gold",
+   "fine": false
+  },
+  {
+   "name": "a rod without width",
+   "path": [
+    "rods",
+    0,
+    "width"
+   ],
+   "value": 0,
+   "fine": false
+  },
+  {
+   "name": "an unknown pattern",
+   "path": [
+    "materials",
+    "wall",
+    "pattern"
+   ],
+   "value": "marble",
+   "fine": false
+  },
+  {
+   "name": "a colour by name",
+   "path": [
+    "materials",
+    "wall",
+    "color"
+   ],
+   "value": "white",
+   "fine": false
+  },
+  {
+   "name": "an image that is not there",
+   "path": [
+    "materials",
+    "oak",
+    "image"
+   ],
+   "value": "pine",
+   "fine": false
+  },
+  {
+   "name": "an image that covers nothing",
+   "path": [
+    "materials",
+    "oak",
+    "covers"
+   ],
+   "value": [
+    0,
+    1
+   ],
+   "fine": false
+  },
+  {
+   "name": "a picture that is not there",
+   "path": [
+    "drawings",
+    0,
+    "pictures",
+    0,
+    "image"
+   ],
+   "value": "pine",
+   "fine": false
+  },
+  {
+   "name": "an image at an address",
+   "path": [
+    "images",
+    "oak"
+   ],
+   "value": "https://example.com/oak.jpg",
+   "fine": false
+  },
+  {
+   "name": "an image on this server",
+   "path": [
+    "images",
+    "oak"
+   ],
+   "value": "/local/oak.jpg",
+   "fine": false
+  },
+  {
+   "name": "a drawing as an image",
+   "path": [
+    "images",
+    "oak"
+   ],
+   "value": "data:image/svg+xml;base64,PHN2Zz4=",
+   "fine": false
+  },
+  {
+   "name": "too many images",
+   "path": [
+    "images"
+   ],
+   "value": {
+    "i0": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i1": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i2": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i3": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i4": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i5": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i6": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i7": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i8": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i9": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i10": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i11": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i12": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i13": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i14": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i15": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i16": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i17": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i18": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i19": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i20": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i21": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i22": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i23": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i24": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i25": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i26": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i27": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i28": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i29": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i30": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i31": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i32": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i33": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i34": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i35": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i36": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i37": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i38": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i39": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i40": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i41": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i42": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i43": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i44": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i45": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i46": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "i47": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "oak": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+   },
+   "fine": false
+  },
+  {
+   "name": "a light without an id",
+   "path": [
+    "lights",
+    0,
+    "id"
+   ],
+   "remove": true,
+   "fine": false
+  },
+  {
+   "name": "two lights with one id",
+   "path": [
+    "lights",
+    1,
+    "id"
+   ],
+   "value": "curtain",
+   "fine": false
+  },
+  {
+   "name": "an unknown kind of light",
+   "path": [
+    "lights",
+    1,
+    "kind"
+   ],
+   "value": "torch",
+   "fine": false
+  },
+  {
+   "name": "a light without lumens",
+   "path": [
+    "lights",
+    2,
+    "lumens"
+   ],
+   "value": 0,
+   "fine": false
+  },
+  {
+   "name": "a strip without length",
+   "path": [
+    "lights",
+    1,
+    "to"
+   ],
+   "value": [
+    3,
+    1.5,
+    0.1
+   ],
+   "fine": false
+  },
+  {
+   "name": "two curtains",
+   "path": [
+    "lights",
+    3,
+    "kind"
+   ],
+   "value": "curtain",
+   "fine": false
+  },
+  {
+   "name": "a beam of zero",
+   "path": [
+    "lights",
+    2,
+    "beam"
+   ],
+   "value": 0,
+   "fine": false
+  },
+  {
+   "name": "a warm white by name",
+   "path": [
+    "lights",
+    3,
+    "white"
+   ],
+   "value": "warm",
+   "fine": false
+  },
+  {
+   "name": "a view without a place",
+   "path": [
+    "views",
+    0,
+    "eye"
+   ],
+   "remove": true,
+   "fine": false
+  },
+  {
+   "name": "a drawing without a place",
+   "path": [
+    "drawings",
+    0,
+    "at"
+   ],
+   "remove": true,
+   "fine": false
+  }
+ ]
+}

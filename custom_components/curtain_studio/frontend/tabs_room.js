@@ -1,0 +1,133 @@
+// Curtain Studio – the tab Room (docs/adr/029): the room in 3D. Preview plays ideas for its lights, Live shows what the curtain and the lamps do now.
+const V = new URL(import.meta.url).search;
+const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
+const { Tab, audienceFrame, byteToRgb, debounce, esc, isRgb } = await load("ui.js");
+const { Pictures } = await load("songs.js");
+
+const IMAGE_BYTES = 3 * 2 ** 20; // the same as in room.py: Home Assistant closes the connection at a message above 4 MB
+const toLight = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const FROM_SCREEN = Uint8Array.from({ length: 256 }, (_, i) => Math.round(255 * toLight(i / 255)));
+
+/**
+ * What a curtain gives off now, from its snapshot: linear light of its LEDs as somebody in the room sees them, 0 to 1.
+ * `note` says what the picture leaves out. What nobody knows is dark and named, not made up.
+ */
+export function curtainLight(snap) {
+  const dark = new Float32Array(1200), native = snap.native;
+  if (snap.link && !snap.link.available) return { picture: dark, note: "The curtain cannot be reached, so it is dark here." };
+  if (native && native.type !== "color") return { picture: dark, note: native.type === "off" ? `${native.label}.` : `${native.label}. Its picture is not known here, so the curtain is dark.` };
+  // A mirrored curtain is turned for people outside. In the room, its LEDs keep their own left and right.
+  const frame = audienceFrame(native ? new Array(400).fill(native.fill) : snap.frame, { ...snap.view, mirror: false });
+  const level = (typeof snap.level === "number" ? snap.level : 100) / 100, picture = new Float32Array(1200);
+  if (isRgb(frame)) frame.forEach((v, i) => (picture[i] = (v / 255) * level));
+  else
+    frame.forEach((b, i) => {
+      const light = byteToRgb(b).map((v) => toLight(v / 255)), sum = light[0] + light[1] + light[2]; // every colour gives the same light (color.py)
+      if (sum) light.forEach((v, c) => (picture[i * 3 + c] = (v / sum) * level));
+    });
+  return { picture, note: snap.motion && !native ? "The curtain moves this picture by itself. Here it stays still." : "" };
+}
+
+/** The songs with a choreography, as the room's preview wants them. `makeSong`: from room_light.js. */
+export function songsOf(app, status, makeSong) {
+  const names = Object.fromEntries(status.universal.map((u) => [u.id, u.name]));
+  return status.songs.flatMap((s) => {
+    const id = s.made ? "own" : s.drawn.includes(s.plays) ? s.plays : s.drawn[0];
+    if (!id) return [];
+    return [{
+      id: `${s.key}:${id}`, title: id === "own" ? s.title : `${s.title} · ${names[id] || id}`, artist: s.artist,
+      load: async () => {
+        const pictures = new Pictures(app, s.key, id);
+        await pictures.load(0);
+        const beats = app.ws({ type: "curtain_studio/choreographies/beats", song_key: s.key, ...(id === "own" ? {} : { universal_id: id }) }, { quiet: true });
+        const count = Math.ceil(pictures.total / Pictures.PIECE);
+        await Promise.all(Array.from({ length: count }, (_, n) => pictures.load(n)));
+        const all = new Uint8Array(pictures.total * 1200);
+        for (let n = 0; n < count; n++) all.set(pictures.pieces.get(n), n * Pictures.PIECE * 1200);
+        for (let i = 0; i < all.length; i++) all[i] = FROM_SCREEN[all[i]];
+        const { times, bars } = await beats;
+        return { song: makeSong({ title: s.title, artist: s.artist, duration: pictures.seconds, pictures: all, beats: times, bars }), audio: null };
+      },
+    }];
+  });
+}
+
+export class RoomTab extends Tab {
+  static id = "room";
+  static label = "Room";
+  static icon = "mdi:cube-scan";
+  static dock = false;
+
+  html() {
+    return `<div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div>`;
+  }
+  async mount() {
+    this.save = debounce((room) => this._save(room), 800);
+    try {
+      const [{ room }, { makeSong }, { EXAMPLE_ROOM }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_view.js")]);
+      this.example = !room;
+      this.images = JSON.stringify(room?.images || {});
+      const view = (this.view = document.createElement("curtain-room"));
+      view.addEventListener("room-changed", (ev) => this._changed(ev.detail));
+      view.live = { curtain: (fn) => this._follow(fn), states: () => this.app._hass.states };
+      view.room = room || EXAMPLE_ROOM;
+      this._note();
+      this._which();
+      this.$("#roombox").append(view);
+      if (this.app.current !== this) view.pause();
+      view.songs = songsOf(this.app, await this.app.ws({ type: "curtain_studio/choreographies" }, { quiet: true }), makeSong);
+    } catch (e) {
+      console.error(e);
+      this.$("#roomnote").textContent = `Could not load the room: ${e.message || e}`;
+    }
+  }
+  hide() {
+    this.view?.pause();
+  }
+  _note() {
+    this.$("#roomnote").innerHTML = this.example
+      ? `This is an example room. To see your own, open its room file under <b>Files</b>.${this.app.isAdmin ? "" : " Only an administrator can save it."}`
+      : `See how the room looks with these lights.${this.app.isAdmin ? "" : " Your changes are not saved, because only an administrator can change the room."}`;
+  }
+  // ------------------------------------------------------------ which curtain hangs in the room
+  get curtain() {
+    const chosen = this.view.room.lights?.find((l) => l.kind === "curtain")?.curtain, all = this.app.info.curtains;
+    return all.find((c) => c.address === chosen)?.address || (all.length === 1 ? all[0].address : null);
+  }
+  _which() {
+    const box = this.$("#roomwhich"), all = this.app.info.curtains;
+    box.innerHTML = "";
+    if (all.length < 2 || !this.view.room.lights?.some((l) => l.kind === "curtain")) return;
+    box.innerHTML = `<label class="field">Curtain in this room <select style="font-size:16px">${this.curtain ? "" : '<option value="">Choose…</option>'}${all.map((c) => `<option value="${esc(c.address)}" ${c.address === this.curtain ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>`;
+    box.querySelector("select").onchange = (ev) => this.view.changeLight(this.view.room.lights.find((l) => l.kind === "curtain").id, { curtain: ev.target.value });
+  }
+  /** Tell `fn` what the room's curtain shows, now and after every change. Returns how to stop. */
+  _follow(fn) {
+    const address = this.curtain;
+    if (!address) {
+      fn({ picture: new Float32Array(1200), note: this.app.info.curtains.length ? "Above, choose the curtain that hangs in this room." : "No curtain is set up yet." });
+      return () => {};
+    }
+    const stop = this.app._hass.connection.subscribeMessage((snap) => fn(curtainLight(snap)), { type: "curtain_studio/subscribe", curtain: address });
+    return () => stop.then((u) => u()).catch(() => {});
+  }
+  // ------------------------------------------------------------ saving
+  _changed(room) {
+    this._which();
+    if (this.app.isAdmin) this.save(room);
+  }
+  async _save(room) {
+    // The images are most of the file, so they go only when they are new. Without them in the message, the stored ones stay.
+    const { images = {}, ...rest } = room, now = JSON.stringify(images), fresh = now !== this.images;
+    if (fresh && now.length > IMAGE_BYTES) {
+      this.$("#roomnote").textContent = `This room was not saved: its images are larger than ${IMAGE_BYTES / 2 ** 20} MB in total. Make them smaller and open the file again.`;
+      return;
+    }
+    try {
+      await this.app.ws({ type: "curtain_studio/room/save", room: fresh ? { ...rest, images } : rest });
+      this.images = now;
+      this.example = false;
+      this._note();
+    } catch {} // the page has said why (panel.js, ws)
+  }
+}

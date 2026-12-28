@@ -53,6 +53,7 @@ from .live_drawing import LiveDrawings
 from .player import REST_CHECK_S, CurtainEngine, curtain_device
 from .plays import Plays
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
+from .room import Room
 from .runner import ShowManager
 from .scheduler import Scheduler
 from .showmodel import ShowStore
@@ -65,6 +66,7 @@ from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 from .ws_choreography import CHOREOGRAPHY_WS
 from .ws_plays import PLAYS_WS
+from .ws_room import ROOM_WS
 
 _LOGGER = logging.getLogger(__name__)
 VERSION = "2.25.0"
@@ -824,8 +826,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     backdrop = BackdropManager(hass, show_manager, choreographies=choreographies)
     await backdrop.async_load()
     data["backdrop"] = backdrop
+    # The room in 3D that the panel's tab Room shows (docs/adr/029).
+    data["room"] = room = Room(hass)
+    await room.async_load()
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS, *ROOM_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:

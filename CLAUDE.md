@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.plays`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.room`, `curtain_studio.room_images`, `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -25,6 +25,7 @@ uv venv --python 3.14 .venv && VIRTUAL_ENV=.venv uv pip install -r requirements_
 node --check custom_components/curtain_studio/frontend/*.js
 PYTHONPATH=. .venv/bin/python tools/panel-harness/make_data.py   # then: python3 -m http.server 8781 --bind 127.0.0.1
 # open http://127.0.0.1:8781/tools/panel-harness/index.html: the real panel against a fake Home Assistant
+python3 tools/room-preview/serve.py   # the 3D room with real songs, http://127.0.0.1:8782/; the owner's room is in its local/, outside git
 python3 tools/try_on_curtain.py --home <Home Assistant's address> <song file>   # colours of a song on the real curtain
 PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html   # movements in time with a song, to compare with its sound
 python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a curtain by wire; --songs for a song
@@ -98,6 +99,9 @@ shows commit hashes in place of versions (2026-12-27).
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
   copies of the songs' measurements, so that either worker can go on with a song.
 - An analyst on a computer with a graphics card (docs/adr/027) does all analyses as long as it keeps calling (`analyst_works`). It gets nothing else.
+- The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
+  `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights. `room.py`
+  checks and stores the file, `ws_room.py` has the panel's commands. `tests/frontend/room.mjs` runs the page's code in Node.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
@@ -193,6 +197,9 @@ shows commit hashes in place of versions (2026-12-27).
 - The backdrop API (`/api/curtain_studio/backdrop/v1`) has its own key under the same rules as the worker's token. Its
   show is timed in wall-clock seconds (position / rate). A curtain that something else took during a song stays with
   it until the next song; a curtain that was off when the app took it is switched off at the end.
+- Keep the owner's room file, his photos and any parts of them out of git (`tools/room-preview/local/`). The repository is public, and this is his home.
+- `readRoom` (page) and `room.check` (server) must accept the same room files: change both, with a case in `tests/fixtures/room_files.json`.
+- In the tab Room, Live shows only what is known. If the curtain's picture is unknown, the curtain is dark and the page says why.
 - A websocket command never takes a top-level `id`: Home Assistant uses it as the message id (2.6.0 "Save and play"
   failed with "expected str at 'id'"). Name things `show_id`, `item_id`, `playlist_id`; `tests/test_websocket_api.py`
   checks every command, and new panel calls get a round trip through `hass_ws_client`.

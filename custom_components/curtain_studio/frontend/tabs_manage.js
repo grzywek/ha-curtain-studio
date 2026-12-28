@@ -3,6 +3,7 @@ const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
 const { choiceMenu, choiceName, defaultCards, heardFacts, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
+const { RoomTab } = await import(new URL(`./tabs_room.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -2548,4 +2549,4 @@ class MusicTab extends Tab {
   }
 }
 
-export const MANAGE_TABS = [MusicTab, LibraryTab, ScheduleTab, SettingsTab];
+export const MANAGE_TABS = [MusicTab, RoomTab, LibraryTab, ScheduleTab, SettingsTab];

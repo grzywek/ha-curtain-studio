@@ -232,6 +232,10 @@ const answers = {
                 { title: "Second Song", artist: "Test Artist", uris: ["test://track/2"], duration: 180, analysed: false }], next: null }
     : { items: [{ title: "Curtain Studio", uri: "library://playlist/1", editable: true }, { title: "Party", uri: "library://playlist/2", editable: true },
                 { title: "Daily Mix", uri: "library://playlist/3", editable: false }], next: null }),
+  // The tab Room: the example room until a room is saved. The lamps are light.shelf and light.lamp in hass.states.
+  "curtain_studio/room": () => ({ room: window.savedRoom || null }),
+  "curtain_studio/room/save": (msg) => ((window.savedRoom = { images: window.savedRoom?.images, ...msg.room }), {}), // without images in the message, the stored ones stay
+  "curtain_studio/choreographies/beats": () => ({ times: Array.from({ length: 150 }, (_, i) => i / 2), bars: Array.from({ length: 38 }, (_, i) => i * 4) }),
   "curtain_studio/thumbnail": () => ({ frame: blank }),
   "curtain_studio/preview_action": () => ({ frames: [blank], durations: [100] }),
   "curtain_studio/curtain_view/save": (msg) => {
@@ -254,7 +258,9 @@ const hass = {
   states: { "media_player.a26_2": {  // ?idle: nothing plays
     state: new URLSearchParams(location.search).has("idle") ? "idle" : "playing",
     attributes: { volume_level: 0.06, is_volume_muted: false, friendly_name: "A26", media_title: "Test Song", media_artist: "Test Artist",
-                  media_content_id: "test://track/1", media_duration: 75, media_position: 0, media_position_updated_at: new Date(started).toISOString() } } },
+                  media_content_id: "test://track/1", media_duration: 75, media_position: 0, media_position_updated_at: new Date(started).toISOString() } },
+    "light.shelf": { entity_id: "light.shelf", state: "on", attributes: { friendly_name: "Shelf", brightness: 90, rgb_color: [255, 60, 160] } },
+    "light.lamp": { entity_id: "light.lamp", state: "unavailable", attributes: { friendly_name: "Lamp by the window" } } },
   async callWS(msg) {
     window.calls.push(msg);
     if (window.reply[msg.type]) return window.reply[msg.type](msg);

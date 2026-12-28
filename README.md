@@ -158,6 +158,7 @@ The websocket command `curtain_studio/curtain_rest/save` (`curtain`, `minutes`: 
 | Clock | Eight clock styles, seconds on the border, countdowns, weather; plus live templates |
 | Home | Home Assistant entities as screens: value, graph or icon, with presets |
 | Built-in | The curtain's 106 own scenes and the music mode |
+| Room | Your room in 3D with its lights. Preview ideas for lamps and LED strips with your songs, or see live what the curtain and the lamps show now |
 | Library | Saved items, favourites, playlists |
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
 | Settings | Speed profile, real-speed preview, speed test, brightness test, auto shows from Music Assistant, sync with the music (speaker and light delays), colours from Wokal, automation examples |
@@ -178,6 +179,21 @@ A card shows:
 - how many cues came late
 
 The card's *Stop* button stops the show.
+
+### The room in 3D
+
+The tab **Room** shows a room with its curtain, LED strips and lamps, and the light they cast on walls and furniture. You see an invented room until an administrator opens and saves your own room file under *Files*.
+
+- **Preview** plays one of your songs that has a choreography. The song is silent unless you open its recording under *Files*. Choose what the other lights do:
+  - quiet colours
+  - the beat
+  - a wave that starts at the curtain
+  - a rhythm that moves round the room
+  - the curtain's picture flowing out over the lights
+- **Live** shows what the curtain shows now, and the lamps as Home Assistant reports them. Choose each lamp's entity in the list of lights. A lamp without an entity plays the idea you chose, so you can try a lamp before you buy it.
+- **List of lights**: switch each light on or off, move it, turn it or change its brightness. An administrator's changes are saved. Other people's last until they leave the page.
+
+This tab does not send anything to your lamps. To make a file of your own room, see [docs/room-file.md](docs/room-file.md).
 
 The bar at the bottom always shows what is ready to send. Choose a duration ("until stopped", 5 min, 1 h…),
 then **Save** it to the library or **Show** it on the curtain.
@@ -862,6 +878,8 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
 | `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
+| `curtain_studio/room`, `curtain_studio/room/save` (`room`) | Returns and saves the room file for the tab Room. Only an administrator can save. If the room has no `images` key, the stored images are kept. |
+| `curtain_studio/choreographies/beats` (`song_key`, optional `universal_id`) | Returns the beats in the file of a song's own choreography, or of a default one drawn for it (`universal_id`): `times` in seconds, and `bars`, the numbers of the beats that start a bar, counted from 0. |
 | `curtain_studio/sync/state` (`media_player`) | Returns the song on a player, whether it comes from a live source such as Spotify Connect (`live`), whether its beats are known, and the delay in use. |
 | `curtain_studio/sync/taps` (`media_player`, `live`, `taps` in show-clock seconds) | Sets the delay from taps on the strong beats of the song that plays. If it returns `more`, further taps can still help. |
 | `curtain_studio/sync/delay` (`media_player`, `live`, `delay_ms`, optional `save`) | Sets the delay for songs from a live source or for all others. With `save: false`, it only moves the running show. |

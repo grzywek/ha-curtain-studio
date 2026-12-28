@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room preview</title>
+<style>html, body { margin: 0; background: #1b1c20; color: #e8e8ea; font-family: system-ui, sans-serif; } p { padding: 24px; }</style>
+</head>
+<body>
+<!--
+  The panel's room (frontend/room_view.js) on a page of its own, with the room and the songs that serve.py finds in local/.
+  What is changed here stays in this browser; "Save the room file" writes it down, to replace the one in local/.
+-->
+<curtain-room page></curtain-room>
+<script type="module">
+const { readChoreography } = await import("/frontend/room_light.js");
+await import("/frontend/room_view.js");
+const view = document.querySelector("curtain-room");
+const get = async (path) => {
+  const answer = await fetch(path);
+  if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
+  return answer;
+};
+try {
+  const own = await fetch("/room.json"), { EXAMPLE_ROOM } = await import("/frontend/room_example.js");
+  const text = own.ok ? await own.text() : JSON.stringify(EXAMPLE_ROOM), room = JSON.parse(text), key = "room-preview", kept = JSON.parse(localStorage.getItem(key) || "null");
+  view.songs = (await (await get("/songs")).json()).map((s) => ({ ...s, load: async () => ({ song: await readChoreography(await (await get(`/songs/${s.id}/pictures`)).arrayBuffer()), audio: `/songs/${s.id}/audio` }) }));
+  const lightsOf = (r) => ({ name: r.name, lights: r.lights }), original = lightsOf(JSON.parse(text)); // only the lights: images would not fit in the browser's store
+  view.addEventListener("room-changed", (e) => e.detail.name === original.name && localStorage.setItem(key, JSON.stringify({ from: original, room: lightsOf(e.detail) })));
+  // The room file may be new since the last visit: what was changed here for a light goes into it, field by field.
+  const before = kept && (typeof kept.from === "string" ? JSON.parse(kept.from) : kept.from), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const l of kept?.room.lights || []) {
+    const now = room.lights.find((o) => o.id === l.id), was = before.lights.find((o) => o.id === l.id) || {};
+    if (now) for (const [name, value] of Object.entries(l)) if (!same(value, was[name])) now[name] = value;
+  }
+  view.room = room;
+} catch (e) {
+  document.body.innerHTML = `<p>The room could not be loaded: ${e.message}. Is tools/room-preview/serve.py running?</p>`;
+}
+</script>
+</body>
+</html>

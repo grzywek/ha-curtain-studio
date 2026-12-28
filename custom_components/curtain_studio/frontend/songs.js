@@ -238,7 +238,8 @@ async function unpack(text) {
 }
 
 /** The pictures of one choreography, fetched in pieces around the position. */
-class Pictures {
+export class Pictures {
+  static PIECE = PIECE;
   constructor(app, song_key, id) {
     this.app = app;
     this.ask = { type: "curtain_studio/choreographies/pictures", song_key, ...(id === "own" ? {} : { universal_id: id }) };

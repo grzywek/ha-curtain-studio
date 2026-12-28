@@ -1,0 +1,27 @@
+# 029: The room in 3D, as a preview and live
+
+Date: 2026-12-28. Status: accepted for the preview and the live view. How the lights play along in real shows is decided in docs/adr/019, which is still proposed.
+
+## Context
+
+The owner is about to buy room lights that will play along with the curtain: LED strips under the cupboards and the projection screen, and Hue bulbs for the five sockets in the ceiling, three of them at first. He asked for a 3D model of his living room, so that he can try out light positions, see our ideas with real songs, and later see what is really shining in the room.
+
+The preview is only useful if its light behaves like real light. A strip under a cupboard lights the wall below it, a red curtain tints the whole room, and a 400 lm bulb is far brighter than the curtain.
+
+## Decision
+
+- **The room is data.** A room file (`docs/room-file.md`) lists boxes, materials, lights and views in metres. The panel stores one. The repository includes an invented room as an example. The owner's own room, and the photos it was measured from, stay out of the repository.
+- **Our own renderer in WebGL 2, without a library** (`frontend/room_gl.js`). The panel has no build step and no dependencies.
+- **Light is calculated once, then mixed while a song plays.** When the room opens, the graphics card traces the light from each part of the curtain, each part of a strip and each lamp, with shadows and four reflections. This takes a few seconds and creates one light map per part. Each frame then only adds up the maps in the current colours, which takes about 2 ms on the owner's Mac. The speed on a phone has not been measured.
+- **Lights have their brightness in lumens and the delay of their connection.** A Hue bulb through Home Assistant gets four commands a second, a WLED strip thirty. The preview shows that delay, because an idea that works on a strip can fail on a bulb.
+- **Photos provide only the materials.** Pieces of surfaces, such as floorboards, cupboard doors, cloth and a painting, are cut out of photos and straightened, and the original lighting is removed. The room file stores them as images. Furniture gets rounded edges, and cushions get a cushion shape.
+- **Live shows only what is known.** The curtain's picture comes from its engine, and a lamp's colour from Home Assistant. There are two special cases:
+  - If the curtain cannot be reached or plays one of its built-in scenes, whose pictures it makes itself, the room shows it dark and the page says why.
+  - If a light is not in Home Assistant yet, it plays the chosen idea with the curtain's colours but without the beat, because the curtain's live picture does not say where the beats are. Its row says that it is not in Home Assistant.
+
+## Rejected
+
+- **Three.js or another 3D library:** it would be the panel's first dependency, and it has no reflected light of its own.
+- **Calculating reflected light for every frame:** too slow on a phone.
+- **Projecting whole photos onto the model:** built and dropped on 2026-12-28. It looked right only from where the photographer had stood. From anywhere else, everything whose shape differed from the model was smeared: cushions lay across the wall, and the edge of the bar lay on the cabinet.
+- **An address for an image in the room file:** opening somebody else's room would make the browser contact a server of their choice. Images have to be inside the file.
