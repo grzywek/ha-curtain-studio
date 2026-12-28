@@ -127,7 +127,7 @@ export class CurtainRoom extends HTMLElement {
     this.names = false;
     this.map = true;
     this.house = true; // a song often begins in the dark, so the room opens with its normal lights on
-    this.houseLevel = 1;
+    this.houseLevel = this.waitLevel = 1;
     this.followers = {};
     this.audio = new Audio();
     this.audio.preload = "auto";
@@ -642,7 +642,12 @@ export class CurtainRoom extends HTMLElement {
     if (this.mode === "live") this._showLive(now);
     else if (this.song) this._showSong(seconds);
     this.houseLevel += Math.max(-seconds / 0.8, Math.min(seconds / 0.8, (this.house ? 1 : 0) - this.houseLevel));
+    // Until the song starts, the lamps of the show that are on are normal lamps too.
+    const waits = this.house && !this.running && !this.at && this.mode !== "live";
+    this.waitLevel += Math.max(-seconds / 0.8, Math.min(seconds / 0.8, (waits ? 1 : 0) - this.waitLevel));
     for (const l of this.data.lights) if (!l.show) this._shine(l, mul(l.white || [1, 1, 1], this.houseLevel));
+    else if (l.kind === "spot" && l.on && this.waitLevel > 0.1) this._shine(l, mul(l.white || [1, 1, 1], this.waitLevel));
+    this.view3d.resting = this.waitLevel > 0.1;
     this.view3d.draw(this.camera, seconds);
     this._placeLabels();
     this._rest(now);

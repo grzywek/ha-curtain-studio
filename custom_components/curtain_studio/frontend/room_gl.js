@@ -338,6 +338,7 @@ export class RoomView3D {
     this.adapt = true;
     this.eyeLight = null;
     this.shine = true;
+    this.resting = false;
     this.rich = RICH;
     this.quota = 6;
     this.empty = gl.createVertexArray();
@@ -736,22 +737,26 @@ export class RoomView3D {
     return sum;
   }
 
+  /** A normal lamp of the room, or one of the show while it waits for a song (`resting`). */
+  _isLamp(light) {
+    return light.kind !== "curtain" && (!light.show || (this.resting && light.kind === "spot"));
+  }
   /** What the eye takes for white: the lamps of the room (not the ones of a show) lose most of their tint, as far as they light the room. */
   _white() {
     const sum = [0, 0, 0];
     this.parts.forEach(({ light, part }, i) => {
-      if (light.show || light.kind === "curtain") return;
+      if (!this._isLamp(light)) return;
       for (let c = 0; c < 3; c++) sum[c] += this.colours[i * 3 + c] * part.sum * (light.lumens / (light.w * light.h));
     });
     const level = 0.2126 * sum[0] + 0.7152 * sum[1] + 0.0722 * sum[2], share = this._lampShare();
-    return level > 0 ? sum.map((v) => (level / Math.max(v, level * 0.05)) ** (0.72 * share)) : [1, 1, 1];
+    return level > 0 ? sum.map((v) => (level / Math.max(v, level * 0.05)) ** (0.85 * share)) : [1, 1, 1];
   }
 
   /** How much of the light comes from the normal lamps of the room, 0 to 1. */
   _lampShare() {
     let lamps = 0;
     this.parts.forEach(({ light, part }, i) => {
-      if (light.show || light.kind === "curtain") return;
+      if (!this._isLamp(light)) return;
       const [r, g, b] = [0, 1, 2].map((c) => this.colours[i * 3 + c]);
       lamps += (0.2126 * r + 0.7152 * g + 0.0722 * b) * part.sum * (light.lumens / (light.w * light.h));
     });
