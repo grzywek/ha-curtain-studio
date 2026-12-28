@@ -50,7 +50,7 @@ from .gallery import CATEGORIES
 from .library import Library
 from .listening import LiveBeats
 from .live_drawing import LiveDrawings
-from .player import CurtainEngine, curtain_device
+from .player import REST_CHECK_S, CurtainEngine, curtain_device
 from .plays import Plays
 from .render import image_to_frames, render_clock, render_marquee, render_static, validate_frame
 from .runner import ShowManager
@@ -943,6 +943,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             )
 
     entry.async_on_unload(link.add_listener(_device_details))
+    entry.async_on_unload(async_track_time_interval(hass, engine.rest, timedelta(seconds=REST_CHECK_S), cancel_on_shutdown=True))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

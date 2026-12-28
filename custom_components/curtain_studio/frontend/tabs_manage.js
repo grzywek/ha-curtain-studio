@@ -952,7 +952,10 @@ class SettingsTab extends Tab {
     this.results = [];
     app.on((what) => {
       if (!this._mounted) return;
-      if (what === "snapshot") ui.setSeg(this.pane, "st_prof", app.snapshot.profile);
+      if (what === "snapshot") {
+        ui.setSeg(this.pane, "st_prof", app.snapshot.profile);
+        if (Number(this.$("#st_rest").value) !== app.snapshot.rest_after) this._syncRest();
+      }
       if (what === "curtain") {
         for (const el of this.pane.querySelectorAll(".st_who")) el.textContent = app.curtainName(app.viewCurtain);
         this._btReset();
@@ -960,6 +963,13 @@ class SettingsTab extends Tab {
         this._showWhatItCan();
       }
     });
+  }
+  /** The time after which the curtain that the preview follows switches itself off. */
+  _syncRest() {
+    const now = this.app.snapshot?.rest_after ?? 5;
+    const times = [...new Set([2, 5, 10, 15, 30, 60, ...(now ? [now] : [])])].sort((a, b) => a - b);
+    this.$("#st_rest").innerHTML = [...times.map((m) => [m, `after ${m} minutes`]), [0, "never"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
+    this.$("#st_rest").value = now;
   }
   /** Sections about Bluetooth are left out for a curtain by wire. The tests look at the curtain the preview follows. */
   _showWhatItCan() {
@@ -970,7 +980,11 @@ class SettingsTab extends Tab {
   }
   html() {
     const profiles = this.app.info.profiles;
-    return `<h3>Speed</h3>
+    return `<h3>Switch off when nothing changes</h3>
+      <div class="row"><label for="st_rest">${this.app.multi ? `<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span> switches` : "The curtain switches"} itself off</label>
+        <select id="st_rest"></select></div>
+      <p class="hint">This saves power when the music has stopped but the last picture is still showing. The time counts from the last change. The curtain comes back by itself when the song goes on or something else plays. Pictures from the schedule or a playlist stay on for their whole time.</p>
+      <h3>Speed</h3>
       <div data-needs="profiles"><div class="field"><label>Speed profile</label>${segHtml("st_prof", profiles.map((p) => [p, title(p)]), this.app.snapshot?.profile)}</div>
       <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p></div>
       <div class="field"><label>Preview pace</label><label><input type="checkbox" id="st_real" ${this.app.prefs.realSpeed ? "checked" : ""}> Play previews at the curtain's real speed</label></div>
@@ -1110,6 +1124,15 @@ data: { scene: 18, speed: 60 }</pre>
     wireControls(this.pane, (name, v) => {
       if (name === "st_prof") this.app.call("settings", { profile: v }).then(() => this.app.toast(`Speed profile: ${v}`));
       if (name === "st_tprof") this._tprof = v;
+    });
+    this._syncRest();
+    this.$("#st_rest").addEventListener("change", async (ev) => {
+      try {
+        const res = await this.app.ws({ type: "curtain_studio/curtain_rest/save", curtain: this.app.viewCurtain, minutes: Number(ev.target.value) });
+        this.app.toast(res.rest_after ? `Saved: switches off after ${res.rest_after} min without a change` : "Saved: stays on");
+      } catch {
+        this._syncRest(); // app.ws showed the reason
+      }
     });
     this.$("#st_real").addEventListener("change", (ev) => this.app.savePrefs({ realSpeed: ev.target.checked }));
     this.$("#st_run").addEventListener("click", () => this._test());

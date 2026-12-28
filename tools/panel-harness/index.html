@@ -240,6 +240,12 @@ const answers = {
     window.subs["curtain_studio/subscribe"]?.(c);
     return { curtain: c.address, view: c.view };
   },
+  "curtain_studio/curtain_rest/save": (msg) => {
+    const c = info.curtains.find((x) => x.address === msg.curtain) || info.curtains[0];
+    c.rest_after = msg.minutes;
+    window.subs["curtain_studio/subscribe"]?.(c);
+    return { curtain: c.address, rest_after: c.rest_after };
+  },
   "curtain_studio/effect_preview": () => ({ frames: [blank], kind: "stream", movement: "still" }),
   "curtain_studio/schedule/preview": () => ({ rules: [], now_hours: 50 }),
 };

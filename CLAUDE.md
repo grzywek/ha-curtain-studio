@@ -148,6 +148,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Songs from the Spotify app are recorded as the owner listens to them, with a crossfade and with pauses (2026-12-27: a whole evening gave no recording).
   Do not make a recording wait for a setting, a second play or a measurement. What does have to be right is where each part of the sound belongs,
   or every beat of that song would be wrong for good (docs/adr/024).
+- A curtain switches itself off after `rest_after` minutes without a change (`CurtainEngine.rest`, docs/adr/028). All code that changes what it shows
+  calls `_touch()`. A show goes on meanwhile: `CurtainWorker._loop` sends its look again when `engine.resting` is set and the song plays.
 - Show code reads time only through a `TimeSource` (`engine.time`, `upload_frame(time_source=)`), so tests play
   whole shows on virtual time (`tests/fakes.py`). `send()` and the runner's estimates share `upload_plan()`.
 - A curtain gets a brightness packet without an upload only after its Brightness test passed

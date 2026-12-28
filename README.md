@@ -127,6 +127,22 @@ Good to know:
 - A drawing is not moved or scaled: it shows where you drew it, mirrored like everything else. The Draw tab dims the part outside the visible area.
 - The curtain's built-in movements (Loop left, Slide down and the others) move the whole 20×20 picture, so a moving picture also passes through the hidden part.
 
+### Switching off by itself
+
+If nothing on a curtain has changed for 5 minutes, it switches itself off, for example when the music has ended but the last picture is still showing. You can choose another time for each curtain, or *never*, in *Settings → Switch off when nothing changes*.
+
+These stay on:
+- moving pictures
+- the curtain's own scenes and microphone music
+- a show while its song plays
+- pictures with a set duration (from the schedule, a playlist or a command with `duration`)
+
+If you pause a song and the curtain switches off, it lights up again when you play on.
+
+After Home Assistant restarts, a Bluetooth curtain keeps its picture until Curtain Studio shows something on it, because the curtain cannot say what it shows. A curtain by wire switches off as usual, because its board reports that the light is on.
+
+The websocket command `curtain_studio/curtain_rest/save` (`curtain`, `minutes`: 0 to 1440, 0 means never) saves the time. Admins only.
+
 ## The page
 
 ![Curtain Studio page](docs/page.jpg)

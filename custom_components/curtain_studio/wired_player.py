@@ -183,9 +183,14 @@ class WiredEngine(CurtainEngine):
         self._sent(result, frame, content, movement, speed, brightness)
         return result
 
+    def _stands_still(self) -> bool:
+        """Also with the picture that the board has kept since before Home Assistant restarted."""
+        return super()._stands_still() or (self.showing is None and self.link.left_over)
+
     # ------------------------------------------------------------ brightness and colour
     async def turn_on(self) -> None:
         """Switch on; the curtain shows what it showed before, or white when nobody knows what that was."""
+        self._touch()
         was_on = self.link.state.get("power")
         await self.link.set_power(True)
         if self.link.showing:
@@ -200,6 +205,7 @@ class WiredEngine(CurtainEngine):
             await super().set_brightness(brightness)
             return
         self.brightness = max(1, min(100, int(brightness)))
+        self._touch()
         self._changed()
         await self.brightness_packet(self.brightness, confirmed=True)
 

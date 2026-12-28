@@ -30,6 +30,9 @@ _LOGGER = logging.getLogger(__name__)
 
 FULL_EVERY = 20
 UPLOAD_ATTEMPTS = 3
+REST_MIN = 5  # after so many minutes without a change, a curtain switches itself off, unless its owner chose another number
+REST_MOST_MIN = 24 * 60
+REST_CHECK_S = 15
 
 
 class UploadPlan(NamedTuple):
@@ -124,6 +127,12 @@ class CurtainEngine:
         self._under_beat = OFF  # what that LED shows in the picture itself
         # Seconds from sending a picture until all of it is on the curtain, where scenes are drawn for that moment.
         self.ahead = 0.0
+        # A curtain on which nothing changes switches itself off (docs/adr/028). `resting`: it did.
+        self.rest_after = self._stored_rest()
+        self.resting = False
+        self._changed_at: float | None = None
+        self.plays_on: Callable[[], bool] | None = None  # a show's: whether its song plays, even while its look stands still
+        self._until: float | None = None  # when the running job's look ends, if somebody gave it a time
         link.add_listener(self._link_changed)
 
     @callback
@@ -133,6 +142,8 @@ class CurtainEngine:
             self._full_next = self._clear_next = True
         elif self.link.state.get("mode") == 1:
             self.showing = "color"
+        elif self.showing == "off" and self.link.state.get("picture"):
+            self.showing = "picture"  # by wire, the link shows it again after a power cut
         for cb in list(self._listeners):
             cb()
         async_dispatcher_send(self.hass, SIGNAL_STATUS.format(self.address))
@@ -164,7 +175,8 @@ class CurtainEngine:
         showing = self.showing
         action = self._native_action or {}
         if showing == "off":
-            return {"type": "off", "label": "The curtain is off"}
+            why = f"Switched off: nothing changed for {self.rest_after} min" if self.resting else "The curtain is off"
+            return {"type": "off", "label": why}
         if showing == "color":
             saturation = self.link.state.get("saturation") or 0
             fill = WHITE_BYTE if saturation < 50 else round((self.link.state.get("hue") or 0) / 2) % 181
@@ -184,6 +196,60 @@ class CurtainEngine:
         if self.showing != "picture" or self._last_movement not in MOVEMENTS or self._last_movement == "still":
             return None
         return {"movement": self._last_movement, "speed": self._last_speed}
+
+    # ------------------------------------------------------------ switching itself off
+    def _stored_rest(self) -> int:
+        entry = self._entry()
+        minutes = (entry.options if entry is not None else {}).get("rest_after")
+        return minutes if isinstance(minutes, int) and 0 <= minutes <= REST_MOST_MIN else REST_MIN
+
+    def set_rest(self, minutes: int) -> None:
+        """Save after how many minutes without a change the curtain switches itself off; 0 means never."""
+        if not 0 <= minutes <= REST_MOST_MIN:
+            raise ValueError(f"the curtain can switch itself off after 1 to {REST_MOST_MIN} minutes, or never (0)")
+        entry = self._entry()
+        if entry is not None:
+            self.hass.config_entries.async_update_entry(entry, options={**entry.options, "rest_after": minutes})
+        self.rest_after = minutes
+        self._touch()
+        self._changed()
+
+    def _touch(self) -> None:
+        """What the curtain shows has changed, or somebody has just used it."""
+        self._changed_at = self.time.now()
+        self.resting = False
+
+    def _stands_still(self) -> bool:
+        """Whether the curtain is on with a picture or colour that does not move and that nobody gave a time."""
+        return (
+            self.showing in ("picture", "color")
+            and self.motion() is None
+            and self._until is None
+            and not (self.plays_on is not None and self.plays_on())
+        )
+
+    async def rest(self, _now: Any = None) -> None:
+        """Called every REST_CHECK_S. Switches the curtain off when nothing on it has changed for `rest_after` minutes.
+
+        The job goes on: a show whose song is paused, for example, lights the curtain again when the song plays on. `job_serial` stays
+        too, so for the schedule the curtain still shows what it was given."""
+        now = self.time.now()
+        if self._changed_at is None or not self._stands_still():
+            self._changed_at = now
+            return
+        if not self.rest_after or self.resting or not self.link.available or now - self._changed_at < self.rest_after * 60:
+            return
+        # Before the command: a show that goes on during it must know that its look has to be sent again (CurtainWorker._loop).
+        self.resting = self._full_next = self._clear_next = True
+        try:
+            await self.link.set_power(False)
+        except CurtainLinkError as err:
+            self._touch()
+            _LOGGER.warning("%s could not switch itself off, and tries again in %d min: %s", self.name, self.rest_after, err)
+            return
+        if self.resting:
+            self.showing = "off"
+            self._changed()
 
     # -------------------------------------------------------------------- view
     def _entry(self) -> Any:
@@ -260,6 +326,7 @@ class CurtainEngine:
             "native": self.native_view(),
             "motion": self.motion(),
             "view": self.view.as_dict(),
+            "rest_after": self.rest_after,
             "capabilities": dict(self.capabilities),
             "status": dict(self.status),
             "frame": list(self.last_frame),
@@ -396,6 +463,8 @@ class CurtainEngine:
         brightness: int,
     ) -> None:
         """The curtain now shows `frame` (as the LEDs got it); `content` is the picture as its source drew it."""
+        if frame != self.last_frame or brightness != self.level or self.showing != "picture":
+            self._touch()
         now = monotonic()
         fps = None
         if self._last_frame_at is not None and self.running:
@@ -450,6 +519,7 @@ class CurtainEngine:
         self._last_frame_at = None
         self._full_next = True
         self.job_serial += 1
+        self._touch()
         self._changed(state="playing", job=job, origin=origin, item=item, error=None, skipped=[], fps=None)
         self._task = self.hass.async_create_background_task(
             self._run(work), name=f"curtain_studio {self.address} {job}"
@@ -494,6 +564,7 @@ class CurtainEngine:
         """Play a source until it ends, the deadline passes or the job is stopped.
 
         Returns False when stopped (the caller should end the job)."""
+        self._until = deadline
         try:
             async for step in source:
                 if self._stop.is_set():
@@ -519,6 +590,7 @@ class CurtainEngine:
                 return await self.wait(deadline - monotonic())
             return True
         finally:
+            self._until = None
             await source.aclose()
 
     # ------------------------------------------------------------ job builders
@@ -657,6 +729,7 @@ class CurtainEngine:
         self._full_next = True
         self._clear_next = True
         self.showing = "off"
+        self.resting = False
         self._changed(state="idle", job=None, origin=origin, item="off", error=None)
         return self.job_serial
 
@@ -665,6 +738,7 @@ class CurtainEngine:
         await self.link.set_power(True)
         if self.showing == "off":
             self.showing = None
+        self._touch()
         self._changed()
 
     async def set_color(self, hue: float, saturation: float, *, origin: str = "manual") -> int:
@@ -677,12 +751,15 @@ class CurtainEngine:
         self._last_movement = "native"
         self.showing = "color"
         self.level = self.brightness
+        self._touch()
         self._changed(state="idle", job=None, origin=origin, item="colour", error=None)
         return self.job_serial
 
     async def set_brightness(self, brightness: int) -> None:
         """New brightness for everything, applied to what is showing now."""
         self.brightness = max(1, min(100, int(brightness)))
+        if self.showing != "off":
+            self._touch()
         self._changed()
         if self.running:
             return  # the next frame carries it
@@ -725,6 +802,7 @@ class CurtainEngine:
         self._last_movement = "native"
         if kind != "off":
             self.level = level
+        self._touch()
         self._notify()
 
     async def _fill(self, hue: float, saturation: float, level: int, fade: float | None) -> None:
@@ -767,6 +845,7 @@ class CurtainEngine:
         else:
             return
         self.level = level
+        self._touch()
         self._notify()
 
     async def brightness_packet(self, level: int, *, confirmed: bool) -> None:

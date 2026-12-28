@@ -341,6 +341,11 @@ class WiredLink:
         """Whether Curtain Studio put something on the curtain that is still there."""
         return self._look is not None
 
+    @property
+    def left_over(self) -> bool:
+        """Whether the board's light is on for our pictures, although this link has sent none since it started."""
+        return self._ready and not self._ours
+
     # ------------------------------------------------------------ the board's light
     @callback
     def _unfollow(self) -> None:

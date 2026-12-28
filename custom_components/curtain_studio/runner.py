@@ -678,6 +678,7 @@ class CurtainWorker(LaneWorker):
     async def run(self) -> None:
         """The engine job's work."""
         self._stop = self.engine.stopping
+        self.engine.plays_on = lambda: self.runner.state == "playing" and self.runner.clock.playing
         why = "it ended"
         try:
             await self._loop()
@@ -693,6 +694,7 @@ class CurtainWorker(LaneWorker):
             raise
         finally:
             self.finished = True
+            self.engine.plays_on = None
             self.engine.set_beat_light(None)  # also when the show was cut off
             if self.by_wire:
                 self.engine.link.keep_free(None)
@@ -728,13 +730,14 @@ class CurtainWorker(LaneWorker):
                 self._back_to_the_song()
             pos = self.now()
             active = self.active_cue(pos)
-            if self.resync:
-                self.resync = None
+            rested = self.engine.resting and self.shown is not None  # it switched itself off during a long pause
+            if self.resync or rested:
+                self.resync, self.engine.resting = None, False
                 self.last_beat = -1e9
                 if self.lit_until is not None:
                     self.lit_until = pos  # the bar it was lit for is somewhere else
                 self.packet_index = bisect.bisect_left([p.t for p in self.packets], pos - EPS)
-                if active != self.shown:
+                if active != self.shown or rested:
                     if active is None:
                         await self._close_source()
                         self.shown = None

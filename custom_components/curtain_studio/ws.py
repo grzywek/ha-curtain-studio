@@ -15,6 +15,7 @@ from .const import DOMAIN
 from .effects import PALETTES, effect_list, make_effect, preview_frames
 from .gallery import CATEGORIES, gallery_list
 from .library import SIGNAL_LIBRARY
+from .player import REST_MOST_MIN
 from .scheduler import SIGNAL_SCHEDULE
 from .sources import preview_action, thumbnail, validate_action
 
@@ -115,6 +116,25 @@ async def ws_curtain_view_save(hass, connection, msg):
     engine = resolve_engine(hass, msg["curtain"])
     view = await engine.set_view(msg["view"])
     return {"curtain": engine.address, "view": view.as_dict()}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/curtain_rest/save",
+        vol.Required("curtain"): str,
+        vol.Required("minutes"): vol.All(int, vol.Range(0, REST_MOST_MIN)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_curtain_rest_save(hass, connection, msg):
+    """After how many minutes without a change one curtain switches itself off; 0 means never (docs/adr/028)."""
+    from . import resolve_engine  # noqa: PLC0415
+
+    engine = resolve_engine(hass, msg["curtain"])
+    engine.set_rest(msg["minutes"])
+    return {"curtain": engine.address, "rest_after": engine.rest_after}
 
 
 # ------------------------------------------------------------------ playing
@@ -355,6 +375,7 @@ EXTRA_WS = (
     ws_thumbnail,
     ws_preview_action,
     ws_curtain_view_save,
+    ws_curtain_rest_save,
     ws_play_action,
     ws_library,
     ws_library_subscribe,
