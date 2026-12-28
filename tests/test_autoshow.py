@@ -207,6 +207,102 @@ async def test_auto_shows_off_does_nothing(hass: HomeAssistant, stage) -> None:
     assert stage.manager.runners == {} and stage.mass.calls == []
 
 
+# ------------------------------------------------- several players, one speaker
+GROUP, SILENT, OTHER_INTEGRATION = "media_player.a26_group", "media_player.silent", "media_player.a26_linkplay"
+
+
+def together(hass: HomeAssistant, stage, *players: str, state: str = "playing", members: list[str] | None = None) -> None:
+    """These players play the same song, as members of one group."""
+    for player in players:
+        set_ma_player(hass, stage.time, song(), state=state, player=player)
+        attributes = dict(hass.states.get(player).attributes)
+        attributes |= {"friendly_name": player, "mass_player_type": "group" if player == GROUP else "player", "group_members": members or [MA_PLAYER, SILENT]}
+        hass.states.async_set(player, state, attributes)
+
+
+async def both_on(stage, **listener: Any) -> None:
+    own = {"enabled": True, "fixtures": [HOME, CABINET]}
+    look = {**own, "draft": False, "fallback": {"type": "scene", "scene": 18}}  # the fake Music Assistant has only one player to draft for
+    await stage.store.save_settings({"auto": {MA_PLAYER: own, GROUP: look, OTHER_INTEGRATION: own}, "players": listener})
+
+
+async def test_the_same_speaker_in_another_integration_starts_no_show(hass: HomeAssistant, stage) -> None:
+    """2026-12-28: auto shows were still on for the LinkPlay player of the owner's speaker. The settings no longer listed it, so he couldn't switch them
+    off, and its show took the curtain from the one with the right delay."""
+    await both_on(stage)
+    await start_song(hass, stage, song())
+    attributes = {k: v for k, v in hass.states.get(MA_PLAYER).attributes.items() if k != "mass_player_type"}
+    hass.states.async_set(OTHER_INTEGRATION, "playing", {**attributes, "friendly_name": "A26"})
+    await settle(hass, stage)
+    await stage.time.advance(2)
+    assert [r.player for r in stage.manager.runners.values()] == [MA_PLAYER]
+    assert stage.hass_auto.status[OTHER_INTEGRATION]["state"] == "idle"
+
+
+@pytest.mark.parametrize("first", [MA_PLAYER, GROUP])
+async def test_a_group_leaves_the_lights_to_its_speaker(hass: HomeAssistant, stage, first: str) -> None:
+    """Both have auto shows on and play the same music. Before, whichever started last had the curtain."""
+    await both_on(stage)
+    stage.mass.add(song(), list(curve()))
+    stage.mass.play(song())
+    together(hass, stage, first)
+    await stage.time.advance(1)
+    together(hass, stage, GROUP if first == MA_PLAYER else MA_PLAYER)
+    await settle(hass, stage)
+    await stage.time.advance(2)
+    assert [r.player for r in stage.manager.runners.values()] == [MA_PLAYER]
+    assert stage.hass_auto.status[GROUP]["state"] == "led"
+    assert stage.hass_auto.status[GROUP]["line"] == f"{MA_PLAYER} runs these lights. Both play the same music."
+
+
+async def test_the_player_with_a_listener_runs_the_lights(hass: HomeAssistant, stage) -> None:
+    await both_on(stage, **{GROUP: {"listener": {"address": "http://192.0.2.10:8791", "speaker": None}}})
+    stage.mass.add(song(), list(curve()))
+    stage.mass.play(song())
+    together(hass, stage, MA_PLAYER, GROUP)
+    await settle(hass, stage, GROUP)
+    await stage.time.advance(2)
+    assert stage.hass_auto.status[MA_PLAYER]["state"] == "led" and [r.player for r in stage.manager.runners.values()] == [GROUP]
+
+
+async def test_a_player_that_plays_on_its_own_again_gets_its_show(hass: HomeAssistant, stage) -> None:
+    await both_on(stage)
+    stage.mass.add(song(), list(curve()))
+    stage.mass.play(song())
+    together(hass, stage, MA_PLAYER, GROUP)
+    await settle(hass, stage)
+    assert stage.hass_auto.status[GROUP]["state"] == "led"
+    together(hass, stage, MA_PLAYER, state="idle", members=[MA_PLAYER])
+    assert stage.hass_auto.status[MA_PLAYER]["state"] == "idle"
+    await settle(hass, stage, GROUP)  # without a new report from the group
+    await stage.time.advance(2)
+    assert [r.player for r in stage.manager.runners.values()] == [GROUP]
+
+
+async def test_players_with_other_lights_or_other_music_do_not_give_way(hass: HomeAssistant, stage) -> None:
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": True, "fixtures": [HOME]}, GROUP: {"enabled": True, "fixtures": [CABINET]}}})
+    together(hass, stage, MA_PLAYER, GROUP)
+    assert "led" not in {s["state"] for s in stage.hass_auto.status.values()}
+    await stage.store.save_settings({"auto": {GROUP: {"enabled": True, "fixtures": [HOME]}}})
+    together(hass, stage, GROUP)
+    assert stage.hass_auto.status[GROUP]["state"] == "led"
+    together(hass, stage, GROUP, members=[SILENT])
+    together(hass, stage, MA_PLAYER, members=[MA_PLAYER])
+    assert "led" not in {s["state"] for s in stage.hass_auto.status.values()}
+
+
+async def test_switching_the_leader_off_gives_the_lights_back(hass: HomeAssistant, stage) -> None:
+    await both_on(stage)
+    stage.mass.add(song(), list(curve()))
+    stage.mass.play(song())
+    together(hass, stage, MA_PLAYER, GROUP)
+    assert stage.hass_auto.status[GROUP]["state"] == "led"
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": False}}})
+    await settle(hass, stage, GROUP)
+    await stage.time.advance(2)
+    assert [r.player for r in stage.manager.runners.values()] == [GROUP]
+
+
 # --------------------------------------------------------------- calibration
 async def call_ws(hass: HomeAssistant, stage, handler, **msg: Any) -> tuple[str, Any]:
     connection = MagicMock()

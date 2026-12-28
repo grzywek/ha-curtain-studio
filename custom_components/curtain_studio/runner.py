@@ -58,7 +58,7 @@ from .budget import (
     light_plan,
     margin,
 )
-from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track
+from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track, in_music_assistant
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .ground import FRAME_S
 from .prelude import select_style
@@ -1677,7 +1677,7 @@ class ShowManager:
         for state in self.hass.states.async_all(["light", "media_player"]):
             entry = {"entity_id": state.entity_id, "name": state.name}
             if state.domain == "media_player":
-                if state.attributes.get("mass_player_type") is not None:
+                if in_music_assistant(state):
                     players.append(entry)
             elif state.entity_id not in boards and fixture_kind(state.entity_id, self.hass) == KIND_LIGHT:
                 lights.append(entry)

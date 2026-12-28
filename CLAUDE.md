@@ -147,6 +147,8 @@ shows commit hashes in place of versions (2026-12-27).
   lengths through `Track.lasts`.
 - Beats from the listener are timed by the sound (monotonic seconds) and are placed again in song time whenever the clock or the delay changes. No
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
+- A speaker often has several players: Music Assistant's, those of other integrations and its groups. Auto shows follow only Music Assistant's, and one of
+  a group runs the lights (`AutoShows._leader`): the one with a listener, else the speaker. On 2026-12-28 three of them took the curtain from each other.
 - Songs from the Spotify app are recorded as the owner listens to them, with a crossfade and with pauses (2026-12-27: a whole evening gave no recording).
   Do not make a recording wait for a setting, a second play or a measurement. What does have to be right is where each part of the sound belongs,
   or every beat of that song would be wrong for good (docs/adr/024).

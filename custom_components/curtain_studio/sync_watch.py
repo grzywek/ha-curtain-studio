@@ -261,6 +261,15 @@ class SyncWatch:
         running = [r for r in self.manager.runners.values() if not r.done and r.trigger != "calibration"]
         return next((r for r in running if r.player == player), None) or next((r for r in running if r.pushed), None)
 
+    def _taken_by(self, player: str) -> str | None:
+        """The speaker whose show runs on this player's lights (2026-12-28: the page said that no show was running, and the curtain played one)."""
+        mine = {fixture.id for fixture in self._fixtures(player)}
+        for runner in self.manager.runners.values():
+            if not runner.done and runner.player != player and mine & {w.fixture.id for w in runner.workers}:
+                state = self.hass.states.get(runner.player)
+                return state.name if state is not None else runner.player
+        return None
+
     def devices(self, player: str) -> list[dict[str, Any]]:
         """Every device between a song and the lights: what it does, and where it is in the network."""
         out: list[dict[str, Any]] = []
@@ -359,6 +368,8 @@ class SyncWatch:
         if runner is None:
             state = self.hass.states.get(player)
             playing = state is not None and state.state == "playing"
+            if playing and (other := self._taken_by(player)) is not None:
+                return {**out, "line": f"These lights follow another speaker now: {other}. Choose it above, or switch off its auto shows in the settings."}
             return {**out, "line": "No show is running for this song." if playing else "Nothing is playing."}
         if runner.pushed:
             return {**out, "state": "app", "line": "The singing app reports the position in the song. Nothing here hears its sound, so the lights can't be compared with it."}

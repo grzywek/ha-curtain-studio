@@ -393,3 +393,14 @@ def test_small_helpers() -> None:
     assert host_of("http://10.0.0.5:8791") == "10.0.0.5" and host_of("10.0.0.5") == "10.0.0.5" and host_of("curtain.local:80") == "curtain.local"
     assert worst_of("ok", None, "warn") == "warn" and worst_of(None, None) is None
     assert [signal_level(v) for v in (None, -50, -72, -85)] == [None, "ok", "warn", "bad"]
+
+
+async def test_it_names_the_speaker_whose_show_has_the_lights(hass: HomeAssistant, watch) -> None:
+    """2026-12-28: the curtain played a show, and the page said that no show was running. Another speaker's show had taken the curtain."""
+    runner = await own_choreography(hass, watch)
+    other = "media_player.kitchen"
+    set_ma_player(hass, watch.time, track(), player=other)
+    await run_out(watch.time, watch.store.save_settings({"auto": {other: {"enabled": False, "fixtures": [runner.workers[0].fixture.id]}}}))
+    line = watch.watch.report(other)["step"]["line"]
+    assert line == "These lights follow another speaker now: Living room A26. Choose it above, or switch off its auto shows in the settings."
+    assert watch.watch.report("media_player.nowhere")["step"]["line"] == "Nothing is playing."

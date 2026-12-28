@@ -180,9 +180,14 @@ def _as_datetime(value: Any) -> datetime | None:
     return None
 
 
+def in_music_assistant(state: State) -> bool:
+    """Whether this is one of Music Assistant's players, and not the same speaker in another integration."""
+    return state.attributes.get("mass_player_type") is not None
+
+
 def _cut_off(state: State) -> bool:
     """Whether the player's positions are whole seconds with the rest cut off: Home Assistant does that for Music Assistant's players."""
-    return "mass_player_type" in state.attributes
+    return in_music_assistant(state)
 
 
 def _says_no_more(reported: float, current: float) -> bool:
