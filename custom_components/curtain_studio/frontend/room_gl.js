@@ -65,10 +65,10 @@ void main(){
       at+=uRight*u+uDown*v;
     }
     float share=1.;
-    if(uKind==2){ // a strip: equal steps of the angle in which a point sees it, because its nearest part gives most of the light
+    if(uKind==2){ // a strip: equal steps of the angle in which a point sees it, because its nearest part gives most of the light. It is 1 cm wide: a thin line would throw shadows with a hard edge
       float L=length(uRight), a=uTent.z>0.?max(0.,uTent.x-uTent.z):0., b=uTent.z>0.?min(1.,uTent.x+uTent.z):1.; vec3 w=uRight/L, h=o-uAt; float foot=dot(h,w), D=max(length(h-w*foot),.002);
       float t0=atan((a*L-foot)/D), t1=atan((b*L-foot)/D), t=D*tan(mix(t0,t1,r.x)), u=(foot+t)/L;
-      at=uAt+uRight*u; share=(uTent.z>0.?max(0.,1.-abs(u-uTent.x)/uTent.z)/uTent.z:1.)*(t1-t0)*(D*D+t*t)/(D*L);
+      at=uAt+uRight*u+normalize(cross(w,uFacing))*(r.y-.5)*.01; share=(uTent.z>0.?max(0.,1.-abs(u-uTent.x)/uTent.z)/uTent.z:1.)*(t1-t0)*(D*D+t*t)/(D*L);
     }
     vec3 d=at-o; float dd=dot(d,d), far=sqrt(dd); d/=far; float c=dot(n,d); if(c<=0.) continue;
     float power=uPower*share;
