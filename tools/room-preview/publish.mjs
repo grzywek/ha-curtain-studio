@@ -17,7 +17,7 @@ import { lockAll } from "./guest/locked.js";
 const HERE = fileURLToPath(new URL(".", import.meta.url)), LOCAL = join(HERE, "local"), FRONTEND = join(HERE, "../../custom_components/curtain_studio/frontend");
 export const CODE = ["room_gl.js", "room_light.js", "room_scene.js", "room_view.js", "room_walk.js"];
 const GUEST = ["locked.js", "visit.js"];
-export const SHORTEST = 12;
+export const SHORTEST = 5; // the owner's choice (2026-12-28)
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"; // without letters that look like digits
 
 /** Makes a password that is hard to guess: four groups of four, 80 bits. */
@@ -119,7 +119,7 @@ async function main() {
   if (!process.stdin.isTTY) throw new Error("Run this in a terminal, so it can ask for the password.");
   console.log("Preparing the songs…");
   const { files, songs } = await collect();
-  let password = await ask(`Page password, at least ${SHORTEST} characters (or press Enter to generate one): `);
+  let password = await ask(`Page password, at least ${SHORTEST} characters, longer is safer (or press Enter to generate one): `);
   if (!password) console.log(`Your password: ${(password = makePassword())}\nWrite it down. It is not saved anywhere.`);
   else if (password.length < SHORTEST) throw new Error(`The password needs at least ${SHORTEST} characters, because anyone can download the locked files and try to guess it.`);
   else if (password !== await ask("Repeat the password: ")) throw new Error("The passwords do not match. Nothing was written.");

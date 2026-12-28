@@ -49,7 +49,7 @@ def test_a_new_password_replaces_the_old_one(made: dict[str, Any]) -> None:
 
 
 def test_a_short_password_is_refused_before_anything_is_written(made: dict[str, Any]) -> None:
-    assert "needs at least 12 characters" in made["short"] and made["nothing"]
+    assert "needs at least 5 characters" in made["short"] and made["nothing"]
     assert made["made"] == [True, True]
 
 

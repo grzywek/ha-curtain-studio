@@ -34,7 +34,7 @@ try {
   out.lost = await tried(() => collect(lost));
 
   const password = randomBytes(12).toString("hex"); // it lives only in this process
-  out.short = await tried(() => write(files, "short", to, FEW));
+  out.short = await tried(() => write(files, "four", to, FEW));
   out.nothing = !existsSync(to);
   await write(files, password, to, FEW);
   const listed = () => readdirSync(to, { recursive: true }).filter((f) => f.includes(".")).sort();
