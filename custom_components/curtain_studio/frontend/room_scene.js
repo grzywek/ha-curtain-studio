@@ -42,7 +42,8 @@ export function linearColour(hex, what = "A colour") {
   return [1, 3, 5].map((i) => toLinear(parseInt(hex.slice(i, i + 2), 16) / 255));
 }
 
-export const PATTERNS = ["plain", "planks", "wood", "fabric", "blind", "battens", "metal", "rug"];
+export const PATTERNS = ["plain", "planks", "wood", "fabric", "blind", "battens", "metal", "rug", "mirror"];
+const MIRROR = PATTERNS.indexOf("mirror");
 /**
  * A piece of furniture as a mesh. `data` holds, in this order and in little-endian numbers: the points (three times 16 bits, 0 to 65535 over `size`), their
  * places on the cloth (twice 16 bits with a sign, in quarters of a millimetre), the triangles (three times the 16-bit number of a point), the normals (three
@@ -499,7 +500,8 @@ export function buildScene(room, size = 512) {
     f.chart = c;
     f.behind = !!curtain && Math.abs(dot(f.n, curtainNormal)) > 0.95 && Math.abs(dot(sub(f.corner, curtain.at), curtainNormal)) < 0.25 && dot(sub(curtain.at, f.corner), f.n) > 0.005;
     const w = c.w / f.part.w, h = c.h / f.part.h; // the chart as if the whole face were in it
-    table.set([c.x - f.part.s * w, c.y - f.part.t * h, w, h], (rank[f.box] * 6 + f.side) * 4);
+    // A ray that meets a mirror goes on from there (TRACE in room_gl.js knows it by the -2).
+    table.set(m.pattern === MIRROR ? [0, 0, -2, 0] : [c.x - f.part.s * w, c.y - f.part.t * h, w, h], (rank[f.box] * 6 + f.side) * 4);
     // Every texel without light of its own, and the margin, takes the nearest one that has: rings that grow from those.
     const W = c.w + 2, H = c.h + 2, from = new Int32Array(W * H).fill(-1);
     let ring = [];
@@ -523,7 +525,20 @@ export function buildScene(room, size = 512) {
       source[(y * size + x) * 2 + 1] = c.y - 1 + ((origin / W) | 0);
     }
   });
-  return { room, size, density: low, faces: kept, ...bunches, table, position, normal, albedo, source, curtain, samples: samples.at.length, ...meshOf(room, kept, size, samples) };
+  return { room, size, density: low, faces: kept, mirrors: mirrorsOf(room, kept), ...bunches, table, position, normal, albedo, source, curtain, samples: samples.at.length, ...meshOf(room, kept, size, samples) };
+}
+
+/** The mirrors of the room: those in one plane are one mirror. Its plane is n · x = far, and `sheets` has the four corners of each of its pieces. */
+function mirrorsOf(room, faces) {
+  const mirrors = [];
+  for (const f of faces) {
+    if (room.materials[f.material].pattern !== MIRROR) continue;
+    const far = dot(f.n, f.corner), sheet = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([s, t]) => add(f.corner, add(mul(f.u, s * f.lu), mul(f.v, t * f.lv))));
+    const same = mirrors.find((m) => dot(m.n, f.n) > 0.9999 && Math.abs(m.far - far) < 0.002);
+    if (same) same.sheets.push(sheet);
+    else mirrors.push({ n: f.n, far, sheets: [sheet] });
+  }
+  return mirrors;
 }
 
 /** The numbers of one corner of the drawn room: see `corner` in meshOf. */

@@ -110,6 +110,17 @@ def test_the_light_is_drawn_into_as_many_maps_as_the_device_takes(page: dict[str
     assert page["together"] == [8, 4, 4, 1]
 
 
+def test_a_mirror_shows_the_room_from_behind_it(page: dict[str, Any]) -> None:
+    """The owner's mirror hangs on a wall that runs askew, and a narrow second one above it (2026-12-28)."""
+    mirror = page["mirror"]
+    assert mirror["mirrors"] == 1 and mirror["pieces"] == 2  # in one plane, so one picture is enough for both
+    assert mirror["rays"] == 2  # reflected light goes on from there
+    assert mirror["off"] < 1e-9 and mirror["eye"] < 1e-9  # a thing is where the camera would see its mirror image
+    # What stands behind the mirror is cut off. A wall that meets it is not cut before it: through that crack, the LEDs of the next room shone.
+    assert mirror["cut"] == [True, False, False]
+    assert mirror["behind"] is None
+
+
 def test_ideas_stay_within_what_a_light_can_give(page: dict[str, Any]) -> None:
     assert list(page["ideas"]) == ["spill", "round", "calm", "pulse", "wave"]  # the order in the panel; a room begins with the first one
     for idea, (least, most) in page["ideas"].items():

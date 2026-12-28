@@ -36,7 +36,7 @@ MAX_MODELS = 24
 MAX_POINTS = 65535
 FAR = 100.0  # metres: nothing in a room is further from its corner
 
-PATTERNS = ("plain", "planks", "wood", "fabric", "blind", "battens", "metal", "rug")
+PATTERNS = ("plain", "planks", "wood", "fabric", "blind", "battens", "metal", "rug", "mirror")
 FACES = ("+x", "-x", "+y", "-y", "+z", "-z")
 SHAPES = ("box", "round", "pillow")
 LINKS = ("direct", "wled", "hue", "hue_fast")

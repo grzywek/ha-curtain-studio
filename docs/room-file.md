@@ -26,7 +26,8 @@ A room file describes a room for the panel's **Room** tab (docs/adr/029): its wa
 
 ## Materials
 
-- `pattern` is drawn by the page: `plain`, `planks`, `wood`, `fabric`, `blind`, `battens`, `metal` or `rug`.
+- `pattern` is drawn by the page: `plain`, `planks`, `wood`, `fabric`, `blind`, `battens`, `metal`, `rug` or `mirror`.
+- `mirror` shows the room and passes on reflected light without loss. Its `color` says how bright the room looks in it. Mirrors in the same plane count as one. If mirrors in several planes are in the picture, only the one that takes up most of it shows the room, and the others have a plain colour.
 - `image` replaces the pattern.
 - `covers` is the size of the image in metres, `[width, height]`. Beyond that size, the image repeats, mirrored.
 - `color` should be the image's mean colour, because reflected light uses it.

@@ -6,7 +6,7 @@ const { LAYOUT, PATTERNS, buildScene, partsOf, readRoom } = await import(new URL
 const { EXAMPLE_ROOM } = await import(new URL("room_example.js", from));
 const { IDEAS, demoSong, ideaAt, placesOf } = await import(new URL("room_light.js", from));
 const { curtainLight } = await import(new URL("tabs_room.js", from));
-const { widest } = await import(new URL("room_gl.js", from));
+const { mirrorIn, mirrored, widest } = await import(new URL("room_gl.js", from));
 const { room, cases } = JSON.parse(readFileSync(new URL("../fixtures/room_files.json", import.meta.url), "utf8"));
 
 function changed({ path, remove, value }) {
@@ -143,6 +143,25 @@ function chip(says, does) {
 }
 const together = [widest(chip(8, 8), 8), widest(chip(8, 4), 8), widest(chip(4, 4), 8), widest(chip(8, 1), 8)];
 
+/** A mirror in two pieces on a wall that runs askew, and what a camera before it sees in it. */
+function mirrorOf() {
+  const turn = 40, a = (turn * Math.PI) / 180, side = [Math.cos(a), 0, -Math.sin(a)], out = [Math.sin(a), 0, Math.cos(a)], from = (s, y, off) => [2 + side[0] * s + out[0] * off, y, 1 + side[2] * s + out[2] * off];
+  const piece = (y, high) => ({ at: [from(0, 0, 0.005)[0] - 0.5, y, from(0, 0, 0.005)[2] - 0.005], size: [1, high, 0.01], turn, material: "m", faces: { "+z": "glass" } }); // its face lies 1 cm before the wall
+  const scene = buildScene(readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [4, 2.5, 4] }], materials: { m: { color: "#808080" }, glass: { color: "#e0e0e0", pattern: "mirror" } }, boxes: [piece(0.2, 1.5), piece(1.9, 0.4)] }), 256);
+  const camera = { eye: [2.4, 1.4, 3.2], look: [2, 1.2, 1], fov: 66 }, aspect = 1.5, [mirror] = scene.mirrors;
+  const dot = (p, q) => p.reduce((sum, v, i) => sum + v * q[i], 0), image = (p) => p.map((v, i) => v - 2 * (dot(p, mirror.n) - mirror.far) * mirror.n[i]);
+  /** Where a point is in the camera's picture, worked out without a matrix. */
+  const ahead = camera.look.map((v, i) => v - camera.eye[i]).map((v, _, d) => v / Math.hypot(...d)), right = [-ahead[2], 0, ahead[0]].map((v, _, d) => v / Math.hypot(...d));
+  const up = [right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1] - right[1] * ahead[0]], wide = Math.tan((camera.fov * Math.PI) / 360);
+  const placed = (p) => { const to = p.map((v, i) => v - camera.eye[i]), far = dot(to, ahead); return [dot(to, right) / far / wide / aspect, dot(to, up) / far / wide]; };
+  const { view, eye } = mirrored(camera, aspect, mirror), seen = (p) => [0, 1, 2, 3].map((r) => view[r] * p[0] + view[4 + r] * p[1] + view[8 + r] * p[2] + view[12 + r]);
+  const off = Math.max(...[from(0.3, 1.1, 1.2), from(-0.4, 0.5, 0.3), from(0.1, 2, 2)].map((p) => { const q = seen(p); return apart([q[0] / q[3], q[1] / q[3]], placed(image(p))); }));
+  const cut = (p) => ((q) => q[2] < -q[3])(seen(p));
+  return {
+    mirrors: scene.mirrors.length, pieces: mirror.sheets.length, rays: [...scene.table].filter((v, i) => i % 4 === 2 && v === -2).length, off, eye: apart(image(eye), camera.eye),
+    cut: [cut(from(0, 1, -0.2)), cut(from(0, 1, 0.0095)), cut(from(0, 1, 0.3))], behind: mirrorIn(scene.mirrors, { ...camera, eye: from(0, 1, -1) }, view, 600, 400),
+  };
+}
 let example = null;
 try {
   buildScene(readRoom(EXAMPLE_ROOM), 128);
@@ -150,6 +169,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  mirror: mirrorOf(), together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));

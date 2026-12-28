@@ -85,19 +85,26 @@ const TRACE = HEAD + RAYS + `
 uniform sampler2D uPosition, uNormal, uTable; uniform usampler2D uSource; uniform int uFirst;
 layout(location=0) out uvec4 hits;
 uvec2 follow(vec3 o, vec3 d){
-  float best=1e9; int box=-1, axis=0; vec3 Q=vec3(0), H=vec3(1), D=vec3(1), world=1./(d+1e-9);
+ for(int mirrors=0;mirrors<3;mirrors++){
+  float best=1e9; int box=-1, axis=0; vec3 Q=vec3(0), H=vec3(1), D=vec3(1), world=1./(d+1e-9); vec2 T=vec2(1,0);
   for(int g=0;g<uGroupCount;g++) for(ivec2 r=bunch(g,o,world,best);r.x<r.y;r.x++){ int i=r.x;
     vec4 a=texelFetch(uBoxes,ivec2(0,i),0), b=texelFetch(uBoxes,ivec2(1,i),0);
     vec3 ro=turn(o-a.xyz,a.w,b.w), rd=turn(d,a.w,b.w)+1e-9, k=1./rd, m=ro*k, e=abs(k)*b.xyz;
     vec3 t1=-m-e, t2=-m+e; float n=max(max(t1.x,t1.y),t1.z), f=min(min(t2.x,t2.y),t2.z);
-    if(n<=f && n>5e-4 && n<best){ best=n; box=i; axis=n==t1.x?0:n==t1.y?1:2; Q=ro+rd*n; H=b.xyz; D=rd; }
+    if(n<=f && n>5e-4 && n<best){ best=n; box=i; axis=n==t1.x?0:n==t1.y?1:2; Q=ro+rd*n; H=b.xyz; D=rd; T=vec2(a.w,b.w); }
   }
   if(box<0) return uvec2(65535u);
   int side=axis*2+(D[axis]>0.?1:0);
-  vec4 chart=texelFetch(uTable,ivec2(side,box),0); if(chart.z<0.) return uvec2(65535u);
+  vec4 chart=texelFetch(uTable,ivec2(side,box),0);
+  if(chart.z<-1.5){ // a mirror
+    vec3 n=vec3(0); n[axis]=D[axis]>0.?-1.:1.; n=turn(n,T.x,-T.y); o+=d*best+n*.0012; d=reflect(d,n); continue;
+  }
+  if(chart.z<0.) return uvec2(65535u);
   vec3 g=Q/(2.*H); vec2 st=side==0?vec2(-g.z,g.y):side==1?vec2(g.z,g.y):side==2?vec2(g.x,-g.z):side==3?vec2(g.x,g.z):side==4?vec2(g.x,g.y):vec2(-g.x,g.y);
   ivec2 t=clamp(ivec2(floor(chart.xy+(st+.5)*chart.zw)),ivec2(0),textureSize(uSource,0)-1);
   return texelFetch(uSource,t,0).xy;
+ }
+ return uvec2(65535u);
 }
 vec3 round_(vec3 n, vec2 r){
   vec3 a=normalize(abs(n.y)<.9?cross(n,vec3(0,1,0)):cross(n,vec3(1,0,0))), b=cross(n,a); float k=sqrt(r.x), w=6.2831853*r.y;
@@ -170,7 +177,7 @@ void main(){
   P=aP; N=aN; ux=aX; uy=aY; uz=aZ; share=aShare; m=aMetres.xy; shade=aMetres.z; onImage=aImage.xy; image=aImage.z; C=aColour; kind=aKind; gl_Position=uView*vec4(aP,1.); }`;
 const SCENE = HEAD + RAYS + `
 in vec3 P, N, C, share, given; in vec2 ux, uy, uz, m, onImage; in float shade; flat in vec4 kind; flat in float image;
-uniform sampler2DArray uImages; uniform int uImagesThere;
+uniform sampler2DArray uImages; uniform int uImagesThere, uMirrorThere; uniform sampler2D uMirror; uniform vec4 uPlane;
 uniform sampler2D uLight, uLeds; uniform vec3 uEye, uAt, uRight, uDown; uniform float uLed; uniform int uCurtain, uShine;
 out vec4 o;
 float hash(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
@@ -205,6 +212,7 @@ vec3 surface(){
   return c;
 }
 void main(){
+  if(uMirrorThere==1&&int(kind.x+.5)==8&&dot(N,uPlane.xyz)>.999&&abs(dot(P,uPlane.xyz)-uPlane.w)<.004){ o=vec4(C*texelFetch(uMirror,ivec2(gl_FragCoord.xy),0).rgb,1.); return; }
   vec3 n=normalize(N), c=surface()*shade, e=max(texture(uLight,ux).rgb,0.);
   if(kind.w>1.5) e=given;
   else if(share.x<.999) e=(e*share.x+max(texture(uLight,uy).rgb,0.)*share.y+max(texture(uLight,uz).rgb,0.)*share.z)/(share.x+share.y+share.z);
@@ -284,6 +292,35 @@ function times(a, b) {
   const o = new Array(16).fill(0);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
   return o;
+}
+
+/**
+ * What a camera sees in a mirror: the room from behind the mirror. `view` puts a point where its mirror image is in the camera's picture, `eye` is where the
+ * eye would be, and whatever is behind the mirror is cut off by the near plane. That lies a millimetre behind the mirror here: with a gap before it, a crack
+ * showed where a wall meets the mirror, and the LEDs of the next room shone through.
+ */
+export function mirrored(camera, aspect, { n, far }) {
+  const off = dot(n, camera.eye) - far, turn = lookAt(camera.eye, camera.look, camera.up || [0, 1, 0]), p = perspective(camera.fov, aspect, 0.04, 60);
+  const flip = [0, 1, 2].flatMap((c) => [...[0, 1, 2].map((r) => (r === c) - 2 * n[r] * n[c]), 0]).concat(mul(n, 2 * far), 1), v = times(turn, flip);
+  const N = [0, 1, 2].map((r) => v[r] * n[0] + v[4 + r] * n[1] + v[8 + r] * n[2]), plane = [...N, -(far - 0.001 + dot(N, [v[12], v[13], v[14]]))];
+  const corner = [(Math.sign(plane[0]) + p[8]) / p[0], (Math.sign(plane[1]) + p[9]) / p[5], -1, (1 + p[10]) / p[14]], k = 2 / plane.reduce((sum, c, i) => sum + c * corner[i], 0);
+  plane.forEach((c, i) => (p[i * 4 + 2] = c * k + (i === 2 ? 1 : 0)));
+  return { view: times(p, v), eye: sub(camera.eye, mul(n, 2 * off)) };
+}
+/** The mirror that takes the most room in a picture, and where it is there in pixels: x, y (from below), width and height. Null when none is seen. */
+export function mirrorIn(mirrors, camera, view, w, h) {
+  let best = null;
+  for (const mirror of mirrors) {
+    if (dot(mirror.n, camera.eye) - mirror.far < 0.01) continue;
+    const at = mirror.sheets.flat().map((p) => [0, 1, 3].map((r) => view[r] * p[0] + view[4 + r] * p[1] + view[8 + r] * p[2] + view[12 + r]));
+    // A corner behind the camera has no place in the picture: then the mirror may be anywhere in it, if it is not all behind.
+    const behind = at.some(([, , far]) => far < 0.05), reach = behind ? [0, 0, w, h] : [0, 1].flatMap((a) => Math.floor(Math.min(...at.map((q) => (q[a] / q[2] / 2 + 0.5) * [w, h][a]))) - 1).concat([0, 1].map((a) => Math.ceil(Math.max(...at.map((q) => (q[a] / q[2] / 2 + 0.5) * [w, h][a]))) + 1));
+    if (at.every(([, , far]) => far < 0.05)) continue;
+    const [x0, y0, x1, y1] = [Math.max(0, reach[0]), Math.max(0, reach[1]), Math.min(w, reach[2]), Math.min(h, reach[3])];
+    if (x1 <= x0 || y1 <= y0 || (best && (x1 - x0) * (y1 - y0) <= best.area[2] * best.area[3])) continue;
+    best = { mirror, area: [x0, y0, x1 - x0, y1 - y0] };
+  }
+  return best;
 }
 
 /**
@@ -702,9 +739,9 @@ export class RoomView3D {
   // ------------------------------------------------------------ a frame
   _targets() {
     const gl = this.gl, w = Math.max(2, this.canvas.width), h = Math.max(2, this.canvas.height);
-    if (this.frame?.w === w && this.frame.h === h) return this.frame;
+    if (this.frame?.w === w && this.frame.h === h && !!this.frame.mirror === !!this.scene.mirrors.length) return this.frame;
     if (this.frame) {
-      for (const t of [this.frame.flat, ...this.frame.halos]) this._drop(t);
+      for (const t of [this.frame.flat, this.frame.mirror, ...this.frame.halos]) this._drop(t);
       for (const b of [this.frame.colour, this.frame.depth]) gl.deleteRenderbuffer(b);
       gl.deleteFramebuffer(this.frame.fbo);
     }
@@ -719,6 +756,7 @@ export class RoomView3D {
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, f.depth);
     f.flat = this._texture(format, gl.HALF_FLOAT, inside, w, h, null, { smooth: true });
+    if (this.scene.mirrors.length) f.mirror = this._texture(format, gl.HALF_FLOAT, inside, w, h);
     let [a, b] = [w, h];
     for (let i = 0; i < 6 && Math.min(a, b) > 8; i++) {
       [a, b] = [Math.max(1, a >> 1), Math.max(1, b >> 1)];
@@ -763,6 +801,51 @@ export class RoomView3D {
     return Math.min(1, lamps / Math.max(1e-6, this._flux()));
   }
 
+  /** The room and its lights as `view` shows them to `eye`, before the halo. `mirror`: the one whose picture is ready. */
+  _paint(f, { view, eye, fov, mirror = null }) {
+    const gl = this.gl, m = this.maps, curtain = this.scene.curtain;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
+    gl.viewport(0, 0, f.w, f.h);
+    gl.clearColor(0, 0, 0, 1);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthMask(true);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.CULL_FACE);
+    const led = curtain ? { uAt: curtain.at, uRight: curtain.right, uDown: curtain.down, uLed: this._led(curtain), uLeds: m.leds } : { uAt: [0, 0, 0], uRight: [1, 0, 0], uDown: [0, 1, 0], uLed: 0, uLeds: m.leds };
+    this._use(this._program("scene", SCENE_VERTEX, SCENE), { uView: view, uLight: m.light, uEye: eye, uCurtain: { i: curtain ? 1 : 0 }, uShine: { i: this.shine ? 1 : 0 }, uBoxes: m.boxes, uGroups: m.groups, uGroupCount: { i: this.scene.groupCount }, ...led, uImages: this.images || m.done, uImagesThere: { i: this.images ? 1 : 0 }, uMirror: mirror ? f.mirror : m.light, uMirrorThere: { i: mirror ? 1 : 0 }, uPlane: mirror ? [...mirror.n, mirror.far] : [0, 0, 0, 0] });
+    gl.bindVertexArray(this.mesh.vao);
+    gl.drawElements(gl.TRIANGLES, this.mesh.count, gl.UNSIGNED_INT, 0);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    gl.depthMask(false);
+    if (curtain) {
+      gl.bindVertexArray(this.empty);
+      const tone = 0.004 * Math.max(0.5, Math.sqrt(Math.max(0, this.eyeLight)));
+      this._use(this._program("wire", WIRE_VERTEX, WIRE), { uView: view, ...led, uTone: [tone, tone * 0.95, tone * 0.85] });
+      for (let s = 0; s < 20; s++) gl.drawArrays(gl.LINES, s * 42, 40);
+      this._use(this._program("led", LED_VERTEX, LED), { uView: view, uEye: eye, uPixels: [f.w, f.h], uFocal: 1 / Math.tan((fov * Math.PI) / 360), ...led });
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 400);
+    }
+    const glow = this._program("glow", GLOW_VERTEX, GLOW);
+    for (const g of this.glows) {
+      this._use(glow, { uView: view, uPixels: g.pixels, uGlow: g.glow, uRound: { i: g.round ? 1 : 0 }, uEye: eye, uAlong: g.light.kind === "strip" ? sub(g.light.to, g.light.from) : [0, 0, 0], uPoint: (0.8 * Math.tan((fov * Math.PI) / 360) * 2) / f.h });
+      gl.bindVertexArray(g.vao);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.DEPTH_TEST);
+  }
+  /** What _paint has drawn, with one sample a pixel. */
+  _resolve(f, into) {
+    const gl = this.gl;
+    this._into(into);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f.fbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, into.frames.get(""));
+    gl.blitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  }
+
   /** Draw a frame. `camera`: {eye, look, up, fov}. `seconds`: the time since the last one. */
   draw(camera, seconds = 0) {
     if (!this.scene || this.lost) return;
@@ -781,46 +864,22 @@ export class RoomView3D {
       this._use(this._program(`sum${this.parts.length}`, FULL, sumUp(this.parts.length)), { uMaps: m.done, uSource: m.source, uColour: { vectors: this.colours } });
       this._cover();
     }
-    const f = this._targets(), curtain = this.scene.curtain, view = times(perspective(camera.fov, f.w / f.h, 0.04, 60), lookAt(camera.eye, camera.look, camera.up || [0, 1, 0]));
+    const f = this._targets(), view = times(perspective(camera.fov, f.w / f.h, 0.04, 60), lookAt(camera.eye, camera.look, camera.up || [0, 1, 0]));
     this.view = view;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fbo);
-    gl.viewport(0, 0, f.w, f.h);
-    gl.clearColor(0, 0, 0, 1);
-    gl.enable(gl.DEPTH_TEST);
-    gl.depthMask(true);
-    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.CULL_FACE);
-    const led = curtain ? { uAt: curtain.at, uRight: curtain.right, uDown: curtain.down, uLed: this._led(curtain), uLeds: m.leds } : { uAt: [0, 0, 0], uRight: [1, 0, 0], uDown: [0, 1, 0], uLed: 0, uLeds: m.leds };
-    this._use(this._program("scene", SCENE_VERTEX, SCENE), { uView: view, uLight: m.light, uEye: camera.eye, uCurtain: { i: curtain ? 1 : 0 }, uShine: { i: this.shine ? 1 : 0 }, uBoxes: m.boxes, uGroups: m.groups, uGroupCount: { i: this.scene.groupCount }, ...led, uImages: this.images || m.done, uImagesThere: { i: this.images ? 1 : 0 } });
-    gl.bindVertexArray(this.mesh.vao);
-    gl.drawElements(gl.TRIANGLES, this.mesh.count, gl.UNSIGNED_INT, 0);
-    gl.disable(gl.CULL_FACE);
-    gl.enable(gl.BLEND);
-    gl.blendFunc(gl.ONE, gl.ONE);
-    gl.depthMask(false);
-    if (curtain) {
-      gl.bindVertexArray(this.empty);
-      const tone = 0.004 * Math.max(0.5, Math.sqrt(Math.max(0, this.eyeLight)));
-      this._use(this._program("wire", WIRE_VERTEX, WIRE), { uView: view, ...led, uTone: [tone, tone * 0.95, tone * 0.85] });
-      for (let s = 0; s < 20; s++) gl.drawArrays(gl.LINES, s * 42, 40);
-      this._use(this._program("led", LED_VERTEX, LED), { uView: view, uEye: camera.eye, uPixels: [f.w, f.h], uFocal: 1 / Math.tan((camera.fov * Math.PI) / 360), ...led });
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 400);
+    // A mirror first: the room as it is seen in it, only where it is in the picture.
+    const seen = mirrorIn(this.scene.mirrors, camera, view, f.w, f.h);
+    if (seen) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(...seen.area);
+      gl.frontFace(gl.CW); // a mirror image is the other way round
+      this._paint(f, { ...mirrored(camera, f.w / f.h, seen.mirror), fov: camera.fov });
+      gl.frontFace(gl.CCW);
+      this._resolve(f, f.mirror);
+      gl.disable(gl.SCISSOR_TEST);
     }
-    const glow = this._program("glow", GLOW_VERTEX, GLOW);
-    for (const g of this.glows) {
-      this._use(glow, { uView: view, uPixels: g.pixels, uGlow: g.glow, uRound: { i: g.round ? 1 : 0 }, uEye: camera.eye, uAlong: g.light.kind === "strip" ? sub(g.light.to, g.light.from) : [0, 0, 0], uPoint: (0.8 * Math.tan((camera.fov * Math.PI) / 360) * 2) / f.h });
-      gl.bindVertexArray(g.vao);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    }
-    gl.depthMask(true);
-    gl.disable(gl.BLEND);
-    gl.disable(gl.DEPTH_TEST);
+    this._paint(f, { view, eye: camera.eye, fov: camera.fov, mirror: seen?.mirror });
     // One sample a pixel, then the halo around bright points.
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f.fbo);
-    this._into(f.flat);
-    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, f.fbo);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, f.flat.frames.get(""));
-    gl.blitFramebuffer(0, 0, f.w, f.h, 0, 0, f.w, f.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    this._resolve(f, f.flat);
     const exposure = 2 ** this.exposure * (this.adapt ? 4.6 / Math.sqrt(this.eyeLight + 6) : 0.9);
     const down = this._program("down", FULL, DOWN), up = this._program("up", FULL, UP);
     let from = f.flat;
