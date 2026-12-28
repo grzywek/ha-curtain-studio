@@ -47,7 +47,7 @@ Only `at`, `size` and `material` are required.
 | `lean` | How far a cushion leans for each metre of height. A negative number leans it towards smaller z. |
 | `rim` | The width of a cushion's flat border, in metres |
 
-Shadows always use the plain box shape.
+Shadows use plain boxes. A cushion's shadow uses a slightly smaller, upright box, moved to where the leaning cushion is.
 
 ## Models
 
@@ -86,7 +86,7 @@ Put the result into the room file under `models`. Then add one entry to `objects
 | `turn` | Rotation around the vertical line through `at`, as for boxes. Optional. |
 | `materials` | A material for each part of the model. None may be missing. The tool lists the parts. |
 
-A mesh has too many surfaces to calculate light for, so a model uses `blocks`: invisible boxes in the places of its larger parts. They catch the light and cast the shadow. A model without blocks casts no shadow and takes the light of the floor under it.
+The light on a model is calculated at points all over its surface, 2 to 3 cm apart. A mesh has too many triangles to cast a shadow or send light back into the room. Its `blocks` do that instead: invisible boxes in the places of its larger parts. A model without blocks casts no shadow.
 
 | Key of a model | What it is |
 | --- | --- |

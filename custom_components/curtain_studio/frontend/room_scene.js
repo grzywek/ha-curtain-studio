@@ -128,7 +128,11 @@ export function readRoom(raw) {
     const round = Array.isArray(b.round) ? vec(b.round, `${what}: “round”`) : new Array(3).fill(positive(b.round, `${what}: “round”`, 0.03));
     if (round.some((v) => v <= 0)) throw new RoomError(`${what}: “round” has to be above 0.`);
     if (b.rim !== undefined && (!isNumber(b.rim) || b.rim < 0 || b.rim > 1)) throw new RoomError(`${what}: “rim” has to be a number from 0 to 1.`);
-    return { shape, round, puff: b.puff || 0, lean: b.lean || 0, rim: b.rim || 0, name: b.name || "", centre: add(at, mul(size, 0.5)), half: mul(size, 0.5), turn: ((b.turn || 0) * Math.PI) / 180, material: material(b.material, what), faces };
+    const box = { shape, round, puff: b.puff || 0, lean: b.lean || 0, rim: b.rim || 0, name: b.name || "", centre: add(at, mul(size, 0.5)), half: mul(size, 0.5), turn: ((b.turn || 0) * Math.PI) / 180, material: material(b.material, what), faces };
+    if (shape !== "pillow") return box;
+    // A cushion is thin at its seam and leans, so a smaller box, moved to where its middle is, throws its shadow.
+    const { centre, half } = box;
+    return { ...box, drawn: { centre, half }, centre: add(centre, spin([0, 0, box.lean * half[1]], box.turn)), half: [half[0] * 0.94, half[1], half[2] * 0.6] };
   });
   // Pieces of furniture. For the light, the blocks of its model stand in for each: they get and throw light as boxes do, but are not drawn.
   const models = Object.fromEntries(Object.entries(raw.models || {}).map(([name, m]) => [name, readModel(name, m)]));
@@ -218,10 +222,13 @@ function facesOf(room) {
   return faces;
 }
 
-/** What a point on a face sees right before it: air of the room (true), or another box or the outside (false). */
+/** What a point on a face sees right before it: air of the room (true), or another box or the outside (false). A gap of a few millimetres is no air. */
 function open(room, near, face, s, t) {
-  const p = add(add(add(face.corner, mul(face.u, s * face.lu)), mul(face.v, t * face.lv)), mul(face.n, 0.002));
-  return room.spaces.some((space) => insideSpace(p, space)) && !near.some((b) => insideBox(p, b, 0.0005));
+  const p = add(add(face.corner, mul(face.u, s * face.lu)), mul(face.v, t * face.lv));
+  return [0.002, 0.007].every((height) => {
+    const q = add(p, mul(face.n, height));
+    return room.spaces.some((space) => insideSpace(q, space)) && !near.some((b) => insideBox(q, b, 0.0005));
+  });
 }
 /** The boxes that come near a face, so that not every box has to be asked for every point. */
 function boxesNear(room, face) {
@@ -235,7 +242,7 @@ function boxesNear(room, face) {
   });
 }
 
-function pack(faces, size, density) {
+function pack(faces, size, density, height) {
   // Shelves: the tall charts first. A chart has one texel of margin on every side.
   const charts = faces.map((f, i) => ({ i, w: Math.max(2, Math.ceil(f.lu * density)), h: Math.max(2, Math.ceil(f.lv * density)) }));
   charts.sort((a, b) => b.h - a.h || b.w - a.w);
@@ -249,7 +256,7 @@ function pack(faces, size, density) {
       shelf = 0;
     }
     if (!shelf) shelf = c.h + 2;
-    if (y + shelf > size) return null;
+    if (y + shelf > height) return null;
     out[c.i] = { x: x + 1, y: y + 1, w: c.w, h: c.h };
     x += c.w + 2;
   }
@@ -286,6 +293,135 @@ function bunch(boxes) {
   return { boxes: out, boxCount: boxes.length, groups, groupCount: bunches.length, rank };
 }
 
+/** A model with corners no further apart than STEP, because its light is worked out at its corners. An edge is halved alike in both of its triangles. */
+const STEP = 0.06;
+function finer(model) {
+  const P = [], N = [], place = [], shade = [], halves = new Map();
+  for (let k = 0; k < model.shade.length; k++) {
+    P.push([0, 1, 2].map((a) => (model.at[k * 3 + a] / 65535 - (a === 1 ? 0 : 0.5)) * model.size[a]));
+    N.push(normalize([0, 1, 2].map((a) => model.normal[k * 3 + a] / 127)));
+    place.push([model.place[k * 2] / 4000, model.place[k * 2 + 1] / 4000]);
+    shade.push(model.shade[k] / 255);
+  }
+  const half = (a, b) => {
+    const key = Math.min(a, b) * 2 ** 24 + Math.max(a, b);
+    if (!halves.has(key)) {
+      const n = add(N[a], N[b]);
+      halves.set(key, P.length);
+      P.push(mul(add(P[a], P[b]), 0.5));
+      N.push(dot(n, n) > 1e-6 ? normalize(n) : N[a]);
+      place.push([0, 1].map((i) => (place[a][i] + place[b][i]) / 2));
+      shade.push((shade[a] + shade[b]) / 2);
+    }
+    return halves.get(key);
+  };
+  let from = 0;
+  const parts = model.parts.map(({ name, triangles }) => {
+    const corners = [], left = [];
+    for (let t = from; t < from + triangles; t++) left.push([0, 1, 2].map((k) => model.corners[t * 3 + k]));
+    from += triangles;
+    while (left.length) {
+      const [a, b, c] = left.pop(), long = [[a, b, c], [b, c, a], [c, a, b]].map((t) => ({ t, far: length(sub(P[t[0]], P[t[1]])) })).sort((x, y) => y.far - x.far)[0];
+      if (long.far <= STEP) corners.push(a, b, c);
+      else {
+        const [x, y, z] = long.t, m = half(x, y);
+        left.push([x, m, z], [m, y, z]);
+      }
+    }
+    return { name, corners };
+  });
+  return { P, N, place, shade, parts };
+}
+
+/**
+ * Where the light on models and cushions is worked out. Boxes have charts in the light map, but a curved thing in a few boxes would show their edges as teeth
+ * (2026-12-28, the stools). So points all over such a thing get a texel each, a sample, about `cell` metres apart and more of them where it curves. `at`: where
+ * they are and where they look. `things`: for each object and each cushion its corners in the room, and for each corner the samples `of` which it takes its
+ * light, their `share`, and how much of it is `seen`.
+ */
+const REACH = 0.12;
+/** The digits of three numbers in turn: points that are near in the room have near numbers. */
+const mingled = ([x, y, z]) => {
+  let out = 0;
+  for (let i = 9; i >= 0; i--) out = out * 8 + ((x >> i) & 1) + ((y >> i) & 1) * 2 + ((z >> i) & 1) * 4;
+  return out;
+};
+/** Every second digit of a number below 64. */
+const even = (v) => (v & 1) | ((v >> 1) & 2) | ((v >> 2) & 4);
+function samplesOf(room, cell) {
+  const at = [], things = new Map();
+  for (const o of room.objects) {
+    const fine = (o.model.fine ||= finer(o.model));
+    things.set(o, sampled(fine.P.map((p) => add(o.at, spin(p, o.turn))), fine.N.map((n) => spin(n, o.turn))));
+  }
+  for (const b of room.boxes) {
+    if (b.shape !== "pillow") continue;
+    const sheets = pillow(b), points = sheets.flatMap((sheet) => sheet.points);
+    things.set(b, { sheets, ...sampled(points.map(({ p }) => add(b.drawn.centre, spin([p[0], p[1], p[2] + b.lean * (p[1] + b.half[1])], b.turn))), points.map(({ n }) => spin(n, b.turn))) });
+  }
+  function sampled(P, N) {
+    const reach = [0, 1, 2].map((a) => P.reduce(([low, high], p) => [Math.min(low, p[a]), Math.max(high, p[a])], [1e9, -1e9]));
+    const near = room.boxes.filter((b) => {
+      const flat = b.turn ? Math.hypot(b.half[0], b.half[2]) : null, h = [flat ?? b.half[0], b.half[1], flat ?? b.half[2]];
+      return reach.every(([low, high], a) => b.centre[a] - h[a] < high + REACH && b.centre[a] + h[a] > low - REACH);
+    });
+    /** The first point in front of a corner that is in the air: the boxes that stand for a model are not exactly where its surface is. */
+    const outside = (p, n) => {
+      let far = 0.002;
+      for (let turns = 0; turns < 8 && far < REACH; turns++) {
+        const q = add(p, mul(n, far)), b = near.find((box) => insideBox(q, box, 0.0005) || insideBox(add(q, mul(n, 0.005)), box, 0.0005));
+        if (!b) return room.spaces.some((space) => insideSpace(q, space)) ? q : null;
+        const from = spin(sub(p, b.centre), -b.turn), d = spin(n, -b.turn);
+        far = Math.min(...[0, 1, 2].map((a) => (Math.abs(d[a]) < 1e-6 ? 1e9 : (Math.sign(d[a]) * b.half[a] - from[a]) / d[a]))) + 0.002;
+      }
+      return null;
+    };
+    const cells = new Map(), found = [];
+    P.forEach((p, k) => {
+      const look = N[k].map((v) => Math.round(v * 2)), place = p.map((v) => Math.floor(v / cell)), key = `${look} ${place}`;
+      if (cells.has(key)) return;
+      const q = outside(p, N[k]);
+      if (!q) return; // another corner in this cell may be in the open
+      cells.set(key, true);
+      const size = N[k].map(Math.abs), axis = size.indexOf(Math.max(...size)); // near ones that look the same way come one after the other
+      found.push({ p: q, n: N[k], on: p, order: (axis * 2 + (N[k][axis] < 0 ? 1 : 0)) * 2 ** 30 + mingled(place.map((v) => v & 1023)) });
+    });
+    found.sort((a, b) => a.order - b.order);
+    const first = at.length, wide = REACH / 2, grid = new Map(), cellOf = (p) => p.map((v) => Math.floor(v / wide) + 512), keyOf = (x, y, z) => (x * 1024 + y) * 1024 + z;
+    at.push(...found.map(({ p, n }) => ({ p, n })));
+    found.forEach((s, i) => {
+      const key = keyOf(...cellOf(s.on));
+      if (!grid.has(key)) grid.set(key, []);
+      grid.get(key).push(i);
+    });
+    const light = P.map((p, k) => {
+      // The three nearest samples. A share is nothing at the distance of the fourth, so that no light jumps where one sample takes another's place.
+      const best = [], [x, y, z] = cellOf(p), n = N[k];
+      const look = (i, j, l) => {
+        for (const s of grid.get(keyOf(x + i, y + j, z + l)) || []) {
+          const { on, n: m } = found[s];
+          const far = Math.sqrt((on[0] - p[0]) ** 2 + (on[1] - p[1]) ** 2 + (on[2] - p[2]) ** 2 + 0.0036 * ((m[0] - n[0]) ** 2 + (m[1] - n[1]) ** 2 + (m[2] - n[2]) ** 2));
+          if (far > REACH || (best.length === 4 && far >= best[3].far)) continue;
+          let q = best.length;
+          while (q && best[q - 1].far > far) q--;
+          best.splice(q, 0, { s, far });
+          if (best.length > 4) best.pop();
+        }
+      };
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let l = -1; l <= 1; l++) look(i, j, l);
+      // Those within `wide` have been seen. Only where they are too few, the cells around are asked too.
+      if (!(best[3]?.far <= wide)) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (let l = -2; l <= 2; l++) if (Math.max(Math.abs(i), Math.abs(j), Math.abs(l)) === 2) look(i, j, l);
+      if (!best.length) return { of: [first, first, first], share: [1, 0, 0], seen: found.length ? 0.05 : 0 };
+      const end = best[3]?.far ?? REACH, shares = [0, 1, 2].map((i) => (best[i] ? (1 - best[i].far / (end + 1e-6)) ** 2 + (i ? 0 : 1e-6) : 0)), sum = shares[0] + shares[1] + shares[2];
+      const hidden = Math.min(1, Math.max(0, (best[0].far - 0.05) / (REACH - 0.05)));
+      return { of: [0, 1, 2].map((i) => first + (best[i] || best[0]).s), share: shares.map((v) => v / sum), seen: 1 - 0.95 * hidden * hidden * (3 - 2 * hidden) };
+    });
+    return { P, N, light };
+  }
+  if (!at.length) at.push({ p: [0, 0, 0], n: [0, 1, 0] }); // so that a hidden model has a texel to point at
+  return { at, things };
+}
+
 /**
  * The room as the graphics card needs it. `size`: the side of the square light map.
  * Every visible face has a chart in the map. `source` says for each texel from which texel its light comes: itself, or the nearest one
@@ -311,18 +447,28 @@ export function buildScene(room, size = 512) {
     f.lv *= f.part.h;
     faces.push(f);
   }
-  let low = 2, high = 200, charts = pack(faces, size, low);
+  // The last rows are for the samples, in squares of 8 by 8 that are filled in the order of `mingled`, so that near ones are neighbours both ways.
+  const samples = samplesOf(room, size < 512 ? 0.03 : 0.022), wide = size >> 3, free = size - 8 * Math.ceil(samples.at.length / 64 / wide);
+  const texelOf = (i) => [((i >> 6) % wide) * 8 + even(i & 63), free + (((i >> 6) / wide) | 0) * 8 + even((i & 63) >> 1)];
+  samples.uv = (i) => texelOf(i).map((v) => (v + 0.5) / size);
+  let low = 2, high = 200, charts = pack(faces, size, low, free);
   if (!charts) throw new RoomError("The room has too many surfaces for the light map.");
   for (let k = 0; k < 14; k++) {
-    const middle = (low + high) / 2, tried = pack(faces, size, middle);
+    const middle = (low + high) / 2, tried = pack(faces, size, middle, free);
     if (tried) [low, charts] = [middle, tried];
     else high = middle;
   }
   const count = size * size;
-  const position = new Float32Array(count * 4); // xyz, and 1 where a texel has light of its own
+  const position = new Float32Array(count * 4); // xyz, and 1 where a texel has light of its own, or 2 where it is a sample of a model
   const normal = new Float32Array(count * 4); // xyz, and 1 on surfaces right behind the curtain
   const albedo = new Float32Array(count * 4);
   const source = new Uint16Array(count * 2);
+  samples.at.forEach(({ p, n }, i) => {
+    const [x, y] = texelOf(i), at = y * size + x;
+    position.set([...p, 2], at * 4);
+    normal.set([...n, 0], at * 4);
+    source.set([x, y], at * 2);
+  });
   const curtain = room.lights.find((l) => l.kind === "curtain");
   const curtainNormal = curtain && normalize(cross(curtain.right, curtain.down));
   const { rank, ...bunches } = bunch(room.boxes);
@@ -375,7 +521,7 @@ export function buildScene(room, size = 512) {
       source[(y * size + x) * 2 + 1] = c.y - 1 + ((origin / W) | 0);
     }
   });
-  return { room, size, density: low, faces: kept, ...bunches, table, position, normal, albedo, source, curtain, ...meshOf(room, kept, size) };
+  return { room, size, density: low, faces: kept, ...bunches, table, position, normal, albedo, source, curtain, samples: samples.at.length, ...meshOf(room, kept, size, samples) };
 }
 
 /** The numbers of one corner of the drawn room: see `corner` in meshOf. */
@@ -385,11 +531,12 @@ const STRIDE = LAYOUT.reduce((a, b) => a + b);
 /**
  * Corners and triangles of what is drawn. Each corner has: its position and normal; its places in the light map for up to three faces and how much of
  * each it takes (a rounded edge has light from both sides); metres along the face, and how much light reaches it in a crease; its place in an image and
- * which one; colour; and pattern, gloss, scale and "right behind the curtain".
+ * which one; colour; and pattern, gloss, scale and 1 for "right behind the curtain" or 2 for a corner of a model or cushion, whose three places are samples (see
+ * samplesOf) and not faces.
  */
-function meshOf(room, faces, size) {
+function meshOf(room, faces, size, samples) {
   const vertices = [], indices = [];
-  const corner = ({ p, n, light, metres, shade = 1, image, m, colour, behind }) => vertices.push(...p, ...n, ...light.flatMap((l) => l.uv), ...light.map((l) => l.share), ...metres, shade, ...image, ...(colour || m.colour), m.pattern, m.gloss, m.scale, behind ? 1 : 0);
+  const corner = ({ p, n, light, metres, shade = 1, image, m, colour, behind }) => vertices.push(...p, ...n, ...light.flatMap((l) => l.uv), ...light.map((l) => l.share), ...metres, shade, ...image, ...(colour || m.colour), m.pattern, m.gloss, m.scale, Number(behind || 0));
   const plain = { colour: [0, 0, 0], pattern: 0, gloss: 0, scale: 1 }, count = () => vertices.length / STRIDE;
   const alone = (uv) => [{ uv, share: 1 }, { uv, share: 0 }, { uv, share: 0 }];
   /** The place in the light map for a point of a whole face, 0 to 1 along both sides, held inside the part that has light. */
@@ -413,18 +560,16 @@ function meshOf(room, faces, size) {
   /**
    * The light on a rounded thing: a corner takes that of the faces it looks to, as much as it looks to them. `p` is seen from the middle of the box, before
    * the box is turned. `away`: for each axis, whether the light of the face at its lower end is meant; the corners of a triangle have to agree on that.
-   * `seen`: how much of what the corner looks to is there at all. A face without a chart is covered by another box, so no light comes from it.
-   * `instead`: for each axis, the face to take in place of the one that is meant, or -1.
    */
-  const lightOn = (i, p, n, away, instead = [-1, -1, -1]) => {
+  const lightOn = (i, p, n, away) => {
     const b = room.boxes[i], sides = ofBox.get(i);
     const light = [0, 1, 2].map((axis) => {
-      const side = instead[axis] < 0 ? axis * 2 + (away[axis] ? 1 : 0) : instead[axis], f = sides[side], along = (d) => 0.5 + dot(p, d) / (2 * dot(b.half, d.map(Math.abs)));
+      const side = axis * 2 + (away[axis] ? 1 : 0), f = sides[side], along = (d) => 0.5 + dot(p, d) / (2 * dot(b.half, d.map(Math.abs)));
       return f ? { uv: inMap(f, along(FACES[side].u), along(FACES[side].v)), share: Math.max(0, away[axis] ? -n[axis] : n[axis]) ** 2 + 1e-4 } : { uv: null, share: 0 };
     });
-    const known = light.find((l) => l.uv), all = n.reduce((sum, v) => sum + v * v, 0);
+    const known = light.find((l) => l.uv);
     for (const l of light) l.uv ||= known?.uv;
-    return known ? { light, seen: Math.min(1, light.reduce((sum, l) => sum + l.share, 0) / all) } : null;
+    return known ? light : null;
   };
   /** The surface under a point, for thin things that take the light of what they stand on. */
   const under = (p) => faces.filter((f) => f.n[1] > 0.99 && f.corner[1] <= p[1] + 0.01 && [f.u, f.v].every((d, i) => { const q = dot(sub(p, f.corner), d); return q >= 0 && q <= [f.lu, f.lv][i]; })).sort((x, y) => y.corner[1] - x.corner[1])[0];
@@ -432,60 +577,34 @@ function meshOf(room, faces, size) {
     const q = sub(p, f.corner), [s, t] = [dot(q, f.u) / f.lu, dot(q, f.v) / f.lv].map((v) => Math.min(1, Math.max(0, v)));
     return alone([(f.chart.x + 0.5 + s * (f.chart.w - 1)) / size, (f.chart.y + 0.5 + t * (f.chart.h - 1)) / size]);
   };
+  const bySamples = ({ of, share, seen }, shade = 1) => ({ light: of.map((i, j) => ({ uv: samples.uv(i), share: share[j] })), shade: shade * seen, behind: 2 });
   room.boxes.forEach((b, i) => {
     if (b.shape === "box" || b.shape === "block" || !ofBox.has(i)) return;
-    for (const sheet of b.shape === "pillow" ? pillow(b) : rounded(b)) {
+    const cushion = samples.things.get(b);
+    let k = 0;
+    for (const sheet of cushion ? cushion.sheets : rounded(b)) {
       const first = count(), m = room.materials[b.faces[FACES[sheet.side].name] || b.material];
       for (const { p, n, metres } of sheet.points) {
-        const { light } = lightOn(i, p, n, n.map((v) => v < 0)) || lightOn(i, p, mul(n, -1), n.map((v) => v >= 0));
-        const leaning = [p[0], p[1], p[2] + b.lean * (p[1] + b.half[1])];
-        corner({ p: add(b.centre, spin(leaning, b.turn)), n: spin(n, b.turn), light, metres, image: onImage(m, ...metres), m });
+        const light = cushion ? bySamples(cushion.light[k]) : { light: lightOn(i, p, n, n.map((v) => v < 0)) || lightOn(i, p, mul(n, -1), n.map((v) => v >= 0)) };
+        corner({ p: cushion ? cushion.P[k] : add(b.centre, spin([p[0], p[1], p[2] + b.lean * (p[1] + b.half[1])], b.turn)), n: spin(n, b.turn), ...light, metres, image: onImage(m, ...metres), m });
+        k++;
       }
       const w = sheet.wide;
       for (let q = 0; q + w < sheet.points.length; q++) if ((q + 1) % w) indices.push(first + q, first + q + 1, first + q + w + 1, first + q, first + q + w + 1, first + q + w);
     }
   });
-  for (const o of room.objects) meshOfObject(o);
-  function meshOfObject({ model, at, turn, materials, blocks }) {
-    const ground = under(add(at, [0, 0.03, 0])), P = [], N = [], known = new Map();
-    for (let k = 0; k < model.shade.length; k++) {
-      P.push([0, 1, 2].map((a) => (model.at[k * 3 + a] / 65535 - (a === 1 ? 0 : 0.5)) * model.size[a]));
-      N.push(normalize([0, 1, 2].map((a) => model.normal[k * 3 + a] / 127)));
-    }
-    let t = 0;
-    for (const part of model.parts) {
-      const m = room.materials[materials[part.name]];
-      for (const end = t + part.triangles; t < end; t++) {
-        // A triangle takes its light from the block it is nearest to, all three corners from the same faces. A leg far from every block takes the floor's.
-        const c = [0, 1, 2].map((k) => model.corners[t * 3 + k]), middle = mul(add(add(P[c[0]], P[c[1]]), P[c[2]]), 1 / 3), away = [0, 1, 2].map((a) => N[c[0]][a] + N[c[1]][a] + N[c[2]][a] < 0);
-        let block = -1, near = 0.1;
-        model.blocks.forEach((b, i) => {
-          const far = Math.hypot(...[0, 1, 2].map((a) => Math.max(0, Math.abs(middle[a] - b.centre[a]) - b.half[a])));
-          if (far < near && ofBox.has(blocks[i])) [block, near] = [i, far];
-        });
-        if (block < 0 && !ground) block = blocks.findIndex((i) => ofBox.has(i));
-        if (block < 0 && !ground) continue; // nothing of it is in the room
-        // A fold at one end of a sofa may look towards its other end. The light there is not the light here: the nearest face stands in for one far away.
-        let instead = -1, far = [false, false, false];
-        if (block >= 0) {
-          const { centre, half } = model.blocks[block], sides = ofBox.get(blocks[block]), q = sub(middle, centre), to = (side) => half[side >> 1] - (side & 1 ? -1 : 1) * q[side >> 1];
-          far = away.map((v, a) => to(a * 2 + (v ? 1 : 0)) > 0.12);
-          instead = [0, 1, 2, 3, 4, 5].filter((side) => sides[side]).sort((a, b) => Math.abs(to(a)) - Math.abs(to(b)))[0];
+  room.objects.forEach(meshOfObject);
+  function meshOfObject(o) {
+    const { place, shade, parts } = o.model.fine, { P, N, light } = samples.things.get(o);
+    for (const part of parts) {
+      const m = room.materials[o.materials[part.name]], known = new Map(); // each part has another material
+      for (const k of part.corners) {
+        if (!known.has(k)) {
+          known.set(k, count());
+          corner({ p: P[k], n: N[k], ...bySamples(light[k], shade[k]), metres: place[k], image: onImage(m, ...place[k]), m });
         }
-        const way = (block + 1) * 512 + (instead + 1) * 64 + [...away, ...far].reduce((sum, v, a) => sum + (v ? 1 << a : 0), 0), taken = far.map((v) => (v ? instead : -1));
-        for (const k of c) {
-          const key = k * (BLOCKS + 1) * 512 + (block < 0 ? 0 : way);
-          if (!known.has(key)) {
-            known.set(key, count());
-            const p = add(at, spin(P[k], turn)), metres = [model.place[k * 2] / 4000, model.place[k * 2 + 1] / 4000];
-            const inBlock = block < 0 ? null : sub(P[k], model.blocks[block].centre);
-            const { light, seen } = block < 0 ? { light: lightFrom(ground, p), seen: 1 } : lightOn(blocks[block], inBlock, N[k], away, taken) || { ...lightOn(blocks[block], inBlock, mul(N[k], -1), away.map((v) => !v)), seen: 0 };
-            corner({ p, n: spin(N[k], turn), light, metres, shade: (model.shade[k] / 255) * (0.1 + 0.9 * seen), image: onImage(m, ...metres), m });
-          }
-          indices.push(known.get(key));
-        }
+        indices.push(known.get(k));
       }
-      known.clear(); // the next part has another material
     }
   }
   // Thin bars take the light of what is under them.
@@ -579,7 +698,7 @@ function rounded(b) {
 
 /** A cushion that stands in its box: thick in the middle, thin at the seam, with four corners that stick out. Its front looks along z. `rim`: a flat border. */
 function pillow(b) {
-  const [w, h, d] = b.half, N = b.rim ? 32 : 20;
+  const [w, h, d] = b.drawn.half, N = b.rim ? 32 : 20;
   const at = (a, c, sign) => {
     const x = w * a * (1 - 0.06 * (1 - c * c) * a * a), y = h * c * (1 - 0.08 * (1 - a * a) * c * c);
     const [e, g] = b.rim ? [a / (1 - b.rim / w), c / (1 - b.rim / h)] : [a, c], thick = Math.pow(Math.max(0, 1 - e * e) * Math.max(0, 1 - g * g), 0.42);

@@ -56,25 +56,39 @@ def test_a_model_stands_where_the_file_says(page: dict[str, Any]) -> None:
     """The stool is 40 cm wide and 30 cm deep, and turned by 90 degrees."""
     stool = page["stool"]
     assert [value for span in stool["span"] for value in span] == pytest.approx([2.35, 2.65, 0, 0.49, 1.3, 1.7], abs=1e-4)
-    assert stool["triangles"] == stool["outwards"] == 24  # the page draws only the side that looks outwards
+    assert stool["triangles"] == stool["outwards"] > 24  # the page draws only the side that looks outwards
 
 
-def test_a_model_takes_the_light_of_its_blocks_and_of_the_floor(page: dict[str, Any]) -> None:
-    stool = page["stool"]
-    assert stool["top"] == [0.8] and stool["foot"] == [1]  # the crease from the OBJ file
-    assert stool["footOnFloor"] and not stool["topOnFloor"]
+def test_a_model_takes_its_light_from_where_it_is(page: dict[str, Any]) -> None:
+    """2026-12-28: black teeth ran along the crease of the stools, where one triangle took the light of the seat's box and the next one that of the back's;
+    and the piping in a sofa's seam shone with the light from the sofa's far end. Now the light is worked out at points all over a model and cushion."""
+    for light in (page["stool"]["light"], page["light"]["fold"], page["light"]["cushion"]):
+        assert light["corners"] and light["samples"]
+        assert light["far"] < 0.13  # metres: 0.12 to the sample, and it lies a little before the surface
+        assert light["inside"] == 0  # no light is worked out inside a box, where none comes
+    assert page["stool"]["edge"] <= 0.06 + 1e-6  # with corners further apart, a shadow between them would be missed
 
 
-def test_where_another_box_covers_a_model_it_is_dark(page: dict[str, Any]) -> None:
-    """2026-12-28: bright wedges showed under the back of the sofa, where no light can get."""
-    assert page["covered"]["top"] == [0.08]
+def test_a_crease_and_what_another_box_covers_are_dark(page: dict[str, Any]) -> None:
+    """2026-12-28: bright wedges showed under the back of the sofa, where no light can get. The 0.8 is the crease from the OBJ file."""
+    assert page["stool"]["middle"] == [0.8]
+    assert page["covered"]["middle"] == [0.04]
 
 
-def test_light_comes_from_the_nearest_surface(page: dict[str, Any]) -> None:
-    """2026-12-28: the piping in a sofa's seam shone, because it looked towards the sofa's far end and took the light from there; and a poster in a frame
-    had the light of the wall behind it, with a shadow that nothing threw."""
-    assert page["nearest"]["fold"] == ["0", "+x"]
-    assert page["nearest"]["poster"] == ["1", "+x"]
+def test_a_thing_right_above_a_surface_covers_it(page: dict[str, Any]) -> None:
+    """2026-12-28: cushions stood 2 mm above the seat. The seat under them counted as open and black, and it showed as stairs in front of them."""
+    assert page["light"]["under"] == 0
+
+
+def test_a_cushion_throws_the_shadow_of_a_smaller_box_that_leans_with_it(page: dict[str, Any]) -> None:
+    shadow = page["light"]["shadow"]
+    assert shadow["centre"] == pytest.approx([1.25, 0.202, 1.08 - 0.5 * 0.2])
+    assert shadow["half"] == pytest.approx([0.235, 0.2, 0.048])
+
+
+def test_a_drawing_takes_the_light_of_the_nearest_surface(page: dict[str, Any]) -> None:
+    """2026-12-28: a poster in a frame had the light of the wall behind it, with a shadow that nothing threw."""
+    assert page["light"]["poster"] == ["1", "+x"]
 
 
 def test_every_corner_has_a_place_in_the_light_map(page: dict[str, Any]) -> None:

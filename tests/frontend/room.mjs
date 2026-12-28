@@ -45,30 +45,47 @@ function openEdges(box) {
     }
   return [...seen.values()].filter((n) => n === 1).length;
 }
-/** The stool of the test room alone on its floor, and `on` it another box: where it is, which way it looks, and what light its corners take. */
-function stoolOf(on = []) {
-  const { vertices, indices, stride, faces, size } = buildScene(readRoom({ ...room, boxes: [room.boxes[0], ...on], rods: [], drawings: [], lights: [] }), 256);
-  const corners = Array.from({ length: vertices.length / stride }, (_, i) => [...vertices.slice(i * stride, (i + 1) * stride)]).slice(4 + 20 * on.length); // the floor has four, a box that stands on something twenty
-  const floor = faces.find((f) => f.box === 0).chart, shade = LAYOUT.slice(0, 6).reduce((a, b) => a + b) + 2;
-  const onFloor = (c) => c[6] * size > floor.x && c[6] * size < floor.x + floor.w && c[7] * size > floor.y && c[7] * size < floor.y + floor.h;
-  let outwards = 0, triangles = 0;
-  for (let i = 0; i < indices.length; i += 3) {
-    const at = [0, 1, 2].map((k) => corners[indices[i + k] - (4 + 20 * on.length)]);
-    if (at.includes(undefined)) continue;
-    const [u, w] = [1, 2].map((k) => [0, 1, 2].map((d) => at[k][d] - at[0][d])), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-    triangles++;
-    if (n[0] * at[0][3] + n[1] * at[0][4] + n[2] * at[0][5] > 0) outwards++;
+/** The drawn corners of the models and cushions in a scene, each with the samples of the light map that it takes its light from: where they are and their share. */
+function litCorners({ vertices, stride, position, size }) {
+  const out = [], shade = LAYOUT.slice(0, 6).reduce((a, b) => a + b) + 2;
+  for (let i = 0; i < vertices.length; i += stride) {
+    const c = vertices.slice(i, i + stride);
+    if (c[stride - 1] !== 2) continue;
+    const from = [0, 1, 2].map((k) => {
+      const at = (Math.floor(c[7 + k * 2] * size) * size + Math.floor(c[6 + k * 2] * size)) * 4;
+      return { p: [...position.slice(at, at + 3)], kind: position[at + 3], share: c[12 + k] };
+    });
+    out.push({ i: i / stride, p: [...c.slice(0, 3)], n: [...c.slice(3, 6)], shade: Math.round(c[shade] * 100) / 100, from });
   }
-  const span = [0, 1, 2].map((k) => [Math.min(...corners.map((c) => c[k])), Math.max(...corners.map((c) => c[k]))]), of = (test) => [...new Set(corners.filter(test).map((c) => Math.round(c[shade] * 100) / 100))];
-  return {
-    span, triangles, outwards, top: of((c) => c[1] > 0.48 && c[4] > 0.9), foot: of((c) => c[1] < 0.01),
-    footOnFloor: corners.filter((c) => c[1] < 0.01).every(onFloor), topOnFloor: corners.filter((c) => c[1] > 0.48).some(onFloor),
-  };
+  return out;
 }
-/** From which face of which box the last thing in a small room takes most of its light: ["1", "+x"] is the right side of the second box. */
+const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+/** How far off the light of a scene's models is taken at most (what is hidden is dark, wherever its light is from), whether it is all from samples, and how many of those are inside a box. */
+function lightOf(scene) {
+  const all = litCorners(scene).filter((c) => c.shade > 0.05).flatMap((c) => c.from.filter((s) => s.share > 0.01).map((s) => ({ ...s, far: apart(s.p, c.p) })));
+  const inside = (p) => scene.room.boxes.some((b) => !b.turn && p.every((v, a) => Math.abs(v - b.centre[a]) < b.half[a] - 1e-4));
+  return { corners: all.length, far: Math.max(...all.map((s) => s.far)), samples: all.every((s) => s.kind === 2), inside: all.filter((s) => inside(s.p)).length };
+}
+/** The stool of the test room alone on its floor, and `on` it another box: where it is, which way it looks, how dark it is, and where its light is from. */
+function stoolOf(on = []) {
+  const scene = buildScene(readRoom({ ...room, boxes: [room.boxes[0], ...on], rods: [], drawings: [], lights: [] }), 256), { indices } = scene;
+  const corners = litCorners(scene), byNumber = new Map(corners.map((c) => [c.i, c]));
+  let outwards = 0, triangles = 0, edge = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const at = [0, 1, 2].map((k) => byNumber.get(indices[i + k]));
+    if (at.includes(undefined)) continue;
+    const [u, w] = [1, 2].map((k) => at[k].p.map((v, d) => v - at[0].p[d])), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    triangles++;
+    edge = Math.max(edge, apart(at[0].p, at[1].p), apart(at[1].p, at[2].p), apart(at[2].p, at[0].p));
+    if (n[0] * at[0].n[0] + n[1] * at[0].n[1] + n[2] * at[0].n[2] > 0) outwards++;
+  }
+  const middle = corners.filter((c) => c.p[1] > 0.48 && c.n[1] > 0.9 && Math.hypot(c.p[0] - 2.5, c.p[2] - 1.5) < 0.06);
+  return { span: [0, 1, 2].map((k) => [Math.min(...corners.map((c) => c.p[k])), Math.max(...corners.map((c) => c.p[k]))]), triangles, outwards, edge, middle: [...new Set(middle.map((c) => c.shade))], light: lightOf(scene) };
+}
+const small = (file) => buildScene(readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [4, 2.5, 3] }], materials: { m: { color: "#808080" } }, ...file }), 256);
+/** From which face of which box the last thing in a small room takes its light: ["1", "+x"] is the right side of the second box. */
 function lightOfTheLast(file) {
-  const { vertices, stride, faces, size } = buildScene(readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [4, 2.5, 3] }], materials: { m: { color: "#808080" } }, ...file }), 256), last = [...vertices.slice(-stride)];
-  const most = [12, 13, 14].reduce((a, b) => (last[b] > last[a] ? b : a)) - 12, [x, y] = [last[6 + most * 2] * size, last[7 + most * 2] * size];
+  const { vertices, stride, faces, size } = small(file), last = [...vertices.slice(-stride)], [x, y] = [last[6] * size, last[7] * size];
   const face = faces.find(({ chart: c }) => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h);
   return [String(face.box), ["+x", "-x", "+y", "-y", "+z", "-z"][face.side]];
 }
@@ -81,9 +98,19 @@ function fold() {
   bytes.fill(255, 45);
   return { size: [2, 0.4, 0.8], points: 3, parts: [{ name: "cloth", triangles: 1 }], blocks: [{ at: [-1, 0, -0.4], size: [2, 0.4, 0.8] }], data: btoa(String.fromCharCode(...bytes)) };
 }
-const nearest = {
-  fold: lightOfTheLast({ models: { sofa: fold() }, objects: [{ model: "sofa", at: [2, 0.1, 1.5], materials: { cloth: "m" } }] }),
+const floor = { at: [0, -0.1, 0], size: [4, 0.1, 3], material: "m" }, cushion = { at: [1, 0.002, 1], size: [0.5, 0.4, 0.16], material: "m", shape: "pillow" };
+/** How much of the floor under a box that hangs 2 mm above it counts as lit. */
+function litUnder() {
+  const { position, normal, size } = small({ boxes: [floor, { at: [1, 0.002, 1], size: [1, 0.4, 1], material: "m" }] });
+  let lit = 0;
+  for (let i = 0; i < size * size; i++) if (position[i * 4 + 3] === 1 && normal[i * 4 + 1] > 0.9 && Math.abs(position[i * 4 + 1]) < 1e-3 && [0, 2].every((a) => Math.abs(position[i * 4 + a] - 1.5) < 0.49)) lit++;
+  return lit;
+}
+const light = {
+  fold: lightOf(small({ models: { sofa: fold() }, objects: [{ model: "sofa", at: [2, 0.1, 1.5], materials: { cloth: "m" } }] })),
+  cushion: lightOf(small({ boxes: [floor, { ...cushion, lean: -0.3, turn: 20 }] })), under: litUnder(),
   poster: lightOfTheLast({ boxes: [{ at: [-0.1, 0, 0], size: [0.1, 2.5, 3], material: "m" }, { at: [0, 1, 1], size: [0.012, 1, 0.7], material: "m" }], drawings: [{ at: [0.012, 1.1, 1.6], right: [0, 0, -1], up: [0, 1, 0], areas: [{ rect: [0, 0, 0.5, 0.7], color: "#ff0000" }] }] }),
+  shadow: (({ centre, half }) => ({ centre, half }))(small({ boxes: [floor, { ...cushion, lean: -0.5 }] }).room.boxes[1]),
 };
 const scene = buildScene(read, 256), uv = [], bad = [...scene.vertices].filter((v) => !Number.isFinite(v)).length;
 for (let i = 0; i < scene.vertices.length; i += scene.stride) uv.push(...scene.vertices.slice(i + 6, i + 12));
@@ -114,6 +141,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  nearest, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));

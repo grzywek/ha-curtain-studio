@@ -126,8 +126,9 @@ void main(){
   ${each(n, (i) => `o${i}=vec4(0);`)}
   if(P.w<.5) return;
   for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++){
-    ivec2 t=clamp(q+ivec2(x,y)*uStep,ivec2(0),textureSize(uPosition,0)-1); vec4 p=texelFetch(uPosition,t,0); if(p.w<.5) continue;
-    vec3 d=p.xyz-P.xyz; if(dot(N,texelFetch(uNormal,t,0).xyz)<.99||abs(dot(d,N))>.004||dot(d,d)>.2) continue;
+    ivec2 t=clamp(q+ivec2(x,y)*uStep,ivec2(0),textureSize(uPosition,0)-1); vec4 p=texelFetch(uPosition,t,0); if(abs(p.w-P.w)>.5) continue;
+    vec3 d=p.xyz-P.xyz; float same=dot(N,texelFetch(uNormal,t,0).xyz);
+    if(P.w>1.5?same<.75||dot(d,d)>.012:same<.99||abs(dot(d,N))>.004||dot(d,d)>.2) continue; // samples of a model lie on a curve
     float w=(3.-abs(float(x)))*(3.-abs(float(y))); sum+=w;
     ${each(n, (i) => `o${i}+=w*texelFetch(uBefore,ivec3(t,${i}),0);`)}
   }
@@ -154,10 +155,13 @@ void main(){
 const SCENE_VERTEX = HEAD + `
 layout(location=0) in vec3 aP; layout(location=1) in vec3 aN; layout(location=2) in vec2 aX; layout(location=3) in vec2 aY; layout(location=4) in vec2 aZ; layout(location=5) in vec3 aShare;
 layout(location=6) in vec3 aMetres; layout(location=7) in vec3 aImage; layout(location=8) in vec3 aColour; layout(location=9) in vec4 aKind;
-uniform mat4 uView; out vec3 P, N, C, share; out vec2 ux, uy, uz, m, onImage; out float shade; flat out vec4 kind; flat out float image;
-void main(){ P=aP; N=aN; ux=aX; uy=aY; uz=aZ; share=aShare; m=aMetres.xy; shade=aMetres.z; onImage=aImage.xy; image=aImage.z; C=aColour; kind=aKind; gl_Position=uView*vec4(aP,1.); }`;
+uniform mat4 uView; uniform sampler2D uLight; out vec3 P, N, C, share, given; out vec2 ux, uy, uz, m, onImage; out float shade; flat out vec4 kind; flat out float image;
+void main(){
+  // A corner of a model brings its light along: its three places are samples, and what lies between two of them in the map is something else.
+  given=vec3(0); if(aKind.w>1.5) given=max(textureLod(uLight,aX,0.).rgb,0.)*aShare.x+max(textureLod(uLight,aY,0.).rgb,0.)*aShare.y+max(textureLod(uLight,aZ,0.).rgb,0.)*aShare.z;
+  P=aP; N=aN; ux=aX; uy=aY; uz=aZ; share=aShare; m=aMetres.xy; shade=aMetres.z; onImage=aImage.xy; image=aImage.z; C=aColour; kind=aKind; gl_Position=uView*vec4(aP,1.); }`;
 const SCENE = HEAD + RAYS + `
-in vec3 P, N, C, share; in vec2 ux, uy, uz, m, onImage; in float shade; flat in vec4 kind; flat in float image;
+in vec3 P, N, C, share, given; in vec2 ux, uy, uz, m, onImage; in float shade; flat in vec4 kind; flat in float image;
 uniform sampler2DArray uImages; uniform int uImagesThere;
 uniform sampler2D uLight, uLeds; uniform vec3 uEye, uAt, uRight, uDown; uniform float uLed; uniform int uCurtain, uShine;
 out vec4 o;
@@ -194,9 +198,10 @@ vec3 surface(){
 }
 void main(){
   vec3 n=normalize(N), c=surface()*shade, e=max(texture(uLight,ux).rgb,0.);
-  if(share.x<.999) e=(e*share.x+max(texture(uLight,uy).rgb,0.)*share.y+max(texture(uLight,uz).rgb,0.)*share.z)/(share.x+share.y+share.z);
+  if(kind.w>1.5) e=given;
+  else if(share.x<.999) e=(e*share.x+max(texture(uLight,uy).rgb,0.)*share.y+max(texture(uLight,uz).rgb,0.)*share.z)/(share.x+share.y+share.z);
   vec3 across=normalize(uRight), along=normalize(uDown); float w=length(uRight), h=length(uDown);
-  if(uCurtain==1&&kind.w>.5){ // the LEDs right in front of this surface, one by one
+  if(uCurtain==1&&kind.w>.5&&kind.w<1.5){ // the LEDs right in front of this surface, one by one
     vec2 at=vec2(dot(P-uAt,across)/w,dot(P-uAt,along)/h)*19.; ivec2 mid=ivec2(floor(at+.5));
     for(int y=-3;y<=3;y++) for(int x=-3;x<=3;x++){
       ivec2 q=mid+ivec2(x,y); if(q.x<0||q.y<0||q.x>19||q.y>19) continue;
