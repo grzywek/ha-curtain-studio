@@ -262,9 +262,12 @@ void main(){
 const GLOW = HEAD + `in vec2 uv; uniform sampler2D uPixels; uniform float uGlow; uniform int uRound; out vec4 o;
 void main(){ float k=1.; if(uRound==1){ float d=length(uv-.5)*2.; k=1.-smoothstep(.85,1.,d); if(k<=0.) discard; } o=vec4(texture(uPixels,uRound==1?vec2(.5):uv).rgb*uGlow*k,1.); }`;
 const WIRE_VERTEX = HEAD + `
-uniform mat4 uView; uniform vec3 uAt, uRight, uDown; void main(){ int s=gl_VertexID/42, k=gl_VertexID%42; k=(k+1)/2; float y=float(k)/20.; vec3 across=normalize(uRight);
-  vec3 p=uAt+uRight*float(s)/19.+uDown*(y*1.05-.05)+across*(.012*sin(float(k)*2.3+float(s)*1.7)); gl_Position=uView*vec4(p,1.); }`;
-const WIRE = HEAD + `out vec4 o; uniform vec3 uTone; void main(){ o=vec4(uTone,1.); }`;
+uniform mat4 uView; uniform vec3 uAt, uRight, uDown; uniform vec2 uFrom, uAcross, uAlong, uLeast, uMost; uniform float uEven, uPerMetre; uniform sampler2D uLight; out vec4 L;
+// A wire is 1.6 mm thick and gives back a third of the light that falls on it. It is thinner than a pixel, so it covers only a part of it.
+void main(){ int s=gl_VertexID/42, k=gl_VertexID%42; k=(k+1)/2; float y=float(k)/20.; vec3 across=normalize(uRight);
+  vec3 p=uAt+uRight*float(s)/19.+uDown*(y*1.05-.05)+across*(.012*sin(float(k)*2.3+float(s)*1.7)); gl_Position=uView*vec4(p,1.);
+  vec3 e=uEven>=0.?vec3(uEven):max(textureLod(uLight,clamp(uFrom+uAcross*float(s)/19.+uAlong*y,uLeast,uMost),0.).rgb,0.); float part=clamp(.0016*uPerMetre/max(.05,gl_Position.w),0.,1.); L=vec4(vec3(1.,.95,.85)*e*.3/PI*part,part); }`;
+const WIRE = HEAD + `in vec4 L; out vec4 o; void main(){ o=L; }`;
 
 const DOWN = HEAD + `uniform sampler2D uFrom; uniform vec2 uStepSize; uniform float uFirstOne; out vec4 o;
 vec3 at(vec2 p){ vec3 c=min(texture(uFrom,p).rgb,vec3(4000.)); return uFirstOne>0.?c/(1.+max(c.r,max(c.g,c.b))*uFirstOne):c; }
@@ -821,9 +824,12 @@ export class RoomView3D {
     gl.depthMask(false);
     if (curtain) {
       gl.bindVertexArray(this.empty);
-      const tone = 0.004 * Math.max(0.5, Math.sqrt(Math.max(0, this.eyeLight)));
-      this._use(this._program("wire", WIRE_VERTEX, WIRE), { uView: view, ...led, uTone: [tone, tone * 0.95, tone * 0.85] });
+      // The wires only give back light: in a dark room they must not be seen. Where nothing is behind them, they get what is usual in a room of this light.
+      const wires = this.scene.wires || { from: [0, 0], across: [0, 0], along: [0, 0], least: [0, 0], most: [0, 0] };
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this._use(this._program("wire", WIRE_VERTEX, WIRE), { uView: view, ...led, uLight: m.light, uFrom: wires.from, uAcross: wires.across, uAlong: wires.along, uLeast: wires.least, uMost: wires.most, uEven: this.scene.wires ? -1 : 0.02 * this._flux(), uPerMetre: f.h / 2 / Math.tan((fov * Math.PI) / 360) });
       for (let s = 0; s < 20; s++) gl.drawArrays(gl.LINES, s * 42, 40);
+      gl.blendFunc(gl.ONE, gl.ONE);
       this._use(this._program("led", LED_VERTEX, LED), { uView: view, uEye: eye, uPixels: [f.w, f.h], uFocal: 1 / Math.tan((fov * Math.PI) / 360), ...led });
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 400);
     }

@@ -178,6 +178,17 @@ function flowOf(gap) {
   }
   return flow;
 }
+/** How far the place in the light map that lights a wire is from the wall right behind it, in metres; and what a curtain gets that hangs free. */
+function wiresOf() {
+  const room = (x) => readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [6, 2.6, 3] }], materials: { m: { color: "#808080" } }, boxes: [{ at: [6, 0, 0], size: [0.2, 2.6, 3], material: "m" }, { at: [0, -0.1, 0], size: [6, 0.1, 3], material: "m" }],
+    lights: [{ id: "c", kind: "curtain", at: [x, 2.4, 0.5], right: [0, 0, 1.9], down: [0, -1.9, 0], lumens: 60 }] });
+  const { wires, size, position } = buildScene(room(5.92), 256);
+  const off = [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].map(([s, t]) => {
+    const [x, y] = [0, 1].map((i) => Math.floor((wires.from[i] + s * wires.across[i] + t * wires.along[i]) * size)), k = (y * size + x) * 4;
+    return apart([...position.slice(k, k + 3)], [6, 2.4 - 1.9 * t, 0.5 + 1.9 * s]);
+  });
+  return { off: Math.max(...off), free: buildScene(room(3), 256).wires };
+}
 /** What the page says about a drawing that lies on nothing, beside one that lies on the floor. */
 function lostDrawings() {
   const said = [], warn = console.warn, line = { right: [1, 0, 0], up: [0, 0, -1], lines: [[[0, 0], [0.5, 0]]] };
@@ -193,6 +204,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  lost: lostDrawings(), mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  wires: wiresOf(), lost: lostDrawings(), mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));
