@@ -1310,6 +1310,10 @@ data: { scene: 18, speed: 60 }</pre>
       const turn = st.stand_in_working ? "The worker is away, so the stand-in works now." : "It works when the worker has not called for an hour.";
       who.push(`Stand-in: ${st.stand_in.name}, seen ${when(st.stand_in.seen)}. ${turn}`);
     }
+    if (st.analyst) {
+      const turn = st.analyst_working ? "It analyses all songs." : "It has not called for a day, so the other workers analyse songs again.";
+      who.push(`Analyst: ${st.analyst.name}, seen ${when(st.analyst.seen)}. ${turn}`);
+    }
     this.$("#wk_seen").textContent = `${who.join(" ")} Songs analysed: ${st.dossiers}.`;
     const lines = (st.jobs || []).map((j) =>
       j.state === "leased" ? `${j.song}: being analysed by ${j.worker} (its turn ends at ${when(j.lease_until)}).` : `${j.song}: waiting for the worker since ${when(j.created)}.`,

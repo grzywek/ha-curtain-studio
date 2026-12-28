@@ -97,6 +97,7 @@ shows commit hashes in place of versions (2026-12-27).
   `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
   copies of the songs' measurements, so that either worker can go on with a song.
+- An analyst on a computer with a graphics card (docs/adr/027) does all analyses as long as it keeps calling (`analyst_works`). It gets nothing else.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a

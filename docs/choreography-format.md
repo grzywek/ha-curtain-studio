@@ -83,6 +83,8 @@ These requests are part of the worker API, version 1 (`/api/curtain_studio/worke
 
 If the main worker has called in the last hour, a stand-in (a second worker, docs/adr/020) gets 204 from `jobs/next`, `choreographies/next` and `universal/next`. The list it sends in `universal/next` changes nothing in Home Assistant. It is asked for a drawing only if the main worker's list has the same version of that choreography.
 
+An analyst (a worker that only analyses songs, docs/adr/027) always gets 204 from `choreographies/next` and `universal/next`.
+
 An older Curtain Studio answers 404 to all three `universal` requests. The worker then leaves them out.
 
 A choreography is also accepted without a request, for example one made by hand.

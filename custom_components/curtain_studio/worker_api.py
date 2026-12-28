@@ -25,6 +25,8 @@ be asleep or offline.
   missing (with ``cover``, how much of its colours comes from the album cover, for a worker that says ``"covers": true``), ``POST universal`` takes the drawing, ``POST universal/<key>/fail`` says why there is none.
 - A stand-in (docs/adr/020) is a second worker that sends ``X-Worker-Role: stand-in``. It gets new work (the three ``next`` addresses) only
   after STAND_IN_AFTER_S without a call from the main worker, and STAND_IN_LEASE_S for an analysis. What it began, it can always finish.
+- An analyst (docs/adr/027) sends ``X-Worker-Role: analyst`` and only analyses. While it calls, no other worker gets an analysis; after
+  ANALYST_AWAY_S without a call, they do again. It gets no requests for choreographies and no drawings.
 - ``PUT songs/<key>`` takes a copy of a song's measurements and ``GET songs/<key>`` gives it out, so that both workers can work on a song.
   measurements.py keeps them.
 - The audio lives in ``.cache/curtain_studio/capture/`` and is deleted after a result, a failure or KEEP_S.
@@ -69,6 +71,7 @@ STORE_VERSION = 1
 LEASE_S = 1800
 STAND_IN_AFTER_S = 3600  # the stand-in gets work when the main worker has not called for this long
 STAND_IN_LEASE_S = 4 * 3600  # without a graphics card, an analysis takes more than an hour
+ANALYST_AWAY_S = 86400  # so long without a call, and the other workers analyse again. Recordings can wait: they are kept for KEEP_S
 KEEP_S = 7 * 86400
 MAX_ATTEMPTS = 3
 AUDIO_FORMATS = {1: "wav_u8_mono", 2: "wav_s16_mono"}  # by bytes per sample
@@ -76,7 +79,8 @@ MAX_REASON = 300
 RECENT = 10
 WORKER_SEEN_S = 7 * 86400  # songs are recorded only while a worker called within this long
 NO_WORKER = "No analysis worker has called in the last 7 days, so songs are not recorded."
-STAND_IN = "stand-in"  # the one value of the header X-Worker-Role; the main worker leaves it out
+STAND_IN, ANALYST = "stand-in", "analyst"  # the values of the header X-Worker-Role; the main worker leaves it out
+ROLES = {None: "worker", STAND_IN: "stand_in", ANALYST: "analyst"}  # under these names, the store keeps who called and when
 SIGNAL_WORKER = f"{DOMAIN}_worker"
 
 
@@ -135,7 +139,7 @@ class WorkerQueue:
         self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
         self.measurements = Measurements(hass, dossiers, choreographies, directory=self.dir.parent / "measurements") if choreographies is not None else None
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
-        self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, "worker": None, "stand_in": None, "last_error": None, "recent": []}
+        self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, **dict.fromkeys(ROLES.values()), "last_error": None, "recent": []}
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -143,7 +147,7 @@ class WorkerQueue:
             self.data["token"] = str(stored.get("token") or "")
             self.data["jobs"] = [j for j in stored.get("jobs") or [] if isinstance(j, dict) and j.get("job_id")]
             self.data["songs"] = {k: v for k, v in (stored.get("songs") or {}).items() if isinstance(v, dict)}
-            for who in ("worker", "stand_in"):
+            for who in ROLES.values():
                 self.data[who] = stored.get(who) if isinstance(stored.get(who), dict) else None
             self.data["last_error"] = stored.get("last_error") if isinstance(stored.get("last_error"), dict) else None
             self.data["recent"] = [r for r in stored.get("recent") or [] if isinstance(r, dict)][-RECENT:]
@@ -165,23 +169,27 @@ class WorkerQueue:
         await self._save()
         return self.token
 
-    async def seen(self, worker: str, stand_in: bool = False) -> None:
-        """Remember the worker and when it called. A worker polls, so this is saved with a delay."""
-        self.data["stand_in" if stand_in else "worker"] = {"name": worker[:200], "seen": self._now().isoformat()}
+    async def seen(self, worker: str, who: str = "worker") -> None:
+        """Remember the worker and when it called; `who` is a value of ROLES. A worker polls, so this is saved with a delay."""
+        self.data[who] = {"name": worker[:200], "seen": self._now().isoformat()}
         self._store.async_delay_save(lambda: self.data, 60)
 
     def _called(self, who: str, within_s: float) -> bool:
-        """Whether the main worker ("worker") or the stand-in ("stand_in") called within so many seconds."""
+        """Whether the worker with this role (a value of ROLES) called within so many seconds."""
         seen = dt_util.parse_datetime((self.data[who] or {}).get("seen") or "")
         return seen is not None and self._now() - seen < timedelta(seconds=within_s)
 
     def recording(self) -> bool:
-        """Whether songs are recorded: a worker called within WORKER_SEEN_S, the main one or the stand-in."""
-        return self._called("worker", WORKER_SEEN_S) or self._called("stand_in", WORKER_SEEN_S)
+        """Whether songs are recorded: a worker called within WORKER_SEEN_S, whichever."""
+        return any(self._called(who, WORKER_SEEN_S) for who in ROLES.values())
 
     def main_away(self) -> bool:
         """Whether the stand-in gets work. Only Home Assistant hears from both workers, so the stand-in cannot know this itself."""
         return not self._called("worker", STAND_IN_AFTER_S)
+
+    def analyst_works(self) -> bool:
+        """Whether an analyst takes all analyses. The owner's own computer is then free of them (docs/adr/027)."""
+        return self._called("analyst", ANALYST_AWAY_S)
 
     # ------------------------------------------------------------------- time
     def _now(self) -> datetime:
@@ -395,6 +403,8 @@ class WorkerQueue:
         return {
             "worker": dict(self.data["worker"]) if self.data["worker"] else None,
             "stand_in": dict(self.data["stand_in"]) if self.data["stand_in"] else None,
+            "analyst": dict(self.data["analyst"]) if self.data["analyst"] else None,
+            "analyst_working": self.analyst_works(),
             "stand_in_working": self.main_away() and self._called("stand_in", STAND_IN_AFTER_S),
             "recording": recording,
             "recording_note": None if recording else NO_WORKER,
@@ -422,7 +432,8 @@ class WorkerQueue:
 class _WorkerView(HomeAssistantView):
     """Bearer token and X-Worker on every request; Home Assistant's own login is not used.
 
-    ``_queue`` leaves in the request who calls (``worker``, ``stand_in``) and whether it is a stand-in that gets no new work now (``waits``)."""
+    ``_queue`` leaves in the request who calls (``worker``, ``stand_in``), and whether it gets no new analysis (``no_jobs``) and nothing else that is
+    new (``waits``) now."""
 
     requires_auth = False
 
@@ -433,14 +444,16 @@ class _WorkerView(HomeAssistantView):
         if not bearer_ok(request, queue.token):
             return self.json_message("invalid worker token", HTTPStatus.UNAUTHORIZED)
         role = request.headers.get("X-Worker-Role")
-        if role not in (None, STAND_IN):
-            return self.json_message(f"X-Worker-Role is {STAND_IN}, or left out by the main worker", HTTPStatus.BAD_REQUEST)
+        if role not in ROLES:
+            return self.json_message(f"X-Worker-Role is {STAND_IN} or {ANALYST}, or left out by the main worker", HTTPStatus.BAD_REQUEST)
         worker = request.headers.get("X-Worker", "").strip()
         if not worker:
             return self.json_message("X-Worker header missing (name version+commit)", HTTPStatus.BAD_REQUEST)
         stand_in = role == STAND_IN
-        await queue.seen(worker, stand_in)
-        request["worker"], request["stand_in"], request["waits"] = worker, stand_in, stand_in and not queue.main_away()
+        await queue.seen(worker, ROLES[role])
+        idle = stand_in and not queue.main_away()
+        request["worker"], request["stand_in"], request["waits"] = worker, stand_in, idle or role == ANALYST
+        request["no_jobs"] = role != ANALYST and (idle or queue.analyst_works())
         return queue
 
 
@@ -452,7 +465,7 @@ class JobsNextView(_WorkerView):
         queue = await self._queue(request)
         if isinstance(queue, web.Response):
             return queue
-        job = None if request["waits"] else await queue.next_job(request["worker"], request["stand_in"])
+        job = None if request["no_jobs"] else await queue.next_job(request["worker"], request["stand_in"])
         return web.Response(status=HTTPStatus.NO_CONTENT) if job is None else self.json(job)
 
 
