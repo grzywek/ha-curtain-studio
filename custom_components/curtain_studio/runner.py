@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 import bisect
 import logging
+import math
 from collections import Counter, deque
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
@@ -58,7 +59,10 @@ from .budget import (
     light_plan,
     margin,
 )
+from .ahead import SURE_S, Ahead
+from .choreography import FPS, PICTURE_BYTES
 from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track, in_music_assistant
+from .const import DOMAIN
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .ground import FRAME_S
 from .place import Measured, shift
@@ -92,6 +96,9 @@ SAME_PLACE_S = 5.0  # a scene that is shown again this near to where it was goes
 READY_S = 0.005
 BEAT_LIGHT_S = 2 / 15  # two pictures by wire: another length would hold up the picture after it
 BEAT_LATE_S = 0.07  # a cue right after the beat carries its light, up to a picture late; later than this it is left out
+
+WATCHED_S = 0.1  # while the board plays by itself, somebody who has the page open sees so often what it shows
+AHEAD_AGAIN_S = 5.0  # after the board could not take over; twice as long each time
 
 ACTIVE = ("playing", "paused")
 NO_FIXTURE_LEFT = "no fixture is left in the show"
@@ -691,6 +698,16 @@ class CurtainWorker(LaneWorker):
         self.beat_light = False
         self.last_beat = -1e9
         self.lit_until: float | None = None
+        # A board that shows a choreography by its own clock (docs/adr/032)
+        self.ahead: Ahead | None = None
+        self.ahead_pictures = b""
+        self.ahead_key: tuple[Any, ...] = ()  # what its pictures were drawn with
+        self.ahead_lit: frozenset[int] | None = None  # the pictures with the beat light; None: no beat light
+        self.ahead_lead = 0.0  # how long the board needs to send one to the curtain
+        self.ahead_after = -1e9  # the next try
+        self.ahead_wait = AHEAD_AGAIN_S
+        self.ahead_missed = 0  # how many pictures the board had left out before
+        self.ahead_told = (-1e9, 0)  # when the sensors heard the last time how many pictures the board had shown
 
     def stop_events(self) -> list[asyncio.Event]:
         return [self._stop] if self._stop is not None else []
@@ -727,6 +744,7 @@ class CurtainWorker(LaneWorker):
             raise
         finally:
             self.finished = True
+            self._from_here()
             self.engine.plays_on = None
             self.engine.set_beat_light(None)  # also when the show was cut off
             if self.by_wire:
@@ -744,6 +762,8 @@ class CurtainWorker(LaneWorker):
     async def _loop(self) -> None:
         while not self._ended():
             state = self.runner.state
+            if self.ahead is not None and (state != "playing" or not self.runner.clock.playing):
+                self._from_here("the song stands still")
             await self._follow_beat_setting()
             if state in ("preparing", "waiting"):
                 if state == "waiting" and not self.preloaded and self.cues:
@@ -765,6 +785,8 @@ class CurtainWorker(LaneWorker):
             active = self.active_cue(pos)
             rested = self.engine.resting and self.shown is not None  # it switched itself off during a long pause
             if self.resync or rested:
+                if self.ahead is not None and (rested or active != self.shown or self.ahead.off_by() > GLIDE_LIMIT):
+                    self._from_here("the song is somewhere else")
                 self.resync, self.engine.resting = None, False
                 self.last_beat = -1e9
                 if self.lit_until is not None:
@@ -824,6 +846,8 @@ class CurtainWorker(LaneWorker):
 
     async def _step(self, pos: float) -> None:
         """Do the next due thing, or sleep until it is due."""
+        if self.by_wire and await self._board_plays(pos):
+            return
         nxt = 0 if self.shown is None else self.shown + 1
         start_at = horizon = None
         if nxt < len(self.cues):
@@ -883,6 +907,116 @@ class CurtainWorker(LaneWorker):
             await self._next_frame(start_at)
         elif packet is not None and packet.t <= pos + EPS:
             await self._send_packet(packet, pos, start_at)
+
+    # ---------------------------------------------------------- the board plays by itself
+    def _can_go_ahead(self) -> bool:
+        """Whether everything that the curtain will show in the next seconds is known: a choreography, and nothing beside it."""
+        look = self.cues[self.shown]["look"] if self.shown is not None else {}
+        return (
+            self.engine.board_plays and look.get("type") == "choreography" and self.source is not None and self.shown == len(self.cues) - 1
+            and self.packet_index >= len(self.packets) and self.leaving is None and not (self.beat_light and self.runner.heard is not None)
+        )
+
+    def _ahead_now(self) -> tuple[Any, ...]:
+        return self.engine.view, self.level, self.beat_light, self.runner.downbeats if self.beat_light else None
+
+    async def _board_plays(self, pos: float) -> bool:
+        """Hand the pictures over to the board when it has enough of them, and take them back when they are not right any more (docs/adr/032).
+
+        True while the board shows them. Until then, they go on leaving one by one, so nobody sees the change."""
+        ahead, now = self.ahead, self.runner.time.now()
+        link = self.engine.link
+        if ahead is None:
+            if now >= self.ahead_after and self._can_go_ahead() and link.steady and link.player.can is not False:
+                await self._offer(pos)
+            return False
+        if ahead.trouble is None and self._ahead_now() != self.ahead_key:
+            self.ahead_key, self.ahead_lit = self._ahead_now(), self._lit()
+            ahead.again()
+        if not link.plays_itself:
+            first = ahead.leaves_at(ahead.first)
+            if ahead.trouble or not self._can_go_ahead() or not link.steady or now > first + SURE_S:
+                self._from_here(ahead.trouble or "the board was not ready in time")
+                return False
+            if not ahead.sure or now < first - PICTURE_S / 2:
+                return False
+            link.hand_over()
+            self.lit_until = None
+            self.ahead_wait = AHEAD_AGAIN_S
+            self.ahead_told, self.ahead_missed = (now, link.player.state.shown), link.player.state.missed
+        if ahead.trouble or not self._can_go_ahead() or now >= ahead.until:
+            self._from_here(ahead.trouble or "the board has no more pictures")
+            return False
+        self._tell_what_the_board_shows(pos)
+        await self.runner.time.wait([self.wake, *self.stop_events()], WATCHED_S if self.engine.watched else 0.5)
+        self.wake.clear()
+        return True
+
+    async def _offer(self, pos: float) -> None:
+        look = self.cues[self.shown]["look"]
+        self.ahead_pictures = pictures = await self.hass.data[DOMAIN]["choreographies"].pictures(look["id"])
+        self.ahead_key, self.ahead_lit, self.ahead_lead = self._ahead_now(), self._lit(), self.engine.ahead
+        step, last = 1 / (FPS * look.get("rate", 1)), len(pictures) // PICTURE_BYTES
+        first = max(0, math.ceil((pos + self.ahead_lead + SURE_S) / step))
+        if last - first < 2 * SURE_S / step:
+            self.ahead_after = float("inf")  # the song is almost over
+            return
+        self.ahead = Ahead(
+            self.engine.link.player, self.engine.link.address_of_board, self._draw_ahead, self._zero_at, first=first, last=last, step=step,
+            spawn=lambda work, name: self.hass.async_create_background_task(work, name),
+        )
+        self.ahead.start()
+
+    def _zero_at(self) -> float:
+        """When the choreography's first picture would have to leave the board."""
+        t = self.now()
+        return self.runner.deadline(t, self.fixture.offset) - t - self.ahead_lead
+
+    def _draw_ahead(self, first: int, count: int) -> bytes:
+        """In a thread."""
+        def took(seconds: float) -> None:
+            self.ahead_lead += (seconds - self.ahead_lead) * 0.2
+
+        lit = self.ahead_lit
+        return self.engine.packed(self.ahead_pictures, first, count, self.level, lambda n: None if lit is None else n in lit, took)
+
+    def _lit(self) -> frozenset[int] | None:
+        """The pictures with the beat light on: BEAT_LIGHT_S from the one nearest to each beat."""
+        if not self.beat_light:
+            return None
+        often = FPS * self.cues[self.shown]["look"].get("rate", 1)
+        return frozenset(round(beat * often) + n for beat in self.runner.downbeats for n in range(max(1, round(BEAT_LIGHT_S * often))))
+
+    def _tell_what_the_board_shows(self, pos: float) -> None:
+        """For the page and the sensors, and for the pictures that come after."""
+        ahead, state, now = self.ahead, self.engine.link.player.state, self.runner.time.now()
+        number = min(max(0, ahead.number), ahead.last - 1)
+        often = None
+        if state is not None and now - self.ahead_told[0] >= 2:
+            often = (state.shown - self.ahead_told[1]) / (now - self.ahead_told[0])
+            self.ahead_told = (now, state.shown)
+        lit = None if self.ahead_lit is None else number in self.ahead_lit
+        self.engine.shows(self.ahead_pictures[number * PICTURE_BYTES : (number + 1) * PICTURE_BYTES], self.level, lit, often=often)
+        self.drawn = (pos + self.ahead_lead, now)
+        self._note_scene(self.cues[self.shown]["look"])
+
+    def _from_here(self, why: str | None = None) -> None:
+        """The pictures leave Home Assistant one by one again."""
+        ahead, self.ahead = self.ahead, None
+        if ahead is None:
+            return
+        ahead.stop()
+        now = self.runner.time.now()
+        if self.engine.link.plays_itself:
+            self.engine.take_back()
+            if why is not None:
+                _LOGGER.debug("%s: the pictures come one by one again: %s", self.engine.name, why)
+            self.ahead_after = now
+        else:
+            self.ahead_after, self.ahead_wait = now + self.ahead_wait, min(60.0, 2 * self.ahead_wait)
+        if self.beat_light:
+            self.engine.set_beat_light(False)
+        self.next_due = self.now() if self.source is not None else None
 
     # ---------------------------------------------------------- the beat light
     def _next_beat(self, pos: float) -> float | None:
@@ -944,6 +1078,8 @@ class CurtainWorker(LaneWorker):
         """The light dark or on, or the picture without it (None), at once where one LED can change alone."""
         self.lit_until = None
         self.engine.set_beat_light(on)
+        if self.ahead is not None and self.engine.link.plays_itself:
+            return  # its next pictures are drawn again, with or without the light
         if self.shown is not None and self.engine.beat_light_seconds() is not None:
             await self.engine.show_beat_light()
 

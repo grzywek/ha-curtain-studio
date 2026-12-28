@@ -23,6 +23,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from . import ma
+from .choreography import FPS
 from .clock import REAL_TIME, TimeSource
 from .fixtures import CurtainFixture, LightFixture
 from .listening import IN_TIME, LiveBeats
@@ -516,13 +517,17 @@ class SyncWatch:
             follows = "Nothing: its colours flow freely"
         else:
             follows = "The show's plan, at the song's position"
-        if worker.by_wire:
+        if worker.by_wire and engine.link.plays_itself and worker.ahead is not None:
+            level = worst_of(level, self._board_facts(worker, facts))
+        elif worker.by_wire:
             pace = engine.link.pace() if look in DRAWN else None
             if pace is not None:
                 often, gap = pace
                 facts.append(f"{often:.0f} pictures a second, at most {gap * 1000:.0f} ms apart. The board needs {engine.ahead * 1000:.0f} ms for each, so they are sent that much earlier.")
                 if gap > STALLS_S:
                     level = worst_of(level, "warn")
+            if look == "choreography" and engine.board_plays and engine.link.player.can is False:
+                facts.append("The board gets each picture when it's due. With its newest firmware, it would get them in advance, and a busy network couldn't hold them up.")
             if engine.link.last_error:
                 facts.append(engine.link.last_error)
                 level = "bad"
@@ -530,6 +535,20 @@ class SyncWatch:
             took = engine.status.get("last_upload_s")
             facts.append(f"The last picture took {took:.1f} s over Bluetooth." if took else "Over Bluetooth, a picture takes a second or more.")
         return {"name": worker.fixture.name, "follows": follows, "level": level, "facts": facts}
+
+    @staticmethod
+    def _board_facts(worker: CurtainWorker, facts: list[str]) -> str:
+        """What a board says that shows the pictures by its own clock (docs/adr/032)."""
+        state, held = worker.engine.link.player.state, worker.ahead.stored_s
+        facts.append("The curtain's board gets the pictures in advance and shows them by its own clock, so a busy network or Home Assistant can't hold them up.")
+        if state is None:
+            facts.append("The board can't be reached right now, but it keeps showing the pictures it already has.")
+            return "warn"
+        often, missed = worker.engine.status.get("fps"), state.missed - worker.ahead_missed
+        facts.append(f"The board has the next {max(0.0, held):.0f} s of the song" + (f" and shows {often:.0f} pictures a second." if often else "."))
+        if missed > 0:
+            facts.append(f"{missed} picture{' was' if missed == 1 else 's were'} left out since the board took over.")
+        return "warn" if missed > FPS else "ok"
 
     # -------------------------------------------------------------- where to start
     def _advice(self, player: str, runner: ShowRunner | None, step: dict[str, Any], parts: list[dict[str, Any]], devices: list[dict[str, Any]],

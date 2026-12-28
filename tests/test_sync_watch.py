@@ -182,6 +182,22 @@ async def test_every_part_of_the_show_says_what_it_follows(hass: HomeAssistant, 
     assert parts["Beat light"]["level"] == "ok" and parts["Beat light"]["facts"] == []
 
 
+async def test_it_says_when_the_board_shows_the_pictures_by_itself(hass: HomeAssistant, watch) -> None:
+    await own_choreography(hass, watch)
+    await watch.time.advance(12)
+    curtain = part(watch.watch.report(MA_PLAYER), "Living room")
+    assert "With its newest firmware, it would get them in advance" in curtain["facts"][1]
+    watch.board.player.firmware, watch.engine.link.player.can = True, None
+    await watch.time.advance(12)
+    curtain = part(watch.watch.report(MA_PLAYER), "Living room")
+    assert curtain["level"] == "ok" and re.fullmatch(r"The board has the next (19|20) s of the song and shows 15 pictures a second\.", curtain["facts"][1])
+    assert not any("firmware" in fact or "left out" in fact for fact in curtain["facts"])
+    watch.board.player.online = False
+    await watch.time.advance(5)
+    curtain = part(watch.watch.report(MA_PLAYER), "Living room")
+    assert curtain["level"] == "warn" and "keeps showing the pictures it already has" in curtain["facts"][1]
+
+
 # ---------------------------------------------------------- where to start
 async def test_a_wrong_delay_is_named_and_the_page_can_open_the_taps(hass: HomeAssistant, watch) -> None:
     await own_choreography(hass, watch, 0.3, 0.42)

@@ -962,6 +962,7 @@ class SettingsTab extends Tab {
       if (what === "snapshot") {
         ui.setSeg(this.pane, "st_prof", app.snapshot.profile);
         if (Number(this.$("#st_rest").value) !== app.snapshot.rest_after) this._syncRest();
+        this._syncBoard();
       }
       if (what === "curtain") {
         for (const el of this.pane.querySelectorAll(".st_who")) el.textContent = app.curtainName(app.viewCurtain);
@@ -978,6 +979,15 @@ class SettingsTab extends Tab {
     this.$("#st_rest").innerHTML = [...times.map((m) => [m, `after ${m} minutes`]), [0, "never"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
     this.$("#st_rest").value = now;
   }
+  /** Whether the board of the curtain that the preview follows may show choreographies by itself, and whether it can. */
+  _syncBoard() {
+    const board = this.app.snapshot?.board_plays;
+    if (!board) return;
+    this.$("#st_board").checked = board.on;
+    const now = !board.on ? "" : board.now ? "The board is now showing a choreography by itself."
+      : board.can === false ? "The board's firmware can't do this yet. Update it in ESPHome Device Builder." : "";
+    if (this.$("#st_board_now").textContent !== now) this.$("#st_board_now").textContent = now;
+  }
   /** Sections about Bluetooth are left out for a curtain by wire. The tests look at the curtain the preview follows. */
   _showWhatItCan() {
     for (const el of this.pane.querySelectorAll("[data-needs]")) {
@@ -991,6 +1001,10 @@ class SettingsTab extends Tab {
       <div class="row"><label for="st_rest">${this.app.multi ? `<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span> switches` : "The curtain switches"} itself off</label>
         <select id="st_rest"></select></div>
       <p class="hint">This saves power when the music has stopped but the last picture is still showing. The time counts from the last change. The curtain comes back by itself when the song goes on or something else plays. Pictures from the schedule or a playlist stay on for their whole time.</p>
+      <div data-needs="rgb"><h3>Choreographies from the board</h3>
+        <div class="field"><label><input type="checkbox" id="st_board"> Send pictures to the curtain's board in advance and let it show them by its own clock</label></div>
+        <p class="hint">This way, a busy network or Home Assistant can't hold up the pictures. During a song's choreography, the board has about the next 20 seconds ready. If the lights behave strangely in a choreography, switch this off. Each picture is then sent when it's due.</p>
+        <p class="hint" id="st_board_now"></p></div>
       <h3>Speed</h3>
       <div data-needs="profiles"><div class="field"><label>Speed profile</label>${segHtml("st_prof", profiles.map((p) => [p, title(p)]), this.app.snapshot?.profile)}</div>
       <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p></div>
@@ -1139,6 +1153,15 @@ data: { scene: 18, speed: 60 }</pre>
         this.app.toast(res.rest_after ? `Saved: switches off after ${res.rest_after} min without a change` : "Saved: stays on");
       } catch {
         this._syncRest(); // app.ws showed the reason
+      }
+    });
+    this._syncBoard();
+    this.$("#st_board").addEventListener("change", async (ev) => {
+      try {
+        const res = await this.app.ws({ type: "curtain_studio/curtain_board/save", curtain: this.app.viewCurtain, plays: ev.target.checked });
+        this.app.toast(res.plays ? "Saved: the board shows choreographies by itself" : "Saved: each picture is sent when it's due");
+      } catch {
+        this._syncBoard(); // app.ws showed the reason
       }
     });
     this.$("#st_real").addEventListener("change", (ev) => this.app.savePrefs({ realSpeed: ev.target.checked }));

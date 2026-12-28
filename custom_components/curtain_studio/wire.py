@@ -37,6 +37,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_entity_registry_updated_event, async_track_state_change_event
 
 from . import protocol as proto
+from .ahead import BoardPlayer, Open
 from .ble import CurtainLinkError
 from .clock import REAL_TIME, TimeSource
 from .color import COOL_LIGHT, hue_light
@@ -265,6 +266,7 @@ class WiredLink:
         feeds: int = 1,
         led_boost: float = 1.5,
         connect: Connect | None = None,
+        connect_player: Open | None = None,
         time: TimeSource = REAL_TIME,
     ) -> None:
         self.hass = hass
@@ -310,6 +312,8 @@ class WiredLink:
         self._slot = -1e9  # when the last picture should have left
         self._looked_at = -1e9  # when _keep_showing last drew the movement
         self._refused_at: float | None = None
+        self.player = BoardPlayer(time, connect_player)  # shows pictures by its own clock (docs/adr/032)
+        self.plays_itself = False  # it does now, so this link sends none
 
     # ----------------------------------------------------------------- set-up
     @callback
@@ -325,6 +329,9 @@ class WiredLink:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         self._look = None
+        if self.plays_itself:
+            self.player.end()
+        self.player.close()
         self._close()
 
     @callback
@@ -389,6 +396,8 @@ class WiredLink:
         self._ready = self._online and state.state == STATE_ON and state.attributes.get("effect") == EFFECT
         taken, why = False, None
         if self._online:
+            if not was_online:
+                self.player.can = None  # it may have new firmware
             self.state["power"] = state.state != STATE_OFF
             if not self._ready:
                 self._refused_at = None  # the board refuses pictures for a good reason
@@ -459,7 +468,7 @@ class WiredLink:
         self._ours, self._returning = True, False
 
     # ------------------------------------------------------------ the board's port
-    def _address(self) -> str:
+    def address_of_board(self) -> str:
         """The board's address. Home Assistant keeps it in its ESPHome entry, and updates it there."""
         light = er.async_get(self.hass).entities.get_entry(self.light)
         entry = board_entry(self.hass, light) if light else None
@@ -468,7 +477,7 @@ class WiredLink:
         return entry.data["host"]
 
     async def _open(self) -> None:
-        host = self._address()
+        host = self.address_of_board()
         if self._sender is not None and host == self._host:
             return
         self._close()
@@ -514,9 +523,8 @@ class WiredLink:
         if not self._ours or self._sender is None:
             raise TakenOver(f"{self.entity_id} was switched off or given another effect")
         now = self.time.now()
-        rows = self._clean = self._faded(look, now)
-        if self._beat is not None:
-            rows = self._with_beat_light(rows, *self._beat)
+        self._clean = self._faded(look, now)
+        rows = self.with_beat_light(self._clean, self._beat)
         self._sent, self._sent_at = rows, now
         self._slot = slot if now - slot <= CATCH_UP_S else now
         self.packets += 1
@@ -533,7 +541,10 @@ class WiredLink:
             return rows
         return blended(fade.rows, rows, (now - fade.begun) / fade.seconds)
 
-    def _with_beat_light(self, rows: bytes, led: int, on: bool) -> bytes:
+    def with_beat_light(self, rows: bytes, beat: tuple[int, bool] | None) -> bytes:
+        if beat is None:
+            return rows
+        led, on = beat
         out = rows[: led * 3] + (BEAT_LIGHT if on else bytes(3)) + rows[led * 3 + 3 :]
         return within_limit(out, self.first_strand, self.feeds, self.led_boost) if on else out
 
@@ -571,7 +582,7 @@ class WiredLink:
     def _due(self) -> float | None:
         """When the link itself has to send the picture again."""
         look = self._look
-        if look is None or not self._online:
+        if look is None or not self._online or (self.plays_itself and self._ready and self._ours):
             return None
         due = self._sent_at + REPEAT_S
         if self._refused_at is None and not self._returning:
@@ -682,6 +693,26 @@ class WiredLink:
         """The caller wants to send a picture at exactly this moment: the link sends none just before."""
         self._kept_free = at
 
+    # ------------------------------------------------------------ while the board plays by itself
+    @property
+    def steady(self) -> bool:
+        """Whether nothing is under way that only this link draws: a fade, a movement, or a light that has to come back."""
+        return self._ours and self._ready and self._refused_at is None and self._fade is None and self._look is not None and self._look.movement == "still"
+
+    def hand_over(self) -> None:
+        """The board shows its own pictures from now on. The link sends none, not even its repeats."""
+        self.plays_itself = True
+        self._new.set()
+
+    def take_back(self, rows: bytes, brightness: int) -> None:
+        """The next picture comes from this link again. `rows`: what the board showed last, for a fade that starts there."""
+        self.plays_itself = False
+        if self._look is not None:
+            self._look = self._look._replace(rows=rows, brightness=brightness)
+            self._clean = dimmed(rows, brightness)
+            self._sent_at = self.time.now()
+        self._new.set()
+
     async def refresh(self) -> None:
         """Send the picture on show again now."""
 
@@ -751,7 +782,7 @@ class WiredLink:
     def host(self) -> str | None:
         """The board's address in the network, if Home Assistant knows it."""
         try:
-            return self._address()
+            return self.address_of_board()
         except CurtainLinkError:
             return None
 

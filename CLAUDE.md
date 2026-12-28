@@ -77,6 +77,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
   After a skip or a pause it also finds out where the song is, and `ShowManager.song_began` moves the shows there.
+- Choreographies from the board (docs/adr/032): `ahead.py` sends a choreography's pictures about 20 s ahead to the board (`playback.h`, `server.cpp` in
+  `firmware/esphome`), which shows them by its own clock. `CurtainWorker._board_plays` decides who shows them. `tests/wire_fakes.py` `FakePlayer`.
 - The place in an analysed Spotify song comes from its sound (docs/adr/031): `place.py` has the rules (`Keeper`), `capture._keep_place` asks the listener
   (`LiveBeats.place`) with the song's `bands.npy` (`measurements.bands`), and `ShowManager.song_began` moves the shows.
 - The page Sync (docs/adr/030): `sync_watch.py` `SyncWatch` compares each bar of a show with the beats that the listener hears (`Steps`), collects what
@@ -132,6 +134,9 @@ shows commit hashes in place of versions (2026-12-27).
   next picture without a pause and `wait(0)` does not yield, so without it a job stops Home Assistant (docs/adr/014).
 - Pictures by wire leave in even slots (`WiredLink._slot`). Do not count from the last send, and do not hold a moving picture back for a beat or anything
   else: both made the owner's curtain stutter (2026-12-28).
+- While the board shows pictures by itself (`WiredLink.plays_itself`), nothing else may send one: the curtain would jump between the two. Whatever changes
+  what comes next ends that first (`CurtainWorker._from_here`), or has the pictures drawn again (`Ahead.again`). `playback.h` and `ahead.py` change
+  together; `test_the_real_board_shows_the_same_as_the_one_in_these_tests` gives the board's own code what Home Assistant sent.
 - Whoever switches the board's light off or changes its effect ends the running job. Nothing but a new command takes the
   light again; a retry or a waiting picture must not (`TakenOver`). A board restart is the exception: the light is off, but
   it was unavailable before, so Curtain Studio sends the last picture again (at most once a minute).

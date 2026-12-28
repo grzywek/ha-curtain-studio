@@ -162,6 +162,11 @@ class CurtainEngine:
         async_dispatcher_send(self.hass, SIGNAL_STATUS.format(self.address))
         self._notify()
 
+    @property
+    def watched(self) -> bool:
+        """Whether a page is open that shows this curtain."""
+        return bool(self._listeners)
+
     @callback
     def _notify(self) -> None:
         """Tell the page (only) that what the curtain shows changed: a show's native look or brightness step."""

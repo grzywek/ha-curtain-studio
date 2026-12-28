@@ -37,6 +37,7 @@ const wave = (x, y, c) => Math.round(85 * (1 + Math.sin(x / 4 + y / 7 + c * 2)) 
 const wired = {
   ...curtain(WIRED, "Living room"),
   capabilities: { scenes: false, music: false, moves: false, profiles: false, speed_test: false, brightness_test: false, rgb: true },
+  board_plays: { on: true, can: true, now: true },
   frame: Array.from({ length: 1200 }, (_, i) => wave(Math.floor(i / 3) % 20, Math.floor(i / 60), i % 3)),
 };
 const curtains = [curtain(HOME, "Home"), curtain(GARAGE, "Garage"), wired];
@@ -282,6 +283,12 @@ const answers = {
     c.rest_after = msg.minutes;
     window.subs["curtain_studio/subscribe"]?.(c);
     return { curtain: c.address, rest_after: c.rest_after };
+  },
+  "curtain_studio/curtain_board/save": (msg) => {
+    const c = info.curtains.find((x) => x.address === msg.curtain) || info.curtains[0];
+    c.board_plays = { ...c.board_plays, on: msg.plays };
+    window.subs["curtain_studio/subscribe"]?.(c);
+    return { curtain: c.address, plays: msg.plays };
   },
   "curtain_studio/effect_preview": () => ({ frames: [blank], kind: "stream", movement: "still" }),
   "curtain_studio/schedule/preview": () => ({ rules: [], now_hours: 50 }),
