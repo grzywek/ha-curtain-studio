@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const from = new URL("../../custom_components/curtain_studio/frontend/", import.meta.url);
 const { LAYOUT, PATTERNS, buildScene, partsOf, readRoom } = await import(new URL("room_scene.js", from));
 const { EXAMPLE_ROOM } = await import(new URL("room_example.js", from));
-const { IDEAS, demoSong, ideaAt, placesOf } = await import(new URL("room_light.js", from));
+const { IDEAS, demoSong, ideaAt, makeSong, placesOf } = await import(new URL("room_light.js", from));
 const { curtainLight } = await import(new URL("tabs_room.js", from));
 const { mirrorIn, mirrored, widest } = await import(new URL("room_gl.js", from));
 const { room, cases } = JSON.parse(readFileSync(new URL("../fixtures/room_files.json", import.meta.url), "utf8"));
@@ -162,6 +162,22 @@ function mirrorOf() {
     cut: [cut(from(0, 1, -0.2)), cut(from(0, 1, 0.0095)), cut(from(0, 1, 0.3))], behind: mirrorIn(scene.mirrors, { ...camera, eye: from(0, 1, -1) }, view, 600, 400),
   };
 }
+/** When the lights get what the curtain shows from the fourth second on, in seconds after it. `gap`: between two beats of the song. */
+function flowOf(gap) {
+  const lights = [
+    { id: "curtain", kind: "curtain", at: [6, 2.4, 0.5], right: [0, 0, 1.9], down: [0, -1.9, 0], lumens: 60 },
+    { id: "along", kind: "strip", from: [5.9, 2, 0.1], to: [3.9, 2, 0.1], lumens: 600 },
+    { id: "across", kind: "strip", from: [2.8, 2.5, 0.1], to: [2.8, 2.5, 5.1], lumens: 1800 }, // over the room's far end and on into a hallway
+  ];
+  const room = readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [6, 2.6, 6] }], lights }), pictures = new Uint8Array(8 * 15 * 1200).fill(200, 4 * 15 * 1200);
+  const song = makeSong({ duration: 8, pictures, beats: Array.from({ length: Math.floor(8 / gap) }, (_, i) => i * gap) }), flow = {};
+  for (const place of placesOf(room.lights)) {
+    const first = place.pixels.map(() => null);
+    for (let t = 3.9; t < 7; t += 0.005) ideaAt("spill", song, t, place).forEach((v, i) => (first[Math.floor(i / 3)] ??= v > 0 ? t - 4 : null));
+    flow[place.light.id] = [first[0], first.at(-1)];
+  }
+  return flow;
+}
 let example = null;
 try {
   buildScene(readRoom(EXAMPLE_ROOM), 128);
@@ -169,6 +185,6 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  mirror: mirrorOf(), together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
+  mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));

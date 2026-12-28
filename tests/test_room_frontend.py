@@ -121,6 +121,15 @@ def test_a_mirror_shows_the_room_from_behind_it(page: dict[str, Any]) -> None:
     assert mirror["behind"] is None
 
 
+def test_a_picture_that_flows_out_keeps_to_the_beat(page: dict[str, Any]) -> None:
+    """A strip at the far end of the room was 1.4 s behind the curtain, between two beats, and looked late (the owner, 2026-12-28)."""
+    even = page["flow"]["even"]
+    assert even["along"] == pytest.approx([0, 2 / 6.4 * 0.5], abs=0.02)  # it begins at the curtain and flows along the strip
+    assert even["across"][0] == pytest.approx(0.25, abs=0.02)  # half a beat later, not somewhere between
+    assert even["across"][0] + 0.1 < even["across"][1] < 0.5  # and on along the hallway, before the next beat
+    assert page["flow"]["slow"]["across"][0] == pytest.approx(0.3, abs=0.02), "a beat of 1.2 s is halved, so the light does not crawl"
+
+
 def test_ideas_stay_within_what_a_light_can_give(page: dict[str, Any]) -> None:
     assert list(page["ideas"]) == ["spill", "round", "calm", "pulse", "wave"]  # the order in the panel; a room begins with the first one
     for idea, (least, most) in page["ideas"].items():

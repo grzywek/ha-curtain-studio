@@ -8,6 +8,8 @@ const LEDS = 400;
 const PICTURE = LEDS * 3;
 const STEP = 0.5; // seconds: how often the colours of the pictures are looked at
 const HUES = 12;
+const BEAT_WAY = 6.4; // metres that the picture flows in a beat
+const BESIDE = 0.6; // metres: a light this far beside the curtain is as near as one before it
 
 /** The first one is what a room begins with (the owner's order, 2026-12-28). */
 export const IDEAS = [
@@ -50,7 +52,16 @@ export function makeSong({ title = "", artist = "", duration, pictures, beats = 
   for (let k = 0; Math.round(k * per) < count; k++) song.steps.push(tally(pictures, Math.round(k * per), Math.min(count, Math.round((k + 1) * per))));
   const sorted = song.steps.map((s) => s.light).sort((a, b) => a - b);
   song.bright = sorted[Math.floor(sorted.length * 0.95)] || 1;
+  song.gap = gapOf(beats);
   return song;
+}
+
+/** Seconds between two beats of a song, half a second without beats. A very slow or fast beat is halved or doubled, so what moves with it keeps its pace. */
+function gapOf(beats) {
+  let gap = beats.slice(1).map((b, i) => b - beats[i]).sort((a, b) => a - b)[(beats.length - 1) >> 1] || 0.5;
+  while (gap > 0.75) gap /= 2;
+  while (gap < 0.3) gap *= 2;
+  return gap;
 }
 
 /** The light of some pictures by hue: [light, red, green, blue] for each of HUES hues and white. */
@@ -154,7 +165,11 @@ export function pictureAt(song, t, out = new Float32Array(PICTURE)) {
 }
 
 // ------------------------------------------------------------------ lights and their places
-/** Where every pixel of the lights is, seen from the curtain: `far` (metres from it), `side` (0 at its left edge, 1 at its right one). */
+/**
+ * Where every pixel of the lights is, seen from the curtain: `far` (metres from it, and on along a hallway), `side` (0 at its left edge, 1 at its right one),
+ * `late` (beats until a picture that flows out of the curtain is there). Every light starts on a beat or half a beat: the owner heard that a strip 1.4 s
+ * behind the curtain, between two beats, was late (2026-12-28).
+ */
 export function placesOf(lights) {
   const curtain = lights.find((l) => l.kind === "curtain");
   const shown = lights.filter((l) => l.show && l.kind !== "curtain");
@@ -168,8 +183,11 @@ export function placesOf(lights) {
     const pixels = [];
     for (let y = 0; y < light.h; y++) for (let x = 0; x < light.w; x++) {
       const d = sub(pixelAt(light, x, y), middle);
-      pixels.push({ far: Math.max(0, dot(d, out)), side: dot(d, right) / wide + 0.5 });
+      const beside = Math.max(0, Math.abs(dot(d, right)) - wide / 2 - BESIDE);
+      pixels.push({ far: Math.max(0, dot(d, out)) + beside, side: dot(d, right) / wide + 0.5 });
     }
+    const nearest = Math.min(...pixels.map((p) => p.far)), start = Math.round((nearest / BEAT_WAY) * 2) / 2;
+    for (const p of pixels) p.late = start + (p.far - nearest) / BEAT_WAY;
     return { light, pixels, turn: order.findIndex((o) => o.i === i), of: shown.length, index: i };
   });
 }
@@ -186,8 +204,7 @@ export function ideaAt(idea, song, t, place, out = new Float32Array(place.pixels
   place.pixels.forEach((p, i) => {
     let colour, gain;
     if (idea === "spill") {
-      const late = Math.max(0, t - p.far / 2.2);
-      [colour, gain] = edgeAt(song, late, p.side);
+      [colour, gain] = edgeAt(song, Math.max(0, t - p.late * song.gap), p.side);
     } else {
       // Along a strip two colours pass into each other and move slowly.
       colour = plain || colourAt(song, t, place.index + 0.5 + 0.5 * Math.sin((i / (place.pixels.length - 1)) * 2.6 + t * 0.35));
@@ -209,9 +226,9 @@ export function ideaAt(idea, song, t, place, out = new Float32Array(place.pixels
 }
 /** What the curtain shows at its nearer edge: the colour of its light there, and how much of it there is. */
 function edgeAt(song, t, side) {
-  const n = Math.floor(t * FPS) * PICTURE, from = side < 0.35 ? 0 : side > 0.65 ? 14 : 7, sum = [0, 0, 0];
+  const n = Math.floor(t * FPS) * PICTURE, at = Math.max(0, Math.min(14, side * 14)), from = Math.floor(at), sum = [0, 0, 0]; // six columns, which move along with the light
   if (n + PICTURE > song.pictures.length) return [sum, 0];
-  for (let y = 0; y < 20; y++) for (let x = from; x < from + 6; x++) for (let c = 0; c < 3; c++) sum[c] += song.pictures[n + (y * 20 + x) * 3 + c];
+  for (let y = 0; y < 20; y++) for (let x = from; x < Math.min(20, from + 7); x++) for (let c = 0; c < 3; c++) sum[c] += song.pictures[n + (y * 20 + x) * 3 + c] * (x === from ? 1 - at + from : x === from + 6 ? at - from : 1);
   const light = (sum[0] + sum[1] + sum[2]) / 120;
   return [vivid(full(sum)), Math.min(1, light / Math.max(20, song.bright / 400)) ** 0.8];
 }
