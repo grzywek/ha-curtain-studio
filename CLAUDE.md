@@ -77,6 +77,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
   After a skip or a pause it also finds out where the song is, and `ShowManager.song_began` moves the shows there.
+- The page Sync (docs/adr/030): `sync_watch.py` `SyncWatch` compares each bar of a show with the beats that the listener hears (`Steps`), collects what
+  each part follows, and keeps a diary (`ShowManager.note`). `network.py` pings the devices, each in a thread of its own. `frontend/sync.js` draws the page.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
@@ -92,7 +94,7 @@ shows commit hashes in place of versions (2026-12-27).
 - Universal choreographies (docs/adr/017): the worker draws them for each analysed song; `Choreographies.universal_next` says what is missing.
   A drawing's id is `<song's key>:<universal id>`, its file `<song's key>.<universal id>.csch`. `Choreographies.find` alone decides what plays
   with a track. `frontend/songs.js` has the card of the playing song, its facts and diary, the cards of the default
-  choreographies and the preview of a whole song. The Music page has the tabs Playing (asks `curtain_studio/playing` every second), Default and Custom.
+  choreographies and the preview of a whole song. The Music page has the tabs Playing (asks `curtain_studio/playing` every second), Default, Custom and Sync.
 - Beats for the beat light in auto shows: a choreography's own (its file's `beats`, else the dossier's bars), else the show's, else
   `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps

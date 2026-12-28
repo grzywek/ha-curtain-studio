@@ -105,6 +105,7 @@ const delays = { offset_ms: 510, live_delay_ms: null };
 const songState = new URLSearchParams(location.search).get("song") || "known";
 let clicksPlay = false;
 let listener = null;
+const marked = [];
 const inUse = () => clicksPlay || delays.live_delay_ms == null ? delays.offset_ms : delays.live_delay_ms;
 const answers = {
   "curtain_studio/sync/state": (msg) => ({
@@ -113,6 +114,41 @@ const answers = {
     beat_ms: clicksPlay ? 500 : songState === "known" ? 508 : null, delay_ms: inUse(), listener,
     listening: listener && { in_time: songState !== "looking", line: songState === "looking" ? "The listener hears the music and is finding the beat." : "In time with the music.", lead_s: 1.7, join_error: null },
   }),
+  // ?sync=late: the lights are late and the curtain's board has a bad connection; idle: nothing plays; sound: the listener's beats.
+  "curtain_studio/sync/report": () => {
+    const kind = new URLSearchParams(location.search).get("sync") || "fine", late = kind === "late", idle = kind === "idle", sound = kind === "sound";
+    const wave = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    const ping = (usual, lost = 0) => ({ now_ms: usual, typical_ms: usual, slow_ms: usual * 3, worst_ms: usual * 9, lost: lost / 150, lost_count: lost, count: 150, level: lost > 7 ? "bad" : "ok", gone: false,
+      chart: wave(60, (i) => (lost && i % 9 === 4 ? false : usual * (1 + ((i * 7) % 5)))) });
+    const device = (name, role, host, more = {}) => ({ name, role, host, note: "", dbm: null, signal: null, level: more.ping?.level ?? null, ping: null, ...more });
+    const off = late ? 118 : -12, ago = (s) => new Date(Date.now() - s * 1000).toISOString();
+    const step = idle ? { state: "none", ms: null, level: null, line: "Nothing is playing.", note: "" }
+      : sound ? { state: "sound", ms: null, level: "ok", line: "The lights follow the beats the listener hears, so the sound itself sets their timing.", note: "" }
+        : { state: "compared", ms: off, level: late ? "bad" : "ok", line: late ? "The lights are 118 ms late." : "The lights are in step with the sound.", note: late ? "The difference varies by about 70 ms from bar to bar." : "", bars: 14, spread_ms: late ? 70 : 6, steady: !late };
+    return {
+      song: idle ? null : "Test Artist – Test Song", playing: !idle, delay_s: idle ? null : 1.93, ping_error: null,
+      step: { ...step, chart: idle || sound ? [] : wave(60, (i) => (i < 22 || (i > 34 && i < 38) ? null : Math.round(off + 14 * Math.sin(i)))) },
+      advice: !late ? [] : [
+        { level: "bad", text: "The connection to Living room is unsteady: 9 of 150 pings were lost. Its Wi-Fi signal is weak (-82 dBm).", do: null },
+        { level: "bad", text: "The lights are 118 ms late. The delay is only assumed, so start there. Tap along with the song or move the slider.", do: "tap" }],
+      parts: idle ? [] : [
+        { name: "A26", follows: "The Spotify app's position", level: late ? "warn" : "ok", facts: [late ? "Curtain Studio assumes you hear the song 1.93 s later than reported. That is the usual delay for Spotify; it hasn't been measured on this speaker." : "You hear the song 1.93 s later than reported. That was measured in earlier songs."] },
+        { name: "Listener", follows: "The sound itself", level: "ok", facts: ["In time with the music.", "It answers in 12 ms. Its clock is known to within 4 ms."] },
+        { name: "Beats", follows: sound ? "The listener" : "The song's analysis", level: "ok", facts: [sound ? "This song hasn't been analysed, so the listener finds the beats while it plays." : "97 bars are known. They follow the song's position."] },
+        { name: "Living room", follows: sound ? "The sound itself: the listener draws its pictures" : "The song's position: its pictures were drawn in advance", level: late ? "bad" : "ok", facts: ["15 pictures a second, at most 71 ms apart. The board needs 50 ms for each, so they are sent that much earlier."] },
+        { name: "Beat light", follows: "The first beat of each bar", level: "ok", facts: [] }],
+      devices: [
+        device("Music Assistant", "Plays the music and reports the position in the song", "192.0.2.10", { ping: ping(0.8) }), device("A26", "Speaker", "192.0.2.20", { ping: ping(4) }),
+        device("Kitchen", "Speaker", null, { note: "Music Assistant doesn't know this device's address." }), device("Listener", "Hears the music and finds the beats", "192.0.2.11", { ping: ping(1.2) }),
+        device("Living room", "Curtain by wire: its board", "192.0.2.7", { ping: ping(late ? 24 : 6, late ? 9 : 0), dbm: late ? -82 : -58, signal: late ? "bad" : "ok" }),
+        device("Garage", "Curtain on Bluetooth", null, { dbm: -66, signal: "ok", level: "ok" })],
+      lag: { slow_ms: 4, worst_ms: 31, level: "ok", chart: wave(60, (i) => 3 + ((i * 11) % 28)) },
+      events: marked.concat(idle ? [] : [
+        { at: ago(40), kind: "found", text: "The sound showed the position in the song. You hear it 1.86 s later than the player reports.", level: null, count: 1 },
+        { at: ago(95), kind: "jump", text: "The player's position jumped back by 0.42 s.", level: "warn", count: late ? 4 : 1 }, { at: ago(170), kind: "show", text: "Started: Test Artist – Test Song.", level: null, count: 1 }]),
+    };
+  },
+  "curtain_studio/sync/mark": () => { marked.unshift({ at: new Date().toISOString(), kind: "marked", text: "The lights are in step with the sound. Delay 1.93 s. A26: 4 ms. Living room: 6 ms.", level: null, count: 1 }); return { text: "" }; },
   "curtain_studio/sync/listener": (msg) => {
     if (msg.address && !msg.address.includes(":8791")) throw new Error(`No answer from the listener at ${msg.address}: no reply in time. Check the address and that the listener is running.`);
     listener = msg.address ? { address: msg.address, speaker: msg.speaker } : null;

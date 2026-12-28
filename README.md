@@ -702,6 +702,16 @@ Tapping can't show whether the speaker is a whole bar later still. If the pictur
 
 Curtain Studio keeps one delay for Music Assistant and another for the Spotify app, and adjusts the one for the app you are playing from. With a listener, it measures the Spotify app delay by itself. If you set that delay, Curtain Studio uses yours instead.
 
+**Do the lights feel out of step?** Open *Music → Sync* while the song plays:
+
+- **At the top**, you see how many milliseconds the lights are late or early, now and over the last 30 minutes. Up to 50 ms is in step. This needs a listener and a song whose beats are known.
+- **Check this first** lists the problems found, most serious first. A button opens the right setting.
+- **What each part follows** shows what keeps the player, the listener, the beats and each curtain and light in time, for example the song's position or the sound itself. It also shows which delay is used and where it comes from.
+- **Devices and network** shows how fast each device answers, how many pings got lost and how strong its signal is. To show the signal, the device needs a Wi-Fi signal sensor in Home Assistant. While a show plays or this page is open, Curtain Studio pings Music Assistant's server, the speakers, the listener and the curtains' boards every 2 seconds.
+- **What happened** lists jumps in the song, pauses, late pictures and lost devices, with their times. If something goes wrong, press *Something is off now* to save what is known at that moment and look at it later. Restarting Home Assistant clears the list, including what you saved.
+
+The page compares the lights with the nearest beat only, so it can't tell if they are a whole beat off. If the pictures change a whole beat too early, press *One beat later* in *Settings → Sync with the music*. If they change too late, press *One beat earlier*.
+
 **No song with known beats?** Choose *Use a click track instead*:
 
 1. Press *Play click track*. The music stops. After 3 seconds of silence, you hear 120 clicks a minute for 3 minutes. The first click of each bar is higher and louder, and the box on the screen flashes with it.
@@ -847,6 +857,8 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/worker/status` | Returns the last call of the worker (`worker`) and of the stand-in (`stand_in`, `null` if there is none), whether the stand-in is taking the main worker's place now (`stand_in_working`), the last call of the analyst (`analyst`, `null` if there is none) and whether it does all analyses now (`analyst_working`), the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
 | `curtain_studio/choreographies` (optional `media_player`) | Lists universal choreographies, and songs that are analysed, requested or have a choreography. For each song, shows its progress and what plays with it. With `media_player`, also describes the song playing on that player. |
 | `curtain_studio/playing` (`media_player`, `known`) | Describes the song that plays for the page *Playing*: what plays with it and why, what is heard, the diary, and what the analysis found. Leaves out the analysis if `known` is this song's key. |
+| `curtain_studio/sync/report` (`media_player`) | Returns everything on the page *Sync*: how far the lights are from the sound, what to check first, what each part follows, the devices with their pings, and what has happened. |
+| `curtain_studio/sync/mark` (`media_player`) | Adds what is known at this moment to the list of what has happened. |
 | `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
 | `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |
 | `curtain_studio/choreographies/delete` (`song_key`) | Deletes a song's own choreography. Admins only. |

@@ -3,6 +3,7 @@ const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
 const { choiceMenu, choiceName, defaultCards, heardFacts, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
+const { syncPage } = await import(new URL(`./sync.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -2042,11 +2043,17 @@ class MusicTab extends Tab {
         <button class="fchip on" data-page="playing">Playing</button>
         <button class="fchip" data-page="default">Default</button>
         <button class="fchip" data-page="custom">Custom</button>
+        <button class="fchip" data-page="sync">Sync</button>
       </div>
+      <div class="row hide" id="mu_on_row"><select id="mu_on" aria-label="Player of the song that plays now"></select></div>
       <section id="mu_playing">
-        <div class="row hide" id="mu_on_row"><select id="mu_on" aria-label="Player of the song that plays now"></select></div>
         <div id="mu_now"></div>
         <div id="mu_heard"></div>
+      </section>
+      <section id="mu_sync" class="hide">
+        <div class="row"><button class="act" id="mu_mark"><ha-icon icon="mdi:flag"></ha-icon>Something is off now</button>
+          <span class="hint grow">Saves the current details under <i>What happened</i>, so you can look at them later.</span></div>
+        <div id="mu_step"><p class="hint">Measuring…</p></div>
       </section>
       <section id="mu_default" class="hide">
         <p class="hint">These choreographies work with any song and don't use your AI plan's limit. On <b>Automatic</b>, each song always gets the same one, but the details change with every new play. The colours come from the album cover. Set how strong they are in <i>Settings → Auto shows → Colours</i>. Choreographies you switch off won't play.</p>
@@ -2102,7 +2109,8 @@ class MusicTab extends Tab {
       b.onclick = () => {
         this.page = b.dataset.page;
         this.$$("[data-page]").forEach((other) => other.classList.toggle("on", other === b));
-        for (const id of ["playing", "default", "custom"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
+        for (const id of ["playing", "default", "custom", "sync"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
+        this.pickPlayer();
         this.hide();
         this.show();
       };
@@ -2128,6 +2136,13 @@ class MusicTab extends Tab {
       this.$("#mu_player").value = ev.target.value;
       this.$("#mu_player").dispatchEvent(new Event("change"));
     };
+    this.$("#mu_mark").onclick = async () => {
+      const player = this.$("#mu_player").value;
+      if (!player) return;
+      await this.app.ws({ type: "curtain_studio/sync/mark", media_player: player });
+      this.app.toast("Saved under What happened.");
+      this.inStep();
+    };
     this.$("#mu_make").onclick = () => this.ask({ media_player: this.$("#mu_player").value }, "Choreography for the playing song");
     this.app.on((event) => {
       if (event === "curtain" && this.app.current === this && this.style) this.preview(this.style);
@@ -2136,7 +2151,11 @@ class MusicTab extends Tab {
   show() {
     this.shown = true;
     this.refresh();
-    if (this.page === "playing") this.follow();
+    if (this.page === "playing" || this.page === "sync") this.follow();
+  }
+  /** The menu of players, on the pages that are about one of them. */
+  pickPlayer() {
+    this.$("#mu_on_row").classList.toggle("hide", this.$("#mu_on").options.length < 2 || !["playing", "sync"].includes(this.page));
   }
   hide() {
     this.shown = false;
@@ -2327,7 +2346,7 @@ class MusicTab extends Tab {
     else if (this.selected?.player) player.value = this.selected.player;
     else player.value = (players.find(p => this.app.hass.states[p.entity_id]?.state === "playing") || players[0])?.entity_id || "";
     this.$("#mu_on").replaceChildren(...players.map(p => new Option(p.name, p.entity_id)));
-    this.$("#mu_on_row").classList.toggle("hide", players.length < 2);
+    this.pickPlayer();
     this.listed = true;
     this.playlists(this.selected?.uri || "");
     const recent = wokal?.recent || (wokal?.session ? [wokal.session] : []);
@@ -2367,8 +2386,29 @@ class MusicTab extends Tab {
   /** The page Playing asks every second while it is open. */
   async follow() {
     clearTimeout(this.timer);
-    await this.playing();
-    if (this.shown && this.page === "playing") this.timer = setTimeout(() => this.follow(), 1000);
+    await (this.page === "sync" ? this.inStep() : this.playing());
+    if (this.shown && ["playing", "sync"].includes(this.page)) this.timer = setTimeout(() => this.follow(), 1000);
+  }
+  /** Whether the lights are in step with the sound, and everything that can put them out of it (sync.js). */
+  async inStep() {
+    const player = this.$("#mu_player").value, box = this.$("#mu_step");
+    if (!player) {
+      if (this.listed) box.innerHTML = `<p class="hint">No Music Assistant player available.</p>`;
+      return;
+    }
+    this.$("#mu_on").value = player;
+    let report;
+    try {
+      report = await this.app.ws({ type: "curtain_studio/sync/report", media_player: player }, { quiet: true });
+    } catch (err) {
+      this.lost = (this.lost || 0) + 1;
+      if (this.lost === 3) this.app.toast(`The page Sync gets no answer: ${err.message || err}`);
+      return;
+    }
+    this.lost = 0;
+    if (!this.shown || this.page !== "sync" || player !== this.$("#mu_player").value) return;
+    const settings = () => this.app.openTab("settings", { sync: this.$("#mu_player").value });
+    syncPage(box, report, { tap: settings, listener: settings });
   }
   /** The song that plays on the chosen player: the card with the choices, what is heard, and the diary. */
   async playing() {
