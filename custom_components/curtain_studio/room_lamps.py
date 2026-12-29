@@ -1,31 +1,40 @@
-"""The room's lamps and strips during a song: they play a lights file next to the curtain (docs/adr/033).
+"""The room's lamps and strips: they play light next to the curtain, from song to song (docs/adr/033).
 
-`RoomLamps` belongs to one show and follows its clock, as the show's lanes do. It has one `WledStream` for each controller, which gets a picture of all
-its strips 30 times a second, and one `Bulb` for each lamp that Home Assistant switches, which gets a few commands.
+There is one `RoomLamps` for the room. A show calls `play` before or when it begins, `poke` when its clock changes and `leave` when it ends. It has one
+`WledStream` for each controller, which gets a picture of all its strips 30 times a second, and one `Bulb` for each lamp that Home Assistant switches,
+which gets a few commands.
 
 - **Time.** Second `t` of the song is second `t` × `rate` of the file: the file's recording may run at another speed (docs/adr/031). Each lamp gets its
   light `offset_ms` earlier, because it reacts so much later.
-- **Pauses.** During a short gap, as when somebody skips, the lamps keep their light. After HOLD_S the room gets its own light back.
-- **The end.** However the song ends, `stop` gives every lamp back: strips by the end of their stream, the others from their snapshot. A lamp that
-  somebody took during the song stays as he left it.
+- **Other light.** When a song follows, better light arrives or the owner chooses another mode, the strips pass over to it, and the lamps glide there.
+- **Pauses.** During a short gap, as when somebody skips, the lamps keep their light. After HOLD_S the room gets its own light back. Between two songs
+  it takes BETWEEN_S, and the strips get darker meanwhile: the room's own light does not come up for each gap.
+- **The end.** Strips are given back by the end of their stream, the others from their snapshot, which is from before the first of the songs. A lamp
+  that somebody took stays as he left it.
+- **Whose lamp.** What somebody took is his until the next song. The same song often gets a second show, a draft after a scene for example, and that
+  does not free his lamp.
 
-Whoever starts it reads the file in an executor (`lights_file.read`), checks the lamps (`lamps.check`) and calls `poke` with the clock's changes. Nothing
-here decides which mode plays. Before the first `party`, its warning must have been accepted.
+**The light** comes from a lights file, or from `LiveLight` as long as a song has none. Both can take the place of the other during a song.
+
+Whoever uses it reads the file in an executor (`lights_file.read`) and checks the lamps (`lamps.check`). Nothing here decides which mode plays. Before
+the first `party`, its warning must have been accepted.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from collections.abc import Awaitable, Callable, Sequence
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from homeassistant.core import HomeAssistant, callback
 
-from .bulbs import MESSAGES_PER_S, Airtime, Bulb
+from .bulbs import JOIN_S, MESSAGES_PER_S, Airtime, Bulb
+from .clock import REAL_TIME, TimeSource, Track
 from .lamp_plan import MOST_FLASHES
 from .lamps import FAILED, TAKEN, Spread, brightest
 from .lights_file import Light, LightsFile, ModeLight
+from .live_light import LiveLight, LiveMode
 from .wire import Connect
 from .wled import Fetch, WledStream
 
@@ -36,23 +45,68 @@ _LOGGER = logging.getLogger(__name__)
 
 EPS = 1e-3
 HOLD_S = 1.0  # a pause that is shorter leaves the lamps as they are
+BETWEEN_S = 6.0  # and so long they wait for the next song
+CHANGE_S = 0.5  # strips pass over to the light of another song or file
+MODE_S = 1.0  # and to that of another mode
 JUMP_S = 0.1  # the song's place moved by more than the clock would glide away
+SAME_SONG_S = 5.0  # a show that begins so much before the place of the last one plays the song from its start again
+
+
+class Seen(NamedTuple):
+    """Where the song was when the clock was looked at the last time."""
+
+    when: float
+    at: float
+    plays: bool
+
+    def by(self, now: float) -> float:
+        return self.at + (now - self.when if self.plays else 0.0)
 
 
 class Controller:
-    """The strips on one WLED controller, and its picture at a moment."""
+    """The strips on one WLED controller, and their picture at a moment."""
 
-    def __init__(self, room: RoomLamps, stream: WledStream, lamps: list[dict[str, Any]]) -> None:
-        self.room, self.stream, self.lamps = room, stream, lamps
+    def __init__(self, room: RoomLamps, stream: WledStream) -> None:
+        self.room, self.stream = room, stream
         self._strips: list[tuple[dict[str, Any], Light, Spread]] = []
-        self._pixels = bytearray(3 * max(lamp["wled"]["first"] + lamp["wled"]["pixels"] for lamp in lamps))
+        self._pixels = bytearray()
         self._shares: list[float] = []
+        self._shown = b""  # the last picture
+        self._before = b""  # the picture that the strips come from
+        self._since, self._way = 0.0, 0.0  # when they began to leave it, and how long that takes
+
+    def arrange(self, lamps: list[dict[str, Any]]) -> None:
+        """Take over the settings and the lights of the file. What an earlier strip had beyond these gets dark: WLED keeps what nobody sends."""
+        self._pixels = bytearray(max(len(self._pixels), 3 * max(lamp["wled"]["first"] + lamp["wled"]["pixels"] for lamp in lamps)))
+        self._strips = []
         for lamp in lamps:
-            light = room.file.by_id.get(lamp["id"])
+            light = self.room.light(lamp)
             if light is not None:  # else it stays dark: docs/lights-format.md
                 self._strips.append((lamp, light, Spread(light.cells, lamp["wled"]["pixels"], backwards=lamp["wled"]["reversed"])))
 
+    def begin(self) -> None:
+        if not self.stream.running:
+            self._shown = self._before = b""
+            self.stream.start(self.draw)
+
+    def pass_over(self, seconds: float) -> None:
+        """From now on, the strips leave the picture that they show for what `draw` makes next."""
+        self._before, self._since, self._way = self._shown, self.room.time.now(), seconds
+
     def draw(self) -> bytes:
+        gone = min(1.0, (self.room.time.now() - self._since) / self._way) if self._before else 1.0
+        if self.room.waits:
+            left = (1 - gone) ** 2  # so it gets darker evenly for the eye
+            self._shown = bytes([int(value * left + 0.5) for value in self._before.ljust(len(self._pixels), b"\0")])
+            return self._shown
+        picture = self._picture()
+        if gone < 1:
+            before = self._before.ljust(len(picture), b"\0")
+            picture = bytes([int(a + (b - a) * gone + 0.5) for a, b in zip(before, picture, strict=True)])
+        self._shown = picture
+        return picture
+
+    def _picture(self) -> bytes:
         room, mode = self.room, self.room.mode
         for lamp, light, spread in self._strips:
             mode.shares(room.place(lamp["offset_ms"] / 1000), self._shares, light)
@@ -62,61 +116,66 @@ class Controller:
 
 
 class RoomLamps:
-    """The lamps of a room from the start of a song to its end."""
+    """The lamps of the room, for all songs until `stop`."""
 
     def __init__(
         self,
         hass: HomeAssistant,
-        runner: ShowRunner,
         lamps: list[dict[str, Any]],
-        file: LightsFile,
-        mode: str,
         *,
-        rate: float = 1.0,
-        beats: Sequence[float] = (),
-        bars: Sequence[float] = (),
+        time: TimeSource = REAL_TIME,
         flashes: float = MOST_FLASHES,
         messages_per_s: float = MESSAGES_PER_S,
         changed: Callable[[], None] | None = None,
         connect: Connect | None = None,
         fetch: Callable[[str, int], Fetch] | None = None,
     ) -> None:
-        """`lamps`: from `lamps.check`. `beats` and `bars`: the song's, in seconds of the file. `changed` is called when a lamp's state changes."""
-        self.hass, self.runner, self.time = hass, runner, runner.time
-        self.lamps, self.file, self.rate = lamps, file, rate
-        self.beats, self.bars, self.flashes = sorted(beats), sorted(bars), flashes
-        self.mode = self._find(mode)
+        """`lamps`: from `lamps.check`. `changed` is called when a lamp's state changes."""
+        self.hass, self.time, self.flashes = hass, time, flashes
+        self.lamps: list[dict[str, Any]] = []
+        self.runner: ShowRunner | None = None
+        self.file: LightsFile | LiveLight | None = None
+        self.mode: ModeLight | LiveMode | None = None
+        self.rate, self.beats, self.bars = 1.0, [], []
+        self.version = 0  # of everything that a lamp's plan is made from
         self.wake = asyncio.Event()
         self.finished = False
-        self.air = Airtime(self.time, messages_per_s)
-        self._changed = changed
-        on = [lamp for lamp in lamps if lamp["enabled"]]
-        self._bulbs = {lamp["id"]: Bulb(self, lamp, file.by_id.get(lamp["id"])) for lamp in on if "light" in lamp}
-        # A strip that is switched off in the settings is dark while another one on its controller plays: a stream takes the whole controller.
-        together: dict[tuple[str, int], list[dict[str, Any]]] = {}
-        for lamp in on:
-            if "wled" in lamp:
-                together.setdefault((lamp["wled"]["host"], lamp["wled"]["port"]), []).append(lamp)
-        self._controllers = [
-            Controller(self, WledStream(hass, host, port=port, time=self.time, connect=connect, fetch=fetch and fetch(host, port), changed=self.changed), strips)
-            for (host, port), strips in together.items()
-        ]
-        self._streams = {lamp["id"]: each.stream for each in self._controllers for lamp in each.lamps}
+        self.air = Airtime(time, messages_per_s)
+        self._changed, self._connect, self._fetch = changed, connect, fetch
+        self._bulbs: dict[str, Bulb] = {}  # by entity
+        self._controllers: dict[tuple[str, int], Controller] = {}
         self._task: asyncio.Task | None = None
         self._returning: asyncio.Task | None = None
-        self._lit = False  # the lamps play, or keep their light in a short pause
+        self._arranging = asyncio.Lock()
+        self._gone: set[asyncio.Task] = set()  # lamps that left the settings and are on their way back
+        self._lit = False  # the lamps play, or keep their light for a moment
         self._quiet_since: float | None = None
-        self._seen: tuple[float, float] | None = None  # when the clock was looked at the last time, and what it said
+        self._left_at: float | None = None  # when the last show ended, while its lamps wait for the next one
+        self._song: Track | None = None  # the last one that played
+        self._seen: Seen | None = None  # and where it was
+        self._other_show = False  # a show has not played yet, so nobody knows whether its song is a new one
+        self._other_song = False  # it is, so what somebody took in the last one is free
+        self._arrange(lamps)
 
     # ---------------------------------------------------------------- what the lamps ask
     @property
     def plays(self) -> bool:
-        return self.runner.state == "playing" and self.runner.clock.playing and not self.runner.done
+        runner = self.runner
+        return runner is not None and runner.state == "playing" and runner.clock.playing and not runner.done
+
+    @property
+    def waits(self) -> bool:
+        """Between two songs."""
+        return self._left_at is not None
 
     @property
     def bulb_count(self) -> int:
         """How many lamps share the Zigbee network now."""
         return sum(bulb.state not in (TAKEN, FAILED) for bulb in self._bulbs.values())
+
+    def light(self, lamp: dict[str, Any]) -> Light | None:
+        """Where a lamp's light is in the file."""
+        return None if self.file is None else self.file.by_id.get(lamp["id"])
 
     def place(self, offset: float) -> float:
         """The second of the file that a lamp with this offset gets now."""
@@ -131,11 +190,39 @@ class RoomLamps:
         if self._changed is not None:
             self._changed()
 
-    # ---------------------------------------------------------------- what the show tells
-    async def start(self) -> None:
-        """Wait for the song. The lamps stay as they are until it plays."""
-        if self._task is None and not self.finished:
+    # ---------------------------------------------------------------- what a show tells
+    async def play(
+        self, runner: ShowRunner, file: LightsFile | LiveLight, mode: str, *, rate: float = 1.0, beats: Sequence[float] = (), bars: Sequence[float] = ()
+    ) -> None:
+        """Play a show's light from now on, or as soon as its song plays. `beats` and `bars`: the song's, in seconds of the file. A `LiveLight` asks for
+        them itself.
+
+        Raises ValueError if the file does not have the mode, and changes nothing then."""
+        found = self._find(file, mode)
+        if self.finished:
+            return
+        if runner is not self.runner:
+            self.runner, self._other_show = runner, True
+            if self._lit and not self.plays and not self.waits:
+                self._wait()
+        self._use(file, found, rate, beats, bars, CHANGE_S)
+        if self._task is None:
             self._task = self.hass.async_create_background_task(self._run(), name="curtain_studio room lamps")
+        self.wake.set()
+
+    @callback
+    def set_file(self, file: LightsFile | LiveLight, *, rate: float = 1.0, beats: Sequence[float] = (), bars: Sequence[float] = ()) -> None:
+        """Other light for the same song. Raises ValueError if it does not have the mode that plays, and changes nothing then."""
+        if self.mode is None:
+            raise ValueError("No song plays that the light could be for.")
+        self._use(file, self._find(file, self.mode.id), rate, beats, bars, CHANGE_S)
+
+    @callback
+    def set_mode(self, mode: str) -> None:
+        """Another lighting mode, at once. Raises ValueError if the file does not have it."""
+        if self.file is None or self.mode is None or mode == self.mode.id:
+            return
+        self._use(self.file, self._find(self.file, mode), self.rate, self.beats, self.bars, MODE_S)
 
     @callback
     def poke(self, kind: str) -> None:
@@ -144,43 +231,127 @@ class RoomLamps:
         self.wake.set()
 
     @callback
-    def set_mode(self, mode: str) -> None:
-        """Another lighting mode, at once. Raises ValueError if the file does not have it."""
-        self.mode = self._find(mode)
+    def leave(self, runner: ShowRunner) -> None:
+        """A show ended, and another song may follow. The lamps keep their light for BETWEEN_S. If the next show is there already, nothing happens."""
+        if runner is not self.runner:
+            return
+        self.runner = None
         self._look()
-
-    def _find(self, mode: str) -> ModeLight:
-        if mode not in self.file.modes:
-            raise ValueError(f"The lights file has no light for the mode {mode}. It has: {', '.join(self.file.modes)}.")
-        return self.file.modes[mode]
+        if self._lit and not self.waits:
+            self._wait()
+        self.wake.set()
 
     async def stop(self) -> None:
-        """Give every lamp back. Safe to call more than once."""
+        """Give every lamp back, for good. Safe to call more than once."""
         self.finished = True
         task, self._task = self._task, None
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         await self._give_back()
+        await asyncio.gather(*self._gone, return_exceptions=True)
+
+    # ---------------------------------------------------------------- the settings
+    async def change_lamps(self, lamps: list[dict[str, Any]]) -> None:
+        """Other settings, from `lamps.check`. A lamp that is still there plays on with the new ones; what is gone is given back."""
+        async with self._arranging:  # a lamp that comes back must not begin before it was given back
+            if self.finished:
+                return
+            bulbs, controllers = self._bulbs, self._controllers
+            self._arrange(lamps)
+            self._pass_over(CHANGE_S)
+            self._look(jumped=True)
+            self.wake.set()
+            gone = [bulb.give_back() for entity, bulb in bulbs.items() if entity not in self._bulbs]
+            gone += [each.stream.stop() for place, each in controllers.items() if place not in self._controllers]
+            if gone:
+                task = self.hass.async_create_background_task(self._all(gone), name="curtain_studio room lamps gone")
+                self._gone.add(task)
+                task.add_done_callback(self._gone.discard)
+                await asyncio.shield(task)
+
+    def _arrange(self, lamps: list[dict[str, Any]]) -> None:
+        """Have a `Bulb` for each lamp and a `Controller` for each address, those that are there already if possible.
+
+        A strip that is switched off in the settings is dark while another one on its controller plays: a stream takes the whole controller."""
+        self.lamps = lamps
+        self.version += 1
+        if isinstance(self.file, LiveLight):
+            self.file.arrange(lamps)
+        bulbs, together = {}, {}
+        for lamp in (lamp for lamp in lamps if lamp["enabled"]):
+            if "light" in lamp:
+                bulbs[lamp["light"]] = bulb = self._bulbs.get(lamp["light"]) or Bulb(self, lamp)
+                bulb.lamp = lamp
+            else:
+                together.setdefault((lamp["wled"]["host"], lamp["wled"]["port"]), []).append(lamp)
+        self._bulbs = bulbs
+        self._controllers = {place: self._controllers.get(place) or Controller(self, self._stream(*place)) for place in together}
+        for place, strips in together.items():
+            self._controllers[place].arrange(strips)
+
+    def _stream(self, host: str, port: int) -> WledStream:
+        fetch = None if self._fetch is None else self._fetch(host, port)
+        return WledStream(self.hass, host, port=port, time=self.time, connect=self._connect, fetch=fetch, changed=self.changed)
 
     def status(self) -> list[dict[str, Any]]:
         """What each lamp does, in the order of the settings."""
         out = []
         for lamp in self.lamps:
-            source = self._bulbs.get(lamp["id"]) or self._streams.get(lamp["id"])
-            missing = source is not None and lamp["id"] not in self.file.by_id
+            wled = lamp.get("wled")
+            source: Bulb | WledStream | None = None
+            if lamp["enabled"]:
+                source = self._bulbs[lamp["light"]] if wled is None else self._controllers[wled["host"], wled["port"]].stream
+            missing = source is not None and self.file is not None and self.light(lamp) is None
             problem = "" if source is None else source.problem or ("The lights file has nothing for this lamp, so it is dark during the song." if missing else "")
             sent = source.commands if isinstance(source, Bulb) else source.pictures if source is not None else 0
             out.append({"id": lamp["id"], "name": lamp["name"], "state": "off" if source is None else source.state, "problem": problem, "sent": sent})
         return out
 
+    # ---------------------------------------------------------------- which light
+    @staticmethod
+    def _find(file: LightsFile | LiveLight, mode: str) -> ModeLight | LiveMode:
+        if mode not in file.modes:
+            raise ValueError(f"The lights file has no light for the mode {mode}. It has: {', '.join(file.modes)}.")
+        return file.modes[mode]
+
+    def _use(
+        self, file: LightsFile | LiveLight, mode: ModeLight | LiveMode, rate: float, beats: Sequence[float], bars: Sequence[float], seconds: float
+    ) -> None:
+        other = file is not self.file
+        self.file, self.mode, self.rate = file, mode, rate
+        self.beats, self.bars = sorted(beats), sorted(bars)
+        if other:
+            self._arrange(self.lamps)
+        else:
+            self.version += 1
+        self._pass_over(seconds)
+        self._look(jumped=True, seconds=max(JOIN_S, seconds))
+
+    def _pass_over(self, seconds: float) -> None:
+        if not self.waits:  # else the strips go on to get darker, until the song plays
+            for each in self._controllers.values():
+                each.pass_over(seconds)
+
+    def _goes_on(self, track: Track | None, at: float) -> bool:
+        """Whether a song that is at second `at` is the one that played last, and was not started again."""
+        if track is None or self._song is None or self._seen is None or not track.same_song(self._song):
+            return False
+        return at > self._seen.by(self.time.now()) - SAME_SONG_S
+
     # ---------------------------------------------------------------- the song
     async def _run(self) -> None:
-        while not self.runner.done:
+        while True:
             if self.plays:
                 self._quiet_since = None
                 self._look()
                 self._begin()
+                if self._other_song:
+                    self._other_song = False
+                    for each in self._controllers.values():
+                        each.stream.free()
+                    await asyncio.gather(*(bulb.free() for bulb in self._bulbs.values()))
+                    self._begin()
                 await self._sleep(None)
             elif not self._lit:
                 await self._sleep(None)
@@ -188,7 +359,7 @@ class RoomLamps:
                 now = self.time.now()
                 if self._quiet_since is None:
                     self._quiet_since = now
-                left = self._quiet_since + HOLD_S - now
+                left = self._left_at + BETWEEN_S - now if self._left_at is not None else self._quiet_since + HOLD_S - now
                 if left > EPS:
                     await self._sleep(left)
                 else:
@@ -200,24 +371,37 @@ class RoomLamps:
 
     def _begin(self) -> None:
         self._lit = True
-        for each in self._controllers:
-            each.stream.start(each.draw)
+        for each in self._controllers.values():
+            each.begin()
         for bulb in self._bulbs.values():
             bulb.begin()
 
+    def _wait(self) -> None:
+        """The lamps wait for the next song."""
+        self._pass_over(BETWEEN_S)
+        self._left_at = self.time.now()
+
     @callback
-    def _look(self, *, jumped: bool = False) -> None:
+    def _look(self, *, jumped: bool = False, seconds: float = JOIN_S) -> None:
         """Have the lamps think again about when their next command is due, and after a jump also about which one it is.
 
         A new delay of the speaker moves the song's place as well, and nobody pokes for it (`ShowRunner.song_began`)."""
-        now, at = self.time.now(), self.runner.lane_time(0.0)
-        if not self.plays:
-            self._seen = None
-        else:
-            jumped = jumped or self._seen is None or abs(at - self._seen[1] - (now - self._seen[0])) > JUMP_S
-            self._seen = (now, at)
+        now, plays, before = self.time.now(), self.plays, self._seen
+        if plays:
+            track, at = self.runner.clock.track, self.runner.lane_time(0.0)
+            if self._other_show:
+                self._other_show, self._other_song = False, not self._goes_on(track, at)
+            jumped = jumped or before is None or not before.plays or abs(at - before.by(now)) > JUMP_S
+            self._song, self._seen = track, Seen(now, at, True)
+        elif before is not None and before.plays:
+            self._seen = Seen(now, before.by(now), False)
+        if plays and self.waits:
+            self._left_at = None
+            self._pass_over(CHANGE_S)
+            seconds = max(seconds, CHANGE_S)
         for bulb in self._bulbs.values():
-            bulb.again = bulb.again or (jumped and self.plays)
+            if jumped and plays:
+                bulb.again = max(bulb.again or 0.0, seconds)
             bulb.wake.set()
 
     async def _give_back(self) -> None:
@@ -228,11 +412,11 @@ class RoomLamps:
 
     async def _return_all(self) -> None:
         try:
-            done = await asyncio.gather(
-                *(each.stream.stop() for each in self._controllers), *(bulb.give_back() for bulb in self._bulbs.values()), return_exceptions=True
-            )
-            for err in done:
-                if isinstance(err, Exception):
-                    _LOGGER.error("A lamp was not given back", exc_info=err)
+            await self._all([*(each.stream.stop() for each in self._controllers.values()), *(bulb.give_back() for bulb in self._bulbs.values())])
         finally:
-            self._lit, self._quiet_since, self._returning = False, None, None
+            self._lit, self._quiet_since, self._left_at, self._returning = False, None, None, None
+
+    async def _all(self, returns: list[Awaitable[None]]) -> None:
+        for err in await asyncio.gather(*returns, return_exceptions=True):
+            if isinstance(err, Exception):
+                _LOGGER.error("A lamp was not given back", exc_info=err)

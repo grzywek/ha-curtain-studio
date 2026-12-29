@@ -3,6 +3,9 @@
 `Bulb` plays one lamp. It gets its plan from `lamp_plan.py` and sends each command at its moment, the lamp's delay earlier. All lamps share one Zigbee
 network, and `Airtime` counts what goes through it.
 
+Light that is made while a show plays (`live_light.py`) cannot be planned. The lamp then glides to the light of the moment, again and again, and in
+normal and party it jumps there on the first beat of each bar.
+
 **What a command costs.** Zigbee2MQTT and ZHA turn one `light.turn_on` into one Zigbee message for the brightness and a second one for the colour. So the
 colour is left out while it stays the same, which makes a beat cost half as much. If the network gets full, a beat goes without its colour, and slow
 glides wait.
@@ -24,7 +27,6 @@ import bisect
 import logging
 import math
 from collections import deque
-from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -39,7 +41,8 @@ from .const import DOMAIN
 from .fixtures import LightSnapshot
 from .lamp_plan import APART_S, Level, Step, joined, level, levels, light, plan
 from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, brightest, mean
-from .lights_file import Light
+from .lights_file import CALM, Light
+from .live_light import LiveLight
 from .wire import curtain_lights
 
 if TYPE_CHECKING:
@@ -48,12 +51,14 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 EPS = 1e-3
-JOIN_S = 0.3  # from the room's light into the show, and after a jump in the song
+JOIN_S = 0.3  # from the room's light into the show, and after a jump in the song or with other light for it
 STALE_S = 0.08  # a flash that would come so late is left out (docs/adr/005)
 DARK = 0.01  # a level below this is no light
 OFF_S = 2.0  # a lamp that stays dark for less gets its lowest brightness instead: switched off, it looks as if somebody had done it
 ECHO_S = 3.0  # Home Assistant may still report the state before a command for so long
 SETTLE_S = 1.5  # after a lamp was given back, its state in Home Assistant is the old one again after this time at the latest
+GLIDE_S = 1.0  # one glide to the light of the moment, while nobody knows what comes
+CALM_GLIDE_S = 2.5
 MESSAGES_PER_S = 18  # Philips names 55 ms for one message and 95 ms for the two of a command with a colour, on its own bridge
 FAILURES = 4  # so many commands without success in a row, and the lamp counts as not reached
 TRY_AGAIN_S = 10.0
@@ -142,23 +147,25 @@ class Airtime:
 
 # ------------------------------------------------------------------ one lamp
 class Bulb:
-    """One lamp from `begin` until `give_back`. It can begin again after a pause, but not once somebody has taken it."""
+    """One lamp from `begin` until `give_back`, over as many songs as follow each other. Once somebody has taken it, it can begin again only after
+    `free`."""
 
-    def __init__(self, room: RoomLamps, lamp: dict[str, Any], light: Light | None) -> None:
-        self.room, self.lamp, self.light = room, lamp, light
+    def __init__(self, room: RoomLamps, lamp: dict[str, Any]) -> None:
+        self.room, self.lamp = room, lamp
         self.hass: HomeAssistant = room.hass
         self.time = room.time
         self.entity_id: str = lamp["light"]
-        self.offset = lamp["offset_ms"] / 1000
         self.state, self.problem = IDLE, ""
         self.commands = 0
         self.context = Context()  # of all its commands
         self.wake = asyncio.Event()
-        self.again = True  # the lamp has to find its place in the song
+        self.again: float | None = JOIN_S  # the lamp has to find its place in the song, and may take so many seconds for it
         self._steps: list[Step] = []
         self._times: list[float] = []
-        self._planned: str | None = None  # the lighting mode that the steps are for
+        self._planned = -1  # the room's `version` that the steps are for
         self._next = 0
+        self._glide_at = -1e9  # when the next glide of a live light is due
+        self._bar: float | None = None  # the last bar that the lamp jumped on
         self._rest: Step | None = None  # what is left of a glide that the lamp joined in its middle
         self._asked: tuple[str, int] | None = None  # the last command: on or off, and how bright
         self._colour: tuple[float, float] | None = None
@@ -174,7 +181,7 @@ class Bulb:
     def begin(self) -> None:
         """Join the song."""
         if self._task is None and self.state not in (TAKEN, FAILED):
-            self.again, self._asked, self._colour = True, None, None
+            self.again, self._asked, self._colour = JOIN_S, None, None
             self._task = self.hass.async_create_background_task(self._live(), name=f"curtain_studio lamp {self.entity_id}")
 
     async def give_back(self) -> None:
@@ -197,6 +204,12 @@ class Bulb:
                     self._tell(IDLE)
         except (HomeAssistantError, vol.Invalid) as err:
             self._tell(NOT_REACHED, f"This lamp did not return to its earlier state after the song: {err}")
+
+    async def free(self) -> None:
+        """A new song: whoever had the lamp in the one before, it may play again. What he made of it is the state that it returns to."""
+        if self.state in (TAKEN, FAILED):
+            await self.give_back()
+            self._tell(IDLE)
 
     def _given_back(self) -> dict[str, float]:
         """When each lamp was given back the last time, also by the song before."""
@@ -228,7 +241,6 @@ class Bulb:
         if why := self._cannot(state):
             self._tell(FAILED, why)
             return False
-        await self._plan()
         await self.time.sleep(self._given_back().get(self.entity_id, -1e9) + SETTLE_S - self.time.now())
         self._snapshot = LightSnapshot(self.hass, f"curtain_studio_lamp_{self.context.id.lower()}", [self.entity_id], context=self.context)
         try:
@@ -250,52 +262,61 @@ class Bulb:
         return ""
 
     @property
+    def offset(self) -> float:
+        return self.lamp["offset_ms"] / 1000
+
+    @property
     def gap(self) -> float:
         return 1 / self.lamp["budget"]
 
     @property
-    def _top(self) -> float:
-        return level(brightest(self.lamp, self.room.mode.id))
+    def _light(self) -> Light | None:
+        return self.room.light(self.lamp)
 
     async def _plan(self) -> None:
-        room, mode = self.room, self.room.mode
+        """The commands for the whole song. If other light comes meanwhile, `_go_on` sees it by the version."""
+        room, mode, version = self.room, self.room.mode, self.room.version
+        lamp_light, most, gap = self._light, brightest(self.lamp, mode.id), self.gap * room.rate
+        beats, bars, flashes = room.beats, room.bars, room.flashes / room.rate
 
         def work() -> list[Step]:
-            curve = levels(mode, self.light, brightest(self.lamp, mode.id))
-            return plan(curve, mode.fps, top=self._top, gap=self.gap * room.rate, beats=room.beats, bars=room.bars, flashes=room.flashes / room.rate)
+            return plan(levels(mode, lamp_light, most), mode.fps, top=level(most), gap=gap, beats=beats, bars=bars, flashes=flashes)
 
-        self._steps = await self.time.work(work)
-        self._times = [step.t for step in self._steps]
-        self._planned = mode.id
-        self.again = True
+        steps = await self.time.work(work)
+        self._steps, self._times, self._planned = steps, [step.t for step in steps], version
+        self.again = max(self.again or 0.0, JOIN_S)
 
     def _level_at(self, t: float) -> Level:
-        if self.light is None:
+        if self._light is None:
             return 0.0, 0.0, 0.0
         out: list[float] = []
-        self.room.mode.shares(t, out, self.light)
+        self.room.mode.shares(t, out, self._light)
         most = brightest(self.lamp, self.room.mode.id)
         r, g, b = mean(out)
         return level(r * most), level(g * most), level(b * most)
 
     async def _go_on(self) -> None:
         """Do the next thing, or sleep until it is due."""
-        if self._planned != self.room.mode.id:
-            await self._plan()
         if not self.room.plays:
             await self._sleep(None)
             return
         if self._gone():
             await self._sleep(TRY_AGAIN_S)
             return
+        if isinstance(self.room.file, LiveLight):
+            await self._go_live(self.room.file)
+            return
+        if self._planned != self.room.version:
+            await self._plan()
+            return
         at, rate, gap = self.room.place(self.offset), self.room.rate, self.gap * self.room.rate
         rested = self._sent_at + self.gap - self.time.now()  # until the lamp takes another command
-        if self.again:
+        if self.again is not None:
             if rested > EPS:
                 await self._sleep(rested)
                 return
-            self.again = False
-            first, self._rest = joined(self._steps, self._level_at(at + JOIN_S * rate), at, gap, JOIN_S * rate)
+            into, self.again = self.again * rate, None
+            first, self._rest = joined(self._steps, self._level_at(at + into), at, gap, into)
             self._next = bisect.bisect_right(self._times, at + EPS)
             await self._send(first, at, self._until())
             return
@@ -323,6 +344,42 @@ class Bulb:
             return
         self._advance()
         await self._send(step, at, until)
+
+    async def _go_live(self, live: LiveLight) -> None:
+        """Glide to the light of this moment, jump there on the first beat of a bar, or sleep until one of these is due."""
+        room, now, calm = self.room, self.time.now(), self.room.mode.id == CALM
+        at, rested = room.place(self.offset), self._sent_at + self.gap - now
+        if self.again is not None:
+            if rested > EPS:
+                await self._sleep(rested)
+                return
+            into, self.again, self._bar = max(self.again, CALM_GLIDE_S if calm else 0.0), None, None
+            self._glide_at = now + into
+            await self._send(Step(at, into, self._level_at(at)), at, self._dark_until(at))
+            return
+        bar = None if calm else live.next_bar(at - STALE_S)
+        if bar is not None and bar == self._bar:
+            bar = live.next_bar(bar + EPS)
+        if bar is not None and bar <= at + EPS:
+            self._bar = bar
+            if rested <= EPS and room.air.wait(1) <= EPS:  # else the lamp glides through this bar
+                self._glide_at = now + self.gap
+                await self._send(Step(at, 0.0, self._level_at(at), True), at, self._dark_until(at))
+            return
+        until_bar = math.inf if bar is None else room.due(bar, self.offset) - now
+        wait = max(self._glide_at - now, rested)
+        if wait <= EPS:
+            wait = room.air.wait(2, room.bulb_count)
+        if wait > EPS or until_bar < self.gap:  # a glide right before the bar would take its place
+            await self._sleep(min(wait if wait > EPS else math.inf, until_bar))
+            return
+        seconds = CALM_GLIDE_S if calm else GLIDE_S
+        self._glide_at = now + seconds
+        await self._send(Step(at, seconds, self._level_at(at)), at, self._dark_until(at))
+
+    def _dark_until(self, at: float) -> float:
+        """Nobody knows how long a live light stays dark. The lamp is switched off if it still is at the next glide."""
+        return math.inf if self._asked is not None and self._asked[1] <= 1 else at
 
     def _until(self, more: int = 0) -> float:
         """When the next step comes, or one behind it."""
@@ -399,7 +456,7 @@ class Bulb:
         if self._failed >= FAILURES:
             self._tell(NOT_REACHED, f"This lamp does not accept commands: {err}")
             await self._sleep(TRY_AGAIN_S)
-            self.again = True
+            self.again = JOIN_S
         else:
             _LOGGER.debug("%s did not take a command: %s", self.entity_id, err)
 
@@ -411,7 +468,7 @@ class Bulb:
                 self._tell(PLAYING)
             return False
         self._tell(NOT_REACHED, "This lamp is unavailable in Home Assistant.")
-        self.again, self._asked, self._colour = True, None, None
+        self.again, self._asked, self._colour = JOIN_S, None, None
         return True
 
     # ---------------------------------------------------------------- whose lamp it is

@@ -21,6 +21,7 @@ from .showmodel import DEFAULT_BUDGET, MAX_OFFSET_MS
 WEB_PORT = 80
 MAX_PIXELS = 1500  # of one strip
 MAX_PLACE = 8192  # WLED counts no further
+MAX_WAY = 100  # metres
 STRENGTH = 0.12  # as in the room preview (frontend/room_view.js)
 CALM_SHARE = 0.7
 PARTY_TIMES = 5
@@ -40,6 +41,15 @@ def _whole(low: int, high: int) -> Any:
         if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
             raise vol.Invalid(f"a whole number from {low} to {high} is needed")
         return value
+
+    return check
+
+
+def _ends(low: float, high: float) -> Any:
+    def check(value: Any) -> list[float]:
+        if not isinstance(value, list) or len(value) != 2 or not all(low <= _number(each) <= high for each in value):
+            raise vol.Invalid(f"two numbers from {low} to {high} are needed, for the first and the last cell")
+        return [float(each) for each in value]
 
     return check
 
@@ -74,6 +84,10 @@ LAMP = vol.All(
             vol.Optional("wled"): WLED,
             vol.Optional("light"): vol.All(str, vol.Match(r"^light\.[a-z0-9_]+$", msg="an entity like light.shelf is needed")),
             vol.Optional("cells", default=1): _whole(1, MAX_CELLS),  # what a new lights file gives it; one that exists says itself how many it has
+            # Where it is, for light that is made while a show plays (live_light.py): the metres that light runs from the curtain to its first and
+            # its last cell, and which place between the curtain's left edge (0) and its right one (1) they continue.
+            vol.Optional("way", default=[0.0, 0.0]): _ends(0, MAX_WAY),
+            vol.Optional("side", default=[0.5, 0.5]): _ends(0, 1),
             vol.Optional("strength", default=STRENGTH): _share,
             vol.Optional("party", default=None): vol.Any(None, _share),
             vol.Optional("offset_ms", default=0): _whole(-MAX_OFFSET_MS, MAX_OFFSET_MS),

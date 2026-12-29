@@ -56,7 +56,7 @@ def web(hass: HomeAssistant, host: str, port: int = WEB_PORT) -> Fetch:
 
 
 class WledStream:
-    """Pictures for one controller, from `start` until `stop`. It can start again, but not once somebody has taken the strip."""
+    """Pictures for one controller, from `start` until `stop`. It can start again. Once somebody has taken the strip, it does so only after `free`."""
 
     def __init__(
         self,
@@ -97,6 +97,15 @@ class WledStream:
             self.hass.async_create_background_task(self._send(draw), name=f"curtain_studio strip {self.host}"),
             self.hass.async_create_background_task(self._watch(), name=f"curtain_studio strip {self.host} state"),
         ]
+
+    @property
+    def running(self) -> bool:
+        return bool(self._tasks)
+
+    def free(self) -> None:
+        """A new song: whoever had the strip in the one before, it may play again."""
+        if self.state in (TAKEN, FAILED):
+            self._tell(IDLE)
 
     async def stop(self) -> None:
         """Give the strip back: WLED shows its own light again at once. Safe to call more than once."""
@@ -187,7 +196,9 @@ class WledStream:
         """The controller's computer answers that nobody listens there, or the network has no way to it. Later packets are tried all the same."""
         self._refused_at = self.time.now()
         if self.state == PLAYING:
-            why = "The controller does not accept a DDP stream. Is this the address of a WLED controller?" if isinstance(err, ConnectionRefusedError) else f"Sending failed: {err}"
+            why = f"Sending failed: {err}"
+            if isinstance(err, ConnectionRefusedError):
+                why = "The controller does not accept a DDP stream. Is this the address of a WLED controller?"
             self._tell(NOT_REACHED, why)
 
     # ---------------------------------------------------------------- watching
