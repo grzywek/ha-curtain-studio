@@ -111,9 +111,6 @@ shows commit hashes in place of versions (2026-12-27).
 - One lighting mode for the home (docs/adr/033), calm, normal or party: `lighting.py` `Lighting` holds the mode and the room's lamps. `select.py`,
   `ws_lighting.py`, the page's switch and the action `set_lighting_mode` change the mode. `moods.py` makes the curtain's pictures for each mode, and `runner.Reel`
   moves between them during a song. `lights_store.py` keeps the lights files (docs/lights-format.md) beside the choreographies.
-- The lamps beside the curtain: `RoomLamps` in `room_lamps.py` plays a lights file from song to song. If a show has none, it uses `live_light.py`. Strips:
-  `wled.py` streams to stock WLED (`wled_protocol.py`, docs/wled-strips.md). Lamps in Home Assistant: `bulbs.py` sends the few commands that `lamp_plan.py`
-  chooses for Zigbee. `lamps.py` checks the settings of both. Tests use the fakes in `tests/lamp_fakes.py`.
 - The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
@@ -147,8 +144,6 @@ shows commit hashes in place of versions (2026-12-27).
 - A call without `curtain` reaches every curtain; `speed_test` needs exactly one (docs/adr/004).
 - The curtain, the strips and the lamps are one light system (the owner, 2026-12-29). Everything that plays must look right on all of them, in calm, normal and
   party. A new effect that works only on the curtain, or in only one mode, is not finished. In calm, nothing goes dark suddenly.
-- If somebody switches or changes a lamp during a song, the show leaves it alone until the next song (`bulbs.py`). After a song, the lamps wait a few seconds for
-  the next show before they return to their everyday light (`RoomLamps.leave`).
 - A curtain by wire always gets a signal (`firmware/esphome`, `signal.h`): without one it takes twice the current;
   it flickered with every change and broke down at 10 % brightness (2026-12-25). A 1 and a 0 must give
   the same light in the same time (`one_break_at_`). Otherwise, a picture with one bright side flickers.
@@ -207,7 +202,7 @@ shows commit hashes in place of versions (2026-12-27).
   tied to a line under 0.2 confidence or with a first word under 0.05. Only `t` anchors snap (to a downbeat within half a beat).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - What somebody changes on a lamp during a song is his until the next song (`TAKEN` in `lamps.py`): no command, no restore. A second show for the same song
-  is not a new song (`RoomLamps._goes_on`).
+  is not a new song (`RoomLamps._goes_on`). After a song, the lamps wait a few seconds for the next show before they return to their everyday light.
 - Light goes to WLED as linear values. Gamma belongs nowhere on that way, and the white LEDs are WLED's business (docs/wled-strips.md).
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
 - The worker API (`/api/curtain_studio/worker/v1/`) uses `requires_auth = False` and accepts only the worker token,
