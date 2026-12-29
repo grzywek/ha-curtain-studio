@@ -11,7 +11,7 @@ During a song, Curtain Studio sends colours over the network, up to 30 times a s
 | Setting | Value |
 |---|---|
 | Output type | `WS2805 RGBCCT` for this strip, otherwise your strip's chip |
-| Length | The number of addressable pixels. One pixel is a group of 6 LEDs on a 24 V WS2805 strip, or 3 LEDs on a 12 V one |
+| Length | The number of pixels. On a 24 V WS2805 strip, a pixel is the piece between two cutting marks: 10 cm (6 LEDs) at 60 LEDs/m, or about 8.3 cm (7 LEDs) at 84 LEDs/m |
 | Color Order | Start with `GRB`. Step 4 shows whether it is right |
 | Auto-calculate W channel from RGB | `Dual`. Curtain Studio controls the white itself during songs, and you can use the white slider in WLED and Home Assistant the rest of the day. `Accurate` looks the same during songs but removes that slider |
 | Calculate CCT from RGB | Off. Turning it on removes the slider for warm and cold white in WLED and Home Assistant |
