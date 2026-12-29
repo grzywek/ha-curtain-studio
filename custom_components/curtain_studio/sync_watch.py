@@ -25,6 +25,7 @@ from homeassistant.helpers import entity_registry as er
 from . import ma
 from .choreography import FPS
 from .clock import REAL_TIME, TimeSource
+from .const import DOMAIN
 from .fixtures import CurtainFixture, LightFixture
 from .listening import IN_TIME, LiveBeats
 from .network import EVERY_S, Network, Ping, Series, host_of, ping, signal_level, worst_of
@@ -40,6 +41,8 @@ LATELY_S = 30.0  # the difference is the middle one of the bars in this time
 LEAST_BARS = 3
 IN_STEP_S, NEAR_S = 0.05, 0.1
 UNSTEADY_S = 0.06
+DRIFTS, DRIFT_BARS, DRIFTED_S = 0.001, 14, 0.1  # seconds in a second, over so many bars, and together at least so much: the song runs at another speed
+ON_LINE_S = 0.03  # the bars of a steady drift are so close to its line
 HALF = 0.3  # of a beat: from here on, the next beat may be the one that was meant
 MOST_IN_BAR = 7.5  # more beats in a bar than this: the listener counts twice as fast as the song
 MOVED_S = 0.02  # the song is somewhere else than before, or its delay has changed: the comparison starts again
@@ -88,16 +91,33 @@ class Steps:
             k = min(range(len(times)), key=lambda n: abs(times[n] - shown))
             self.bars.append((shown, shown - times[k], pace, beats[k][1]))
 
+    def drift(self) -> float:
+        """How many seconds the lights get later in a second (less than 0: earlier). 0 when they keep their distance or nothing steady can be seen.
+
+        A bar is compared with the beat next to it, so a drift jumps back by a beat whenever it has reached half of one. The jumps are taken out here."""
+        bars = list(self.bars)
+        if len(bars) < DRIFT_BARS:
+            return 0.0
+        whole, before = [bars[0][1]], bars[0][1]
+        for _, off, beat, _ in bars[1:]:
+            whole.append(whole[-1] + (off - before) - beat * round((off - before) / beat))
+            before = off
+        times = [b[0] for b in bars]
+        slope, start = statistics.linear_regression(times, whole)
+        steady = statistics.median(abs(w - start - slope * t) for t, w in zip(times, whole, strict=True)) <= ON_LINE_S
+        return slope if steady and abs(slope) >= DRIFTS and abs(slope) * (times[-1] - times[0]) >= DRIFTED_S else 0.0
+
     def result(self, now: float) -> dict[str, Any] | None:
         lately = [b for b in self.bars if b[0] >= now - LATELY_S]
         if len(lately) < LEAST_BARS:
             return None
         off = statistics.median(b[1] for b in lately)
         spread = statistics.median(abs(b[1] - off) for b in lately)
-        size = abs(off)
+        size, drift = abs(off), self.drift()
         return {
+            "drift_ms": round(drift * 60_000),  # in a minute
             "ms": round(off * 1000), "spread_ms": round(spread * 1000), "bars": len(lately), "steady": spread < UNSTEADY_S,
-            "level": "ok" if size <= IN_STEP_S else "warn" if size <= NEAR_S else "bad",
+            "level": "bad" if drift else "ok" if size <= IN_STEP_S else "warn" if size <= NEAR_S else "bad",
             "beat_ms": round(statistics.median(b[2] for b in lately) * 1000),
             "unsure": size > HALF * statistics.median(b[2] for b in lately),
             "bar_starts": round(sum(b[3] for b in lately) / len(lately), 2),
@@ -114,8 +134,11 @@ def signed_chart(series: Series, now: float) -> list[int | None]:
     return [round(statistics.median(b)) if b else None for b in bins]
 
 
-def words(ms: float) -> str:
+def words(ms: float, drift_ms: float = 0) -> str:
     """A difference in words."""
+    if drift_ms:
+        more = f"{abs(drift_ms) / 1000:.1f} s"
+        return f"The lights are drifting out of time: every minute they {f'fall another {more} behind' if drift_ms > 0 else f'get another {more} ahead of'} the music."
     if abs(ms) <= IN_STEP_S * 1000:
         return "The lights are in step with the sound."
     return f"The lights are {abs(round(ms))} ms {'late' if ms > 0 else 'early'}."
@@ -192,7 +215,7 @@ class SyncWatch:
             before = before if run == runner.id else "ok"
             if found["level"] != before and (found["level"] == "bad" or (before == "bad" and found["level"] == "ok")):
                 self.said[runner.player] = (runner.id, found["level"])
-                self.note(runner.player, "step", words(found["ms"]), found["level"])
+                self.note(runner.player, "step", words(found["ms"], found["drift_ms"]), found["level"])
 
     async def _look(self) -> None:
         """Ping every device of the shows and pages that are open."""
@@ -239,7 +262,7 @@ class SyncWatch:
         """The owner saw something go wrong. What is known now goes into the diary."""
         report = self.report(player)
         step = report["step"]
-        said = [words(step["ms"]) if step["ms"] is not None else step["line"]]
+        said = [step["line"]]
         said += [f"Delay {report['delay_s']:.2f} s."] if report["delay_s"] is not None else []
         said += [f"{d['name']}: {d['ping']['now_ms']:.0f} ms." if d["ping"]["now_ms"] is not None else f"{d['name']}: no answer."
                  for d in report["devices"] if d["ping"] is not None]
@@ -364,7 +387,7 @@ class SyncWatch:
 
     def _step(self, player: str, key: str, runner: ShowRunner | None, now: float) -> dict[str, Any]:
         """Whether the lights are in step, or why nobody knows."""
-        out: dict[str, Any] = {"state": "none", "ms": None, "level": None, "line": "", "note": ""}
+        out: dict[str, Any] = {"state": "none", "ms": None, "drift_ms": 0, "level": None, "line": "", "note": ""}
         listener = self.ears.players.get(player) if self.ears.has(player) else None
         if runner is None:
             state = self.hass.states.get(player)
@@ -391,6 +414,10 @@ class SyncWatch:
                 "Comparing the lights with the beats the listener hears. This takes a few bars.")
             return {**out, "state": "waiting", "line": line}
         note = []
+        if found["drift_ms"]:
+            line = words(found["ms"], found["drift_ms"])
+            return {**out, **found, "state": "compared", "line": line,
+                    "note": "This number is the gap to the nearest beat. The real difference can be larger."}
         if found["unsure"]:
             note.append("That is close to half a beat, so lights that look late may really be early, and the other way round.")
         if not found["steady"]:
@@ -550,6 +577,15 @@ class SyncWatch:
             facts.append(f"{missed} picture{' was' if missed == 1 else 's were'} left out since the board took over.")
         return "warn" if missed > FPS else "ok"
 
+    def _why_it_drifts(self, runner: ShowRunner | None) -> str:
+        choreography = runner is not None and any(
+            isinstance(w, CurtainWorker) and w.shown is not None and w.cues[w.shown]["look"].get("type") == "choreography" for w in runner.workers)
+        store, track = self.hass.data[DOMAIN].get("choreographies"), runner.clock.track if runner is not None else None
+        if choreography and store is not None and track is not None and not store.is_analysed(track):
+            return ("This choreography was made from a recording of the song that runs at a different speed. Play the song once from start to end, so Curtain "
+                    "Studio can analyse it and adjust the choreography.")
+        return "This song plays at a different speed from the recording the show was made from, so a delay can't fix the timing."
+
     # -------------------------------------------------------------- where to start
     def _advice(self, player: str, runner: ShowRunner | None, step: dict[str, Any], parts: list[dict[str, Any]], devices: list[dict[str, Any]],
                 lag: dict[str, Any]) -> list[dict[str, Any]]:
@@ -572,7 +608,9 @@ class SyncWatch:
                 say(seen["level"], f"The connection to {d['name']} is unsteady: {lost}.{weak}")
             elif d["signal"] in ("bad", "warn"):
                 say(d["signal"], f"{d['name']} has a weak signal ({d['dbm']:.0f} dBm). If you can, move it closer to a Wi-Fi access point or its Bluetooth adapter.")
-        if step["state"] == "compared" and step["level"] != "ok":
+        if step["state"] == "compared" and step["drift_ms"]:
+            say("bad", f"{step['line']} {self._why_it_drifts(runner)}")
+        elif step["state"] == "compared" and step["level"] != "ok":
             guess = any(part.get("guess") for part in parts)
             why = " The delay is only assumed, so start there." if guess else " The delay may be wrong for this song."
             say(step["level"], f"{step['line']}{why} Tap along with the song or move the slider.", "tap")

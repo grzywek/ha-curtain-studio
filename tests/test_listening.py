@@ -49,6 +49,7 @@ class Listener:
     def __init__(self, time: Any, first: float, skew: float = 1_798_000_000.0) -> None:
         self.time, self.first, self.skew = time, first, skew
         self.state = "in time"
+        self.beat = BEAT  # another one is another recording of the song
         self.fails: Exception | None = None
         self.asked = 0
 
@@ -58,8 +59,8 @@ class Listener:
         if self.fails:
             raise self.fails
         now = self.time.now()
-        k = int((now - self.first) / BEAT) + 1
-        told = [{"at": self.skew + self.first + i * BEAT, "bar": i % 4 == 0} for i in range(k, k + 8)]
+        k = int((now - self.first) / self.beat) + 1
+        told = [{"at": self.skew + self.first + i * self.beat, "bar": i % 4 == 0} for i in range(k, k + 8)]
         return {"now": self.skew + now, "state": self.state, "beats": told if self.state == "in time" else [], "lead_s": 1.7, "title": "x"}
 
 

@@ -81,6 +81,7 @@ shows commit hashes in place of versions (2026-12-27).
   `firmware/esphome`), which shows them by its own clock. `CurtainWorker._board_plays` decides who shows them. `tests/wire_fakes.py` `FakePlayer`.
 - The place in an analysed Spotify song comes from its sound (docs/adr/031): `place.py` has the rules (`Keeper`), `capture._keep_place` asks the listener
   (`LiveBeats.place`) with the song's `bands.npy` (`measurements.bands`), and `ShowManager.song_began` moves the shows.
+  A choreography from a recording at another speed gets a `rate` in its look (`place.speed`, set in `AutoShows._choreography_look`).
 - The page Sync (docs/adr/030): `sync_watch.py` `SyncWatch` compares each bar of a show with the beats that the listener hears (`Steps`), collects what
   each part follows, and keeps a diary (`ShowManager.note`). `network.py` pings the devices, each in a thread of its own. `frontend/sync.js` draws the page.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an

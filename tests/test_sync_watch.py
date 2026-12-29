@@ -206,6 +206,18 @@ async def test_a_wrong_delay_is_named_and_the_page_can_open_the_taps(hass: HomeA
     assert first["do"] == "tap" and first["level"] == "bad" and first["text"].startswith("The lights are 120 ms early. The delay is only assumed")
 
 
+@pytest.mark.parametrize(("beat", "line"), [(0.502, "get another 0.2 s ahead of"), (0.498, "fall another 0.2 s behind")])
+async def test_a_choreography_from_a_recording_at_another_speed_is_named(hass: HomeAssistant, watch, beat: float, line: str) -> None:
+    """The page asked the owner to correct the delay, although the lights got 0.2 s further from the song every minute (2026-12-29)."""
+    watch.listener.beat = beat
+    await own_choreography(hass, watch)
+    await watch.time.advance(70)
+    report = watch.watch.report(MA_PLAYER)
+    assert report["step"]["line"] == f"The lights are drifting out of time: every minute they {line} the music." and report["step"]["level"] == "bad"
+    (first,) = report["advice"]
+    assert first["do"] is None and "a recording of the song that runs at a different speed" in first["text"] and "from start to end" in first["text"]
+
+
 async def test_nothing_is_wrong_and_nothing_is_advised(hass: HomeAssistant, watch) -> None:
     await own_choreography(hass, watch)
     await watch.time.advance(15)

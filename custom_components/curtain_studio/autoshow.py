@@ -60,6 +60,7 @@ from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_
 from .live_drawing import live_on
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, fetch_song, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
+from .place import speed
 from .prelude import select_style
 from .runner import ShowManager, ShowRunner
 from .scene_colors import OWN
@@ -604,9 +605,14 @@ class AutoShows:
                 notes.append(f"{f'“{name}”' if name else "The song's own choreography"} can't play: {err}")
                 continue
             self._shown[player] = choice.id
-            if bars := bars or await self.choreographies.analysed_bars(track):
+            look = {"type": "choreography", "id": choice.id}
+            analysed = await self.choreographies.analysed_bars(track)
+            if bars and analysed and bars != analysed and (rate := await self.hass.async_add_executor_job(speed, bars, analysed)) != 1.0:
+                _LOGGER.info("Curtain Studio: the choreography of %s was made from a recording that runs %+.2f %% faster", track.describe(), 100 * (1 / rate - 1))
+                look["rate"], bars = rate, [t / rate for t in bars]  # like everything in a show, they are in seconds of the song that plays
+            if bars := bars or analysed:
                 self._bars[player] = bars
-            return {"type": "choreography", "id": choice.id}, " ".join(notes)
+            return look, " ".join(notes)
 
     def _universal_name(self, uid: str) -> str:
         piece = self.choreographies.universal.get(uid)

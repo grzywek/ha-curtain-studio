@@ -561,6 +561,9 @@ class Choreographies:
         """The URIs under which a track was analysed."""
         return next((list(e["song"]["uris"]) for e in self.dossiers.index.values() if track.has_uri(e["song"].get("uris") or [])), [])
 
+    def is_analysed(self, track: Track) -> bool:
+        return any(self.dossiers.has(key) for keys in self._matches(track) for key in keys)
+
     async def analysed_bars(self, track: Track) -> list[float]:
         """When the bars of an analysed track start."""
         for key in [k for group in self._matches(track) for k in group if self.dossiers.has(k)]:

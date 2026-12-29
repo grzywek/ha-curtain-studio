@@ -5,6 +5,7 @@ the usual 1.93 s for every song."""
 
 from __future__ import annotations
 
+import random
 import io
 import zipfile
 from typing import Any
@@ -57,6 +58,50 @@ def test_it_asks_often_until_the_place_is_sure_and_seldom_afterwards() -> None:
     assert keeper.wait(110.0) == place.OFTEN_S
     keeper.again(120.0)
     assert keeper.zero is None and keeper.wait(121.0) == place.OFTEN_S
+
+
+def performance(seed: int = 1, bars: int = 144) -> list[float]:
+    """When the bars of a song start that people play: about 1.87 s each, a little faster towards the end."""
+    rng = random.Random(seed)
+    starts, t = [], 0.4
+    for n in range(bars):
+        starts.append(t)
+        t += 1.875 - 0.00006 * n + rng.gauss(0, 0.012)
+    return starts
+
+
+def heard(bars: list[float], *, longer: float = 1.0, later: float = 0.0, seed: int = 2, lost: tuple[int, ...] = ()) -> list[float]:
+    """The bars that an analysis finds in another recording of the same performance."""
+    rng = random.Random(seed)
+    return [later + t * longer + rng.gauss(0, 0.01) for n, t in enumerate(bars) if n not in lost]
+
+
+@pytest.mark.parametrize("rate", [1.0039, 0.9942, 1.012])
+@pytest.mark.parametrize("later", [0.0, 1.3, -0.8])
+def test_a_choreography_from_a_faster_recording_is_recognised(rate: float, later: float) -> None:
+    """The file on the owner's computer ran 0.39 % faster than the song in Spotify: the lights were a second ahead at its end (2026-12-29)."""
+    own = performance()
+    song = [t for t in heard(own, longer=rate, later=later, lost=(0, 40, 41, 97, 140)) if t >= 0]
+    found = place.speed(own, song)
+    assert 1 / found == pytest.approx(rate, abs=0.0001)  # 0.03 s at the end of the song
+    ours = [t / found for t in own]
+    shift = place.shift(ours, Measured(b"", song, 0.47))
+    assert min(abs(shift + later - k * 0.47) for k in range(-4, 5)) < 0.03
+
+
+def test_the_same_speed_stays() -> None:
+    own = performance()
+    assert place.speed(own, own) == 1.0
+    assert place.speed(own, heard(own, later=0.9)) == 1.0
+    assert place.speed(own, heard(own, longer=1.0001)) == 1.0  # 0.03 s at the end: nobody sees that
+
+
+def test_another_performance_is_not_stretched() -> None:
+    own = performance()
+    assert all(abs(place.speed(own, performance(seed=n)) - 1) < 0.002 for n in range(3, 20))  # by chance, a little fits better than nothing
+    assert place.speed(own, [0.3 + 2.2 * n for n in range(120)]) == 1.0
+    assert place.speed(own, [t * 1.04 for t in own]) == 1.0  # more than two recordings differ
+    assert place.speed(own[:8], own[:8]) == 1.0 and place.speed([], own) == 1.0 and place.speed(own, []) == 1.0
 
 
 def test_a_choreography_from_another_recording_counts_from_another_moment() -> None:

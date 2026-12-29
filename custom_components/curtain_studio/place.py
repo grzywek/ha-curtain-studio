@@ -31,6 +31,11 @@ SETTLED_S = 8.0  # this long after a change, the sound may still be that of the 
 UNLIKE_S = 45.0  # after this long without any place, the sound is not that of the recording
 LEARNS = 8  # songs whose delay is remembered
 LEAST_LEARNED = 3
+MOST_FASTER = 0.015  # two recordings of the same performance differ less in speed
+FURTHEST_S = 4.0  # between the moments from which they count
+ON_BAR_S = 0.06  # bars of both that are closer are the same bar
+MOST_BARS = 0.7  # share of the bars that have to be the same, or it is another performance
+LEAST_DRIFT_S = 0.06  # nobody sees less, at the end of a song
 
 
 class Place(NamedTuple):
@@ -107,6 +112,41 @@ def bands_of(copy: bytes) -> bytes | None:
     except (KeyError, OSError, EOFError, ValueError, NotImplementedError, RuntimeError, zipfile.BadZipFile, zipfile.LargeZipFile):
         return None
     return found if found.startswith(b"\x93NUMPY") and len(found) <= MAX_BANDS else None
+
+
+def speed(own: list[float], bars: list[float]) -> float:
+    """How many seconds of a show pass in one second of the song's analysis. `own` and `bars` say when the bars of the two start.
+
+    A choreography from another recording can run at another speed: the file on the owner's computer was 0.39 % faster than the same song in Spotify, so
+    its lights were a second ahead at the end (2026-12-29). Bars alone cannot be counted, because each analysis may miss some. So a few pairs of bars near
+    both ends are tried, and the speed on which most of the others agree is the right one. 1.0 also when the two do not fit each other."""
+    n = len(own)
+    if n < 12 or len(bars) < 12:
+        return 1.0
+
+    def nearest(t: float) -> float:
+        k = bisect.bisect_left(bars, t)
+        return min(bars[max(0, k - 1) : k + 1], key=lambda b: abs(b - t))
+
+    def near(t: float, within: float) -> list[float]:
+        return bars[bisect.bisect_left(bars, t - within) : bisect.bisect_right(bars, t + within)]
+
+    best: tuple[int, float, float] = (0, 0.0, 1.0)  # how many bars agree, where the show's second 0 is, and how much longer the song is
+    for early in own[n // 10 : n // 10 + 3]:
+        for late in own[-(n // 10) - 3 : -(n // 10)]:
+            for a in near(early, FURTHEST_S):
+                for b in near(late, FURTHEST_S + MOST_FASTER * (late - early)):
+                    longer = (b - a) / (late - early)
+                    if abs(longer - 1) <= MOST_FASTER:
+                        begins = a - early * longer
+                        agree = sum(abs(nearest(t) - t) <= ON_BAR_S for t in (begins + own_t * longer for own_t in own))
+                        best = max(best, (agree, begins, longer), key=lambda found: found[0])
+    agree, begins, longer = best
+    if agree < MOST_BARS * n:
+        return 1.0
+    same = [(t, b) for t in own if abs((b := nearest(begins + t * longer)) - begins - t * longer) <= ON_BAR_S]
+    longer = statistics.linear_regression(*zip(*same, strict=True)).slope
+    return 1 / longer if abs(longer - 1) * (own[-1] - own[0]) >= LEAST_DRIFT_S else 1.0
 
 
 def shift(own: list[float], measured: Measured) -> float:

@@ -145,6 +145,27 @@ async def test_without_beats_in_the_file_it_takes_those_of_the_songs_analysis(ha
     assert on_bars(await lit_at(stage), 0.7) and mark(stage) == []
 
 
+@pytest.mark.parametrize(("longer", "told"), [(1.004, True), (1.0, False)])
+async def test_a_choreography_from_a_faster_recording_keeps_to_the_song(hass: HomeAssistant, stage, longer: float, told: bool) -> None:  # noqa: F811
+    """The pictures and the beats of a file that ran 0.4 % faster than the song in Spotify (2026-12-29)."""
+    song = song_of(track())
+    await stage.choreographies.store(file(song, beats=beats(0.3)))
+    dossier = example()
+    dossier["song"] = {**dossier["song"], **song}
+    times = [round((0.3 + k * 0.5) * longer, 4) for k in range(380)]
+    dossier["tempo"].update(
+        beats=[{"t": t, "downbeat": k % 4 == 0} for k, t in enumerate(times)],
+        bars=[{"start": t, "beats": 4, "first_beat": 4 * k, "confidence": 0.9} for k, t in enumerate(times[::4])],
+    )
+    await stage.choreographies.dossiers.async_save(song_key(song), dossier)
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    (runner,) = stage.manager.running_on(MA_PLAYER)
+    look = next(w for w in runner.workers).cues[0]["look"]
+    assert look.get("rate", 1) == pytest.approx(1 / longer, abs=1e-5) and ("rate" in look) is told
+    assert runner.downbeats[40] == pytest.approx(times[160], abs=0.002)
+
+
 async def test_without_any_of_these_music_assistant_is_asked_and_the_choreography_goes_on(hass: HomeAssistant, stage) -> None:  # noqa: F811
     await light(stage)
     await stage.choreographies.store(file(song_of(track())))

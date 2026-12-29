@@ -19,7 +19,14 @@ The owner listens with a crossfade, so there is no silence between songs, and ev
 - **When it asks:** twice a second, from 3 seconds after the song starts until the place is known, and for 8 seconds after a new song, a jump or the end of a pause. After that, every 10 seconds.
 - **Which answers count** (`place.Keeper`): those with a score of at least 0.9 and no other place that fits almost as well. Once the place is known, a different one counts only when two answers in a row agree.
 - **Before the place is known**, in about the first 5 seconds, the lights use the usual delay. Curtain Studio now learns it from the last 8 songs that followed another one, so it fits the speaker better than 1.93 seconds.
-- **A choreography from another recording:** nine of the owner's choreographies were made from files on his computer, but their songs are analysed from what the speaker played. The two may count from different moments. `place.shift` compares their bars and corrects the difference.
+- **A choreography from another recording:** nine of the owner's choreographies were made from files on his computer, but their songs are analysed from what the speaker played. The two recordings may start counting at different moments. `place.shift` compares their bars and corrects the difference.
+- **A recording at another speed** (added on 2026-12-29): one of these files runs 0.4 % faster than the same song in Spotify. Its lights gained 0.2 seconds every minute and were a second early at the end.
+
+  Changing the delay cannot fix that. `place.shift` found nothing to correct, because the difference kept changing. `place.speed` now compares the bars before `place.shift` does and finds how much faster one recording is. The choreography then plays that much slower, also while the curtain's board shows it by its own clock (docs/adr/032). In that song, the median distance between the bars of the two recordings fell from 678 to 11 milliseconds.
+
+  The speed is known only after the song has been analysed, which takes one full play. Until then, the page Sync recognises the steady drift and asks the owner to play the song once from start to end. It does not suggest another delay.
+
+  The singing app is not covered. It plays its own files, and Curtain Studio does not compare them with a choreography made from Spotify.
 - **Another version of a song:** if nothing fits for 45 seconds, the page Sync says that the sound doesn't match the analysis. The lights then keep the usual delay.
 
 Songs without an analysis don't use this method. Their lights follow the beats that the listener hears (docs/adr/023).
