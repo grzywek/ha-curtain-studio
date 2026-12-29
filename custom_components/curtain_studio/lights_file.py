@@ -18,10 +18,12 @@ import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
 from .choreography import HEADER as CHOREOGRAPHY_HEADER, MAX_FILE_BYTES, MAX_HEADER_BYTES, MAX_IDEA, PICTURE_BYTES
+from .const import DOMAIN
 
 MAGIC, VERSION = b"CSLT", 1
 CALM, NORMAL, PARTY = MODES = ("calm", "normal", "party")
 STRIP, SPOT = KINDS = ("strip", "spot")
+SIGNAL_LIGHTING = f"{DOMAIN}_lighting"  # the lighting mode or a lamp's state has changed (lighting.py)
 MAX_LIGHTS = 20
 MAX_CELLS = 600
 MAX_FPS = 60

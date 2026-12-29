@@ -64,8 +64,10 @@ NEW = "new"  # the song got its own choreography, or the owner switched it on
 GONE = "gone"  # one cannot play any more: switched off, deleted or forgotten
 PICKED = "picked"  # the owner chose what plays with the song
 DRAWN = "drawn"  # a universal one was drawn or switched on; it takes the place of a scene only
+LIT = "lit"  # the light of the room came for one (lights_store.py); the pictures stay
 SIGNAL_REMOVED = f"{DOMAIN}_choreography_removed"  # the owner took a song's request or choreography away; carries the song (plays.py)
 LEASE_S = 3 * 3600
+LIGHTS = ".cslt"  # the ending of the file with a choreography's light for the room; it lies beside the .csch file
 KEPT = 2  # choreographies whose pictures stay in memory: this one and the one before
 KEPT_SONGS = 40  # songs that keep their drawings of the universal choreographies: those that played last; backups contain them, 4 MB a song
 MAX_PIECES = 20
@@ -267,6 +269,9 @@ class Choreographies:
         self.hass = hass
         self.dossiers = dossiers
         self.time = time_source
+        from .lights_store import Lights  # noqa: PLC0415 - it reads what this module defines
+
+        self.lights = Lights(self)  # the light of the room beside each choreography, and the pictures of the lighting modes
         self.dir = Path(directory or hass.config.path(DOMAIN, "choreographies"))
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.songs: dict[str, dict[str, Any]] = {}
@@ -319,6 +324,11 @@ class Choreographies:
         if not re.fullmatch(r"[0-9a-f]{16}", key) or (choreography != key and not re.fullmatch(r"[a-z0-9-]{1,20}", universal)):
             raise ChoreographyError("This is not the id of a choreography.")
         return self.dir / (f"{key}.{universal}.csch" if universal else f"{key}.csch")
+
+    def _paths(self, choreography: str) -> list[Path]:
+        """Its file and the one with its light for the room."""
+        path = self._path(choreography)
+        return [path, path.with_suffix(LIGHTS)]
 
     def _home(self, choreography: str) -> str:
         """An id with the key that its song has now."""
@@ -388,6 +398,8 @@ class Choreographies:
         """Whether what SIGNAL_CHOREOGRAPHY tells changes what plays with a track now. `shown`: the choreography that plays, or None."""
         if change == GONE:
             return shown is not None and not self.can_play(shown)
+        if change == LIT:
+            return False
         wanted = self.find(track).id
         if change == NEW:
             return wanted == key  # also when it plays already: this is another version of it
@@ -547,6 +559,7 @@ class Choreographies:
 
     def _forget_pictures(self, choreography: str) -> None:
         self._pictures.pop(choreography, None)
+        self.lights.forget(choreography)
         self._broken.pop(choreography, None)
 
     async def has_played(self, track: Track) -> None:
@@ -610,7 +623,7 @@ class Choreographies:
         parts = [] if both else [("", "")] if entry["made"] else []
         if not both:
             parts += [(f":{u}", f":{u}") for u in entry["universal"] if not there or u not in there["universal"]]
-        files = [(self._path(old + a), self._path(new + b)) for a, b in parts]
+        files = [pair for a, b in parts for pair in zip(self._paths(old + a), self._paths(new + b), strict=True)]
         await self.hass.async_add_executor_job(_copy, files)
         there = self.songs.setdefault(new, _new_entry({**entry["song"], "uris": uris}))
         ours, theirs = entry["request"] or {}, there["request"] or {}
@@ -621,7 +634,7 @@ class Choreographies:
         if both:
             await self._save()
             return
-        leaving = [self._path(old), *(self._path(f"{old}:{u}") for u in entry["universal"])]
+        leaving = [*self._paths(old), *(path for u in entry["universal"] for path in self._paths(f"{old}:{u}"))]
         if entry["made"]:
             there.update(made=entry["made"], on=entry["on"])
         there["universal"] = {**entry["universal"], **there["universal"]}
@@ -695,7 +708,7 @@ class Choreographies:
             raise ValueError("This song has no choreography.")
         async with self._files:
             try:
-                await self.hass.async_add_executor_job(_delete, self._path(key))
+                await self.hass.async_add_executor_job(_delete, *self._paths(key))
             except OSError as err:
                 raise ValueError(f"The choreography's file cannot be deleted: {err}") from err
             entry["made"], entry["on"] = None, True
@@ -819,7 +832,7 @@ class Choreographies:
                 **{k: header[k] for k in ("made", "by", "designer", "idea", "strongest", "pictures")},
             }
             entry["on"], entry["request"] = True, None
-            self._broken.pop(key, None)
+            self._forget_pictures(key)
             self._remember(key, pictures, beats_of(header))
             await self._save()
         self._tell(key, NEW)
@@ -856,7 +869,7 @@ class Choreographies:
                 self._forget_pictures(f"{key}:{uid}")
             await self._save()
             try:
-                await self.hass.async_add_executor_job(_delete, *(self._path(f"{k}:{u}") for k, u in gone))
+                await self.hass.async_add_executor_job(_delete, *(path for k, u in gone for path in self._paths(f"{k}:{u}")))
             except OSError as err:
                 _LOGGER.warning("Curtain Studio could not delete drawings of universal choreographies: %s", err)
 
@@ -1060,6 +1073,8 @@ def _delete(*paths: Path) -> None:
 
 def _copy(pairs: list[tuple[Path, Path]]) -> None:
     for old, new in pairs:
+        if old.suffix == LIGHTS and not old.exists():
+            continue  # its light has not come yet
         half = new.with_suffix(".new")
         shutil.copyfile(old, half)
         os.replace(half, new)

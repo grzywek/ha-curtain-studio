@@ -656,6 +656,38 @@ class ChoreographyFailView(_ChoreographyView):
         return self.json({"failed": key})
 
 
+class LightsMissingView(_ChoreographyView):
+    """The choreographies that still need light for the room."""
+
+    url = API + "/lights/missing"
+    name = "api:curtain_studio:worker:lights_missing"
+
+    async def get(self, request: web.Request) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        return self.json({"missing": [] if request["waits"] else store.lights.missing()})
+
+
+class LightsView(_ChoreographyView):
+    """The light of the room for one choreography: a lights file (docs/lights-format.md)."""
+
+    url = API + "/lights/{choreography}"
+    name = "api:curtain_studio:worker:lights"
+
+    async def post(self, request: web.Request, choreography: str) -> web.StreamResponse:
+        store = await self._choreographies(request)
+        if isinstance(store, web.Response):
+            return store
+        if (request.content_length or 0) > MAX_FILE_BYTES:
+            return self.json({"errors": [f"the file is larger than {MAX_FILE_BYTES // 1_000_000} MB"]}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        try:
+            await store.lights.take(choreography, await request.read())
+        except ChoreographyError as err:
+            return self.json({"errors": [str(err)]}, HTTPStatus.BAD_REQUEST)
+        return self.json({"stored": choreography})
+
+
 class SongView(_WorkerView):
     """The copy of a song's measurements."""
 
@@ -695,6 +727,8 @@ class SongView(_WorkerView):
 WORKER_VIEWS = (
     JobsNextView, JobAudioView, JobCoverView, JobResultView, JobFailView, ChoreographyNextView, ChoreographyView, ChoreographyFailView,
     UniversalNextView, UniversalView, UniversalFailView, SongView,
+    LightsMissingView,
+    LightsView,
 )
 
 

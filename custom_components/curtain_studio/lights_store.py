@@ -1,0 +1,129 @@
+"""The light of the room beside each choreography, and the curtain's pictures in each lighting mode (docs/adr/033, docs/lights-format.md).
+
+The worker sends one lights file for a choreography. It lies beside the choreography's own file, and it goes when that goes. A choreography that was made
+again needs new light: the header's `choreography` says for which version a file was made.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections import OrderedDict
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+
+from . import moods
+from .choreography import KEPT, LIGHTS, LIT, PICTURE_BYTES, SIGNAL_CHOREOGRAPHY, ChoreographyError, _write
+from .lights_file import LightsError, LightsFile, read
+
+if TYPE_CHECKING:
+    from .choreography import Choreographies
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class Lights:
+    """The lights files of the choreographies in `store`. The facts of a file are in its choreography's facts, as `lights`."""
+
+    def __init__(self, store: Choreographies) -> None:
+        self.store = store
+        self.hass = store.hass
+        self._files: OrderedDict[str, LightsFile] = OrderedDict()
+        self._pictures: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # by the choreography's id and the mode
+
+    def forget(self, choreography: str) -> None:
+        """What is in memory belongs to a choreography that was replaced or deleted."""
+        self._files.pop(choreography, None)
+        for kept in [k for k in self._pictures if k[0] == choreography]:
+            del self._pictures[kept]
+
+    @staticmethod
+    def _keep(kept: OrderedDict, key: Any, value: Any) -> None:
+        kept[key] = value
+        kept.move_to_end(key)
+        while len(kept) > KEPT:
+            kept.popitem(last=False)
+
+    # ---------------------------------------------------------------- for the worker
+    def missing(self) -> list[dict[str, str]]:
+        """The choreographies without light for the room, or with that of an older version: `id` and `made`, the newest first."""
+        found = []
+        for key, entry in self.store.songs.items():
+            for choreography, facts in ((key, entry["made"]), *((f"{key}:{u}", f) for u, f in entry["universal"].items())):
+                if facts and not self._fits(facts):
+                    found.append((facts["stored"], {"id": choreography, "made": facts["made"]}))
+        return [one for _stored, one in sorted(found, key=lambda one: one[0], reverse=True)]
+
+    @staticmethod
+    def _fits(facts: dict[str, Any]) -> bool:
+        return (facts.get("lights") or {}).get("choreography") == facts["made"]
+
+    async def take(self, choreography: str, data: bytes) -> None:
+        """Keep the light for a choreography that is here. Raises ChoreographyError."""
+        store = self.store
+        choreography = store._home(choreography)  # noqa: SLF001
+        path = store._path(choreography).with_suffix(LIGHTS)  # noqa: SLF001
+        if store._facts(choreography) is None:  # noqa: SLF001
+            raise ChoreographyError("This song has no such choreography.")
+        try:
+            file = await self.hass.async_add_executor_job(read, data)
+        except LightsError as err:
+            raise ChoreographyError(str(err)) from err
+        async with store._files:  # noqa: SLF001
+            facts = store._facts(choreography)  # noqa: SLF001 - it may have been replaced while the file was read
+            if facts is None or file.header["choreography"] != facts["made"]:
+                raise ChoreographyError(
+                    f"This light was made for the choreography of {file.header['choreography']}. The one here is from {facts['made'] if facts else 'nowhere'}."
+                )
+            await self.hass.async_add_executor_job(_write, path, data)
+            facts["lights"] = {
+                "stored": store.time.utcnow().isoformat(), "bytes": len(data), **{k: file.header[k] for k in ("made", "choreography", "designer")},
+                "modes": list(file.modes),
+            }
+            self.forget(choreography)
+            self._keep(self._files, choreography, file)
+            await store._save()  # noqa: SLF001
+        async_dispatcher_send(self.hass, SIGNAL_CHOREOGRAPHY, choreography.partition(":")[0], LIT)
+
+    # ---------------------------------------------------------------- for a show
+    async def of(self, choreography: str) -> LightsFile | None:
+        """The light for a choreography. None: there is none, or it cannot be read. Then the worker is asked for it again."""
+        store = self.store
+        choreography = store._home(choreography)  # noqa: SLF001
+        async with store._files:  # noqa: SLF001
+            if (there := self._files.get(choreography)) is not None:
+                self._files.move_to_end(choreography)
+                return there
+            facts = store._facts(choreography)  # noqa: SLF001
+            if not facts or not self._fits(facts):
+                return None
+            path = store._path(choreography).with_suffix(LIGHTS)  # noqa: SLF001
+            try:
+                file = await self.hass.async_add_executor_job(lambda: read(path.read_bytes()))
+            except (OSError, LightsError) as err:
+                _LOGGER.warning("The light of the room for the choreography %s cannot be read, so the worker has to make it again: %s", choreography, err)
+                del facts["lights"]
+                await store._save()  # noqa: SLF001
+                return None
+            self._keep(self._files, choreography, file)
+            return file
+
+    async def pictures(self, choreography: str, mode: str) -> bytes:
+        """The curtain's pictures in a lighting mode, as many as the choreography has. Raises ChoreographyError."""
+        pictures = await self.store.pictures(choreography)
+        if mode == moods.NORMAL:
+            return pictures
+        choreography = self.store._home(choreography)  # noqa: SLF001
+        if (there := self._pictures.get((choreography, mode))) is not None:
+            self._pictures.move_to_end((choreography, mode))
+            return there
+        file = await self.of(choreography)
+        own = file.modes.get(mode) if file is not None else None
+        if own is not None and own.picture_count:
+            made = await self.hass.async_add_executor_job(moods.own_pictures, own, len(pictures) // PICTURE_BYTES)
+        elif mode == moods.CALM:
+            made = await self.hass.async_add_executor_job(moods.soften, pictures)
+        else:
+            return pictures
+        self._keep(self._pictures, (choreography, mode), made)
+        return made

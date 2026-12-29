@@ -59,12 +59,15 @@ from .budget import (
     light_plan,
     margin,
 )
+from . import moods
 from .ahead import SURE_S, Ahead
 from .choreography import FPS, PICTURE_BYTES
 from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track, in_music_assistant
+from .color import frame_light
 from .const import DOMAIN
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
 from .ground import FRAME_S
+from .lights_file import SIGNAL_LIGHTING
 from .place import Measured, shift
 from .prelude import select_style
 from .showmodel import KIND_LIGHT, SIGNAL_SHOWS, ShowStore, downbeats, fixture_kind, level_at, show_end, track_matches
@@ -73,6 +76,7 @@ from .wire import PICTURE_S, NotByWire, curtain_lights
 from .wired_player import START_FADE_S
 
 if TYPE_CHECKING:
+    from .lighting import Lighting
     from .live_drawing import Drawing
     from .sync_watch import SyncWatch
 
@@ -96,6 +100,8 @@ SAME_PLACE_S = 5.0  # a scene that is shown again this near to where it was goes
 READY_S = 0.005
 BEAT_LIGHT_S = 2 / 15  # two pictures by wire: another length would hold up the picture after it
 BEAT_LATE_S = 0.07  # a cue right after the beat carries its light, up to a picture late; later than this it is left out
+
+MODE_S = 0.6  # another lighting mode shows after this time: the board has the pictures until then already (ahead.SOON_S)
 
 WATCHED_S = 0.1  # while the board plays by itself, somebody who has the page open sees so often what it shows
 AHEAD_AGAIN_S = 5.0  # after the board could not take over; twice as long each time
@@ -196,6 +202,7 @@ class ShowRunner:
         # Beats found while the song plays (listening.py), for a show that does not know the song's own: when each is heard (monotonic
         # seconds) and whether it starts a bar, and the same in song time for the scenes.
         self.knows_beats = bool(self.downbeats)
+        self._beats: tuple[list[float], list[float]] | None = None  # the bars, and the beats that were made from them
         self._shift: float | None = None  # how much later this show's bars are than those of the analysis, once `began` has worked it out
         self._heard_at: list[tuple[float, bool]] = []
         self.heard: tuple[list[float], list[float]] | None = None
@@ -209,10 +216,12 @@ class ShowRunner:
         self.last_jump = 0.0  # and how far the last time: ahead or back, in seconds
         # The colours of the song's scene, once they are known (autoshow.py). They replace those in its look.
         self.palette = palette
+        self.replaced = False  # another show of the same song takes over
         self.free_since: float | None = None  # the song has not started or was closed, and its scene moves on by itself
         self._paused_at: float | None = None
         self._unsub_clock: Any = None
         self._unsub_settings: Any = None
+        self._unsub_light: Any = None
         self._wake = asyncio.Event()
         self._following = asyncio.Event()
         self._ended = asyncio.Event()
@@ -318,6 +327,27 @@ class ShowRunner:
         self.downbeats = self.heard[1]
 
     @property
+    def mode_of_light(self) -> str:
+        """The lighting mode of the home (docs/adr/033). The calibration always looks the same."""
+        lighting = self.manager.lighting
+        return moods.NORMAL if lighting is None or self.trigger == "calibration" else lighting.mode
+
+    @property
+    def beats(self) -> list[float]:
+        """Every beat in song seconds: those that were just heard, else four to each bar, or as many as the show says."""
+        if self.heard is not None:
+            return self.heard[0]
+        bars, count = self.downbeats, int(self.show["analysis"].get("beats_per_bar") or 4)
+        if self._beats is None or self._beats[0] is not bars:
+            self._beats = bars, [a + (b - a) * k / count for a, b in zip(bars, bars[1:], strict=False) for k in range(count)] + bars[-1:]
+        return self._beats[1]
+
+    @callback
+    def _light_changed(self) -> None:
+        for worker in self.workers:
+            worker.wake.set()
+
+    @property
     def takes_live(self) -> bool:
         """Whether a scene of an auto show is on a curtain by wire, which a drawing can replace."""
         return self.takes_scene and any(isinstance(w, CurtainWorker) and w.by_wire and w.look_type() == "prelude" for w in self.workers)
@@ -371,6 +401,7 @@ class ShowRunner:
             self.clock.start()
             self._unsub_clock = self.clock.add_listener(self._clock_changed)
             self._unsub_settings = async_dispatcher_connect(self.hass, SIGNAL_SHOWS, self._settings_changed)
+            self._unsub_light = async_dispatcher_connect(self.hass, SIGNAL_LIGHTING, self._light_changed)
             for worker in self.workers:
                 await worker.start()
             if not self.pushed:
@@ -418,6 +449,8 @@ class ShowRunner:
         for worker in self.workers:
             worker.poke("start")
         self._wake.set()
+        if self.manager.lighting is not None:
+            self.manager.lighting.begin(self)
 
     # ----------------------------------------------------------------- clock
     @callback
@@ -455,6 +488,8 @@ class ShowRunner:
         for worker in self.workers:
             worker.poke(kind)
         self._wake.set()
+        if self.manager.lighting is not None:
+            self.manager.lighting.poke(self, kind)
 
     async def _conduct(self) -> None:
         """End the show when the song (or the last thing in the show) is over."""
@@ -490,6 +525,8 @@ class ShowRunner:
             self._unsub_clock()
         if self._unsub_settings:
             self._unsub_settings()
+        if self._unsub_light:
+            self._unsub_light()
         self.clock.stop()
         current = asyncio.current_task()
         for task in self._tasks:
@@ -503,6 +540,12 @@ class ShowRunner:
             except Exception as err:  # noqa: BLE001 - every lane must get its turn to stop
                 self.errors.append(f"{worker.fixture.name}: could not stop: {err}")
                 _LOGGER.warning("Curtain Studio show %s: %s did not stop: %s", self.show["name"], worker.fixture.name, err)
+        if self.manager.lighting is not None:
+            try:
+                await self.manager.lighting.end(self, between_songs=between_songs or self.replaced)
+            except Exception as err:  # noqa: BLE001 - the show's own lights must still get back
+                self.errors.append(f"the lamps of the room: could not stop: {err}")
+                _LOGGER.exception("Curtain Studio show %s: the lamps of the room did not stop", self.show["name"])
         try:
             await self.snapshot.restore()
         except Exception as err:  # noqa: BLE001 - reported below and in the status
@@ -654,6 +697,22 @@ class LaneWorker:
         raise NotImplementedError
 
 
+class Reel:
+    """A choreography's pictures in the lighting mode of the moment. After a change of the mode, the first second is a mixture of both."""
+
+    def __init__(self, look: dict[str, Any], pictures: bytes) -> None:
+        self.look = look
+        self.pictures = self.steady = pictures
+
+    def change(self, pictures: bytes, at: float) -> None:
+        """From picture `at` on, others."""
+        self.pictures, self.steady = moods.changed(self.pictures, pictures, at), pictures
+
+    def settle(self) -> None:
+        """The song is somewhere else, where the old mode's pictures must not come back."""
+        self.pictures = self.steady
+
+
 class CurtainWorker(LaneWorker):
     """A curtain lane: runs inside one engine job for the whole show."""
 
@@ -698,9 +757,12 @@ class CurtainWorker(LaneWorker):
         self.beat_light = False
         self.last_beat = -1e9
         self.lit_until: float | None = None
+        # The lighting mode (docs/adr/033)
+        self.mode = moods.NORMAL
+        self.mood = moods.Mood()
+        self.reel: Reel | None = None  # by wire: a choreography's pictures
         # A board that shows a choreography by its own clock (docs/adr/032)
         self.ahead: Ahead | None = None
-        self.ahead_pictures = b""
         self.ahead_key: tuple[Any, ...] = ()  # what its pictures were drawn with
         self.ahead_lit: frozenset[int] | None = None  # the pictures with the beat light; None: no beat light
         self.ahead_lead = 0.0  # how long the board needs to send one to the curtain
@@ -765,6 +827,7 @@ class CurtainWorker(LaneWorker):
             if self.ahead is not None and (state != "playing" or not self.runner.clock.playing):
                 self._from_here("the song stands still")
             await self._follow_beat_setting()
+            await self._follow_mode()
             if state in ("preparing", "waiting"):
                 if state == "waiting" and not self.preloaded and self.cues:
                     # The song has not started: put the opening look up if it would be late otherwise.
@@ -788,6 +851,8 @@ class CurtainWorker(LaneWorker):
                 if self.ahead is not None and (rested or active != self.shown or self.ahead.off_by() > GLIDE_LIMIT):
                     self._from_here("the song is somewhere else")
                 self.resync, self.engine.resting = None, False
+                if self.reel is not None:
+                    self.reel.settle()
                 self.last_beat = -1e9
                 if self.lit_until is not None:
                     self.lit_until = pos  # the bar it was lit for is somewhere else
@@ -807,6 +872,32 @@ class CurtainWorker(LaneWorker):
                 await self._apply(active, planned=True)
                 continue
             await self._step(pos)
+
+    async def _follow_mode(self) -> None:
+        """Another lighting mode: the pictures of a choreography change over within a second. Scenes do so by themselves (`_in_mode`)."""
+        mode = self.runner.mode_of_light
+        if mode == self.mode:
+            return
+        self.mode = mode
+        look = self.cues[self.shown]["look"] if self.shown is not None else None
+        if self.reel is not None and self.reel.look is look:
+            pictures = await self._mode_pictures(look)
+            self.reel.change(pictures, (self.now() + MODE_S + self.engine.ahead) * FPS * look.get("rate", 1))
+        elif look is not None and self.by_wire and self.source is None and self.engine.showing == "picture":
+            await self._apply(self.shown, planned=False)  # a still picture
+        if self.next_due is not None and self.runner.state != "playing":
+            self.next_due = self.now()
+
+    async def _mode_pictures(self, look: dict[str, Any]) -> bytes:
+        return await self.hass.data[DOMAIN]["choreographies"].lights.pictures(look["id"], self.mode)
+
+    def _in_mode(self, step: Show) -> Any:
+        """The step's picture in the lighting mode. A choreography has pictures of its own for each."""
+        if not self.by_wire or step.movement != "still" or self.look_type() == "choreography" or self.engine.showing == "off":
+            return step.frame
+        at = self.drawn[0] if self.drawn is not None else self.now()
+        frame = step.frame if self.mode == moods.NORMAL and not self.mood.lasts else frame_light(step.frame)
+        return self.mood.picture(frame, self.runner.time.now(), self.mode, self.runner.beats if self.mode == moods.PARTY else (), at)
 
     async def _without_the_song(self) -> None:
         """Sleep until the song starts or goes on. A scene that has no song yet, or no longer, moves on for BETWEEN_S.
@@ -913,12 +1004,12 @@ class CurtainWorker(LaneWorker):
         """Whether everything that the curtain will show in the next seconds is known: a choreography, and nothing beside it."""
         look = self.cues[self.shown]["look"] if self.shown is not None else {}
         return (
-            self.engine.board_plays and look.get("type") == "choreography" and self.source is not None and self.shown == len(self.cues) - 1
+            self.engine.board_plays and look.get("type") == "choreography" and self.reel is not None and self.source is not None and self.shown == len(self.cues) - 1
             and self.packet_index >= len(self.packets) and self.leaving is None and not (self.beat_light and self.runner.heard is not None)
         )
 
     def _ahead_now(self) -> tuple[Any, ...]:
-        return self.engine.view, self.level, self.beat_light, self.runner.downbeats if self.beat_light else None
+        return self.engine.view, self.level, self.beat_light, self.runner.downbeats if self.beat_light else None, self.mode
 
     async def _board_plays(self, pos: float) -> bool:
         """Hand the pictures over to the board when it has enough of them, and take them back when they are not right any more (docs/adr/032).
@@ -955,7 +1046,9 @@ class CurtainWorker(LaneWorker):
 
     async def _offer(self, pos: float) -> None:
         look = self.cues[self.shown]["look"]
-        self.ahead_pictures = pictures = await self.hass.data[DOMAIN]["choreographies"].pictures(look["id"])
+        if self.reel is None or self.reel.look is not look:
+            return
+        pictures = self.reel.pictures
         self.ahead_key, self.ahead_lit, self.ahead_lead = self._ahead_now(), self._lit(), self.engine.ahead
         step, last = 1 / (FPS * look.get("rate", 1)), len(pictures) // PICTURE_BYTES
         first = max(0, math.ceil((pos + self.ahead_lead + SURE_S) / step))
@@ -979,7 +1072,7 @@ class CurtainWorker(LaneWorker):
             self.ahead_lead += (seconds - self.ahead_lead) * 0.2
 
         lit = self.ahead_lit
-        return self.engine.packed(self.ahead_pictures, first, count, self.level, lambda n: None if lit is None else n in lit, took)
+        return self.engine.packed(self.reel.pictures, first, count, self.level, lambda n: None if lit is None else n in lit, took)
 
     def _lit(self) -> frozenset[int] | None:
         """The pictures with the beat light on: BEAT_LIGHT_S from the one nearest to each beat."""
@@ -999,7 +1092,7 @@ class CurtainWorker(LaneWorker):
             often = (state.shown - self.ahead_told[2]) / came / ahead.step
             self.ahead_told = (now, state.shown + state.missed, state.shown)
         lit = None if self.ahead_lit is None else number in self.ahead_lit
-        self.engine.shows(self.ahead_pictures[number * PICTURE_BYTES : (number + 1) * PICTURE_BYTES], self.level, lit, often=often)
+        self.engine.shows(self.reel.pictures[number * PICTURE_BYTES : (number + 1) * PICTURE_BYTES], self.level, lit, often=often)
         self.drawn = (pos + self.ahead_lead, now)
         self._note_scene(self.cues[self.shown]["look"])
 
@@ -1114,13 +1207,18 @@ class CurtainWorker(LaneWorker):
             if self.prepared[0] == index and not old:
                 return self.prepared[1], self.prepared[2]
             await self._drop_prepared()
+        reel = None
+        if look["type"] == "choreography" and self.by_wire:
+            self.mode = self.runner.mode_of_light
+            reel = self.reel if self.reel is not None and self.reel.look is look else Reel(look, await self._mode_pictures(look))
+            self.reel = reel
         # The engine's source: text drawn for the curtain's visible area, steps carrying their placement.
         source = self.engine.source(
             look, repeat=True, position=self._position,
             palette=(lambda: self.runner.palette or look.get("palette")) if look["type"] in FOLLOWS else None,
             beats=(lambda: self.runner.heard) if look["type"] in FOLLOWS else None,
             live=self.runner.live_picture if look["type"] == "prelude" else None,
-            goes_on=self._goes_on(look),
+            goes_on=self._goes_on(look), pictures=(lambda: reel.pictures) if reel is not None else None,
         )
         try:
             first = await source.__anext__()
@@ -1324,7 +1422,7 @@ class CurtainWorker(LaneWorker):
         fade, self.fade = self.fade, None
         self._drop_old_light()
         await self.engine.send(
-            step.frame, movement=step.movement, speed=step.speed, brightness=self.level, size=step.size, place=step.place,
+            self._in_mode(step), movement=step.movement, speed=step.speed, brightness=self.level, size=step.size, place=step.place,
             fade=fade, hold=step.hold, under=await self._old_picture(),
         )
         if self.shown is not None:
@@ -1594,6 +1692,7 @@ class ShowManager:
         # media player → when the first second of its song was heard, if the sound says it, and the analysis that it was compared with
         self.began: dict[str, tuple[float, Measured | None]] = {}
         self.unlike: set[str] = set()  # media players whose song sounds unlike its analysis
+        self.lighting: Lighting | None = None  # the lighting mode and the lamps of the room (docs/adr/033)
         self.watch: SyncWatch | None = None  # what the page Sync knows about the shows (docs/adr/030)
 
     def status(self) -> list[dict[str, Any]]:
@@ -1790,6 +1889,7 @@ class ShowManager:
         live = next((r.live for r in self.running_on(player) if r.live is not None and track is not None and r.live.song == track.describe()), None)
         for other in list(self.runners.values()):
             if other.player == player or ids & {w.fixture.id for w in other.workers}:
+                other.replaced = other.player == player
                 await other.stop(f"{show['name']} started")
         runner = ShowRunner(
             self.hass, self, show, player, lanes, store=self.store, time_source=self.time, trigger=trigger, clock=clock,

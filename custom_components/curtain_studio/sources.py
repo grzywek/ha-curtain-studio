@@ -198,6 +198,7 @@ async def action_source(
     beats: Callable[[], tuple[list[float], list[float]] | None] | None = None,
     goes_on: bool = False,
     live: Callable[[float], bytes | None] | None = None,
+    pictures: Callable[[], bytes] | None = None,
     rgb: Board | None = None,
 ) -> AsyncIterator[Show]:
     """Yield the steps of one action. repeat=True loops finite content forever
@@ -209,7 +210,8 @@ async def action_source(
     For a song's scene: `position` is where the song is, `palette` its colours now (they can arrive after the scene has
     started), `beats` the beats heard so far and the next ones (all of them, and the bar starts), and `goes_on` says that the curtain shows this same scene already. `live` gives the picture that somebody else has drawn
     for a moment of the song (live_drawing.py): by wire, the scene fades to such pictures and comes back when there are none. While it gives an
-    empty one, the first is still to come, and the curtain stays dark so that no scene comes before it (docs/adr/026). `rgb` is the board
+    empty one, the first is still to come, and the curtain stays dark so that no scene comes before it (docs/adr/026). `pictures` gives a choreography's pictures, which can change during the song (moods.py).
+    `rgb` is the board
     of a curtain by wire: the scene is drawn in full colour for it."""
     t = action.get("type")
     if t == "picture":
@@ -260,10 +262,12 @@ async def action_source(
             yield Show(effect.next(), effect.interval)
 
     if t == "choreography" and rgb is not None:
-        pictures = await hass.data[DOMAIN]["choreographies"].pictures(action["id"])
+        if pictures is None:
+            usual = await hass.data[DOMAIN]["choreographies"].pictures(action["id"])
+            pictures = lambda: usual  # noqa: E731
         began, rate = time_source.now(), action.get("rate", 1)
         while True:
-            yield Show(picture_at(pictures, (position() if position is not None else time_source.now() - began) * rate), RGB_FRAME_S)
+            yield Show(picture_at(pictures(), (position() if position is not None else time_source.now() - began) * rate), RGB_FRAME_S)
 
     if t in ("prelude", "choreography"):
         if palette is not None:

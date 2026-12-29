@@ -292,16 +292,16 @@ class CurtainEngine:
         self, action: dict[str, Any], *, repeat: bool = False, place: dict[str, Any] | None = None,
         position: Callable[[], float] | None = None, palette: Callable[[], list[str] | None] | None = None,
         beats: Callable[[], tuple[list[float], list[float]] | None] | None = None, goes_on: bool = False,
-        live: Callable[[float], bytes | None] | None = None,
+        live: Callable[[float], bytes | None] | None = None, pictures: Callable[[], bytes] | None = None,
     ) -> AsyncIterator[Show]:
         """The steps of an action for this curtain: text drawn at the visible area's size, and every step
         carrying its placement (the action's own, with `place`, a playlist step's, over it). `position`, `palette`, `beats`,
-        `goes_on` and `live` are for a song's scene (sources.action_source)."""
+        `goes_on`, `live` and `pictures` are for a song's scene (sources.action_source)."""
         merged = merge_place(own_place(self.hass, action), place)
         return _placed(
             action_source(
                 self.hass, action, repeat=repeat, canvas=self.view.canvas(merged), time_source=self.time, shown=self._shown(merged),
-                position=position, palette=palette, beats=beats, goes_on=goes_on, live=live, rgb=self.board(),
+                position=position, palette=palette, beats=beats, goes_on=goes_on, live=live, pictures=pictures, rgb=self.board(),
             ),
             merged,
         )

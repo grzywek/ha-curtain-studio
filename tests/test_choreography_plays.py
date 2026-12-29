@@ -562,3 +562,71 @@ async def test_a_song_from_the_spotify_app_is_not_said_to_need_another_play_ther
     playing_now = Track("", "Another Song", "Somebody", "", 200.0, "spotify_connect://audio_source/x")
     reason = stage.choreographies.of_track(playing_now)["unavailable"]["tide"]
     assert "in Music Assistant, not in the Spotify app" in reason
+
+
+# ------------------------------------------------------------------ the lighting modes
+def in_mode(rig, mode: str) -> None:
+    """What lighting.py does when the owner changes the mode."""
+    rig.runner.manager.lighting.mode = mode
+    rig.runner._light_changed()  # noqa: SLF001
+
+
+class Switch:
+    """The part of lighting.Lighting that a show asks."""
+
+    def __init__(self, mode: str = "normal") -> None:
+        self.mode, self.told = mode, []
+
+    def begin(self, runner) -> None:
+        self.told.append("begin")
+
+    def poke(self, runner, kind: str) -> None:
+        self.told.append(kind)
+
+    async def end(self, runner, *, between_songs: bool = False) -> None:
+        self.told.append(("end", between_songs))
+
+
+async def test_the_mode_changes_in_the_middle_of_a_song(hass: HomeAssistant, rig) -> None:
+    """The owner on 2026-12-29: he wants to switch during a party. The curtain passes over within a second, and stays in time."""
+    even = file(SONG, body=bytes([160]) * 1200 * round(SONG["duration"] * FPS))
+    rig.key = await rig.choreographies.store(even)
+    switch = Switch()
+    rig.manager.lighting = switch
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 10)
+    assert switch.told[0] == "begin" and rig.board.rows(-1)[0] == 160
+    in_mode(rig, "calm")
+    before = len(rig.board.times)
+    await rig.time.run_until(start + 13)
+    lit = [rig.board.rows(k)[0] for k in range(before, len(rig.board.times))]
+    assert lit[-1] == 160 * 11 // 16 and lit[0] == 160
+    assert all(0 <= a - b <= 8 for a, b in zip(lit, lit[1:], strict=False))
+    in_mode(rig, "normal")
+    await rig.time.run_until(start + 16)
+    assert rig.board.rows(-1)[0] == 160 and rig.runner.late == []
+
+
+async def test_after_a_jump_the_old_modes_pictures_stay_away(hass: HomeAssistant, rig) -> None:
+    even = file(SONG, body=bytes([160]) * 1200 * round(SONG["duration"] * FPS))
+    rig.key = await rig.choreographies.store(even)
+    rig.manager.lighting = Switch()
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 20)
+    in_mode(rig, "calm")
+    await rig.time.run_until(start + 23)
+    set_player(hass, rig.time, position=5.0)
+    await rig.time.run_until(start + 26)
+    assert rig.board.rows(-1)[0] == 160 * 11 // 16
+
+
+async def test_a_scene_follows_the_mode_too(hass: HomeAssistant, rig) -> None:
+    rig.manager.lighting = Switch("calm")
+    start = await play_show(hass, rig, lane((0, SCENE)))
+    await rig.time.run_until(start + 8)
+    calm = [sum(rig.board.rows(k)) for k in range(len(rig.board.times) - 60, len(rig.board.times))]
+    in_mode(rig, "normal")
+    await rig.time.run_until(start + 16)
+    usual = [sum(rig.board.rows(k)) for k in range(len(rig.board.times) - 60, len(rig.board.times))]
+    assert max(calm) < 0.85 * max(usual)
+    assert max(abs(a - b) for a, b in zip(calm, calm[1:], strict=False)) < 0.5 * max(abs(a - b) for a, b in zip(usual, usual[1:], strict=False))

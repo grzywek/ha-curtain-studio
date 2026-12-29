@@ -22,7 +22,7 @@ from custom_components.curtain_studio.ws import ws_curtain_board_save
 
 from .fakes import SONG, FakeScenes, set_player
 from .test_choreography import file
-from .test_choreography_plays import lane, number, rig, wired  # noqa: F401 - fixtures
+from .test_choreography_plays import Switch, in_mode, lane, number, rig, wired  # noqa: F401 - fixtures
 from .test_curtain_playback import COMPILER, Board, program  # noqa: F401 - program is a fixture
 from .test_wired_player import play_show
 from .wire_fakes import BOARD, FakePlayer
@@ -383,3 +383,18 @@ async def test_the_setting_goes_through_the_websocket_and_is_kept(hass: HomeAssi
     assert reply["success"] and reply["result"] == {"curtain": BOARD, "plays": False}
     assert rig.entry.options["board_plays"] is False and rig.engine.snapshot()["board_plays"]["on"] is False
     assert WiredEngine(hass, rig.link, "Living room", rig.entry.entry_id).board_plays is False
+
+
+async def test_another_lighting_mode_reaches_a_board_that_plays_by_itself(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
+    """The board has 20 s of pictures. After a change of the mode it gets others, and the light passes over instead of jumping."""
+    rig.key = await rig.choreographies.store(file(SONG, body=bytes([160]) * 1200 * round(SONG["duration"] * FPS)))
+    rig.manager.lighting = Switch()
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 12)
+    in_mode(rig, "calm")
+    await rig.time.run_until(start + 16)
+    player.go_on()
+    assert rig.engine.link.plays_itself and max(rig.board.times) < start + 11
+    lit = [player.rows(k)[0] for k, (at, _n, _p) in enumerate(player.shown) if at >= start + 11.5]
+    assert lit[0] == 160 and lit[-1] == 160 * 11 // 16
+    assert all(0 <= a - b <= 8 for a, b in zip(lit, lit[1:], strict=False)) and player.missed == 0
