@@ -73,7 +73,7 @@ from .ws_lighting import LIGHTING_WS
 from .ws_room import ROOM_WS
 
 _LOGGER = logging.getLogger(__name__)
-VERSION = "2.29.1"
+VERSION = "2.30.0"
 PLATFORMS = [
     Platform.BUTTON,
     Platform.LIGHT,
