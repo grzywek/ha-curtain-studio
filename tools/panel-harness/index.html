@@ -44,7 +44,8 @@ const curtains = [curtain(HOME, "Home"), curtain(GARAGE, "Garage"), wired];
 const only = new URLSearchParams(location.search).get("only");  // ?only=wired: one curtain, by wire
 const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
-const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [] };
+const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [],
+  levels: { calm: { brightness: 50 }, normal: { brightness: 50, darkness: 60 }, party: { brightness: 50, darkness: 70 } } };
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 const made = { made: now(), designer: "a model, medium, brief 8", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
 // What Home Assistant decides for a song (Choreographies.find), in short: the choice if it can play, else the first one there is.
@@ -256,6 +257,10 @@ const answers = {
     if (mode === "party" && !lighting.party_accepted && !accept_warning) throw Object.assign(new Error(lighting.warning), { code: "warning" });
     lighting.party_accepted ||= mode === "party";
     lighting.mode = mode;
+    return lighting;
+  },
+  "curtain_studio/lighting/levels": ({ mode = lighting.mode, brightness, darkness }) => {
+    Object.assign(lighting.levels[mode], JSON.parse(JSON.stringify({ brightness, darkness })));
     return lighting;
   },
   "curtain_studio/lighting/lamps": ({ lamps, curtain }) => Object.assign(lighting, { lamps: lamps.map((l) => ({ ...l, now: { id: l.id, name: l.name, state: "idle", problem: "", sent: 0 } })), curtain }),

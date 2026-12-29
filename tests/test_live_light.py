@@ -253,6 +253,44 @@ def test_no_cell_flashes_more_than_three_times_a_second(mode: str, beats: list[f
         assert mode == "party" or min(b - a for a, b in pairwise(at)) >= 1 / 3 - 1e-6
 
 
+@pytest.mark.parametrize("mode", ["normal", "party"])
+def test_the_room_is_dark_while_the_picture_is_weak(mode: str) -> None:
+    """docs/adr/034, for a song that nobody has heard before: only what was there so far says what bright means."""
+    beats = [n * 0.5 for n in range(400)]
+    strong = lambda t: t % 40 >= 28  # noqa: E731
+    stage = Stage(lamp(cells=4, way=(0, 3)), shows=lambda t: picture(BLUE if strong(t) else (0, 0, 60)), beats=beats, bars=beats[::4])
+    stage.light._dark = lambda _mode: 70  # noqa: SLF001
+    moments = stage.play(mode, 160)
+    seen = [max(max(cell) for cell in moment["shelf"]) for moment in moments]
+
+    def most(start: float, end: float) -> float:
+        return max(seen[round(start / MOMENT) : round(end / MOMENT)])
+
+    for start in (80, 120):  # by now it knows the song
+        assert most(start + 6, start + 26) < 0.03
+        assert most(start + 32, start + 38) > 0.5
+    opened = next(n * MOMENT for n in range(round(108 / MOMENT), len(seen)) if seen[n] > 0.1)
+    assert opened % 2 < 0.4  # on the first beat of a bar
+
+
+def test_a_live_room_is_not_dark_for_too_long() -> None:
+    stage = Stage(lamp(), shows=lambda t: picture((0, 0, max(1, 200 - int(t)))))  # it only gets weaker
+    stage.light._dark = lambda _mode: 100  # noqa: SLF001
+    seen = [max(moment["shelf"][0]) for moment in stage.play("party", 150)]
+    gaps, dark = [], 0
+    for value in seen:
+        dark = dark + 1 if value < 0.01 else 0
+        gaps.append(dark * MOMENT)
+    assert max(gaps) < 60
+
+
+def test_a_bright_calm_room_is_pale() -> None:
+    stage = Stage(lamp(), shows=lambda t: picture(BLUE))
+    stage.light._pale = lambda: 0.65  # noqa: SLF001
+    r, g, b = stage.play("calm", 1)[-1]["shelf"][0]
+    assert r > 0.6 and g > 0.45 and b > 0.3
+
+
 def test_beats_that_are_heard_only_so_far_carry_no_further() -> None:
     """The listener knows the next beats only (docs/adr/023). When it falls silent, the picture flows again."""
     stage = Stage(lamp(way=(9, 9)), shows=lambda t: picture(RED), beats=[n * 0.5 for n in range(9)], bars=[])

@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import { lockAll } from "./guest/locked.js";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url)), LOCAL = join(HERE, "local"), FRONTEND = join(HERE, "../../custom_components/curtain_studio/frontend");
-export const CODE = ["room_gl.js", "room_light.js", "room_scene.js", "room_songs.js", "room_view.js", "room_walk.js"];
+export const CODE = ["room_dark.js", "room_gl.js", "room_light.js", "room_scene.js", "room_songs.js", "room_view.js", "room_walk.js"];
 const GUEST = ["locked.js", "visit.js"];
 export const SHORTEST = 5; // the owner's choice (2026-12-28)
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"; // without letters that look like digits

@@ -114,6 +114,12 @@
     "number": {
       "brightness": {
         "name": "Brightness"
+      },
+      "lighting_brightness": {
+        "name": "Lighting brightness"
+      },
+      "lighting_darkness": {
+        "name": "Lighting darkness"
       }
     },
     "button": {

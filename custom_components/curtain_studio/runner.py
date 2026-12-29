@@ -327,10 +327,10 @@ class ShowRunner:
         self.downbeats = self.heard[1]
 
     @property
-    def mode_of_light(self) -> str:
-        """The lighting mode of the home (docs/adr/033). The calibration always looks the same."""
+    def light_setting(self) -> moods.Setting:
+        """The lighting mode of the home with its settings (docs/adr/033, 034). The calibration always looks the same."""
         lighting = self.manager.lighting
-        return moods.NORMAL if lighting is None or self.trigger == "calibration" else lighting.mode
+        return moods.Setting() if lighting is None or self.trigger == "calibration" else lighting.setting
 
     @property
     def beats(self) -> list[float]:
@@ -763,7 +763,7 @@ class CurtainWorker(LaneWorker):
         self.last_beat = -1e9
         self.lit_until: float | None = None
         # The lighting mode (docs/adr/033)
-        self.mode = moods.NORMAL
+        self.light = moods.Setting()
         self.mood = moods.Mood()
         self.reel: Reel | None = None  # by wire: a choreography's pictures
         # A board that shows a choreography by its own clock (docs/adr/032)
@@ -879,30 +879,34 @@ class CurtainWorker(LaneWorker):
             await self._step(pos)
 
     async def _follow_mode(self) -> None:
-        """Another lighting mode: the pictures of a choreography change over within a second. Scenes do so by themselves (`_in_mode`)."""
-        mode = self.runner.mode_of_light
-        if mode == self.mode:
+        """Another lighting mode, or other settings for it: the pictures of a choreography change over within a second. Scenes do so by themselves
+        (`_in_mode`)."""
+        light, old = self.runner.light_setting, self.light
+        if light == old:
             return
-        self.mode = mode
+        self.light = light
         look = self.cues[self.shown]["look"] if self.shown is not None else None
+        if self.by_wire and self.shown is not None:
+            self.level = self._level(self.now())
         if self.reel is not None and self.reel.look is look:
-            pictures = await self._mode_pictures(look)
-            self.reel.change(pictures, (self.now() + MODE_S + self.engine.ahead) * FPS * look.get("rate", 1))
+            if light[:2] != old[:2]:
+                pictures = await self._mode_pictures(look)
+                self.reel.change(pictures, (self.now() + MODE_S + self.engine.ahead) * FPS * look.get("rate", 1))
         elif look is not None and self.by_wire and self.source is None and self.engine.showing == "picture":
             await self._apply(self.shown, planned=False)  # a still picture
         if self.next_due is not None and self.runner.state != "playing":
             self.next_due = self.now()
 
     async def _mode_pictures(self, look: dict[str, Any]) -> bytes:
-        return await self.hass.data[DOMAIN]["choreographies"].lights.pictures(look["id"], self.mode)
+        return await self.hass.data[DOMAIN]["choreographies"].lights.pictures(look["id"], self.light.mode, self.light.darkness)
 
     def _in_mode(self, step: Show) -> Any:
         """The step's picture in the lighting mode. A choreography has pictures of its own for each."""
         if not self.by_wire or step.movement != "still" or self.look_type() == "choreography" or self.engine.showing == "off":
             return step.frame
-        at = self.drawn[0] if self.drawn is not None else self.now()
-        frame = step.frame if self.mode == moods.NORMAL and not self.mood.lasts else frame_light(step.frame)
-        return self.mood.picture(frame, self.runner.time.now(), self.mode, self.runner.beats if self.mode == moods.PARTY else (), at)
+        mode, at = self.light.mode, self.drawn[0] if self.drawn is not None else self.now()
+        frame = step.frame if mode == moods.NORMAL and not self.mood.lasts else frame_light(step.frame)
+        return self.mood.picture(frame, self.runner.time.now(), mode, self.runner.beats if mode == moods.PARTY else (), at, self.light.darkness)
 
     async def _without_the_song(self) -> None:
         """Sleep until the song starts or goes on. A scene that has no song yet, or no longer, moves on for BETWEEN_S.
@@ -1014,7 +1018,7 @@ class CurtainWorker(LaneWorker):
         )
 
     def _ahead_now(self) -> tuple[Any, ...]:
-        return self.engine.view, self.level, self.beat_light, self.runner.downbeats if self.beat_light else None, self.mode
+        return self.engine.view, self.level, self.beat_light, self.runner.downbeats if self.beat_light else None, self.light
 
     async def _board_plays(self, pos: float) -> bool:
         """Hand the pictures over to the board when it has enough of them, and take them back when they are not right any more (docs/adr/032).
@@ -1199,7 +1203,8 @@ class CurtainWorker(LaneWorker):
 
     # --------------------------------------------------------------- looks
     def _level(self, t: float) -> int:
-        return max(1, min(100, round(level_at(self.keyframes, t, self.default_level))))
+        share = self.light.share if self.by_wire else 1.0  # on Bluetooth, the modes change nothing
+        return max(1, min(100, round(level_at(self.keyframes, t, self.default_level) * share)))
 
     async def _prepare(self, index: int, *, fresh: bool = False) -> tuple[AsyncIterator[Show], Show] | None:
         """The look of cue `index` as a source, with its first picture already drawn.
@@ -1214,7 +1219,7 @@ class CurtainWorker(LaneWorker):
             await self._drop_prepared()
         reel = None
         if look["type"] == "choreography" and self.by_wire:
-            self.mode = self.runner.mode_of_light
+            self.light = self.runner.light_setting
             reel = self.reel if self.reel is not None and self.reel.look is look else Reel(look, await self._mode_pictures(look))
             self.reel = reel
         # The engine's source: text drawn for the curtain's visible area, steps carrying their placement.

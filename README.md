@@ -188,12 +188,26 @@ Under the stage (the picture of your curtain), choose how the lights follow the 
 | Mode | What it does |
 | --- | --- |
 | Calm | Stays in the background while people sit and talk. Pictures move slowly and softly, and nothing goes dark suddenly |
-| Normal | Shows songs as they were designed |
-| Party | Uses the full brightness of the lamps, and the room can flash |
+| Normal | Shows songs as they were designed. In the weaker parts of a song, the lamps go down and the curtain plays almost alone |
+| Party | The room is dark for more than half of a song. In the strong parts, the lamps come on at once, much brighter than in Normal, and the room can flash |
 
 The mode applies to all curtains and lamps in the room. If you change it during a song, the lights switch over within about a second.
 
-You can also change it with the entity *Lighting mode* or the action `curtain_studio.set_lighting_mode`, for example from a wall button.
+Two sliders under the modes adjust the mode that is on. Each mode remembers its own values.
+
+- **Brightness:** how bright the lamps and the wired curtains are. At 50 %, the brightness that you set for each lamp in the tab **Room** applies. At 100 %, every lamp gives all its light. In Calm, a brighter room also gets whiter, so you can sit and talk in it. For an evening that is almost dark, turn it down to about 15 %.
+- **Darkness** (Normal and Party): how much of a song the curtain plays alone in a dark room. At 0 %, the lamps play the whole song.
+
+You can also use the entities *Lighting mode*, *Lighting brightness* and *Lighting darkness*. The action `curtain_studio.set_lighting_mode` sets a mode together with its brightness and darkness, for example from a wall button:
+
+```yaml
+action: curtain_studio.set_lighting_mode
+data:
+  mode: calm
+  brightness: 15
+```
+
+Other lights in the room stay as they are. For a dark room, switch them off.
 
 **Warning:** Party can flash up to 10 times a second for a moment. This can trigger seizures in people with photosensitive epilepsy. Curtain Studio asks you to confirm this once for your home, before Party is used for the first time. Think of guests who come later, too.
 
@@ -927,8 +941,9 @@ The requests for choreographies and covers are in `docs/choreography-format.md`,
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
 | `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
-| `curtain_studio/lighting`, `curtain_studio/lighting/subscribe` | Returns the lighting mode of the home and the lamps of the room, with each lamp's settings and current state. `subscribe` also sends them after every change. |
+| `curtain_studio/lighting`, `curtain_studio/lighting/subscribe` | Returns the home's lighting mode, the brightness and darkness of each mode (`levels`), and the room's lamps with their settings and current state. `subscribe` also sends them after every change. |
 | `curtain_studio/lighting/mode` (`mode`, `accept_warning`) | Changes the lighting mode to `calm`, `normal` or `party`. Because Party can flash fast, the first `party` in this home is refused with the code `warning` and a text to display. To proceed, resend it with `accept_warning: true`. |
+| `curtain_studio/lighting/levels` (`mode`, `brightness`, `darkness`) | Changes the brightness and darkness of a mode, both from 0 to 100. Without `mode`, it changes the mode that is on. Calm has no `darkness`. |
 | `curtain_studio/lighting/lamps` (`lamps`, `curtain`) | Replaces the list of the room's lamps and saves which curtain hangs there (its address, as in `curtain_studio/info`). Admins only. |
 | `curtain_studio/room`, `curtain_studio/room/save` (`room`) | Returns and saves the room file for the tab Room. Only an administrator can save. If the room has no `images` or `models` key, the stored ones are kept. |
 | `curtain_studio/choreographies/beats` (`song_key`, optional `universal_id`) | Returns the beats in the file of a song's own choreography, or of a default one drawn for it (`universal_id`): `times` in seconds, and `bars`, the numbers of the beats that start a bar, counted from 0. |

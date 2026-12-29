@@ -707,6 +707,24 @@ set_lighting_mode:
               value: normal
             - label: Party
               value: party
+    brightness:
+      name: Brightness
+      description: >-
+        How bright the curtains and lamps are in this mode. At 50 %, each lamp has the brightness that is set for it. At 100 %, it has
+        its full brightness. Saved for this mode.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    darkness:
+      name: Darkness
+      description: How much of a song plays on the curtain alone, in a dark room. Saved for this mode. Not available in Calm.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
     accept_warning:
       name: I have read the warning
       description: >-

@@ -15,7 +15,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from .lights_file import CALM, MAX_CELLS, MAX_LIGHTS, PARTY
+from .lights_file import CALM, MAX_CELLS, MAX_LIGHTS, PARTY, ModeLight
 from .showmodel import DEFAULT_BUDGET, MAX_OFFSET_MS
 
 WEB_PORT = 80
@@ -25,6 +25,10 @@ MAX_WAY = 100  # metres
 STRENGTH = 0.12  # as in the room preview (frontend/room_view.js)
 CALM_SHARE = 0.7
 PARTY_TIMES = 5
+MIDDLE = 50  # the setting Brightness at which a lamp gets as much light as its strength says. 0 to 100
+DIMS = 2.2  # below it, light falls so that the eye sees even steps
+PALE = 0.65  # of calm light is white at Brightness 100
+WHITE = (1.0, 0.75, 0.45)  # a warm one, in linear light
 
 # What a lamp does at the moment: nothing, or it plays, cannot be reached, belongs to somebody else until the next song, or cannot take part.
 IDLE, PLAYING, NOT_REACHED, TAKEN, FAILED = "idle", "playing", "not_reached", "taken", "failed"
@@ -134,14 +138,34 @@ def check(raw: Any) -> list[dict[str, Any]]:
         raise ValueError(f"The lamps cannot be saved{f': {where}' if where else ''}: {first.msg}.") from err
 
 
-def brightest(lamp: dict[str, Any], mode: str) -> float:
-    """The share of its full light that a lamp gives in a mode at most: docs/lights-format.md, "How bright a lamp gets"."""
+def brightest(lamp: dict[str, Any], mode: str, brightness: float = MIDDLE) -> float:
+    """The share of its full light that a lamp gives in a mode at most: docs/lights-format.md, "How bright a lamp gets".
+
+    `brightness`: the mode's setting (docs/adr/034). At MIDDLE, the strength counts as it is, and at 100, every lamp gives all the light it has."""
     strength = lamp["strength"]
     if mode == CALM:
-        return CALM_SHARE * strength
-    if mode == PARTY:
-        return min(1.0, PARTY_TIMES * strength) if lamp["party"] is None else lamp["party"]
-    return strength
+        most = CALM_SHARE * strength
+    elif mode == PARTY:
+        most = min(1.0, PARTY_TIMES * strength) if lamp["party"] is None else lamp["party"]
+    else:
+        most = strength
+    if brightness <= MIDDLE or not most:
+        return most * (max(0.0, brightness) / MIDDLE) ** DIMS
+    return most ** (1 - min(1.0, brightness / MIDDLE - 1))
+
+
+def paleness(mode: str, brightness: float) -> float:
+    """How much white is in calm light. A bright room in deep colours is no room to sit in, so with more light the colours get paler."""
+    way = min(1.0, max(0.0, brightness / MIDDLE - 1)) if mode == CALM else 0.0
+    return PALE * way * way * (3 - 2 * way)
+
+
+def paler(mode: ModeLight, share: float) -> ModeLight:
+    """The lamps' light with `share` of white in it. For an executor."""
+    data, out = bytes(mode.moments), bytearray(len(mode.moments))
+    for c, white in enumerate(WHITE):
+        out[c::3] = data[c::3].translate(bytes(int(255 * math.sqrt((1 - share) * (value / 255) ** 2 + share * white) + 0.5) for value in range(256)))
+    return mode.lit(memoryview(bytes(out)))
 
 
 # ------------------------------------------------------------------ cells onto pixels

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import bisect
 from collections.abc import Sequence
+from typing import NamedTuple
 
 from .choreography import FPS, PICTURE_BYTES
 from .lights_file import CALM, NORMAL, PARTY, ModeLight, between
@@ -21,11 +22,19 @@ from .lights_file import CALM, NORMAL, PARTY, ModeLight, between
 CALM_SHARE = 11 / 16  # `soften` multiplies by 11 and divides by 256 for its 16 pictures
 CALM_S = 0.8  # how slowly a scene's places change in calm
 CHANGE_S = 1.0  # from one mode's pictures to those of another
-LOW = 0.5  # a scene's light between two beats in party
+LOW, LOWEST = 0.5, 0.15  # a scene's light between two beats in party, at Darkness 0 and at 100
 FALL_S = 0.35  # how fast it falls after a beat
 LEAST_GAP_S = 0.34  # at most three swells a second (WCAG 2.3.1)
 
 _WINDOW = 16  # pictures
+
+
+class Setting(NamedTuple):
+    """What a curtain needs to know of the mode that is on: the owner's settings for it, too (docs/adr/034)."""
+
+    mode: str = NORMAL
+    darkness: int = 0  # 0 to 100
+    share: float = 1.0  # of the curtain's light
 
 
 def _wide(picture: bytes) -> int:
@@ -94,8 +103,9 @@ class Mood:
         """Whether something of calm or party is still in the picture."""
         return bool(self._calm or self._party)
 
-    def picture(self, frame: Sequence[int], now: float, mode: str, beats: Sequence[float] = (), at: float = 0.0) -> Sequence[int]:
-        """The frame in this mode. `now`: monotonic seconds. `beats` and `at`: the song's beats, and where in the song the picture is for."""
+    def picture(self, frame: Sequence[int], now: float, mode: str, beats: Sequence[float] = (), at: float = 0.0, dark: float = 0.0) -> Sequence[int]:
+        """The frame in this mode. `now`: monotonic seconds. `beats` and `at`: the song's beats, and where in the song the picture is for. `dark`: the
+        setting Darkness, from 0 to 100."""
         gone = CHANGE_S if self._at is None else max(0.0, now - self._at)
         self._at = now
         self._calm = _towards(self._calm, mode == CALM, gone)
@@ -112,7 +122,7 @@ class Mood:
                 frame = [int(v + (s * CALM_SHARE - v) * self._calm) for s, v in zip(self._slow, frame, strict=True)]
             else:
                 frame = [int(s * CALM_SHARE) for s in self._slow]
-        if self._party and (swell := 1 - self._party * (1 - _swell(beats, at))) < 0.995:
+        if self._party and (swell := 1 - self._party * (1 - _swell(beats, at, LOW + (LOWEST - LOW) * dark / 100))) < 0.995:
             frame = [int(v * swell) for v in frame]
         return frame
 
@@ -121,15 +131,15 @@ def _towards(share: float, on: bool, gone: float) -> float:
     return min(1.0, share + gone / CHANGE_S) if on else max(0.0, share - gone / CHANGE_S)
 
 
-def _swell(beats: Sequence[float], at: float) -> float:
-    """How much of its light a scene gives in party: all of it on a beat, then less. All of it when no beats are known."""
+def _swell(beats: Sequence[float], at: float, low: float = LOW) -> float:
+    """How much of its light a scene gives in party: all of it on a beat, then less, down to `low`. All of it when no beats are known."""
     n = bisect.bisect_right(beats, at) - 1
     if n < 0:
         return 1.0
     if n and beats[n] - beats[n - 1] < LEAST_GAP_S and n % 2:
         n -= 1  # a fast song swells on every second beat
     since = at - beats[n]
-    return 1.0 if since > 4 else LOW + (1 - LOW) * max(0.0, 1 - since / FALL_S)
+    return 1.0 if since > 4 else low + (1 - low) * max(0.0, 1 - since / FALL_S)
 
 
-__all__ = ["CALM", "NORMAL", "PARTY", "Mood", "changed", "mixed", "own_pictures", "soften"]
+__all__ = ["CALM", "NORMAL", "PARTY", "Mood", "Setting", "changed", "mixed", "own_pictures", "soften"]

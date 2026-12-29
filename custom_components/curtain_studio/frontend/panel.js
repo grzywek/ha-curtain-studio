@@ -15,6 +15,11 @@ const LIGHT_MODES = [
   ["normal", "Normal", "Light as designed for each song"],
   ["party", "Party", "Full light. The room can flash"],
 ];
+// The settings of the mode that is on (docs/adr/034).
+const LIGHT_LEVELS = [
+  ["brightness", "Brightness", "How bright the curtains and lamps are in this mode"],
+  ["darkness", "Darkness", "How much of a song plays on the curtain alone, in a dark room"],
+];
 const LIVE_LABEL = "Live beats (first play)";
 
 /** CSS colour of a Home Assistant light: rgb, hs or colour temperature (Tanner Helland's approximation). */
@@ -166,7 +171,22 @@ class CurtainStudioPanel extends HTMLElement {
       b.classList.toggle("on", b.dataset.mode === status.mode);
       b.setAttribute("aria-pressed", String(b.dataset.mode === status.mode));
     });
+    const levels = status.levels?.[status.mode] || {};
+    this.shadowRoot.querySelectorAll("[data-level]").forEach((row) => {
+      const value = levels[row.dataset.level], input = row.querySelector("input");
+      row.classList.toggle("hide", value === undefined); // Calm has no Darkness
+      if (value === undefined || input.matches(":active")) return; // somebody is moving it
+      input.value = value;
+      row.querySelector("output").textContent = `${value}%`;
+    });
     this.emit("lighting");
+  }
+  async setLightLevel(level, value) {
+    try {
+      this._showLighting(await this._hass.callWS({ type: "curtain_studio/lighting/levels", mode: this.lighting.mode, [level]: value }));
+    } catch (e) {
+      this.toast(e.message || String(e), true);
+    }
   }
   async setLighting(mode) {
     if (mode === this.lighting?.mode) return;
@@ -398,9 +418,10 @@ class CurtainStudioPanel extends HTMLElement {
           <button class="iconbtn" id="off" title="Turn the curtain off"><ha-icon icon="mdi:power"></ha-icon></button>
         </div>
         <div class="moderow hide" id="moderow"><span class="lbl" id="modelabel">Lighting mode</span>
-          <div class="seg" id="lightmode" role="group" aria-labelledby="modelabel">${LIGHT_MODES.map(([id, name, about]) => `<button data-mode="${id}" title="${about}">${name}</button>`).join("")}</div></div>
+          <div class="seg" id="lightmode" role="group" aria-labelledby="modelabel">${LIGHT_MODES.map(([id, name, about]) => `<button data-mode="${id}" title="${about}">${name}</button>`).join("")}</div>
+          ${LIGHT_LEVELS.map(([id, name, about]) => `<label class="slider level hide" data-level="${id}" title="${about}"><span>${name}</span><input type="range" min="0" max="100"><output></output></label>`).join("")}</div>
         <div class="showcard hide" id="showcard"></div>
-        <div class="slider"><ha-icon icon="mdi:brightness-6"></ha-icon><input type="range" id="brightness" min="1" max="100"><output id="bval"></output></div>
+        <label class="slider level" title="How bright this curtain is, whatever it shows"><span>This curtain</span><input type="range" id="brightness" min="1" max="100"><output id="bval"></output></label>
         <div class="errbar hide" id="error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span id="errtext"></span></div>
         <div class="schedbox" id="sched"></div>
         <details class="stats"><summary>Connection details ▾</summary>
@@ -457,6 +478,11 @@ class CurtainStudioPanel extends HTMLElement {
     this.$("lightmode").addEventListener("click", (ev) => {
       const mode = ev.target.closest("button[data-mode]")?.dataset.mode;
       if (mode) this.setLighting(mode);
+    });
+    this.shadowRoot.querySelectorAll("[data-level]").forEach((row) => {
+      const input = row.querySelector("input");
+      input.addEventListener("input", () => (row.querySelector("output").textContent = `${input.value}%`));
+      input.addEventListener("change", () => this.setLightLevel(row.dataset.level, Number(input.value)));
     });
     this.$("tabbar").addEventListener("click", (ev) => {
       const t = ev.target.closest("button[data-tab]")?.dataset.tab;

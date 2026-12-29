@@ -367,7 +367,15 @@ PLAY_SHOW_SCHEMA = vol.Schema(
         vol.Optional("start", default="auto"): vol.In(["auto", "play", "follow"]),
     }
 )
-LIGHTING_MODE_SCHEMA = vol.Schema({vol.Required("mode"): vol.In(MODES), vol.Optional("accept_warning", default=False): cv.boolean})
+LEVEL = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+LIGHTING_MODE_SCHEMA = vol.Schema(
+    {
+        vol.Required("mode"): vol.In(MODES),
+        vol.Optional("brightness"): LEVEL,
+        vol.Optional("darkness"): LEVEL,
+        vol.Optional("accept_warning", default=False): cv.boolean,
+    }
+)
 STOP_SHOW_SCHEMA = vol.Schema(
     {
         vol.Optional("media_player"): cv.entity_domain("media_player"),
@@ -564,10 +572,14 @@ async def _register_services(hass: HomeAssistant) -> None:
         await hass.data[DOMAIN]["show_manager"].stop(player=call.data.get("media_player"), show=call.data.get("show"))
 
     async def set_lighting_mode(call: ServiceCall) -> None:
+        lighting, mode = hass.data[DOMAIN]["lighting"], call.data["mode"]
         try:
-            await hass.data[DOMAIN]["lighting"].set_mode(call.data["mode"], accept_warning=call.data["accept_warning"])
+            await lighting.set_mode(mode, accept_warning=call.data["accept_warning"])
+            await lighting.set_levels(mode, brightness=call.data.get("brightness"), darkness=call.data.get("darkness"))
         except NeedsConfirmation as err:
             raise ServiceValidationError(f"{err} {CONFIRM_PARTY}") from err
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
 
     hass.services.async_register(DOMAIN, "show_effect", show_effect, schema=EFFECT_SCHEMA)
     hass.services.async_register(DOMAIN, "show_picture", show_picture, schema=PICTURE_SCHEMA)

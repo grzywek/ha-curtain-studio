@@ -24,7 +24,7 @@ def made() -> dict[str, Any]:
 
 
 def test_the_folder_has_everything_that_the_page_loads(made: dict[str, Any]) -> None:
-    code = [f"js/{name}.js" for name in ("locked", "room_gl", "room_light", "room_scene", "room_songs", "room_view", "room_walk", "visit")]
+    code = [f"js/{name}.js" for name in ("locked", "room_dark", "room_gl", "room_light", "room_scene", "room_songs", "room_view", "room_walk", "visit")]
     assert made["files"] == [*(f"data/{n}.bin" for n in range(1, 7)), "data/lock.json", "data/room.bin", "index.html", *code]
     assert made["missing"] == [] and made["used"] >= 4
 

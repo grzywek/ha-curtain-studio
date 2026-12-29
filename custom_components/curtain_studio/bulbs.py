@@ -40,7 +40,7 @@ from .clock import TimeSource
 from .const import DOMAIN
 from .fixtures import LightSnapshot
 from .lamp_plan import APART_S, Level, Step, joined, level, levels, light, plan
-from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, brightest, mean
+from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, mean
 from .lights_file import CALM, Light
 from .live_light import LiveLight
 from .wire import curtain_lights
@@ -276,7 +276,7 @@ class Bulb:
     async def _plan(self) -> None:
         """The commands for the whole song. If other light comes meanwhile, `_go_on` sees it by the version."""
         room, mode, version = self.room, self.room.mode, self.room.version
-        lamp_light, most, gap = self._light, brightest(self.lamp, mode.id), self.gap * room.rate
+        lamp_light, most, gap = self._light, room.brightest(self.lamp), self.gap * room.rate
         beats, bars, flashes = room.beats, room.bars, room.flashes / room.rate
 
         def work() -> list[Step]:
@@ -291,7 +291,7 @@ class Bulb:
             return 0.0, 0.0, 0.0
         out: list[float] = []
         self.room.mode.shares(t, out, self._light)
-        most = brightest(self.lamp, self.room.mode.id)
+        most = self.room.brightest(self.lamp)
         r, g, b = mean(out)
         return level(r * most), level(g * most), level(b * most)
 

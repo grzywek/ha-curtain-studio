@@ -13,6 +13,7 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, length } = await load("room_scene.js");
 const { RoomView3D } = await load("room_gl.js");
 const { EYES, Fingers, between, clickTo, fits, lookOf, planOf, standNear, stepOf, stepTo, wayOf } = await load("room_walk.js");
+const { LEVELS, curtainShare, dimmed, settled } = await load("room_dark.js");
 const { CALM, FPS, Follower, IDEAS, LINKS, MODES, PARTY, SLOW, STRENGTH, beatAt, brightest, commandAt, commandsOf, demoSong, ideaAt, ideaFile, lightsAt, makeSong, passOver, pictureAt, placesOf, readChoreography, readLights, speaksFor } = await load("room_light.js");
 const { choreographiesOf, findSongs, timingOf } = await load("room_songs.js");
 
@@ -143,6 +144,7 @@ export class CurtainRoom extends HTMLElement {
     this.idea = IDEAS[0].id;
     this.mode = "preview"; // or "live"
     this._lighting = "normal";
+    this._levels = structuredClone(LEVELS);
     this.shares = { calm: 0, normal: 1, party: 0 }; // of the light, while one mode passes over into another
     this._songs = [];
     this.song = null;
@@ -190,6 +192,17 @@ export class CurtainRoom extends HTMLElement {
   }
   get lighting() {
     return this._lighting;
+  }
+  /** The settings Brightness and Darkness of each mode (docs/adr/034), as lighting.py has them. */
+  set levels(levels) {
+    if (JSON.stringify(levels) === JSON.stringify(this._levels)) return;
+    this._levels = structuredClone(levels);
+    if (!this.view3d) return;
+    this._settle();
+    this._showLighting();
+  }
+  get levels() {
+    return this._levels;
   }
   /** On the page for friends (tools/room-preview/publish.mjs) there is nothing to open and nothing to save. */
   get guest() {
@@ -310,7 +323,7 @@ export class CurtainRoom extends HTMLElement {
     this.$(".side").innerHTML = `
       ${this._live ? `<section><div class="seg"><button data-mode="preview" aria-pressed="${!live}">Preview</button><button data-mode="live" aria-pressed="${live}">Live</button></div>
         <p class="muted" id="livenote" role="status"></p></section>` : ""}
-      <section><h3 id="ideas">What the room lights do</h3><div role="radiogroup" aria-labelledby="ideas" id="choices"></div><p class="muted" id="lightsnote" role="status"></p></section>
+      <section><h3 id="ideas">What the room lights do</h3><div class="edit" id="levels" style="padding-left:0"></div><div role="radiogroup" aria-labelledby="ideas" id="choices"></div><p class="muted" id="lightsnote" role="status"></p></section>
       <section><h3>Lights</h3>${sockets ? `<p class="muted ${used > sockets.bulbs ? "warn" : ""}" id="sockets">${this._socketText(used)}</p>` : ""}
         <div>${shown.map((l) => this._lightHtml(l)).join("")}</div>
         ${lights.some((l) => !l.show) ? `<div class="light"><label class="row"><span class="grow"><span class="name">Normal room lights</span><span class="muted">Kitchen, ceiling and hanging lamps, for comparison</span></span><input type="checkbox" class="switch" id="house" ${this.house ? "checked" : ""}></label></div>` : ""}</section>
@@ -616,6 +629,7 @@ export class CurtainRoom extends HTMLElement {
   _choices() {
     const box = this.$("#choices");
     if (!box) return;
+    this._drawLevels();
     const live = this.mode === "live", sources = live ? [] : this.sources, chosen = live ? null : this.source;
     const about = (s) => (s === chosen && this.file?.idea) || (s.designed ? "Made for this song and these lamps." : "Made by a program from the pictures and beats.");
     const row = (more, name, text, on) => `<button class="idea" role="radio" ${more} aria-checked="${on}"><b>${esc(name)}</b><span>${esc(text)}</span></button>`;
@@ -633,6 +647,22 @@ export class CurtainRoom extends HTMLElement {
     if (!live && this.file && this.song?.made && this.file.choreography !== this.song.made) note.push("This light was made for another version of the choreography, so it may not match the pictures.");
     if (this._lighting === "party") note.push("Party flashes. This can trigger seizures in people with photosensitive epilepsy.");
     this.$("#lightsnote").textContent = note.join(" ");
+  }
+  /** The sliders of the mode that is on. */
+  _drawLevels() {
+    const box = this.$("#levels"), levels = this._levels[this._lighting], names = { brightness: "Brightness", darkness: "Darkness" };
+    box.hidden = this.mode === "live";
+    if (box.contains(this.shadowRoot.activeElement) && box.dataset.mode === this._lighting) return; // somebody is moving one
+    box.dataset.mode = this._lighting;
+    box.innerHTML = Object.entries(levels).map(([key, value]) => `<label for="level-${key}">${names[key]}</label><input type="range" id="level-${key}" min="0" max="100" value="${value}"><output>${value} %</output>`).join("");
+    for (const key of Object.keys(levels)) {
+      const input = this.$(`#level-${key}`);
+      input.oninput = () => (input.nextElementSibling.textContent = `${input.value} %`);
+      input.onchange = () => {
+        this._levels = { ...this._levels, [box.dataset.mode]: { ...this._levels[box.dataset.mode], [key]: Number(input.value) } };
+        this._settle();
+      };
+    }
   }
   _modeName() {
     return MODES.find((m) => m.id === this._lighting).name;
@@ -654,7 +684,12 @@ export class CurtainRoom extends HTMLElement {
     }
   }
   _light(source, { file, lost }) {
-    [this.source, this.file, this.lost] = [source, file, lost];
+    [this.source, this.designed, this.lost] = [source, file, lost];
+    this._settle();
+  }
+  /** The song's light with the settings of the modes. */
+  _settle() {
+    this.file = this.song && settled(this.designed, this.song, this._levels);
     this._anew();
   }
   /** The mode has changed: its button, the note and the slider of the open light. */
@@ -896,7 +931,8 @@ export class CurtainRoom extends HTMLElement {
       if (file) light[mode] = lightsAt(file, mode, t, this.wide);
       if (!curtain?.on) continue;
       const shown = light[mode]?.curtain || pictureAt(song, t);
-      for (let i = 0; i < 1200; i++) picture[i] += shown[i] * this.shares[mode];
+      const share = this.shares[mode] * curtainShare(this._levels[mode].brightness);
+      for (let i = 0; i < 1200; i++) picture[i] += shown[i] * share;
     }
     if (curtain) this._put(curtain, picture);
     this._lamps(song, t, now, file && light, {});
@@ -917,7 +953,7 @@ export class CurtainRoom extends HTMLElement {
       const link = LINKS[l.link] || LINKS.direct, wanted = new Float32Array(place.pixels.length * 3);
       let first = null; // the moment that goes first
       for (const mode of modes) {
-        const chosen = mode === this._lighting, share = this.shares[mode] * brightest(l, mode);
+        const chosen = mode === this._lighting, share = this.shares[mode] * this._brightest(l, mode);
         const own = light && speaksFor(this.file, mode, l.id), idea = this.source && !live ? IDEAS[0].id : this.idea, slow = link.every >= SLOW;
         let colours, moment = null;
         // A lamp that takes only a few commands a second gets them chosen from the whole song. In calm and normal, an idea does without.
@@ -952,7 +988,11 @@ export class CurtainRoom extends HTMLElement {
   }
   _most(id) {
     const light = this.data.lights.find((l) => l.id === id);
-    return light.kind === "curtain" ? light.strength : brightest(light, this._lighting);
+    return light.kind === "curtain" ? light.strength : this._brightest(light, this._lighting);
+  }
+  /** How bright a lamp gets in a mode at most, with the mode's Brightness. */
+  _brightest(light, mode) {
+    return dimmed(brightest(light, mode), this._levels[mode].brightness);
   }
   /** The colours and the lines in the list of lights. */
   _dots() {

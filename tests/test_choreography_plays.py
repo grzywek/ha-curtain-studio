@@ -14,6 +14,7 @@ from custom_components.curtain_studio.choreography import FPS, STORE_KEY, Choreo
 from custom_components.curtain_studio.clock import Track
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.dossier import DossierStore
+from custom_components.curtain_studio.moods import Setting
 from custom_components.curtain_studio.runner import BETWEEN_S, LOOK_FADE_S
 from custom_components.curtain_studio.sources import preview_action
 from custom_components.curtain_studio.view import CurtainView
@@ -576,6 +577,10 @@ class Switch:
 
     def __init__(self, mode: str = "normal") -> None:
         self.mode, self.told = mode, []
+
+    @property
+    def setting(self) -> Setting:
+        return Setting(self.mode)
 
     def begin(self, runner) -> None:
         self.told.append("begin")

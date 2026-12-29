@@ -82,6 +82,7 @@ export class RoomTab extends Tab {
       const follow = () => {
         if (!this.app.lighting) return;
         view.lighting = this.app.lighting.mode;
+        view.levels = this.app.lighting.levels;
         this.lamps.update(this.app.lighting);
       };
       this.app.on((what) => what === "lighting" && follow());

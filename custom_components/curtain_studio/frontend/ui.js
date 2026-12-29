@@ -393,6 +393,7 @@ button.act.tapbtn { width:100%; height:auto; min-height:88px; font-size:18px; wh
 .moderow .seg { flex:1 1 210px; } .moderow .seg button { flex:1; }
 .slider { display:flex; align-items:center; gap:10px; font-size:13px; color: var(--secondary-text-color); }
 .slider input { flex:1; }
+.level span { flex:0 0 78px; } .level input { min-width:0; } .level output { flex:0 0 36px; text-align:right; } .moderow .level { flex:1 1 100%; }
 .schedbox { border-radius:var(--fe-box-r); padding:10px 12px; background: var(--secondary-background-color); font-size:13px; display:flex; gap:10px; align-items:center; }
 .schedbox .grow { flex:1; min-width:0; line-height:1.4; }
 .schedbox b { font-weight:500; }

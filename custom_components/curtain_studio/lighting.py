@@ -6,6 +6,9 @@ The owner on 2026-12-29: the curtain, the strips and the lamps are one light sys
 - **normal**: the choreography as it is, and the picture flows out of the curtain into the room;
 - **party**: everything the lamps can do. The room may flash, so the first time needs a confirmation.
 
+Two more settings belong to each mode, and it remembers its own (docs/adr/034): **Brightness**, and in normal and party also **Darkness**, how much of a
+song the lamps leave to the curtain.
+
 The mode reaches everything that plays: the curtains (`runner.CurtainWorker`, `moods.py`), the lamps (`room_lamps.py`) and every kind of show. A change takes
 effect in the middle of a song.
 
@@ -22,14 +25,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
+from . import darkness
 from . import lamps as lamp_settings
 from .choreography import LIT, SIGNAL_CHOREOGRAPHY, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .color import frame_light
 from .const import DOMAIN
-from .lamps import IDLE
+from .lamps import IDLE, MIDDLE, paleness
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
 from .live_light import LiveLight
+from .moods import Setting
 from .room_lamps import RoomLamps
 
 if TYPE_CHECKING:
@@ -45,7 +50,20 @@ PARTY_WARNING = (
     "In Party mode, lights across the whole room can briefly flash up to 10 times a second. This can trigger seizures in people with photosensitive "
     "epilepsy. Make sure that nobody in the room has this condition."
 )
+LEVELS = {CALM: {"brightness": MIDDLE}, **{mode: {"brightness": MIDDLE, "darkness": dark} for mode, dark in darkness.DEFAULT.items()}}
+CURTAIN_DIMS, CURTAIN_LEAST = 1.5, 0.08  # its light has few steps close to dark, so it does not go as low as the lamps
 CONFIRM_PARTY = 'The mode stays as it is for now. To confirm, choose Party once in Curtain Studio, or call the action "Set lighting mode" with "I have read the warning" switched on.'
+
+
+def curtain_share(brightness: float) -> float:
+    """The share of its light that a curtain gives at a Brightness."""
+    return max(CURTAIN_LEAST, min(1.0, brightness / MIDDLE) ** CURTAIN_DIMS)
+
+
+def _level(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
+        raise ValueError("Brightness and Darkness are numbers from 0 to 100.")
+    return round(value)
 
 
 class NeedsConfirmation(ValueError):
@@ -60,13 +78,15 @@ class Lighting:
         self.hass, self.choreographies, self.time = hass, choreographies, time_source
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.mode = NORMAL
+        self.levels: dict[str, dict[str, int]] = {mode: dict(levels) for mode, levels in LEVELS.items()}
         self.party_accepted = False
         self.lamps: list[dict[str, Any]] = []
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
-        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, **drivers)
+        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, brightness=lambda mode: self.levels[mode]["brightness"], **drivers)
         self.show: ShowRunner | None = None  # the last one that began to follow its song
         self.runner: ShowRunner | None = None  # the same, if the lamps play with it
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
+        self.numbers_of: str | None = None  # and the one that has its settings (number.py)
         self._begins: asyncio.Task | None = None
         self._unsub = async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
 
@@ -77,6 +97,13 @@ class Lighting:
         self.party_accepted = stored.get("party_accepted") is True
         mode = stored.get("mode")
         self.mode = mode if mode in MODES and (mode != PARTY or self.party_accepted) else NORMAL
+        for name, levels in self.levels.items():
+            kept = (stored.get("levels") or {}).get(name) or {}
+            for key in levels.keys() & kept.keys():
+                try:
+                    levels[key] = _level(kept[key])
+                except ValueError as err:
+                    _LOGGER.warning("The setting %s of the mode %s cannot be read, so it is %s again: %s", key, name, levels[key], err)
         self.curtain = stored.get("curtain")
         try:
             self.lamps = lamp_settings.check(stored.get("lamps") or [])
@@ -90,7 +117,10 @@ class Lighting:
 
     async def _save(self) -> None:
         await self._store.async_save(
-            {"mode": self.mode, "party_accepted": self.party_accepted, "curtain": self.curtain, "lamps": self.lamps if self._unread is None else self._unread}
+            {
+                "mode": self.mode, "levels": self.levels, "party_accepted": self.party_accepted, "curtain": self.curtain,
+                "lamps": self.lamps if self._unread is None else self._unread,
+            }
         )
 
     @callback
@@ -100,7 +130,7 @@ class Lighting:
     def status(self) -> dict[str, Any]:
         now = {each["id"]: each for each in self.room.status()}  # while the owner saves other lamps, these are still the old ones for a moment
         return {
-            "mode": self.mode, "modes": list(MODES), "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain,
+            "mode": self.mode, "modes": list(MODES), "levels": {mode: dict(levels) for mode, levels in self.levels.items()}, "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain,
             "lamps": [{**lamp, "now": now.get(lamp["id"], {"id": lamp["id"], "name": lamp["name"], "state": IDLE, "problem": "", "sent": 0})} for lamp in self.lamps],
         }
 
@@ -121,6 +151,32 @@ class Lighting:
                 else:
                     self.begin(self.runner)  # its light has to be made for this mode
         self._told()  # the curtains' workers look at it too
+        await self._save()
+
+    @property
+    def setting(self) -> Setting:
+        """The mode of the moment for a curtain."""
+        levels = self.levels[self.mode]
+        return Setting(self.mode, levels.get("darkness", 0), curtain_share(levels["brightness"]))
+
+    async def set_levels(self, mode: str | None = None, *, brightness: float | None = None, darkness: float | None = None) -> None:
+        """Make a mode brighter or darker, or change how much of a song its room is dark. Without a mode, the one that is on. Raises ValueError."""
+        mode = mode or self.mode
+        if mode not in MODES:
+            raise ValueError(f"There is no lighting mode {mode}. Choose {', '.join(MODES)}.")
+        if darkness is not None and "darkness" not in self.levels[mode]:
+            raise ValueError("Calm has no Darkness setting. To make the room darker, use Brightness.")
+        wanted = {key: _level(value) for key, value in (("brightness", brightness), ("darkness", darkness)) if value is not None}
+        before = dict(self.levels[mode])
+        self.levels[mode].update(wanted)
+        if self.levels[mode] == before:
+            return
+        if mode == self.mode and self.runner is not None:
+            if mode == CALM and any(paleness(mode, levels["brightness"]) for levels in (before, self.levels[mode])) or before.get("darkness") != self.levels[mode].get("darkness"):
+                self.begin(self.runner)  # its light has to be made again
+            else:
+                self.room.brightness_changed()
+        self._told()
         await self._save()
 
     async def save_lamps(self, lamps: Any, curtain: str | None = None) -> None:
@@ -168,7 +224,8 @@ class Lighting:
         file, rate, beats, bars = None, 1.0, [], []
         if look.get("type") == "choreography" and self.choreographies is not None:
             try:
-                file = await self.choreographies.lights.of(look["id"])
+                dark, bright = ({mode: levels.get(key, 0) for mode, levels in self.levels.items()} for key in ("darkness", "brightness"))
+                file = await self.choreographies.lights.shaped(look["id"], dark, bright)
                 found = await self.choreographies.beats(look["id"]) if file is not None else {}
             except ChoreographyError as err:
                 _LOGGER.warning("The lamps cannot follow the choreography %s: %s", look["id"], err)
@@ -181,7 +238,10 @@ class Lighting:
             return
         if file is None or self.mode not in file.modes:
             # A lamp's place in the song and the curtain's picture come from the same clock, so this light needs no speed of its own.
-            file = LiveLight(lambda: self._picture(curtain), self.lamps, beats=lambda: self._beats(runner), time=self.time)
+            file = LiveLight(
+                lambda: self._picture(curtain), self.lamps, beats=lambda: self._beats(runner), time=self.time,
+                dark=lambda mode: self.levels[mode].get("darkness", 0), pale=lambda: paleness(CALM, self.levels[CALM]["brightness"]),
+            )
             rate, beats, bars = 1.0, [], []
         shown = [{**lamp, "enabled": False} if lamp.get("light") in self._own_lights(runner) else lamp for lamp in self.lamps]
         if shown != self.room.lamps:

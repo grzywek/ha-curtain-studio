@@ -9,6 +9,8 @@ automatic light (`choreography/auto_lights.py` there), without what needs the fu
 - **Calm:** two colours of the picture drift slowly through the room. The brightness stays above CALM_LEAST and has no jumps.
 - **Party:** a light runs through the room on each beat, and the first beat of a bar hits everything. Without beats, the picture flows with more
   contrast.
+- **Darkness** (docs/adr/034): in normal and party, the lamps play only while the picture is bright for this song, and are dark otherwise. Nobody knows
+  what is still to come, so `_Room` learns from the last half minute what bright means. It opens and closes the room on the first beat of a bar.
 
 No cell flashes more than three times in any second, in party either: a rise that comes too soon is held back (`_Limit`). The bursts beyond that, which
 docs/adr/033 allows for party, need somebody who designs them.
@@ -25,7 +27,9 @@ from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
 from .clock import REAL_TIME, TimeSource
+from .darkness import BLACK as DARK_FROM, GLOW, LEAST_S as LEAST_STRETCH_S, LONGEST_DARK_S, MOST_DARK
 from .lamp_plan import MOST_FLASHES
+from .lamps import WHITE
 from .lights_file import CALM, NORMAL, PARTY, SPOT, STRIP, Light
 
 SIDE = 20
@@ -51,6 +55,11 @@ CALM_LEAST, CALM_MORE = 0.45, 0.35
 COMES_S = 3.0  # calm light that begins later than the show fades in
 
 FORCE_S = 1.5
+LEARNS_S = 25.0  # how fast the limit between a bright and a dark picture moves
+CLEARLY = 0.02  # above the limit or below it, before the room opens or closes
+OPENS_S = {NORMAL: 0.6, PARTY: 0.05}
+CLOSES_S = {NORMAL: 2.0, PARTY: 0.4}
+ONE_COLOUR = 32  # beats, in party
 TAIL_M = 1.5  # the light that runs through the room in party
 HIT_S = 0.22
 FLASH = 0.1  # of the lamp's light: a smaller rise is no flash (WCAG 2.3.1)
@@ -125,6 +134,40 @@ class _Limit:
                     out[3 * n : 3 * n + 3] = [value * less for value in out[3 * n : 3 * n + 3]]
 
 
+class _Room:
+    """Whether the lamps play now: only for the brightest part of a song, as large as the setting Darkness leaves it."""
+
+    def __init__(self) -> None:
+        self._limit = 0.5  # of the picture's force: below it, the room is dark
+        self._open = False
+        self._turned_at = -1e9
+        self._at: float | None = None
+        self._bar = -1
+        self._gate = 0.0
+        self._mode = ""
+
+    def gate(self, now: float, force: float, bar: int | None, mode: str, dark: float) -> float:
+        """How much of their light the lamps give now. `force`: how strong the picture is, 0 to 1. `bar`: which bar of the song it is, or None if nobody
+        knows. `dark`: the setting, 0 to 1."""
+        if not dark:
+            self._at = None
+            return 1.0
+        if self._at is None or mode != self._mode:
+            self._open, self._mode, self._gate = force > self._limit, mode, 1.0 if self._at is None else self._gate
+            self._at, self._turned_at = now, now
+        since, self._at = min(1.0, now - self._at), now
+        # The limit rises while the picture is above it, and falls while it is below, in such steps that it is below for the wanted share of the time.
+        self._limit = min(0.98, max(0.02, self._limit + since / LEARNS_S * (MOST_DARK * dark - (force < self._limit))))
+        new_bar, self._bar = bar is None or bar != self._bar, -1 if bar is None else bar
+        opens = force > self._limit + (-CLEARLY if self._open else CLEARLY) or (not self._open and now - self._turned_at > LONGEST_DARK_S)
+        if opens != self._open and new_bar and now - self._turned_at >= LEAST_STRETCH_S:
+            self._open, self._turned_at = opens, now
+        way = since / (OPENS_S if self._open else CLOSES_S)[mode]
+        self._gate = min(1.0, self._gate + way) if self._open else max(0.0, self._gate - way)
+        left = GLOW * max(0.0, 1 - dark / DARK_FROM[mode]) ** 2
+        return left + (1 - left) * self._gate * self._gate
+
+
 class LiveMode:
     """What the lamps do in one mode: the part of a `ModeLight` that `RoomLamps` uses."""
 
@@ -146,10 +189,15 @@ class LiveMode:
 class LiveLight:
     """The room's light for one show, from its curtain's pictures."""
 
-    def __init__(self, look: Callable[[], bytes | None], lamps: list[dict[str, Any]], *, beats: Beats, time: TimeSource = REAL_TIME) -> None:
-        """`look`: the picture that the curtain shows now, as linear light in rows from the top left, or None. `lamps`: from `lamps.check`."""
+    def __init__(
+        self, look: Callable[[], bytes | None], lamps: list[dict[str, Any]], *, beats: Beats, time: TimeSource = REAL_TIME,
+        dark: Callable[[str], float] = lambda _mode: 0, pale: Callable[[], float] = lambda: 0.0,
+    ) -> None:
+        """`look`: the picture that the curtain shows now, as linear light in rows from the top left, or None. `lamps`: from `lamps.check`. `dark`: the
+        owner's setting Darkness for a mode, 0 to 100. `pale`: how much of the calm light is white, 0 to 1."""
         self.time = time
-        self._look, self._beats = look, beats
+        self._look, self._beats, self._dark, self._pale = look, beats, dark, pale
+        self._room, self._gate, self._gate_for = _Room(), 1.0, (-1e9, "")
         self.modes = {mode: LiveMode(self, mode) for mode in (CALM, NORMAL, PARTY)}
         self.by_id: dict[str, Light] = {}
         self._cells: dict[str, _Cells] = {}
@@ -308,7 +356,13 @@ class LiveLight:
         cells = self._cells[lamp]
         if mode == CALM:
             self._calm(now, out, cells)
+            if white := self._pale():
+                out[:] = [value * (1 - white) + white * WHITE[n % 3] for n, value in enumerate(out)]
             return
+        if self._gate_for != (now, mode):  # once for all lamps
+            bars = self._beats()[1]
+            self._gate = self._room.gate(now, self._force, bisect.bisect_right(bars, t + 0.02) if bars else None, mode, self._dark(mode) / 100)
+            self._gate_for = now, mode
         beat = self._beat(t)
         if beat is None:
             self._flow(now + cells.offset, out, cells.seconds, 1.0, cells.place)
@@ -319,7 +373,8 @@ class LiveLight:
             self._flow(now + cells.offset, out, cells.beats, min(BEAT_S[1], max(BEAT_S[0], beat.gap)), cells.place)
             if mode == PARTY:
                 self._run(out, cells.far, beat)
-        out[:] = [value * value if value < 1 else 1.0 for value in out]
+        gate = self._gate
+        out[:] = [(value * value if value < 1 else 1.0) * gate for value in out]
         self._limits[lamp].put(out, now, evenly=mode != PARTY)
 
     def _flow(self, now: float, out: list[float], late: list[float], each: float, places: list[int]) -> None:
@@ -356,7 +411,7 @@ class LiveLight:
         """Party: over the picture, which gets dim, a light that starts at the curtain on each beat, and a hit on the first beat of a bar."""
         force = 0.25 + 0.75 * self._force
         one, two = self._one or BLACK, self._two
-        colour = one if beat.number % 2 == 0 else two
+        colour = one if beat.number // ONE_COLOUR % 2 == 0 else two
         dim = 0.12 + 0.1 * force
         head = beat.way * self._farthest
         run, hit = 0.35 + 0.65 * force, beat.hit * (0.6 + 0.4 * force)

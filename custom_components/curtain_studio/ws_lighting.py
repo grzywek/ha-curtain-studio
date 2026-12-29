@@ -59,6 +59,20 @@ async def ws_lighting_mode(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/lighting/levels", vol.Optional("mode"): str,
+        vol.Optional("brightness"): vol.Any(int, float), vol.Optional("darkness"): vol.Any(int, float),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_lighting_levels(hass, connection, msg):
+    """Change the settings Brightness and Darkness, from 0 to 100, of a mode. Without `mode`, of the one that is on (docs/adr/034)."""
+    await lighting(hass).set_levels(msg.get("mode"), brightness=msg.get("brightness"), darkness=msg.get("darkness"))
+    return lighting(hass).status()
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): "curtain_studio/lighting/lamps", vol.Required("lamps"): list, vol.Optional("curtain", default=None): vol.Any(None, str)}
 )
 @websocket_api.require_admin
@@ -70,4 +84,4 @@ async def ws_lighting_lamps(hass, connection, msg):
     return lighting(hass).status()
 
 
-LIGHTING_WS = (ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_lamps)
+LIGHTING_WS = (ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps)

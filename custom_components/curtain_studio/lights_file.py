@@ -9,6 +9,7 @@ Strips ask 30 times a second. So a light's colours go into a list that the calle
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import zlib
@@ -134,6 +135,10 @@ class ModeLight:
         self.pictures = pictures  # empty: the choreography's own play
         self.picture_count = len(pictures) // PICTURE_BYTES
 
+    def lit(self, moments: memoryview) -> ModeLight:
+        """The same mode with other light for its lamps."""
+        return ModeLight({"id": self.id, "fps": self.fps, "curtain": self.curtain_fps}, self.lights, moments, self.pictures)
+
     def moment(self, number: int, light: Light) -> memoryview:
         """The bytes of a light at one moment, as they are in the file."""
         at = number * self.everything.size + light.at
@@ -180,6 +185,13 @@ class LightsFile:
             moments, pictures = _lengths(mode, self.duration, at)
             self.modes[mode["id"]] = ModeLight(mode, self.lights, rest[:moments], rest[moments : moments + pictures])
             rest = rest[moments + pictures :]
+
+
+def with_modes(file: LightsFile, modes: dict[str, ModeLight]) -> LightsFile:
+    """The same file with other light in some modes."""
+    other = copy.copy(file)
+    other.modes = {**file.modes, **modes}
+    return other
 
 
 def _lengths(mode: dict[str, Any], duration: float, moment: int) -> tuple[int, int]:

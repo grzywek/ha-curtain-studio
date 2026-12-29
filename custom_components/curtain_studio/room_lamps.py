@@ -32,7 +32,7 @@ from homeassistant.core import HomeAssistant, callback
 from .bulbs import JOIN_S, MESSAGES_PER_S, Airtime, Bulb
 from .clock import REAL_TIME, TimeSource, Track
 from .lamp_plan import MOST_FLASHES
-from .lamps import FAILED, TAKEN, Spread, brightest
+from .lamps import FAILED, MIDDLE, TAKEN, Spread, brightest
 from .lights_file import Light, LightsFile, ModeLight
 from .live_light import LiveLight, LiveMode
 from .wire import Connect
@@ -111,7 +111,7 @@ class Controller:
         for lamp, light, spread in self._strips:
             mode.shares(room.place(lamp["offset_ms"] / 1000), self._shares, light)
             first = 3 * lamp["wled"]["first"]
-            self._pixels[first : first + 3 * spread.pixels] = spread.light(self._shares, brightest(lamp, mode.id))
+            self._pixels[first : first + 3 * spread.pixels] = spread.light(self._shares, room.brightest(lamp))
         return bytes(self._pixels)
 
 
@@ -129,8 +129,9 @@ class RoomLamps:
         changed: Callable[[], None] | None = None,
         connect: Connect | None = None,
         fetch: Callable[[str, int], Fetch] | None = None,
+        brightness: Callable[[str], float] = lambda _mode: MIDDLE,
     ) -> None:
-        """`lamps`: from `lamps.check`. `changed` is called when a lamp's state changes."""
+        """`lamps`: from `lamps.check`. `changed` is called when a lamp's state changes. `brightness`: the owner's setting for a mode."""
         self.hass, self.time, self.flashes = hass, time, flashes
         self.lamps: list[dict[str, Any]] = []
         self.runner: ShowRunner | None = None
@@ -141,7 +142,7 @@ class RoomLamps:
         self.wake = asyncio.Event()
         self.finished = False
         self.air = Airtime(time, messages_per_s)
-        self._changed, self._connect, self._fetch = changed, connect, fetch
+        self._changed, self._connect, self._fetch, self._brightness = changed, connect, fetch, brightness
         self._bulbs: dict[str, Bulb] = {}  # by entity
         self._controllers: dict[tuple[str, int], Controller] = {}
         self._task: asyncio.Task | None = None
@@ -172,6 +173,10 @@ class RoomLamps:
     def bulb_count(self) -> int:
         """How many lamps share the Zigbee network now."""
         return sum(bulb.state not in (TAKEN, FAILED) for bulb in self._bulbs.values())
+
+    def brightest(self, lamp: dict[str, Any]) -> float:
+        """The share of its full light that a lamp gives at most now."""
+        return brightest(lamp, self.mode.id, self._brightness(self.mode.id))
 
     def light(self, lamp: dict[str, Any]) -> Light | None:
         """Where a lamp's light is in the file."""
@@ -223,6 +228,15 @@ class RoomLamps:
         if self.file is None or self.mode is None or mode == self.mode.id:
             return
         self._use(self.file, self._find(self.file, mode), self.rate, self.beats, self.bars, MODE_S)
+
+    @callback
+    def brightness_changed(self) -> None:
+        """The owner has made the mode that plays brighter or darker."""
+        if self.mode is not None:
+            self.version += 1
+            self._pass_over(CHANGE_S)
+            self._look(jumped=True, seconds=CHANGE_S)
+            self.wake.set()
 
     @callback
     def poke(self, kind: str) -> None:

@@ -42,6 +42,8 @@ async def room(hass: HomeAssistant, rig):  # noqa: F811
     await rig.lighting.async_load()
     rig.manager.lighting = rig.lighting
     await rig.lighting.save_lamps([SHELF])
+    for mode in ("normal", "party"):
+        await rig.lighting.set_levels(mode, darkness=0)  # the light as it was designed
     yield rig
     await rig.time.run(rig.lighting.shutdown()) if hasattr(rig.time, "run") else await rig.lighting.shutdown()
 
@@ -62,6 +64,35 @@ async def test_the_strip_plays_the_songs_light_in_the_mode_of_the_home(hass: Hom
     await room.lighting.set_mode("party", accept_warning=True)
     await room.time.run_until(start + 11)
     assert shown(room) == (0, 0, 255)
+
+
+def in_two_parts() -> bytes:
+    """Green all the time, and strong from the middle of the song on."""
+    seconds = SONG["duration"]
+    song = {k: SONG[k] for k in ("title", "artist", "duration", "uris")}
+    body = b"".join(mode_bytes(LIGHTS, seconds, 2, lambda _light, _cell, t: (0, 255 if t >= seconds / 2 else 128, 0)) for _ in range(2))
+    return pack(header(LIGHTS, [{"id": m, "fps": 2} for m in ("normal", "party")], song=song, choreography=MADE), body)
+
+
+@pytest.mark.parametrize("mode", ["normal", "party"])
+async def test_the_weaker_part_of_a_song_belongs_to_the_curtain(hass: HomeAssistant, room, mode: str) -> None:
+    """The owner on 2026-12-29: the best moments are those in which a few LEDs on the curtain are left and the room is dark."""
+    room.key = await room.choreographies.store(file(SONG, body=bytes((0, 160, 0)) * 400 * round(SONG["duration"] * 15)))
+    await room.choreographies.lights.take(room.key, in_two_parts())
+    await room.lighting.set_mode(mode, accept_warning=True)
+    await room.lighting.set_levels(darkness=60)
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + SONG["duration"] / 4)
+    assert shown(room)[1] < 4 and max(room.board.rows(-1)) > 20  # the curtain plays on
+    await room.time.run_until(start + SONG["duration"] / 2 + 5)
+    assert shown(room)[1] > 100
+    await room.lighting.set_levels(darkness=0)  # in the middle of the song
+    await room.time.run_until(start + SONG["duration"] / 2 + 7)
+    lit, curtain = shown(room)[1], max(room.board.rows(-1))
+    await room.lighting.set_levels(brightness=25)
+    await room.time.run_until(start + SONG["duration"] / 2 + 9)
+    assert 0 < shown(room)[1] < 0.3 * lit
+    assert max(room.board.rows(-1)) == pytest.approx(0.5**1.5 * curtain, rel=0.1)  # the curtain gets darker with the lamps
 
 
 async def test_a_song_without_light_of_its_own_gets_it_from_the_curtain(hass: HomeAssistant, room) -> None:
@@ -139,6 +170,32 @@ async def test_the_first_party_needs_a_confirmation(hass: HomeAssistant, hass_st
     assert (again.mode, again.party_accepted) == ("party", True)
 
 
+async def test_each_mode_remembers_its_brightness_and_darkness(hass: HomeAssistant, hass_storage) -> None:
+    lighting = Lighting(hass, time_source=FakeTime())
+    assert lighting.status()["levels"] == {"calm": {"brightness": 50}, "normal": {"brightness": 50, "darkness": 60}, "party": {"brightness": 50, "darkness": 70}}
+    await lighting.set_mode("calm")
+    await lighting.set_levels(brightness=15.4)
+    await lighting.set_levels("party", darkness=90, brightness=80)
+    assert lighting.setting == ("calm", 0, pytest.approx(0.164, abs=0.001))
+    with pytest.raises(ValueError, match="Calm has no Darkness setting"):
+        await lighting.set_levels(darkness=10)
+    for wrong in (-1, 101, True, "much"):
+        with pytest.raises(ValueError, match="from 0 to 100"):
+            await lighting.set_levels(brightness=wrong)
+    again = Lighting(hass, time_source=FakeTime())
+    await again.async_load()
+    assert again.levels == {"calm": {"brightness": 15}, "normal": {"brightness": 50, "darkness": 60}, "party": {"brightness": 80, "darkness": 90}}
+
+
+async def test_settings_from_before_the_darkness_and_broken_ones_are_filled_in(hass: HomeAssistant, hass_storage) -> None:
+    data = {"mode": "party", "party_accepted": True, "curtain": None, "lamps": [SHELF], "levels": {"calm": {"brightness": "x", "darkness": 5}, "party": None}}
+    hass_storage[STORE_KEY] = {"version": 1, "minor_version": 1, "key": STORE_KEY, "data": data}
+    lighting = Lighting(hass, time_source=FakeTime())
+    await lighting.async_load()
+    assert lighting.mode == "party" and len(lighting.lamps) == 1
+    assert lighting.levels == {"calm": {"brightness": 50}, "normal": {"brightness": 50, "darkness": 60}, "party": {"brightness": 50, "darkness": 70}}
+
+
 async def test_lamps_that_cannot_be_read_stay_in_the_store(hass: HomeAssistant, hass_storage) -> None:
     """A mistake in the file must not cost the owner his settings."""
     broken = [{"id": "shelf"}]
@@ -170,6 +227,9 @@ async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_cl
     assert (await ask("lighting/mode", mode="disco"))["error"]["code"] == "invalid"
     saved = (await ask("lighting/lamps", lamps=[SHELF]))["result"]["lamps"][0]
     assert saved["wled"]["pixels"] == 10 and saved["now"]["state"] == "idle"
+    assert (await ask("lighting/levels", brightness=70, darkness=20))["result"]["levels"]["party"] == {"brightness": 70, "darkness": 20}
+    assert (await ask("lighting/levels", mode="calm", brightness=10))["result"]["levels"]["calm"] == {"brightness": 10}
+    assert "from 0 to 100" in (await ask("lighting/levels", brightness=170))["error"]["message"]
     wrong = await ask("lighting/lamps", lamps=[{**SHELF, "wled": {"host": "http://x", "pixels": 10}}])
     assert "without http://" in wrong["error"]["message"] and len(lighting.lamps) == 1
     await client.send_json_auto_id({"type": "curtain_studio/lighting/subscribe"})
@@ -196,3 +256,13 @@ async def test_the_mode_is_an_entity_and_an_action(hass: HomeAssistant, board) -
     assert hass.states.get(entity).state == "party"
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "disco"}, blocking=True)
+    # The same for its settings: an evening with little light on one button.
+    bright, dark = (er.async_get(hass).async_get_entity_id("number", DOMAIN, f"lighting_{key}") for key in ("brightness", "darkness"))
+    assert hass.states.get(dark).state == "70"
+    await hass.services.async_call("number", "set_value", {"entity_id": dark, "value": 40}, blocking=True)
+    assert hass.data[DOMAIN]["lighting"].levels["party"]["darkness"] == 40
+    await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "calm", "brightness": 15}, blocking=True)
+    await hass.async_block_till_done()
+    assert (hass.states.get(bright).state, hass.states.get(dark).state) == ("15", "unavailable")
+    with pytest.raises(ServiceValidationError, match="Calm has no Darkness setting"):
+        await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "calm", "darkness": 15}, blocking=True)

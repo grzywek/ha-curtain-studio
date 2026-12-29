@@ -42,6 +42,8 @@ How to read the data:
 | `calm` | 0.7 × `strength` |
 | `party` | the lamp's `party`, or 5 × `strength` if it is missing. Neither is more than 1 |
 
+These values apply when the mode's setting *Brightness* is 50 %. In `normal` and `party`, Curtain Studio also keeps the lamps dark during the weaker parts of a song. The setting *Darkness* controls how much. docs/adr/034 describes both settings.
+
 **A program that plays the file:**
 
 - refuses it if it does not start with `CSLT`, has another version, exceeds a limit below, has a wrong header, or if the data does not have the expected length
