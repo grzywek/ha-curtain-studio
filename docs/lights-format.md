@@ -66,7 +66,7 @@ These requests are part of the worker API, version 1 (`/api/curtain_studio/worke
 
 | Request | Meaning |
 |---|---|
-| `GET lights/missing` | returns `{"missing": [{"id", "made"}]}`: the choreographies without a lights file, or with one for an older version, the newest first. `id` is the song's key, with `:` and the id of the universal choreography for one of its drawings. A stand-in and an analyst get an empty list while the main worker does this work. |
+| `GET lights/missing` | returns `{"missing": [{"id", "made"}]}`: the choreographies without a lights file, or with one for an older version, the newest first. `id` is the song's key, with `:` and the id of the universal choreography for one of its drawings. For a drawing, there are two more fields: `version`, the version of the program that drew it (a string), and `cover`, how much of its colours comes from the album cover (0 to 1, or null if the worker chose). The lamps need the light of the same program with the same colours, or they do not match the curtain. A stand-in and an analyst get an empty list while the main worker does this work. |
 | `POST lights/<id>` | sends a lights file as the body. Returns 200 with `{"stored": id}`, 400 with `{"errors": [...]}`, or 413 if the file is too large |
 
 An older Curtain Studio answers 404 to both. The worker then keeps its lights files and sends them after an update.

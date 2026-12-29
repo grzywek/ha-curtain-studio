@@ -45,13 +45,15 @@ class Lights:
             kept.popitem(last=False)
 
     # ---------------------------------------------------------------- for the worker
-    def missing(self) -> list[dict[str, str]]:
-        """The choreographies without light for the room, or with that of an older version: `id` and `made`, the newest first."""
+    def missing(self) -> list[dict[str, Any]]:
+        """The choreographies without light for the room, or with that of an older version, the newest first: `id` and `made`. For a drawing of a universal
+        one also how it was made, because its light needs the same program and as much of the cover's colours: `version` and `cover`."""
         found = []
         for key, entry in self.store.songs.items():
             for choreography, facts in ((key, entry["made"]), *((f"{key}:{u}", f) for u, f in entry["universal"].items())):
                 if facts and not self._fits(facts):
-                    found.append((facts["stored"], {"id": choreography, "made": facts["made"]}))
+                    drawn = {"version": facts["version"], "cover": facts.get("cover")} if choreography != key else {}
+                    found.append((facts["stored"], {"id": choreography, "made": facts["made"], **drawn}))
         return [one for _stored, one in sorted(found, key=lambda one: one[0], reverse=True)]
 
     @staticmethod

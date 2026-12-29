@@ -10,7 +10,8 @@ from custom_components.curtain_studio.choreography import LIT, PICTURE_BYTES, SI
 from custom_components.curtain_studio.worker_api import API
 
 from .lamp_fakes import header, mode_bytes, pack
-from .test_choreography import desk, file, track  # noqa: F401 - a fixture
+from .test_choreography import analysed, desk, file, track  # noqa: F401 - a fixture
+from .test_universal import TIDE, drawn
 from .test_worker_api import SONG
 
 MADE = "2026-12-26T12:00:00+01:00"  # when `file` says its choreography was made
@@ -39,6 +40,18 @@ async def test_the_worker_learns_what_is_missing_and_sends_it(hass: HomeAssistan
     assert told[-1] == (KEY, LIT)
     assert (await desk.store.lights.of(KEY)).by_id["shelf"].cells == 3
     assert desk.store.songs[KEY]["made"]["lights"]["modes"] == ["calm", "normal", "party"]
+
+
+async def test_the_worker_learns_how_a_drawing_was_made(desk) -> None:  # noqa: F811
+    """Its light needs the same program and as much of the cover's colours, or the lamps would have other colours than the curtain."""
+    await analysed(desk)
+    await drawn(desk, "tide")
+    answer = await (await desk.client.get(API + "/lights/missing", headers=desk.headers)).json()
+    assert [(one["id"], one["version"], one["cover"]) for one in answer["missing"]] == [(f"{KEY}:tide", "1", None)]
+    desk.store.cover_share = lambda: 0.67
+    assert (await desk.store.universal_next([TIDE], covers=True))["cover"] == 0.67
+    await desk.store.universal_store(file(SONG, universal={"id": "tide", "name": "Tide", "version": "1", "cover": 0.67}))
+    assert [(one["id"], one["cover"]) for one in desk.store.lights.missing()] == [(f"{KEY}:tide", 0.67)]
 
 
 async def test_light_for_another_version_is_refused(desk) -> None:  # noqa: F811
