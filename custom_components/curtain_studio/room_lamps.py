@@ -1,8 +1,8 @@
 """The room's lamps and strips: they play light next to the curtain, from song to song (docs/adr/033).
 
-There is one `RoomLamps` for the room. A show calls `play` before or when it begins, `poke` when its clock changes and `leave` when it ends. It has one
-`WledStream` for each controller, which gets a picture of all its strips 30 times a second, and one `Bulb` for each lamp that Home Assistant switches,
-which gets a few commands.
+There is one `RoomLamps` for the room. A show calls `play` before or when it begins, `poke` when its clock changes, and at its end `leave` or, if
+somebody stopped it, `give_back`. The room has one `WledStream` for each controller, which gets a picture of all its strips 30 times a second, and one
+`Bulb` for each lamp that Home Assistant switches, which gets a few commands.
 
 - **Time.** Second `t` of the song is second `t` × `rate` of the file: the file's recording may run at another speed (docs/adr/031). Each lamp gets its
   light `offset_ms` earlier, because it reacts so much later.
@@ -241,6 +241,15 @@ class RoomLamps:
             self._wait()
         self.wake.set()
 
+    async def give_back(self, runner: ShowRunner) -> None:
+        """Somebody stopped this show: the room gets its own light back now, and the next `play` begins again. If another show has the lamps, nothing
+        happens."""
+        if runner is not self.runner:
+            return
+        self.runner = None
+        self._look()
+        await self._return()
+
     async def stop(self) -> None:
         """Give every lamp back, for good. Safe to call more than once."""
         self.finished = True
@@ -248,7 +257,7 @@ class RoomLamps:
         if task is not None:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        await self._give_back()
+        await self._return()
         await asyncio.gather(*self._gone, return_exceptions=True)
 
     # ---------------------------------------------------------------- the settings
@@ -342,7 +351,9 @@ class RoomLamps:
     # ---------------------------------------------------------------- the song
     async def _run(self) -> None:
         while True:
-            if self.plays:
+            if self._returning is not None:  # a lamp that begins now would save the show's light as the room's
+                await asyncio.shield(self._returning)
+            elif self.plays:
                 self._quiet_since = None
                 self._look()
                 self._begin()
@@ -363,7 +374,7 @@ class RoomLamps:
                 if left > EPS:
                     await self._sleep(left)
                 else:
-                    await self._give_back()
+                    await self._return()
 
     async def _sleep(self, seconds: float | None) -> None:
         await self.time.wait([self.wake], seconds)
@@ -404,8 +415,8 @@ class RoomLamps:
                 bulb.again = max(bulb.again or 0.0, seconds)
             bulb.wake.set()
 
-    async def _give_back(self) -> None:
-        """All lamps at once. Nothing interrupts it: a lamp whose snapshot was half restored could not be put back a second time."""
+    async def _return(self) -> None:
+        """Give all lamps back at once. Nothing interrupts it: a lamp whose snapshot was half restored could not be put back a second time."""
         if self._returning is None:
             self._returning = self.hass.async_create_background_task(self._return_all(), name="curtain_studio room lamps back")
         await asyncio.shield(self._returning)
