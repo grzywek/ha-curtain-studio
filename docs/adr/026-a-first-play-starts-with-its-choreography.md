@@ -40,8 +40,10 @@ Each request to the listener includes this value. A worker gets it too if it say
 **The Music page has three tabs:**
 
 - **Playing:** the song, what plays with it and why, what is heard now, what each value changes, and the diary.
-- **Default:** the universal choreographies with their ideas and switches, and the scenes.
-- **Custom:** the songs' own choreographies, and the playlist whose songs get them.
+- **Default:** the universal choreographies with their ideas and switches, the songs without their own choreography, and the scenes.
+- **Custom:** the songs that have their own choreography or a request for one, and the playlist whose songs get them.
+
+Until 2026-12-28, *Custom* also listed songs that were only analysed. The owner had them moved, because an analysis only lets a song play a universal choreography. He can request the song's own choreography from its new place.
 
 **The four picture scenes are gone** (Butterfly, Saturn, Night drive and Ribbons). Where one was saved, "Auto" replaces it.
 

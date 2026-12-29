@@ -98,8 +98,8 @@ async def spotify(hass: HomeAssistant, hass_storage, tmp_path):
     await queue.seen(WORKER)
     manager = CaptureManager(hass, queue, time, store=store)
     room, began = Room(time), []
-    manager.song_began = lambda _player, heard: began.append(None if heard is None else round(heard - time.now(), 2))
-    manager.ears = SimpleNamespace(has=room.has, sound=room.sound_)
+    manager.song_began = lambda _player, heard, _measured=None: began.append(None if heard is None else round(heard - time.now(), 2))
+    manager.ears = SimpleNamespace(has=room.has, sound=room.sound_, finds_places=lambda _player: False)
     yield SimpleNamespace(hass=hass, time=time, songs=songs, store=store, queue=queue, manager=manager, room=room, began=began, dir=tmp_path / "capture", dossiers=dossiers)
     await manager.shutdown()
     unload_music_assistant(hass, entry)

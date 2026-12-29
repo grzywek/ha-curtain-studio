@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+from collections import deque
 from collections.abc import Awaitable, Callable
 from functools import lru_cache
 from typing import Any, NamedTuple, Protocol
@@ -36,6 +37,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_entity_registry_updated_event, async_track_state_change_event
 
 from . import protocol as proto
+from .ahead import BoardPlayer, Open
 from .ble import CurtainLinkError
 from .clock import REAL_TIME, TimeSource
 from .color import COOL_LIGHT, hue_light
@@ -48,8 +50,10 @@ EFFECT = "Curtain Studio"  # the effect's name in firmware/esphome/curtain.yaml
 PORT = 21324
 DRGB, KEEP = 2, 255  # the packet's kind; 255 instead of a number of seconds keeps the picture
 
-PICTURE_S = 1 / 15  # no picture leaves sooner after the last one: the curtain needs up to 70 ms for each
+PICTURE_S = 1 / 15  # a picture's slot: the curtain needs up to 70 ms for each
+CATCH_UP_S = 0.02  # a picture that left so much late does not move the slots after it; the board keeps one picture while it sends another
 REPEAT_S = 1.0
+PACE_KEPT = 150  # pictures: ten seconds of them
 ANSWER_S = 10.0  # how long the light may take to do what Home Assistant asked
 SETTLE_S = 0.2  # the board opens its port a moment after its light reports the effect
 RESTART_S = 60.0  # a second restart sooner than this after the first: the light itself may be what restarts the board
@@ -262,6 +266,7 @@ class WiredLink:
         feeds: int = 1,
         led_boost: float = 1.5,
         connect: Connect | None = None,
+        connect_player: Open | None = None,
         time: TimeSource = REAL_TIME,
     ) -> None:
         self.hass = hass
@@ -278,6 +283,7 @@ class WiredLink:
         self.available = False
         self.last_error: str | None = OFFLINE
         self.packets = 0
+        self.left_at: deque[float] = deque(maxlen=PACE_KEPT)  # when the last pictures left, for the page Sync
         # Called when the light is no longer ours: the running job ends. With the reason if it was not somebody's choice.
         self.on_taken: Callable[[str | None], None] | None = None
         self._connect = connect
@@ -303,8 +309,11 @@ class WiredLink:
         self._fade: Fade | None = None
         self._beat: tuple[int, bool] | None = None  # the beat light: which LED, and whether it is on
         self._kept_free: float | None = None  # when a picture has to leave on time
+        self._slot = -1e9  # when the last picture should have left
         self._looked_at = -1e9  # when _keep_showing last drew the movement
         self._refused_at: float | None = None
+        self.player = BoardPlayer(time, connect_player)  # shows pictures by its own clock (docs/adr/032)
+        self.plays_itself = False  # it does now, so this link sends none
 
     # ----------------------------------------------------------------- set-up
     @callback
@@ -320,6 +329,9 @@ class WiredLink:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         self._look = None
+        if self.plays_itself:
+            self.player.end()
+        self.player.close()
         self._close()
 
     @callback
@@ -384,6 +396,8 @@ class WiredLink:
         self._ready = self._online and state.state == STATE_ON and state.attributes.get("effect") == EFFECT
         taken, why = False, None
         if self._online:
+            if not was_online:
+                self.player.can = None  # it may have new firmware
             self.state["power"] = state.state != STATE_OFF
             if not self._ready:
                 self._refused_at = None  # the board refuses pictures for a good reason
@@ -454,7 +468,7 @@ class WiredLink:
         self._ours, self._returning = True, False
 
     # ------------------------------------------------------------ the board's port
-    def _address(self) -> str:
+    def address_of_board(self) -> str:
         """The board's address. Home Assistant keeps it in its ESPHome entry, and updates it there."""
         light = er.async_get(self.hass).entities.get_entry(self.light)
         entry = board_entry(self.hass, light) if light else None
@@ -463,7 +477,7 @@ class WiredLink:
         return entry.data["host"]
 
     async def _open(self) -> None:
-        host = self._address()
+        host = self.address_of_board()
         if self._sender is not None and host == self._host:
             return
         self._close()
@@ -495,9 +509,13 @@ class WiredLink:
             self._notify()
 
     async def _transmit(self, look: Look) -> Look:
-        """Send what `look` shows now, no sooner than PICTURE_S after the last picture. Caller holds the lock."""
+        """Send what `look` shows now, in the next slot. Caller holds the lock.
+
+        Every wait ends a few milliseconds late. Counted from the last picture, those add up: 14.2 pictures a second reached the owner's curtain, and
+        40 of a choreography's 900 a minute were left out (2026-12-28)."""
         await self._open()
-        wait = self._sent_at + PICTURE_S - self.time.now()
+        slot = self._slot + PICTURE_S
+        wait = slot - self.time.now()
         if wait > 0:
             await self.time.sleep(wait)
         if self._returning:
@@ -505,11 +523,12 @@ class WiredLink:
         if not self._ours or self._sender is None:
             raise TakenOver(f"{self.entity_id} was switched off or given another effect")
         now = self.time.now()
-        rows = self._clean = self._faded(look, now)
-        if self._beat is not None:
-            rows = self._with_beat_light(rows, *self._beat)
+        self._clean = self._faded(look, now)
+        rows = self.with_beat_light(self._clean, self._beat)
         self._sent, self._sent_at = rows, now
+        self._slot = slot if now - slot <= CATCH_UP_S else now
         self.packets += 1
+        self.left_at.append(now)
         self._sender.sendto(packet(rows, self.first_strand))
         return look
 
@@ -522,13 +541,16 @@ class WiredLink:
             return rows
         return blended(fade.rows, rows, (now - fade.begun) / fade.seconds)
 
-    def _with_beat_light(self, rows: bytes, led: int, on: bool) -> bytes:
+    def with_beat_light(self, rows: bytes, beat: tuple[int, bool] | None) -> bytes:
+        if beat is None:
+            return rows
+        led, on = beat
         out = rows[: led * 3] + (BEAT_LIGHT if on else bytes(3)) + rows[led * 3 + 3 :]
         return within_limit(out, self.first_strand, self.feeds, self.led_boost) if on else out
 
     def next_slot(self) -> float:
         """When the next picture can leave."""
-        return max(self.time.now(), self._sent_at + PICTURE_S)
+        return max(self.time.now(), self._slot + PICTURE_S)
 
     def _fade_on(self) -> None:
         """Another brightness during a fade: from what the curtain shows now, in the time that is left. Without this, the
@@ -560,14 +582,14 @@ class WiredLink:
     def _due(self) -> float | None:
         """When the link itself has to send the picture again."""
         look = self._look
-        if look is None or not self._online:
+        if look is None or not self._online or (self.plays_itself and self._ready and self._ours):
             return None
         due = self._sent_at + REPEAT_S
         if self._refused_at is None and not self._returning:
             if look.movement != "still":
-                due = max(self._sent_at, self._looked_at) + PICTURE_S
+                due = max(self._slot, self._looked_at) + PICTURE_S
             elif self._fade is not None:
-                due = self._sent_at + PICTURE_S
+                due = self._slot + PICTURE_S
                 if self._next_at is not None and due > self._next_at - PICTURE_S + EPS:
                     due = max(due, self._next_at + 2 * PICTURE_S)  # the caller's next picture carries the fade on
         free = self._kept_free
@@ -671,6 +693,26 @@ class WiredLink:
         """The caller wants to send a picture at exactly this moment: the link sends none just before."""
         self._kept_free = at
 
+    # ------------------------------------------------------------ while the board plays by itself
+    @property
+    def steady(self) -> bool:
+        """Whether nothing is under way that only this link draws: a fade, a movement, or a light that has to come back."""
+        return self._ours and self._ready and self._refused_at is None and self._fade is None and self._look is not None and self._look.movement == "still"
+
+    def hand_over(self) -> None:
+        """The board shows its own pictures from now on. The link sends none, not even its repeats."""
+        self.plays_itself = True
+        self._new.set()
+
+    def take_back(self, rows: bytes, brightness: int) -> None:
+        """The next picture comes from this link again. `rows`: what the board showed last, for a fade that starts there."""
+        self.plays_itself = False
+        if self._look is not None:
+            self._look = self._look._replace(rows=rows, brightness=brightness)
+            self._clean = dimmed(rows, brightness)
+            self._sent_at = self.time.now()
+        self._new.set()
+
     async def refresh(self) -> None:
         """Send the picture on show again now."""
 
@@ -727,6 +769,22 @@ class WiredLink:
         self.state["power"] = on
         self._judge()
         self._notify()
+
+    def pace(self, seconds: float = 5.0) -> tuple[float, float] | None:
+        """How many pictures left each second lately, and the longest time between two of them. None: hardly any."""
+        now = self.time.now()
+        times = [t for t in self.left_at if t >= now - seconds]
+        if len(times) < 3:
+            return None
+        gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+        return len(gaps) / (times[-1] - times[0]), max(*gaps, now - times[-1])
+
+    def host(self) -> str | None:
+        """The board's address in the network, if Home Assistant knows it."""
+        try:
+            return self.address_of_board()
+        except CurtainLinkError:
+            return None
 
     def seconds(self, rows: bytes, brightness: int = 100) -> float:
         """How long the board will take to send a picture to the curtain."""

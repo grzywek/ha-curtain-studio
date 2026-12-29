@@ -59,7 +59,7 @@ from .api_token import bearer_ok, new_token
 from .choreography import MAX_FILE_BYTES, Choreographies, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN
-from .dossier import DossierStore, dossier_key, validate_dossier
+from .dossier import TEXT_SOURCES, DossierStore, dossier_key, validate_dossier
 from .measurements import MAX_MEASUREMENTS_BYTES, ZIP_MAGIC, Measurements, key_ok
 from .ws import _guard
 
@@ -347,6 +347,7 @@ class WorkerQueue:
             "cover": {"url": f"{API}/jobs/{job['job_id']}/cover"} if job.get("cover") else None,
             "song": job["song"],
             "lyrics": job["lyrics"],
+            "text_sources": list(TEXT_SOURCES),  # a worker may look for lyrics itself when a job has none
             "audio": audio,
             "relay_beats": job["relay_beats"],
             "palette": job["palette"],

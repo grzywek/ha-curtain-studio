@@ -92,6 +92,7 @@ Good to know:
 - **Effects:** they run as fast as on Bluetooth. The movements of a single picture (Loop left, Slide down and the others) are drawn by Home Assistant, and their speed can differ from Bluetooth.
 - **Changes are soft.** When a song, show, effect or animation starts, the last picture fades into it in 1.2 s. Within a show, each look fades into the next in 0.65 s. The fade starts exactly on cue, and when one opening scene follows another, both keep moving. Pictures and texts you send appear at once, and switching off is also immediate.
 - **Scenes in full colour:** the [opening scenes](#auto-shows-from-music-assistant) mix red, green and blue for each LED, 15 times a second. On Bluetooth, they use the curtain's fixed colours.
+- **Choreographies from the board:** the board (ESP32) receives the pictures of a song's choreography about 20 seconds ahead and shows them by its own clock. This way, a busy network or Home Assistant can't delay them. You need firmware 2.29.0 or later; with older firmware, each picture is sent just when it is due. It is on by default. To turn it off for a curtain, use *Settings → Choreographies from the board* or the admin-only websocket command `curtain_studio/curtain_board/save` (`curtain`, `plays`: true or false).
 - **Not available by wire:** the built-in scenes and microphone music need the Bluetooth controller. The page hides them for this curtain. Playlists, the schedule and shows skip them, and the message under the preview or the show's status says so.
 - **Using the light yourself:** if you switch the ESP32's light off or give it another effect, Curtain Studio stops playing. It uses the light again when you start something.
 - **After a power cut:** the ESP32 starts with its light off. Curtain Studio switches it on again and puts the last picture back. If an effect stopped, the schedule restarts it after about two minutes. An effect you started yourself has to be started again. If the ESP32 restarts twice within a minute, the light stays off, because the curtain may be drawing too much current. The page then shows the reason. Check the power supply and `curtain_max_current`, then start something again.
@@ -604,6 +605,8 @@ The answer is saved for each curtain. In shows, a curtain that passes can dim pi
 
 To turn them on, open *Settings → Auto shows*, pick the speaker, then choose the curtains and lights the shows use.
 
+**Speakers in a group.** Pick the speaker itself, not the group, because the delay and the listener are set for the speaker. If auto shows are on for both, only one of them runs the lights while they play the same music: the one with a listener, or else the speaker. Under *Auto shows*, the other one then shows, for example, *Kitchen runs these lights. Both play the same music.*
+
 For immediate motion, open *Song without a show → Scenes*. **Auto** uses the artist and title to choose from **Tunnel**, **Drift**, **Vortex**, **Resonance**, **Offset**, **Spectrum**, **Kaleidoscope** and **Cascade**. Press **Save**. Saved shows still take priority.
 
 An opening scene starts as soon as the player reports the song and its position, without waiting for a cover or analysis. On Bluetooth, LEDs cannot fade, so a new scene replaces the old one LED by LED in a scattered order. This takes about 1.5 s with the *Max* speed profile and longer with the others. With *Draft from Music Assistant* on, the same motion picks up accents as beat times become available. Lights still use the draft. The curtain keeps its brightness. Without beat times the scene continues to move for the whole song.
@@ -724,6 +727,16 @@ Tapping can't show whether the speaker is a whole bar later still. If the pictur
 
 Curtain Studio keeps one delay for Music Assistant and another for the Spotify app, and adjusts the one for the app you are playing from. With a listener, it measures the Spotify app delay by itself. If you set that delay, Curtain Studio uses yours instead.
 
+**Do the lights feel out of step?** Open *Music → Sync* while the song plays:
+
+- **At the top**, you see how many milliseconds the lights are late or early, now and over the last 30 minutes. Up to 50 ms is in step. This needs a listener and a song whose beats are known.
+- **Check this first** lists the problems found, most serious first. A button opens the right setting.
+- **What each part follows** shows what keeps the player, the listener, the beats and each curtain and light in time, for example the song's position or the sound itself. It also shows which delay is used and where it comes from.
+- **Devices and network** shows how fast each device answers, how many pings got lost and how strong its signal is. To show the signal, the device needs a Wi-Fi signal sensor in Home Assistant. While a show plays or this page is open, Curtain Studio pings Music Assistant's server, the speakers, the listener and the curtains' boards every 2 seconds.
+- **What happened** lists jumps in the song, pauses, late pictures and lost devices, with their times. If something goes wrong, press *Something is off now* to save what is known at that moment and look at it later. Restarting Home Assistant clears the list, including what you saved.
+
+The page only checks whether the lights flash on a beat, not whether it is the right one. If they are exactly one beat late or early, it still says that they are in step. If the pictures change a whole beat too early, press *One beat later* in *Settings → Sync with the music*. If they change too late, press *One beat earlier*.
+
 **No song with known beats?** Choose *Use a click track instead*:
 
 1. Press *Play click track*. The music stops. After 3 seconds of silence, you hear 120 clicks a minute for 3 minutes. The first click of each bar is higher and louder, and the box on the screen flashes with it.
@@ -750,11 +763,11 @@ The click track is a WAV file of about 7.9 MB. Curtain Studio saves it in Home A
 
 **A song's own choreography.** A curtain connected by wire can play a choreography made for one song: finished pictures, 15 a second, from start to end. An AI model designs it, and Curtain Studio plays it instead of the song's scene. You need the analysis worker, a separate program for your computer that is not published yet.
 
-1. Open *Music → Custom* and press *Ask for the playing song*. You can add a wish, for example "calmer, more blue".
+1. Open *Music → Custom* and press *Ask for the playing song*. If the song is already analysed, you can also find it under *Music → Default → Songs without their own choreography* and press *Ask for choreography*. You can add a wish, for example "calmer, more blue".
 2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
 3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
 
-From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list on the same page shows the progress of each song. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
+From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list under *Music → Custom* shows the progress of each song you asked for. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
 
 - The worker starts the AI program you use on your computer, such as Claude Code or Codex. That program sends its provider a description of the song (beats, parts, chords, lyrics) and the album cover. The recording stays with you.
 - Each design uses part of your AI plan's limit. The worker makes only what you ask for, song by song or with a playlist (below), and tries each request once. If a design fails, the list says why, and you decide whether to try again.
@@ -780,7 +793,7 @@ The colours come from the album cover. Set how strong they are in *Settings → 
 
 The curtain fades to your choice at the same place in the song, and Curtain Studio remembers it for this song. If your choice cannot play, for example because the worker has not drawn it yet, Automatic plays and the page says why.
 
-*Music → Custom* has the same choice for every song in its list.
+You can make the same choice for other songs. Songs with their own choreography, or with a request for one, are under *Music → Custom*. All other analysed songs are under *Music → Default → Songs without their own choreography*.
 
 - **Storage:** all drawings of a song together take about 4 MB in Home Assistant's config folder, so they are included in its backups. Curtain Studio keeps drawings for the 40 most recently played songs, about 170 MB. If you play an older song again, the worker redraws it. Until the drawings are ready, the scene plays.
 - **Deletion:** a song's own choreography stays until you delete it.
@@ -850,7 +863,7 @@ The token works only for this API. It gives no access to the rest of Home Assist
 
 | Request | Response |
 |---|---|
-| `GET jobs/next` | 200 with the job, leased to the worker for `lease_s` seconds: 30 minutes, or 4 hours for a stand-in. `audio.url` is a path on this server. 204 if no job is waiting, if a stand-in asks and the main worker has called in the last hour, or if an analyst has called in the last day and another worker asks. |
+| `GET jobs/next` | 200 with the job, leased to the worker for `lease_s` seconds: 30 minutes, or 4 hours for a stand-in. `audio.url` is a path on this server. `text_sources` lists the values that a dossier may give as the source of its lyrics. 204 if no job is waiting, if a stand-in asks and the main worker has called in the last hour, or if an analyst has called in the last day and another worker asks. |
 | `GET jobs/<job_id>/audio` | The recording as 8-bit unsigned mono WAV. |
 | `POST jobs/<job_id>/result` | Accepts the song dossier (`docs/dossier.schema.json`). 200 when it is stored. 400 with `errors` when it is invalid; the worker may send a corrected dossier until its lease ends. 409 when the lease has expired. |
 | `POST jobs/<job_id>/fail` | Accepts `{"reason": "…"}`. The reason appears in *Settings → Auto shows → Worker*. |
@@ -869,6 +882,8 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/worker/status` | Returns the last call of the worker (`worker`) and of the stand-in (`stand_in`, `null` if there is none), whether the stand-in is taking the main worker's place now (`stand_in_working`), the last call of the analyst (`analyst`, `null` if there is none) and whether it does all analyses now (`analyst_working`), the jobs waiting or leased, attempts per song, the last problem, and what each player's recording is doing. |
 | `curtain_studio/choreographies` (optional `media_player`) | Lists universal choreographies, and songs that are analysed, requested or have a choreography. For each song, shows its progress and what plays with it. With `media_player`, also describes the song playing on that player. |
 | `curtain_studio/playing` (`media_player`, `known`) | Describes the song that plays for the page *Playing*: what plays with it and why, what is heard, the diary, and what the analysis found. Leaves out the analysis if `known` is this song's key. |
+| `curtain_studio/sync/report` (`media_player`) | Returns everything on the page *Sync*: how far the lights are from the sound, what to check first, what each part follows, the devices with their pings, and what has happened. |
+| `curtain_studio/sync/mark` (`media_player`) | Adds what is known at this moment to the list of what has happened. |
 | `curtain_studio/choreographies/request` (`song_key` or `media_player`, `note`) | Asks for a choreography for a song from the list or for the song a player is playing now. Admins only. |
 | `curtain_studio/choreographies/cancel` (`song_key`), `curtain_studio/choreographies/switch` (`song_key`, `on`) | The first cancels a request. The second switches a choreography on or off. Admins only. |
 | `curtain_studio/choreographies/delete` (`song_key`) | Deletes a song's own choreography. Admins only. |

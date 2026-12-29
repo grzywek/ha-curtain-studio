@@ -64,16 +64,32 @@ async def test_it_lights_on_the_first_beat_of_every_bar(hass: HomeAssistant, rig
     start = await play(hass, rig, (0, look))
     await rig.time.run_until(start + 13)
     on, off = switches(rig, start)
-    assert on == pytest.approx([b for b in BARS if b < 13], abs=0.012)
+    # A scene's pictures leave slot by slot, and the nearest one carries the light.
+    assert on == pytest.approx([b for b in BARS if b < 13], abs=0.012 + (PICTURE_S / 2 if look is SCENE else 0))
     assert [b - a for a, b in zip(on, off, strict=True)] == pytest.approx([BEAT_LIGHT_S] * len(on), abs=0.012)
     assert BEAT_LIGHT_S == pytest.approx(2 * PICTURE_S)
     gaps = [b - a for a, b in zip(rig.board.times, rig.board.times[1:], strict=False)]
     assert min(gaps) >= PICTURE_S - 1e-9 and rig.runner.late == []
-    if look is SCENE:  # once the pictures are in step with the bars, the light does not hold them up (at 0.12 s it did in every bar)
+    if look is SCENE:
         later = [b - a for a, b in zip(rig.board.times, rig.board.times[1:], strict=False) if a > start + 0.5]
         assert max(later) <= PICTURE_S + 0.005
     # Between the beats the LED is dark, whatever the picture has there.
     assert all(rig.board.rows(k)[:3] in (bytes(3), BEAT_LIGHT) for k, at in enumerate(rig.board.times) if at > start + 0.1)
+
+
+async def test_the_light_leaves_no_gap_in_a_moving_picture(hass: HomeAssistant, rig, monkeypatch) -> None:
+    """2026-12-28: the curtain's pictures a second fell from 14 to 7 once in every bar. A bar rarely has a whole number of slots, and the picture before
+    each first beat was left out so that the light came at exactly the beat."""
+    bars = [round(0.3 + k * 1.7, 3) for k in range(20)]  # 25.5 slots
+    monkeypatch.setattr("tests.test_beat_light.BARS", bars)
+    start = await play(hass, rig, (0, SCENE))
+    rig.runner.set_bars(bars)
+    await rig.time.run_until(start + 20)
+    gaps = [b - a for a, b in zip(rig.board.times, rig.board.times[1:], strict=False) if a > start + 1]
+    assert max(gaps) <= PICTURE_S + 0.005 and min(gaps) >= PICTURE_S - 1e-9
+    on, _off = switches(rig, start)
+    wanted = [b for b in bars if 1 < b < 19.5]
+    assert [t for t in on if 1 < t < 19.8] == pytest.approx(wanted, abs=PICTURE_S / 2 + 0.012)
 
 
 async def test_it_uses_the_delays_of_the_speaker_and_the_curtain(hass: HomeAssistant, rig) -> None:
@@ -204,7 +220,7 @@ async def test_after_a_jump_it_lights_on_the_beats_there(hass: HomeAssistant, ri
     await rig.time.run_until(jumped + 37)
     on = [at + rig.link.seconds(rig.board.rows(k)) - jumped for k, at in enumerate(rig.board.times)
           if k >= before and lit(rig, k) and not lit(rig, k - 1)]
-    assert on == pytest.approx([32.5, 34.5, 36.5], abs=0.012)
+    assert on == pytest.approx([32.5, 34.5, 36.5], abs=PICTURE_S / 2 + 0.012)
     # And back while it is lit, over beats it has lit for before.
     await rig.time.run_until(jumped + 38.55)
     assert lit(rig, -1)

@@ -14,6 +14,8 @@ A listener may also keep what it heard. Then its answer has ``keeps_s`` (for how
 gives what was heard between two times on its clock: a mono WAV with 16 bits per sample and the header ``X-Heard-At``, the time at which
 its first sample was heard. It is one piece without a break and may be shorter than asked for. Otherwise the answer is an HTTP error with the reason
 as text, for example when some of the sound got lost: every beat after that would be at the wrong time. `recording.py` takes whole songs from it.
+
+A listener whose answer has ``places`` can also say where in an analysed song its sound is: place.py describes that.
 """
 
 from __future__ import annotations
@@ -36,6 +38,7 @@ from homeassistant.util.json import json_loads
 
 from .clock import PLAYING, REAL_TIME, TimeSource, Track
 from .live_drawing import LiveDrawings
+from .place import Place
 from .runner import ShowManager
 from .showmodel import SIGNAL_SHOWS, ShowStore
 
@@ -47,6 +50,7 @@ ANSWER_S = 2.0  # it has this long to answer
 MAX_ANSWER = 100_000  # bytes
 SOUND_S = 60.0  # how long a whole song may take to come over the home network
 MAX_SOUND = 110_000_000  # bytes: 20 minutes at 44.1 kHz
+NO_SONG_S = 7200.0  # an answer that names a later second of a song makes no sense
 MAX_AHEAD_S = 30.0  # a beat further away than this is a mistake
 KEPT_S = 8.0  # beats stay this long after they were heard: the scenes let them fade out
 FIXED_S = 0.35  # a beat this close is not moved any more: the curtain may be on its way to it
@@ -59,6 +63,7 @@ SAYS = {
 
 Ask = Callable[[str], Awaitable[dict[str, Any]]]
 Fetch = Callable[[str], Awaitable[tuple[bytes, float]]]
+Post = Callable[[str, bytes], Awaitable[dict[str, Any]]]
 
 
 def _samples(body: bytes) -> tuple[bytes, int]:
@@ -84,6 +89,7 @@ class Player:
         self.join_error = ""
         self.lead: float | None = None
         self.keeps = 0.0  # seconds of sound that it keeps
+        self.places = False  # it can say where in an analysed song its sound is
         self.draws: list[str] = []  # the universal choreographies that it can draw
         self.drawings: dict[str, Any] = {}  # what its drawings say about themselves (live_drawing.py, `report`)
         self.task: asyncio.Task | None = None
@@ -98,6 +104,7 @@ class Player:
         self.lead = float(lead) if isinstance(lead, (int, float)) else None
         keeps = answer.get("keeps_s")
         self.keeps = float(keeps) if isinstance(keeps, (int, float)) else 0.0
+        self.places = answer.get("places") is True
         draws = answer.get("draws")
         self.draws = [str(d["id"]) for d in draws[:20] if isinstance(d, dict) and "id" in d] if isinstance(draws, list) else []
         self.drawings = found if isinstance(found := answer.get("drawings"), dict) else {}
@@ -130,12 +137,14 @@ class LiveBeats:
     """Asks the listeners of all players that have one."""
 
     def __init__(self, hass: HomeAssistant, store: ShowStore, manager: ShowManager, ask: Ask | None = None, time_source: TimeSource = REAL_TIME,
-                 fetch: Fetch | None = None, drawings: LiveDrawings | None = None) -> None:
+                 fetch: Fetch | None = None, drawings: LiveDrawings | None = None, post: Post | None = None) -> None:
         self.hass, self.store, self.manager, self.time = hass, store, manager, time_source
         self.ask = ask or self._ask
         self.fetch = fetch or self._fetch
+        self.post = post or self._post
         self.drawings = drawings or LiveDrawings(hass, manager)
         self.players: dict[str, Player] = {}
+        self.heard: Callable[[str, list[tuple[float, bool]], str], None] = lambda *_: None  # sync_watch.py: after every answer, and after none
         manager.expects_live = self._expects
         self._unsub_state: CALLBACK_TYPE | None = None
         self._unsub_signal: CALLBACK_TYPE | None = None
@@ -228,6 +237,27 @@ class LiveBeats:
             raise ValueError(f"The listener couldn't provide the song: {reason(err)}.") from err
         return samples, rate, heard - ahead
 
+    def finds_places(self, player: str) -> bool:
+        """Whether this player's listener can say where in an analysed song its sound is."""
+        one = self.players.get(player)
+        return one is not None and one.places and bool(one.clocks) and not one.error
+
+    async def place(self, player: str, bands: bytes, since: float, until: float, near: float) -> Place | None:
+        """Where in the song of `bands` the sound between two monotonic times is; `near` is the second of the song that is expected at `since`.
+        None: the listener has too little sound of that time. Raises ValueError with the reason if it does not answer as it should."""
+        one = self.players[player]
+        ahead = one.ahead
+        try:
+            said = await self.post(f"{one.address}/place?from={since + ahead:.4f}&to={until + ahead:.4f}&near={near:.4f}", bands)
+            if "error" in said:
+                return None
+            place = Place(float(said["heard_at"]) - ahead - float(said["position"]), float(said["score"]), float(said["rival"]))
+        except (HomeAssistantError, aiohttp.ClientError, TimeoutError, KeyError, TypeError, ValueError) as err:
+            raise ValueError(f"The listener couldn't say where in the song it is: {reason(err)}.") from err
+        if not since - NO_SONG_S < place.zero < until + 1:
+            raise ValueError("The listener gave a place that no song has.")
+        return place
+
     def status(self, player: str) -> dict[str, Any] | None:
         """For the page; None: this player has no listener."""
         one = self.players.get(player)
@@ -253,6 +283,7 @@ class LiveBeats:
                 if runner.trigger != "calibration":
                     runner.listening = one.line
                     runner.hear(one.beats)
+            self.heard(player, one.beats, one.error)
             if not one.error:
                 self.drawings.follow(player, one)
             await self.time.sleep(AGAIN_S if one.error else EVERY_S)
@@ -289,6 +320,16 @@ class LiveBeats:
         if "X-Heard-At" not in headers:
             raise ValueError("it doesn't say when the sound was heard")
         return body, float(headers["X-Heard-At"])
+
+    async def _post(self, url: str, body: bytes) -> dict[str, Any]:
+        limit = aiohttp.ClientTimeout(total=ANSWER_S)
+        async with async_get_clientsession(self.hass).post(url, data=body, timeout=limit, allow_redirects=False) as reply:
+            if reply.status not in (200, 404):  # 404 comes with the reason: there is no such sound
+                raise ValueError(f"HTTP {reply.status}")
+            answer = json_loads(await reply.content.read(MAX_ANSWER))
+        if not isinstance(answer, dict):
+            raise ValueError("the answer is not a JSON object")
+        return answer
 
     async def _get(self, url: str, limit_s: float, most: int) -> tuple[bytes, Mapping[str, str]]:
         async with async_get_clientsession(self.hass).get(url, timeout=aiohttp.ClientTimeout(total=limit_s), allow_redirects=False) as reply:

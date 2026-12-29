@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.curtain_studio.dossier import DossierStore, dossier_key, validate_dossier
+from custom_components.curtain_studio.dossier import TEXT_SOURCES, DossierStore, dossier_key, validate_dossier
 
 EXAMPLE = Path(__file__).parent / "fixtures" / "dossier" / "example.json"
 SCHEMA = Path(__file__).parents[1] / "docs" / "dossier.schema.json"
@@ -85,7 +85,7 @@ MUTATIONS: dict[str, Callable[[dict[str, Any]], None]] = {
     "unknown stem name": _set("stems.names.0", "piano"),
     "beat loudness over 6 dB": _set("stems.beat_db.vocals.0", 7.0),
     "unknown hit stem": _set("hits.0.stem", "piano"),
-    "unknown lyrics source": _set("lyrics.text_source", "lrclib"),
+    "unknown lyrics source": _set("lyrics.text_source", "somewhere"),
     "word text too long": _set("lyrics.lines.0.words.0.text", "x" * 101),
     "colour in capitals": _set("palette.colours.0", "#1D3557"),
     "colour without hash": _set("palette.colours.0", "1d3557"),
@@ -121,6 +121,16 @@ def test_a_mutated_example_fails(name: str) -> None:
     errors = validate_dossier(d)
     assert errors, f"{name} passed validation"
     assert all(isinstance(e, str) and e for e in errors)
+
+
+def test_every_source_of_lyrics_in_the_schema_is_taken() -> None:
+    """The worker looks the lyrics up in LRCLIB when Music Assistant has none (2026-12-29); a dossier with them must not be refused."""
+    listed = json.loads(SCHEMA.read_text())["properties"]["lyrics"]["properties"]["text_source"]["enum"]
+    assert set(listed) == set(TEXT_SOURCES) and "lrclib_lrc" in listed
+    for source in listed:
+        d = example()
+        d["lyrics"]["text_source"] = source
+        assert validate_dossier(d) == []
 
 
 def test_errors_name_the_path() -> None:

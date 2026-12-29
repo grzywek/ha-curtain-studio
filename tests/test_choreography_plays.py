@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 from typing import Any
 
 import pytest
@@ -69,6 +70,16 @@ async def test_every_picture_reaches_the_curtain_at_its_moment(hass: HomeAssista
     steps = [b - a for a, b in zip(shown, shown[1:], strict=False)]
     assert min(steps) >= 0 and max(steps) <= 2 and len(set(shown)) > 0.97 * (shown[-1] - shown[0])
     assert rig.engine.status["error"] is None and rig.runner.late == []
+
+
+async def test_no_picture_is_left_out_when_every_wait_ends_late(hass: HomeAssistant, rig, monkeypatch) -> None:
+    """Home Assistant wakes up a few milliseconds late each time. Those added up: 14.2 pictures a second instead of 15, and 40 of 900 were left out (2026-12-28)."""
+    chance, sleep = random.Random(1), rig.time.sleep
+    monkeypatch.setattr(rig.time, "sleep", lambda s: sleep(s + chance.uniform(0, 0.007) if s > 0 else s))
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 40)
+    shown = [number(rig.board.rows(k)) for k, at in enumerate(rig.board.times) if at - start > START_FADE_S + 0.1]
+    assert len(shown) > 550 and {b - a for a, b in zip(shown, shown[1:], strict=False)} == {1}
 
 
 async def test_after_a_jump_the_pictures_there_come(hass: HomeAssistant, rig) -> None:

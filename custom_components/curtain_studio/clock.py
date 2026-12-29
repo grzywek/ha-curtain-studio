@@ -180,9 +180,14 @@ def _as_datetime(value: Any) -> datetime | None:
     return None
 
 
+def in_music_assistant(state: State) -> bool:
+    """Whether this is one of Music Assistant's players, and not the same speaker in another integration."""
+    return state.attributes.get("mass_player_type") is not None
+
+
 def _cut_off(state: State) -> bool:
     """Whether the player's positions are whole seconds with the rest cut off: Home Assistant does that for Music Assistant's players."""
-    return "mass_player_type" in state.attributes
+    return in_music_assistant(state)
 
 
 def _says_no_more(reported: float, current: float) -> bool:
@@ -212,6 +217,7 @@ class SongClock:
         self._glide_err = 0.0
         self._glide_start = 0.0
         self._glide_len = 0.0
+        self.jumped = 0.0  # how far the last jump went, in seconds: ahead or back (docs/adr/030)
         self._listeners: set[Callable[[str], None]] = set()
 
     # ----------------------------------------------------------------- set-up
@@ -273,6 +279,7 @@ class SongClock:
         self._anchor_pos, self._anchor_mono = target, now
         if jump or abs(diff) >= GLIDE_LIMIT:
             self._glide_err = 0.0
+            self.jumped = diff
             return True
         # Keep showing `current` and close the gap slowly.
         self._glide_err = -diff

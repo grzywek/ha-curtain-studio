@@ -22,7 +22,7 @@ from custom_components.curtain_studio.runner import ShowManager
 from custom_components.curtain_studio.scheduler import Scheduler
 from custom_components.curtain_studio.showmodel import ShowStore
 from custom_components.curtain_studio.sources import Show
-from custom_components.curtain_studio.wire import EFFECT, PICTURE_S, NotByWire
+from custom_components.curtain_studio.wire import CATCH_UP_S, EFFECT, PICTURE_S, NotByWire
 from custom_components.curtain_studio.wired_player import STEP_S, WiredEngine
 
 from .fakes import PLAYER, SONG, FakeLink, FakeScenes, FakeTime, frame_of, picture, set_player
@@ -88,6 +88,31 @@ async def test_a_source_that_never_waits_keeps_to_fifteen_pictures_a_second(hass
     assert 140 <= len(rig.board.packets) <= 151
     gaps = [b - a for a, b in zip(rig.board.times, rig.board.times[1:], strict=False)]
     assert min(gaps) >= PICTURE_S - 1e-9
+
+
+async def test_late_waits_do_not_add_up(hass: HomeAssistant, rig, monkeypatch) -> None:
+    """Home Assistant wakes up a few milliseconds late each time (2026-12-28: 14.2 pictures a second instead of 15). After a long hold-up, the pictures
+    go on from there and do not come in a burst."""
+    sleep, held_up_at = rig.time.sleep, [rig.time.now() + 3]
+
+    def late(seconds: float):
+        if 0 < seconds <= PICTURE_S and held_up_at and rig.time.now() > held_up_at[0]:
+            held_up_at.clear()
+            return sleep(seconds + 0.15)
+        return sleep(seconds + 0.004 if seconds > 0 else seconds)
+
+    monkeypatch.setattr(rig.time, "sleep", late)
+    monkeypatch.setattr("custom_components.curtain_studio.player.monotonic", rig.time.now)
+    await rig.engine.start("endless", lambda: rig.engine.run_source(never_waits()))
+    await first_picture(rig)
+    await rig.time.run_until(rig.board.times[0] + 10)
+    times = rig.board.times
+    gaps = [b - a for a, b in zip(times, times[1:], strict=False)]
+    k = gaps.index(max(gaps))
+    assert max(gaps) > 0.2 and min(gaps) >= PICTURE_S - CATCH_UP_S
+    for part in (times[: k + 1], times[k + 1 :]):
+        assert (len(part) - 1) / (part[-1] - part[0]) == pytest.approx(15, abs=0.05)
+    assert rig.engine.status["fps"] == pytest.approx(15, abs=0.1)
 
 
 async def test_home_assistant_stays_responsive_in_real_time(hass: HomeAssistant, rig) -> None:

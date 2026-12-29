@@ -4,6 +4,7 @@ const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
 const { choiceMenu, choiceName, defaultCards, heardFacts, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
 const { RoomTab } = await import(new URL(`./tabs_room.js${V}`, import.meta.url).href);
+const { syncPage } = await import(new URL(`./sync.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -15,6 +16,12 @@ const OPENINGS = [
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RULE_COLORS = ["#ef5350", "#ffa726", "#d4e157", "#66bb6a", "#26c6da", "#42a5f5", "#7e57c2", "#ec407a", "#8d6e63", "#26a69a"];
 
+/** Who designed a choreography, and when: the model, its effort and the version of the brief. Files from before 2026-12-28 name only the model. */
+function designedBy(made) {
+  if (!made.designer) return "";
+  const day = new Date(made.made);
+  return `<div class="hint" style="margin-top:6px">Designed by ${esc(made.designer)}${isNaN(day) ? "" : ` on ${day.toLocaleDateString()}`}</div>`;
+}
 function fmtTime(s) {
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 }
@@ -956,6 +963,7 @@ class SettingsTab extends Tab {
       if (what === "snapshot") {
         ui.setSeg(this.pane, "st_prof", app.snapshot.profile);
         if (Number(this.$("#st_rest").value) !== app.snapshot.rest_after) this._syncRest();
+        this._syncBoard();
       }
       if (what === "curtain") {
         for (const el of this.pane.querySelectorAll(".st_who")) el.textContent = app.curtainName(app.viewCurtain);
@@ -972,6 +980,15 @@ class SettingsTab extends Tab {
     this.$("#st_rest").innerHTML = [...times.map((m) => [m, `after ${m} minutes`]), [0, "never"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("");
     this.$("#st_rest").value = now;
   }
+  /** Whether the board of the curtain that the preview follows may show choreographies by itself, and whether it can. */
+  _syncBoard() {
+    const board = this.app.snapshot?.board_plays;
+    if (!board) return;
+    this.$("#st_board").checked = board.on;
+    const now = !board.on ? "" : board.now ? "The board is now showing a choreography by itself."
+      : board.can === false ? "The board's firmware can't do this yet. Update it in ESPHome Device Builder." : "";
+    if (this.$("#st_board_now").textContent !== now) this.$("#st_board_now").textContent = now;
+  }
   /** Sections about Bluetooth are left out for a curtain by wire. The tests look at the curtain the preview follows. */
   _showWhatItCan() {
     for (const el of this.pane.querySelectorAll("[data-needs]")) {
@@ -985,6 +1002,10 @@ class SettingsTab extends Tab {
       <div class="row"><label for="st_rest">${this.app.multi ? `<span class="st_who">${esc(this.app.curtainName(this.app.viewCurtain))}</span> switches` : "The curtain switches"} itself off</label>
         <select id="st_rest"></select></div>
       <p class="hint">This saves power when the music has stopped but the last picture is still showing. The time counts from the last change. The curtain comes back by itself when the song goes on or something else plays. Pictures from the schedule or a playlist stay on for their whole time.</p>
+      <div data-needs="rgb"><h3>Choreographies from the board</h3>
+        <div class="field"><label><input type="checkbox" id="st_board"> Send pictures to the curtain's board in advance and let it show them by its own clock</label></div>
+        <p class="hint">This way, a busy network or Home Assistant can't hold up the pictures. During a song's choreography, the board has about the next 20 seconds ready. If the lights behave strangely in a choreography, switch this off. Each picture is then sent when it's due.</p>
+        <p class="hint" id="st_board_now"></p></div>
       <h3>Speed</h3>
       <div data-needs="profiles"><div class="field"><label>Speed profile</label>${segHtml("st_prof", profiles.map((p) => [p, title(p)]), this.app.snapshot?.profile)}</div>
       <p class="hint">How long the engine waits between Bluetooth packets. <b>Safe</b> uses the official app's timing (~3 s per picture); faster profiles are tested with the speed test below.</p></div>
@@ -1133,6 +1154,15 @@ data: { scene: 18, speed: 60 }</pre>
         this.app.toast(res.rest_after ? `Saved: switches off after ${res.rest_after} min without a change` : "Saved: stays on");
       } catch {
         this._syncRest(); // app.ws showed the reason
+      }
+    });
+    this._syncBoard();
+    this.$("#st_board").addEventListener("change", async (ev) => {
+      try {
+        const res = await this.app.ws({ type: "curtain_studio/curtain_board/save", curtain: this.app.viewCurtain, plays: ev.target.checked });
+        this.app.toast(res.plays ? "Saved: the board shows choreographies by itself" : "Saved: each picture is sent when it's due");
+      } catch {
+        this._syncBoard(); // app.ws showed the reason
       }
     });
     this.$("#st_real").addEventListener("change", (ev) => this.app.savePrefs({ realSpeed: ev.target.checked }));
@@ -2043,15 +2073,26 @@ class MusicTab extends Tab {
         <button class="fchip on" data-page="playing">Playing</button>
         <button class="fchip" data-page="default">Default</button>
         <button class="fchip" data-page="custom">Custom</button>
+        <button class="fchip" data-page="sync">Sync</button>
       </div>
+      <div class="row hide" id="mu_on_row"><select id="mu_on" aria-label="Player of the song that plays now"></select></div>
       <section id="mu_playing">
-        <div class="row hide" id="mu_on_row"><select id="mu_on" aria-label="Player of the song that plays now"></select></div>
         <div id="mu_now"></div>
         <div id="mu_heard"></div>
+      </section>
+      <section id="mu_sync" class="hide">
+        <div class="row"><button class="act" id="mu_mark"><ha-icon icon="mdi:flag"></ha-icon>Something is off now</button>
+          <span class="hint grow">Saves the current details under <i>What happened</i>, so you can look at them later.</span></div>
+        <div id="mu_step"><p class="hint">Measuring…</p></div>
       </section>
       <section id="mu_default" class="hide">
         <p class="hint">These choreographies work with any song and don't use your AI plan's limit. On <b>Automatic</b>, each song always gets the same one, but the details change with every new play. The colours come from the album cover. Set how strong they are in <i>Settings → Auto shows → Colours</i>. Choreographies you switch off won't play.</p>
         <div id="mu_universal" class="pieces"></div>
+        <div id="mu_jobs"></div>
+        <details id="mu_others" style="margin:18px 0"><summary><b>Songs without their own choreography</b> <span id="mu_others_n"></span></summary>
+          <p class="hint">Analysed songs play one of the choreographies above. Choose which one, or ask for one made only for that song. Once you ask, the song moves to <i>Custom</i>.</p>
+          <div id="mu_other_songs"></div>
+        </details>
         <details id="mu_scenes"><summary><b>Scenes</b></summary>
           <p class="hint">A scene plays when no choreography can: on curtains connected by Bluetooth, or when a song is new and no choreography can be drawn while it plays. Pick a scene to preview it on the stage.</p>
           <div class="row"><label for="mu_bpm">Preview tempo</label><select id="mu_bpm">
@@ -2065,7 +2106,7 @@ class MusicTab extends Tab {
       <section id="mu_custom" class="hide">
         <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
         <h3>Songs and their choreographies</h3>
-        <p class="hint">Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If the song is already analysed, you don't need to play it. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on below. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
+        <p class="hint">Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If a song is already analysed, you don't need to play it: ask under <i>Default → Songs without their own choreography</i>. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on below. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
         <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
         <p class="hint" id="mu_rec" role="status"></p>
         <div id="mu_own"></div>
@@ -2098,7 +2139,8 @@ class MusicTab extends Tab {
       b.onclick = () => {
         this.page = b.dataset.page;
         this.$$("[data-page]").forEach((other) => other.classList.toggle("on", other === b));
-        for (const id of ["playing", "default", "custom"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
+        for (const id of ["playing", "default", "custom", "sync"]) this.$("#mu_" + id).classList.toggle("hide", id !== this.page);
+        this.pickPlayer();
         this.hide();
         this.show();
       };
@@ -2124,6 +2166,13 @@ class MusicTab extends Tab {
       this.$("#mu_player").value = ev.target.value;
       this.$("#mu_player").dispatchEvent(new Event("change"));
     };
+    this.$("#mu_mark").onclick = async () => {
+      const player = this.$("#mu_player").value;
+      if (!player) return;
+      await this.app.ws({ type: "curtain_studio/sync/mark", media_player: player });
+      this.app.toast("Saved under What happened.");
+      this.inStep();
+    };
     this.$("#mu_make").onclick = () => this.ask({ media_player: this.$("#mu_player").value }, "Choreography for the playing song");
     this.app.on((event) => {
       if (event === "curtain" && this.app.current === this && this.style) this.preview(this.style);
@@ -2132,7 +2181,11 @@ class MusicTab extends Tab {
   show() {
     this.shown = true;
     this.refresh();
-    if (this.page === "playing") this.follow();
+    if (this.page === "playing" || this.page === "sync") this.follow();
+  }
+  /** The menu of players, on the pages that are about one of them. */
+  pickPlayer() {
+    this.$("#mu_on_row").classList.toggle("hide", this.$("#mu_on").options.length < 2 || !["playing", "sync"].includes(this.page));
   }
   hide() {
     this.shown = false;
@@ -2323,7 +2376,7 @@ class MusicTab extends Tab {
     else if (this.selected?.player) player.value = this.selected.player;
     else player.value = (players.find(p => this.app.hass.states[p.entity_id]?.state === "playing") || players[0])?.entity_id || "";
     this.$("#mu_on").replaceChildren(...players.map(p => new Option(p.name, p.entity_id)));
-    this.$("#mu_on_row").classList.toggle("hide", players.length < 2);
+    this.pickPlayer();
     this.listed = true;
     this.playlists(this.selected?.uri || "");
     const recent = wokal?.recent || (wokal?.session ? [wokal.session] : []);
@@ -2331,8 +2384,8 @@ class MusicTab extends Tab {
     const delShow = (i) => (this.app.isAdmin ? `<button class="sec" data-del="${i}">Delete</button>` : "");
     this.$("#mu_rows").innerHTML =
       `<h3>Saved shows</h3>${shows.map((s, i) => row(text(s.song) || s.name, s.name, i)).join("") || empty(library)}
-      <h3>Wokal · recent songs</h3>${recent.map((s) => row(text(s), s.duration ? fmtTime(s.duration) : "")).join("") || empty(wokal)}
-      ${jobs.length ? `<h3>Recorded, waiting for the analysis</h3>${jobs.join("")}` : ""}`;
+      <h3>Wokal · recent songs</h3>${recent.map((s) => row(text(s), s.duration ? fmtTime(s.duration) : "")).join("") || empty(wokal)}`;
+    this.$("#mu_jobs").innerHTML = jobs.length ? `<h3>Recorded, waiting for the analysis</h3>${jobs.join("")}` : "";
     this.choreographies(own);
     this.worker = worker;
     this.recording();
@@ -2363,8 +2416,29 @@ class MusicTab extends Tab {
   /** The page Playing asks every second while it is open. */
   async follow() {
     clearTimeout(this.timer);
-    await this.playing();
-    if (this.shown && this.page === "playing") this.timer = setTimeout(() => this.follow(), 1000);
+    await (this.page === "sync" ? this.inStep() : this.playing());
+    if (this.shown && ["playing", "sync"].includes(this.page)) this.timer = setTimeout(() => this.follow(), 1000);
+  }
+  /** Whether the lights are in step with the sound, and everything that can put them out of it (sync.js). */
+  async inStep() {
+    const player = this.$("#mu_player").value, box = this.$("#mu_step");
+    if (!player) {
+      if (this.listed) box.innerHTML = `<p class="hint">No Music Assistant player available.</p>`;
+      return;
+    }
+    this.$("#mu_on").value = player;
+    let report;
+    try {
+      report = await this.app.ws({ type: "curtain_studio/sync/report", media_player: player }, { quiet: true });
+    } catch (err) {
+      this.lost = (this.lost || 0) + 1;
+      if (this.lost === 3) this.app.toast(`The page Sync gets no answer: ${err.message || err}`);
+      return;
+    }
+    this.lost = 0;
+    if (!this.shown || this.page !== "sync" || player !== this.$("#mu_player").value) return;
+    const settings = () => this.app.openTab("settings", { sync: this.$("#mu_player").value });
+    syncPage(box, report, { tap: settings, listener: settings });
   }
   /** The song that plays on the chosen player: the card with the choices, what is heard, and the diary. */
   async playing() {
@@ -2454,43 +2528,50 @@ class MusicTab extends Tab {
       || (now ? (now.song ? now.song + ": " : "") + now.line + (now.details?.length ? " " + now.details[0] : "")
         : "Songs on this player are not recorded, because auto shows are off for it. Turn them on in Settings.");
   }
-  /** The songs that are analysed, asked for or have a choreography, with what the owner can do with each. */
+  /** Custom lists the songs that have their own choreography or a request for one. All the others are listed under Default. */
   own(list) {
-    const box = this.$("#mu_own");
-    box.replaceChildren();
-    if (!list?.songs.length) {
-      box.innerHTML = `<p class="hint">${list ? "No songs yet." : "Unavailable"}</p>`;
-      return;
+    const box = this.$("#mu_own"), others = this.$("#mu_other_songs");
+    const custom = (song) => !!(song.made || song.request);
+    const fill = (where, songs) => {
+      if (songs.length) where.replaceChildren(...songs.map((song) => this.songRow(song, list.universal, custom(song))));
+      else where.innerHTML = `<p class="hint">${list ? "No songs yet." : "Unavailable"}</p>`;
+    };
+    const songs = list?.songs || [], rest = songs.filter((song) => !custom(song));
+    fill(box, songs.filter(custom));
+    fill(others, rest);
+    this.$("#mu_others_n").textContent = rest.length ? `(${rest.length})` : "";
+  }
+  /** One song with what the owner can do with it. `custom`: it is on the list of songs with their own choreography. */
+  songRow(song, universal, custom) {
+    const name = songName(song);
+    const busy = ["waiting", "working"].includes(song.request?.state);
+    const line = document.createElement("div");
+    line.className = "row songrow";
+    const plays = song.plays === "own" ? "" : song.plays === "scene" ? "Plays the scene." : `Plays ${choiceName(song.plays, universal)}.`;
+    // Under Default, "Analysed, without a choreography of its own" is what the whole list is about.
+    const status = [custom || !song.analysed ? song.line : "", plays].filter(Boolean).join(" ");
+    line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(status)}</div>${
+      song.made?.idea || song.made?.designer ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea || "")}</div>${designedBy(song.made)}</details>` : ""}</div>`;
+    const buttons = document.createElement("div");
+    buttons.className = "songacts";
+    const button = (label, act, cls = "sec") => {
+      const btn = document.createElement("button");
+      btn.className = cls;
+      btn.textContent = label;
+      btn.onclick = act;
+      buttons.append(btn);
+    };
+    if (previews(song, universal).length) button("Preview", () => this.previewSong(song), "act");
+    if (this.app.isAdmin) {
+      buttons.append(choiceMenu(song, universal, name, (pick) => this.pick({ song_key: song.key }, pick)));
+      if (song.made) button(song.on ? "Switch off" : "Switch on", () => this.change("switch", { song_key: song.key, on: !song.on }));
+      if (song.request?.state === "waiting") button("Cancel request", () => this.change("cancel", { song_key: song.key }));
+      if (song.request?.state === "waiting" && song.request.by === "playlist") button("Ask for it yourself", () => this.ask({ song_key: song.key }, name));
+      if (!busy) button(song.made ? "Make again" : song.request ? "Try again" : "Ask for choreography", () => this.ask({ song_key: song.key }, name));
+      if (song.made) button("Delete", () => this.deleteSong(song, name));
     }
-    for (const song of list.songs) {
-      const name = songName(song);
-      const busy = ["waiting", "working"].includes(song.request?.state);
-      const line = document.createElement("div");
-      line.className = "row songrow";
-      const other = song.plays === "own" ? "" : song.plays === "scene" ? " Plays the scene." : ` Plays ${choiceName(song.plays, list.universal)}.`;
-      line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(song.line + other)}</div>${
-        song.made?.idea ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea)}</div></details>` : ""}</div>`;
-      const buttons = document.createElement("div");
-      buttons.className = "songacts";
-      const button = (label, act, cls = "sec") => {
-        const btn = document.createElement("button");
-        btn.className = cls;
-        btn.textContent = label;
-        btn.onclick = act;
-        buttons.append(btn);
-      };
-      if (previews(song, list.universal).length) button("Preview", () => this.previewSong(song), "act");
-      if (this.app.isAdmin) {
-        buttons.append(choiceMenu(song, list.universal, name, (pick) => this.pick({ song_key: song.key }, pick)));
-        if (song.made) button(song.on ? "Switch off" : "Switch on", () => this.change("switch", { song_key: song.key, on: !song.on }));
-        if (song.request?.state === "waiting") button("Cancel request", () => this.change("cancel", { song_key: song.key }));
-        if (song.request?.state === "waiting" && song.request.by === "playlist") button("Ask for it yourself", () => this.ask({ song_key: song.key }, name));
-        if (!busy) button(song.made ? "Make again" : song.request ? "Try again" : "Ask for choreography", () => this.ask({ song_key: song.key }, name));
-        if (song.made) button("Delete", () => this.deleteSong(song, name));
-      }
-      line.append(buttons);
-      box.append(line);
-    }
+    line.append(buttons);
+    return line;
   }
   /** Ask for a choreography. It costs part of the owner's AI limit, so a dialog comes first. */
   async ask(which, name) {

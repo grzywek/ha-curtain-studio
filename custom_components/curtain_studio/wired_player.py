@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -24,18 +25,20 @@ from homeassistant.core import HomeAssistant, callback
 from .ble import CurtainLinkError
 from .budget import UploadModel
 from .color import COOL_LIGHT, frame_light, is_rgb
-from .const import OFF, WHITE
+from .const import OFF, PIXELS, WHITE
 from .player import UPLOAD_ATTEMPTS, CurtainEngine, UploadPlan, color_look_hs
 from .prelude_rgb import Board
 from .render import Frame
 from .sources import Show, library
 from .transport import UploadResult
 from .view import FULL, corner, to_curtain
-from .wire import LEFT, SLOWEST_S, NotByWire, TakenOver, WiredLink, dimmed, tinted
+from .wire import LEFT, SLOWEST_S, NotByWire, TakenOver, WiredLink, dimmed, strands, tinted
 
 _LOGGER = logging.getLogger(__name__)
 
 STEP_S = 0.25  # what a step of an effect takes on Bluetooth, about 4 a second
+RGB_BYTES = PIXELS * 3
+BOARD_PLAYS = "board_plays"  # in the entry's options: whether the board may show choreographies by its own clock
 START_FADE_S = 1.2  # when a show, a song or something that moves starts
 
 
@@ -60,6 +63,8 @@ class WiredEngine(CurtainEngine):
         self.upload_model = WireModel()
         self._was_taken = False
         self.ahead = SLOWEST_S
+        entry = self._entry()
+        self.board_plays: bool = entry is None or entry.options.get(BOARD_PLAYS) is not False
         link.on_taken = self._taken
 
     # ------------------------------------------------------------ somebody else takes the light
@@ -187,6 +192,47 @@ class WiredEngine(CurtainEngine):
         """Also with the picture that the board has kept since before Home Assistant restarted."""
         return super()._stands_still() or (self.showing is None and self.link.left_over)
 
+    # ------------------------------------------------------------ while the board plays by itself (docs/adr/032)
+    def set_board_plays(self, on: bool) -> None:
+        entry = self._entry()
+        if entry is not None:
+            self.hass.config_entries.async_update_entry(entry, options={**entry.options, BOARD_PLAYS: on})
+        self.board_plays = on
+        self.link.player.can = None
+        self._changed()
+
+    def packed(
+        self, pictures: bytes, first: int, count: int, level: int, lit: Callable[[int], bool | None], took: Callable[[float], None],
+    ) -> bytes:
+        """`count` of a song's pictures from number `first` for the board, exactly as `send` would send them. It runs in a thread.
+
+        `lit`: whether the beat light is on in a picture; None: no beat light. `took` gets how long the board needs to send one to the curtain."""
+        view, link, out, light = self.view, self.link, [], b""
+        led = corner(view)
+        for n in range(first, first + count):
+            placed, _movement = to_curtain(pictures[n * RGB_BYTES : (n + 1) * RGB_BYTES], "still", view)
+            light, on = frame_light(placed), lit(n)
+            out.append(strands(link.with_beat_light(dimmed(light, level), None if on is None else (led, on)), link.first_strand))
+        took(link.seconds(light, level))
+        return zlib.compress(b"".join(out), 6)
+
+    def shows(self, picture: bytes, level: int, lit: bool | None, *, often: float | None = None) -> None:
+        """The board shows this picture of a song now. `often`: how many a second it shows, if that is news for the curtain's sensors."""
+        placed, _movement = to_curtain(list(picture), "still", self.view)
+        if placed != self.last_frame or self.showing != "picture":
+            self._touch()
+        self.last_frame, self._content = placed, (list(picture), FULL, None, "still", 50)
+        self.showing, self.level, self._last_brightness = "picture", level, level
+        self.beat_light = lit
+        if often is not None:
+            self._changed(fps=round(often, 1), error=None)
+        else:
+            self._notify()
+
+    def take_back(self) -> None:
+        """Pictures come from Home Assistant again, one by one."""
+        self.link.take_back(frame_light(self.last_frame), self.level)
+
     # ------------------------------------------------------------ brightness and colour
     async def turn_on(self) -> None:
         """Switch on; the curtain shows what it showed before, or white when nobody knows what that was."""
@@ -258,6 +304,7 @@ class WiredEngine(CurtainEngine):
 
     def snapshot(self) -> dict[str, Any]:
         snap = super().snapshot()
+        snap["board_plays"] = {"on": self.board_plays, "can": self.link.player.can, "now": self.link.plays_itself}
         if self.beat_light is not None and self.showing == "picture":
             led, frame = corner(self.view), snap["frame"]
             if is_rgb(frame):

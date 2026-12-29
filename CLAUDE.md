@@ -79,6 +79,13 @@ shows commit hashes in place of versions (2026-12-27).
 - Recordings of songs from the Spotify app (docs/adr/024): `recording.py` follows a song, measures how late it is heard and cuts it out of what the
   listener kept (`LiveBeats.sound`, its `GET /sound`); `capture.PlayerCapture` makes it a job. The measured delay is a player's `measured_delay_ms`.
   After a skip or a pause it also finds out where the song is, and `ShowManager.song_began` moves the shows there.
+- Choreographies from the board (docs/adr/032): `ahead.py` sends a choreography's pictures about 20 s ahead to the board (`playback.h`, `server.cpp` in
+  `firmware/esphome`), which shows them by its own clock. `CurtainWorker._board_plays` decides who shows them. `tests/wire_fakes.py` `FakePlayer`.
+- The place in an analysed Spotify song comes from its sound (docs/adr/031): `place.py` has the rules (`Keeper`), `capture._keep_place` asks the listener
+  (`LiveBeats.place`) with the song's `bands.npy` (`measurements.bands`), and `ShowManager.song_began` moves the shows.
+  A choreography from a recording at another speed gets a `rate` in its look (`place.speed`, set in `AutoShows._choreography_look`).
+- The page Sync (docs/adr/030): `sync_watch.py` `SyncWatch` compares each bar of a show with the beats that the listener hears (`Steps`), collects what
+  each part follows, and keeps a diary (`ShowManager.note`). `network.py` pings the devices, each in a thread of its own. `frontend/sync.js` draws the page.
 - Designed shows, slice 1 (docs/plans/custom-shows-2026-12-13.md, docs/adr/008): `capture.py` `CaptureManager` records an
   auto-show player's song from the relay (`milkdrop.RelaySession`, kept open while the player plays) into a job;
   `worker_api.py` `WorkerQueue` (jobs, attempts, token) and the worker's HTTP API v1 with its websocket commands;
@@ -94,7 +101,7 @@ shows commit hashes in place of versions (2026-12-27).
 - Universal choreographies (docs/adr/017): the worker draws them for each analysed song; `Choreographies.universal_next` says what is missing.
   A drawing's id is `<song's key>:<universal id>`, its file `<song's key>.<universal id>.csch`. `Choreographies.find` alone decides what plays
   with a track. `frontend/songs.js` has the card of the playing song, its facts and diary, the cards of the default
-  choreographies and the preview of a whole song. The Music page has the tabs Playing (asks `curtain_studio/playing` every second), Default and Custom.
+  choreographies and the preview of a whole song. The Music page has the tabs Playing (asks `curtain_studio/playing` every second), Default, Custom and Sync.
 - Beats for the beat light in auto shows: a choreography's own (its file's `beats`, else the dossier's bars), else the show's, else
   `AutoShows._find_beats` asks Music Assistant while the light is on. `ShowRunner.beat_note` is the one text that says why it stays off.
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
@@ -131,6 +138,11 @@ shows commit hashes in place of versions (2026-12-27).
   the same light in the same time (`one_break_at_`). Otherwise, a picture with one bright side flickers.
 - A curtain by wire gets at most 15 pictures a second, and `WiredLink` does the waiting inside `send`: effects ask for the
   next picture without a pause and `wait(0)` does not yield, so without it a job stops Home Assistant (docs/adr/014).
+- Pictures by wire leave in even slots (`WiredLink._slot`). Do not count from the last send, and do not hold a moving picture back for a beat or anything
+  else: both made the owner's curtain stutter (2026-12-28).
+- While the board shows pictures by itself (`WiredLink.plays_itself`), nothing else may send one: the curtain would jump between the two. Whatever changes
+  what comes next ends that first (`CurtainWorker._from_here`), or has the pictures drawn again (`Ahead.again`). `playback.h` and `ahead.py` change
+  together; `test_the_real_board_shows_the_same_as_the_one_in_these_tests` gives the board's own code what Home Assistant sent.
 - Whoever switches the board's light off or changes its effect ends the running job. Nothing but a new command takes the
   light again; a retry or a waiting picture must not (`TakenOver`). A board restart is the exception: the light is off, but
   it was unavailable before, so Curtain Studio sends the last picture again (at most once a minute).
@@ -150,6 +162,10 @@ shows commit hashes in place of versions (2026-12-27).
   lengths through `Track.lasts`.
 - Beats from the listener are timed by the sound (monotonic seconds) and are placed again in song time whenever the clock or the delay changes. No
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
+- A speaker often has several players: Music Assistant's, those of other integrations and its groups. Auto shows follow only Music Assistant's, and one of
+  a group runs the lights (`AutoShows._leader`): the one with a listener, else the speaker. On 2026-12-28 three of them took the curtain from each other.
+- Spotify's delay is different in every song. Never treat one value as measured for all; only the sound says it (`song_began`). A new song has the
+  length of the one before it for a moment, so whatever looks a song up must look again when the length changes (`AutoShows._heard_length`).
 - Songs from the Spotify app are recorded as the owner listens to them, with a crossfade and with pauses (2026-12-27: a whole evening gave no recording).
   Do not make a recording wait for a setting, a second play or a measurement. What does have to be right is where each part of the sound belongs,
   or every beat of that song would be wrong for good (docs/adr/024).

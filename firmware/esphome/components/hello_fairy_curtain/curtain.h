@@ -7,6 +7,7 @@
 #include "esphome/components/light/addressable_light.h"
 #include "esphome/components/light/channel_colors.h"
 #include "levels.h"
+#include "server.h"
 #include "signal.h"
 
 namespace esphome::hello_fairy_curtain {
@@ -74,6 +75,8 @@ class HelloFairyCurtain final : public light::AddressableLight {
   }
   float get_one_power() const { return this->stream_.get_one_power() / float(STEPS_PER_SECOND / 1000000); }
   void set_feeds(uint8_t feeds) { this->levels_.set_feeds(feeds); }
+  /// Memory for pictures that come ahead of their time (playback.h); 0 for none.
+  void set_buffer(size_t bytes) { this->buffer_ = bytes; }
   void set_led_data(uint8_t *data) { this->pixels_.set_buffer(data, LEDS); }
 
  protected:
@@ -81,9 +84,12 @@ class HelloFairyCurtain final : public light::AddressableLight {
   static size_t encode_(const void *data, size_t size, size_t written, size_t space, rmt_symbol_word_t *symbols,
                         bool *done, void *self);
   bool start_();
+  void play_();
 
   light::CorrectedBufferColorAccessor pixels_{nullptr, nullptr, {0, 1, 2}, &this->correction_};
   Levels levels_;
+  PictureServer server_;
+  size_t buffer_{0};
   float brightness_{0};  // that the pixels have now, also halfway through a fade
   Stream<rmt_symbol_word_t> stream_;
   rmt_channel_handle_t channel_{nullptr};

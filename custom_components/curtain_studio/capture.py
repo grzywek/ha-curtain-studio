@@ -28,7 +28,7 @@ import asyncio
 import logging
 import statistics
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -40,7 +40,23 @@ from .cover import CoverMissing, player_cover
 from .dossier import dossier_key
 from .ma import MusicAssistantMissing, fetch_song, parse_uri
 from .milkdrop import FATAL, WAVE_SAMPLES, RelayBeat, RelaySession
-from .recording import CHANGES, LEAST_QUIET_S, LOOKS_S, SEARCH_S, WIDTH, Edge, LiveSong, Sound, break_off, delay_from, silences, song_from, went_on
+from .place import LEARNS, LEAST_LEARNED, SHORT_S, Measured
+from .recording import (
+    CHANGES,
+    LEAST_QUIET_S,
+    LOOKS_S,
+    SEARCH_S,
+    SHIFT_LIMIT_S,
+    WIDTH,
+    Edge,
+    LiveSong,
+    Sound,
+    break_off,
+    delay_from,
+    silences,
+    song_from,
+    went_on,
+)
 from .worker_api import NO_WORKER, WorkerQueue
 
 _LOGGER = logging.getLogger(__name__)
@@ -49,6 +65,7 @@ LIVE_NOT_RECORDED = (
     "Music Assistant doesn't pass on the sound of songs from the Spotify app, so you need a listener to record them. "
     "Set one up under “Follow songs you play for the first time”, or start this song in Music Assistant."
 )
+LENGTH_S = 1.0  # a live source names a song this much before it gives its length (0.25 s, seen on 2026-12-28)
 AFTER_S = 1.0  # past the end of a song, before the listener is asked for it
 
 ALLOWED_RATES = (22050, 24000, 32000, 44100, 48000, 88200, 96000)
@@ -313,6 +330,9 @@ class PlayerCapture:
         self.song: SongCapture | None = None
         self.live: LiveSong | None = None  # the song of a live source; then there is no `song`
         self._last_live: LiveSong | None = None  # the same after its end, until the next one
+        self._keeping: asyncio.Task | None = None  # follows the live song by its sound
+        self._moved = asyncio.Event()  # somebody has moved the live song
+        self.learned: deque[float] = deque(maxlen=LEARNS)  # how much later than reported the last analysed songs were heard
         self.changes: dict[float, list[Edge]] = {}  # by when a change of live songs was reported: the silences after it, in seconds after it
         self.palette: Any = None
         self._unsub: Callable[[], None] | None = None
@@ -439,6 +459,7 @@ class PlayerCapture:
         before, now = self._last_live, self.manager.time.now()
         after = before is not None and before.ended is not None and now - before.ended < SEARCH_S
         song = LiveSong(clock, track, name, now, follows=after and before.whole)
+        song.old_length = before is not None and before.track.duration == track.duration
         if after:
             before.change = song.zero
         self._clock, self.live, self._last_live = clock, song, song
@@ -446,6 +467,7 @@ class PlayerCapture:
         self.manager.song_began(self.player, None)
         if not song.follows:
             self.manager.spawn(self._find_start(song))
+        self._keeping = self.manager.spawn(self._keep_place(song))
         # The lights follow the sound of every song, also of one that is not recorded.
         if not self.manager.queue.recording():
             song.skipped = NO_WORKER
@@ -494,16 +516,66 @@ class PlayerCapture:
             await self.manager.time.sleep(wait / 2)
 
     def _began(self, song: LiveSong, stretches: int, heard: float) -> None:
-        if self._is_on(song, stretches):
+        if self._is_on(song, stretches) and song.keeper.zero is None:  # the place that the song's own sound says is the better one
             song.began = heard
             self.manager.song_began(self.player, heard)
+
+    async def _keep_place(self, song: LiveSong) -> None:
+        """A song that was analysed is followed by its sound, from its first seconds to its end (place.py)."""
+        ears, time, keeper = self.manager.ears, self.manager.time, song.keeper
+        measured, unlike = None, False
+        while True:  # until finish_song ends it
+            self._moved.clear()
+            await time.wait([self._moved], keeper.wait(time.now()))
+            if measured is None and ears.finds_places(self.player):
+                measured = await self.manager.measured(song.clock.track)  # not song.track: its length may still be that of the song before
+            now = time.now()
+            if measured is None:
+                if now - song.started > LOOKS_S[-1]:
+                    return
+                continue
+            stretches, changed = len(song.stretches), keeper.changed
+            since = max(now - keeper.piece(now), song.stretches[-1].since)
+            if song.paused or now - since < SHORT_S - 0.01:
+                continue
+            zero = song.zero + self.manager.store.usual_delay(self.player) if keeper.zero is None else keeper.zero
+            try:
+                place = await ears.place(self.player, measured.bands, since, now, since - zero)
+            except ValueError as err:
+                _LOGGER.debug("Curtain Studio: %s", err)  # the page Sync says when the listener does not answer
+                continue
+            if not self._is_on(song, stretches) or keeper.changed != changed:
+                continue  # somebody moved the song while the listener was looking
+            if place is not None and (heard := keeper.take(place)) is not None:
+                self._learn(song, heard)
+                song.began = heard
+                self.manager.song_began(self.player, heard, measured)
+            if unlike != keeper.unlike(time.now()):
+                unlike = not unlike
+                self.manager.song_unlike(self.player, unlike)
+
+    def _learn(self, song: LiveSong, heard: float) -> None:
+        """How much later than reported this player plays the songs that follow another one: the best guess for songs without an analysis, and
+        for the first seconds of all others."""
+        if not song.follows or song.learned:
+            return
+        song.learned = True
+        self.learned.append(heard - song.zero)
+        if len(self.learned) >= LEAST_LEARNED:
+            self.manager.spawn(self.manager.store.keep_measured_delay(self.player, statistics.median(self.learned)))
 
     @callback
     def _live_event(self, song: LiveSong, kind: str) -> None:
         if song is not self.live:
             return
-        paused = song.paused
-        if song.happened(kind, self.manager.time.now()):
+        paused, now = song.paused, self.manager.time.now()
+        if kind == "resume" or (kind == "seek" and abs(song.clock.jumped) > SHIFT_LIMIT_S):
+            song.keeper.again(now)
+            self._moved.set()
+            if kind == "seek":
+                song.began = None
+                self.manager.song_began(self.player, None)
+        if song.happened(kind, now):
             self.finish_song()
             return
         self._report_drop(song, song.name)
@@ -538,6 +610,8 @@ class PlayerCapture:
 
     async def _measure(self, song: LiveSong, sounds: list[Sound]) -> None:
         """How much later than reported the songs are heard, from the silences where one of them ended and the next one began."""
+        if len(self.learned) >= LEAST_LEARNED:
+            return  # their own sound has said it
         for change, by_itself in ((song.zero, song.follows), (song.change, True)):
             for samples, rate, first_at in sounds if change is not None and by_itself else ():
                 # Otherwise the listener came in later, and nobody knows what was before, or it is the sound of another time.
@@ -555,6 +629,8 @@ class PlayerCapture:
             self._report_drop(song, song.name)
 
     async def _fetch(self, song: SongCapture | LiveSong) -> None:
+        if isinstance(song, LiveSong) and song.old_length:
+            await self.manager.time.sleep(LENGTH_S)
         try:
             song.info = await fetch_song(self.hass, self.player, lookup_lyrics=True)
         except MusicAssistantMissing as err:
@@ -596,6 +672,9 @@ class PlayerCapture:
         live, self.live = self.live, None
         if song is None and live is None:
             return
+        if self._keeping is not None:
+            self._keeping.cancel()
+            self._keeping = None
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
@@ -662,6 +741,10 @@ class PlayerCapture:
 
 
 # ------------------------------------------------------------------ manager
+async def _nothing_measured(_track: Track | None) -> None:
+    return None
+
+
 class CaptureManager:
     """Captures for the auto-show players; autoshow.AutoShows tells it which players and when songs start."""
 
@@ -679,7 +762,9 @@ class CaptureManager:
         self.relay_factory = relay_factory
         self.store = store  # showmodel.ShowStore: the delays of the players
         self.ears: Any = None  # listening.LiveBeats: the players' listeners
-        self.song_began: Callable[[str, float | None], None] = lambda *_: None  # runner.ShowManager.song_began
+        self.song_began: Callable[..., None] = lambda *_: None  # runner.ShowManager.song_began
+        self.song_unlike: Callable[[str, bool], None] = lambda *_: None  # and song_unlike
+        self.measured: Callable[[Track | None], Awaitable[Measured | None]] = _nothing_measured  # the analysis of a song (__init__.py)
         self.players: dict[str, PlayerCapture] = {}
         self._tasks: set[asyncio.Task] = set()
 

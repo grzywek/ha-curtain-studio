@@ -583,6 +583,43 @@ h3:first-child { margin-top:0; }
 .diary li { display:flex; gap:12px; padding:7px 0; border-bottom:1px solid var(--divider-color); font-size:14px; line-height:1.4; }
 .diary time { flex:none; width:38px; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
 @media (prefers-reduced-motion: reduce) { .meter i { transition:none; } }
+/* Sync (sync.js): green, amber and red only say fine, take a look and problem, always with their own icon */
+#mu_step h3 { margin:24px 0 6px; }
+.lamp { flex:none; line-height:0; --mdc-icon-size:22px; color: var(--secondary-text-color); }
+.lamp.ok { color: var(--success-color, #43a047); } .lamp.warn { color: var(--warning-color, #ffa600); } .lamp.bad { color: var(--error-color, #db4437); }
+.verdict { display:flex; align-items:center; gap:14px; padding:14px; margin:12px 0; border-radius:var(--fe-box-r); background: var(--secondary-background-color); border-left:4px solid var(--divider-color); }
+.verdict.ok { border-left-color: var(--success-color, #43a047); } .verdict.warn { border-left-color: var(--warning-color, #ffa600); } .verdict.bad { border-left-color: var(--error-color, #db4437); }
+.verdict .say { font-size:17px; font-weight:500; line-height:1.35; }
+.verdict .big { flex:none; font-size:26px; font-weight:600; font-variant-numeric: tabular-nums; white-space:nowrap; }
+.verdict .grow, .advice .grow { flex:1; min-width:0; }
+.stepchart { position:relative; padding-left:84px; margin:4px 0 14px; font-size:11px; color: var(--secondary-text-color); }
+.stepchart svg { display:block; width:100%; height:96px; }
+.stepchart .axis { position:absolute; left:0; top:0; height:96px; width:78px; display:flex; flex-direction:column; justify-content:space-between; text-align:right; }
+.stepchart .when { display:flex; justify-content:space-between; margin-top:2px; }
+.stepchart .band { fill: var(--divider-color); opacity:.45; }
+.stepchart .zero { stroke: var(--secondary-text-color); stroke-width:1; vector-effect:non-scaling-stroke; }
+.stepchart polyline { fill:none; stroke: var(--primary-color); stroke-width:2; vector-effect:non-scaling-stroke; }
+.stepchart .dot { stroke: var(--primary-color); stroke-width:8; stroke-linecap:round; vector-effect:non-scaling-stroke; }
+.stepchart .hit { fill:transparent; }
+.advice { list-style:none; margin:0 0 8px; padding:0; }
+.advice li { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:10px 0; border-bottom:1px solid var(--divider-color); font-size:14px; line-height:1.4; }
+.advice .grow { min-width:200px; }
+.part, .dev { display:grid; gap:4px 12px; align-items:start; padding:10px 0; border-bottom:1px solid var(--divider-color); font-size:14px; line-height:1.4; }
+.part { grid-template-columns: 22px minmax(110px, 170px) minmax(0, 1fr); }
+.dev { grid-template-columns: 22px minmax(120px, 210px) minmax(0, 1fr) 180px; align-items:center; }
+.part .who, .dev .who { min-width:0; overflow-wrap:anywhere; }
+.dev .who .hint { display:block; margin:0; }
+.part .what .hint { margin:2px 0 0; }
+.dev .num { font-variant-numeric: tabular-nums; }
+.pings { width:100%; height:26px; display:block; border-bottom:1px solid var(--divider-color); }
+.pings rect { fill: var(--primary-color); } .pings rect.lost { fill: var(--error-color, #db4437); }
+.happened time { width:64px; }
+.happened ha-icon { flex:none; --mdc-icon-size:18px; color: var(--secondary-text-color); }
+.happened .warn ha-icon { color: var(--warning-color, #ffa600); } .happened .bad ha-icon { color: var(--error-color, #db4437); }
+@media (max-width: 640px) {
+  .part, .dev { grid-template-columns: 22px minmax(0, 1fr); } .part .what, .dev .num, .dev .pings { grid-column:2; }
+  .verdict { flex-wrap:wrap; } .verdict .grow { flex-basis:200px; } .verdict .big { margin-left:36px; } .stepchart .dot { stroke-width:5; }
+}
 .songrow { border-bottom:1px solid var(--divider-color); padding:10px 0; margin:0; }
 .songname { flex:1 1 160px; min-width:0; overflow-wrap:anywhere; }
 .songacts { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }

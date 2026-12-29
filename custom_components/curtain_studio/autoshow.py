@@ -53,13 +53,14 @@ from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, apply_exact_beats
 from .choreography import OWN as OWN_CHOREOGRAPHY, SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
-from .clock import Track
+from .clock import Track, in_music_assistant
 from .const import DOMAIN
 from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
 from .live_drawing import live_on
 from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysis_for, fetch_playing, fetch_song, relay_song_beats
 from .milkdrop import RelayBeats, collect_beats
+from .place import speed
 from .prelude import select_style
 from .runner import ShowManager, ShowRunner
 from .scene_colors import OWN
@@ -83,6 +84,7 @@ LINES = {
     "cover": "Showing the album's colours.",
     "nothing": "No show for this song.",
     "choreography": "Playing the song's own choreography.",
+    "led": "Another speaker runs these lights.",
     "error": "Could not start a show.",
 }
 CHOREOGRAPHY_LABEL = "Own choreography"
@@ -148,6 +150,7 @@ class AutoShows:
         self.status: dict[str, dict[str, Any]] = {}
         self._players: tuple[str, ...] = ()
         self._keys: dict[str, str | None] = {}
+        self._tracks: dict[str, Track] = {}  # the same song with its length, which may be corrected
         self._tasks: dict[str, asyncio.Task] = {}
         # Per player, while its song's scene plays: the task that reads the cover, the colours it found, or why there are none.
         self._cover_tasks: dict[str, asyncio.Task] = {}
@@ -175,6 +178,7 @@ class AutoShows:
         self._beat_light_changed()
         players = tuple(sorted(p for p, cfg in self.store.auto_settings().items() if cfg["enabled"]))
         if players == self._players:
+            self._let_go()
             return
         if self._unsub_state is not None:
             self._unsub_state()
@@ -195,6 +199,7 @@ class AutoShows:
             self._set(player, "idle", None)
             # A song that already plays gets its show now (Home Assistant restarted, or auto shows just turned on).
             self._consider(player, self.hass.states.get(player))
+        self._let_go()
 
     async def shutdown(self) -> None:
         for unsub in (self._unsub_state, self._unsub_signal, self._unsub_arrived):
@@ -229,6 +234,7 @@ class AutoShows:
     def _state_event(self, event: Event[EventStateChangedData]) -> None:
         self._note_played_through(event.data["old_state"], event.data["new_state"])
         self._consider(event.data["entity_id"], event.data["new_state"])
+        self._let_go()
 
     @callback
     def _note_played_through(self, old: State | None, new: State | None) -> None:
@@ -255,23 +261,96 @@ class AutoShows:
         if reached >= float(duration) - PLAYED_THROUGH_MARGIN_S:
             self._played_through[key] = now.isoformat()
 
+    def _plays_here(self, state: State | None) -> bool:
+        """Whether a song plays on one of Music Assistant's players. The same speaker has a second player where another integration knows it too
+        (LinkPlay, Cast). Its shows would take the curtain from the first one, without the delay and the beats that are set there."""
+        return state is not None and state.state in ACTIVE and in_music_assistant(state)
+
+    def _leader(self, player: str) -> str:
+        """Who runs the lights while this player plays: itself, or another player that has the same lights and plays the same music, because one is
+        a group and the other is in it. The one with a listener comes first, then a speaker before a group."""
+        settings, listeners = self.store.auto_settings(), self.store.listeners()
+
+        def lights(one: str) -> set[str]:
+            return {fx.id for fx in self.manager.resolve_fixtures((settings.get(one) or {}).get("fixtures"))[0]}
+
+        def together(one: str) -> set[str]:
+            state = self.hass.states.get(one)
+            return {one, *(state.attributes.get("group_members") or [])} if state is not None and self._plays_here(state) else set()
+
+        mine, group = lights(player), together(player)
+        same = [p for p in self._players if p != player and group & together(p) and mine & lights(p)]
+
+        def rank(one: str) -> tuple[bool, bool, str]:
+            state = self.hass.states.get(one)
+            return one not in listeners, state is not None and state.attributes.get("mass_player_type") == "group", one
+
+        return min([player, *same], key=rank)
+
+    @callback
+    def _give_way(self, player: str, leader: str) -> None:
+        """The leader's shows take the lights. This player starts none until it plays on its own again."""
+        state = self.hass.states.get(leader)
+        line = f"{state.name if state is not None else leader} runs these lights. Both play the same music."
+        if (self.status.get(player) or {}).get("line") == line:
+            return
+        if self.capture is not None:
+            self.capture.player_idle(player)
+        begun = self._tasks.get(player)
+        self._keys[player] = None
+        self._cancel(player)
+        self._set(player, "led", None, line=line)
+        if (begun is not None and not begun.done()) or self.manager.running_on(player):
+            self.hass.async_create_background_task(self._hand_over(player, leader, begun, line), name=f"curtain_studio gives way {player}")
+
+    @callback
+    def _let_go(self) -> None:
+        """Who gave way gets its lights back once its leader stopped, left the group or has its auto shows off. Its own next report could be minutes away."""
+        for player in self._players:
+            if self.status[player]["state"] == "led" and self._leader(player) == player:
+                self._consider(player, self.hass.states.get(player))
+
+    async def _hand_over(self, player: str, leader: str, begun: asyncio.Task | None, line: str) -> None:
+        """End the shows of a player that gives way. Before the two were in one group, its show may have taken the lights from the leader's."""
+        if begun is not None and not begun.done():
+            await asyncio.wait({begun})  # it was cancelled, but a show that was just starting still starts
+        if self._leader(player) == player:
+            return  # it plays on its own again
+        self._set(player, "led", None, line=line)
+        for runner in self.manager.running_on(player):
+            if runner.trigger == "auto":
+                await runner.stop("another speaker of the group runs the lights")
+        task = self._tasks.get(leader)
+        if self._keys.get(leader) and not self.manager.running_on(leader) and (task is None or task.done()):
+            self._keys[leader] = None
+            self._consider(leader, self.hass.states.get(leader))
+
     @callback
     def _consider(self, player: str, state: State | None) -> None:
-        if state is None or state.state not in ACTIVE:
+        if state is None or not self._plays_here(state):
             if self.capture is not None:
                 self.capture.player_idle(player)
-            if self._keys.get(player) is not None:
+            if self._keys.get(player) is not None or (self.status.get(player) or {}).get("state") == "led":
                 self._keys[player] = None
                 self._cancel(player)
                 self._set(player, "idle", None)
             return
+        if (leader := self._leader(player)) != player:
+            self._give_way(player, leader)
+            return
+        for other in self._players:
+            if other != player and self._plays_here(self.hass.states.get(other)) and self._leader(other) == player:
+                self._give_way(other, player)
         if state.state not in STARTED:
             return  # paused or buffering: a running show pauses with the player
         track = Track.from_state(state)
         key = song_key(track)
-        if not key or key == self._keys.get(player):
+        if not key:
             return
-        self._keys[player] = key
+        if key == self._keys.get(player):
+            self._heard_length(player, track, key)
+            return
+        self._keys[player], self._tracks[player] = key, track
         self._cancel(player)
         if self.capture is not None:
             self.capture.song_started(player, track)
@@ -279,6 +358,22 @@ class AutoShows:
             self.hass.async_create_task(self.choreographies.has_played(track), f"curtain_studio song played {player}")
         self._tasks[player] = self.hass.async_create_background_task(
             self._run(player, track, key), name=f"curtain_studio auto show {player}"
+        )
+
+    @callback
+    def _heard_length(self, player: str, track: Track, key: str) -> None:
+        """A live source names the next song a moment before it gives its length. Until then, the length is that of the song before, and songs are
+        told apart by it: on 2026-12-28, a song's own choreography was not found, and another picture played for the whole song."""
+        before = self._tracks.get(player)
+        if not track.source or before is None or track.duration == before.duration:
+            return
+        self._tracks[player] = track
+        if self.choreographies is None or self.choreographies.same_songs(before, track):
+            return
+        self._cancel(player)
+        self.hass.async_create_task(self.choreographies.has_played(track), f"curtain_studio song played {player}")
+        self._tasks[player] = self.hass.async_create_background_task(
+            self._run(player, track, key, again=True), name=f"curtain_studio song's length {player}"
         )
 
     @callback
@@ -510,9 +605,14 @@ class AutoShows:
                 notes.append(f"{f'“{name}”' if name else "The song's own choreography"} can't play: {err}")
                 continue
             self._shown[player] = choice.id
-            if bars := bars or await self.choreographies.analysed_bars(track):
+            look = {"type": "choreography", "id": choice.id}
+            analysed = await self.choreographies.analysed_bars(track)
+            if bars and analysed and bars != analysed and (rate := await self.hass.async_add_executor_job(speed, bars, analysed)) != 1.0:
+                _LOGGER.info("Curtain Studio: the choreography of %s was made from a recording that runs %+.2f %% faster", track.describe(), 100 * (1 / rate - 1))
+                look["rate"], bars = rate, [t / rate for t in bars]  # like everything in a show, they are in seconds of the song that plays
+            if bars := bars or analysed:
                 self._bars[player] = bars
-            return {"type": "choreography", "id": choice.id}, " ".join(notes)
+            return look, " ".join(notes)
 
     def _universal_name(self, uid: str) -> str:
         piece = self.choreographies.universal.get(uid)

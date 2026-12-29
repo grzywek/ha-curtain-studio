@@ -137,6 +137,23 @@ async def ws_curtain_rest_save(hass, connection, msg):
     return {"curtain": engine.address, "rest_after": engine.rest_after}
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/curtain_board/save", vol.Required("curtain"): str, vol.Required("plays"): bool}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_curtain_board_save(hass, connection, msg):
+    """Whether the board of a curtain by wire shows choreographies by its own clock (docs/adr/032)."""
+    from . import resolve_engine  # noqa: PLC0415
+
+    engine = resolve_engine(hass, msg["curtain"])
+    if not engine.capabilities["rgb"]:
+        raise ValueError("this curtain is connected over Bluetooth, so it has no board that could play by itself")
+    engine.set_board_plays(msg["plays"])
+    return {"curtain": engine.address, "plays": engine.board_plays}
+
+
 # ------------------------------------------------------------------ playing
 @websocket_api.websocket_command(
     {
@@ -376,6 +393,7 @@ EXTRA_WS = (
     ws_preview_action,
     ws_curtain_view_save,
     ws_curtain_rest_save,
+    ws_curtain_board_save,
     ws_play_action,
     ws_library,
     ws_library_subscribe,

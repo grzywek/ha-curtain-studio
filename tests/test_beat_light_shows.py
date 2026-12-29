@@ -11,11 +11,11 @@ from homeassistant.core import HomeAssistant
 from custom_components.curtain_studio.autoshow import AutoShows
 from custom_components.curtain_studio.choreography import ChoreographyError, read_file, song_key
 from custom_components.curtain_studio.const import WHITE
-from custom_components.curtain_studio.wire import BEAT_LIGHT
+from custom_components.curtain_studio.wire import BEAT_LIGHT, PICTURE_S
 
 from .conftest import HOME
 from .fakes import FakeScenes, picture
-from .ma_fakes import MA_PLAYER, FakeMass, add_music_assistant, track, unload_music_assistant
+from .ma_fakes import MA_PLAYER, FakeMass, add_music_assistant, set_live_player, track, unload_music_assistant
 from .test_choreography import file
 from .test_choreography_plays import (  # noqa: F401 - rig, stage, air and wired are fixtures
     SCENE,
@@ -76,7 +76,8 @@ async def lit_at(stage, seconds: float = 6) -> list[float]:  # noqa: F811
 
 
 def on_bars(times: list[float], first: float, bar: float = 2.0) -> bool:
-    return len(times) >= 2 and all(abs((t - first + bar / 2) % bar - bar / 2) < 0.02 for t in times)
+    """The picture nearest to the beat carries the light."""
+    return len(times) >= 2 and all(abs((t - first + bar / 2) % bar - bar / 2) < PICTURE_S / 2 + 0.012 for t in times)
 
 
 def mark(stage) -> list[str]:  # noqa: F811
@@ -142,6 +143,46 @@ async def test_without_beats_in_the_file_it_takes_those_of_the_songs_analysis(ha
     await settle(stage, "choreography")
     await found(stage)
     assert on_bars(await lit_at(stage), 0.7) and mark(stage) == []
+
+
+@pytest.mark.parametrize(("longer", "told"), [(1.004, True), (1.0, False)])
+async def test_a_choreography_from_a_faster_recording_keeps_to_the_song(hass: HomeAssistant, stage, longer: float, told: bool) -> None:  # noqa: F811
+    """The pictures and the beats of a file that ran 0.4 % faster than the song in Spotify (2026-12-29)."""
+    song = song_of(track())
+    await stage.choreographies.store(file(song, beats=beats(0.3)))
+    dossier = example()
+    dossier["song"] = {**dossier["song"], **song}
+    times = [round((0.3 + k * 0.5) * longer, 4) for k in range(380)]
+    dossier["tempo"].update(
+        beats=[{"t": t, "downbeat": k % 4 == 0} for k, t in enumerate(times)],
+        bars=[{"start": t, "beats": 4, "first_beat": 4 * k, "confidence": 0.9} for k, t in enumerate(times[::4])],
+    )
+    await stage.choreographies.dossiers.async_save(song_key(song), dossier)
+    await start_song(hass, stage)
+    await settle(stage, "choreography")
+    (runner,) = stage.manager.running_on(MA_PLAYER)
+    look = next(w for w in runner.workers).cues[0]["look"]
+    assert look.get("rate", 1) == pytest.approx(1 / longer, abs=1e-5) and ("rate" in look) is told
+    assert runner.downbeats[40] == pytest.approx(times[160], abs=0.002)
+
+
+async def test_a_file_from_the_owners_computer_keeps_to_the_song_in_spotify(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    """Its file has no URI and another length, and the song's analysis has a key of its own (2026-12-29)."""
+    longer, song = 1.004, song_of(track())
+    hand = {**song, "uris": [], "duration": round(song["duration"] / longer, 2)}
+    await stage.choreographies.store(file(hand, beats=beats(0.3, count=370)))
+    dossier = example()
+    dossier["song"] = {**dossier["song"], **song}
+    times = [round((0.3 + k * 0.5) * longer, 4) for k in range(370)]
+    dossier["tempo"].update(
+        beats=[{"t": t, "downbeat": k % 4 == 0} for k, t in enumerate(times)],
+        bars=[{"start": t, "beats": 4, "first_beat": 4 * k, "confidence": 0.9} for k, t in enumerate(times[::4])],
+    )
+    await stage.choreographies.dossiers.async_save(song_key(song), dossier)
+    set_live_player(hass, stage.time, track(bpm=None))
+    await settle(stage, "choreography")
+    (runner,) = stage.manager.running_on(MA_PLAYER)
+    assert runner.workers[0].cues[0]["look"]["rate"] == pytest.approx(1 / longer, abs=1e-5) and stage.choreographies.is_analysed(runner.clock.track)
 
 
 async def test_without_any_of_these_music_assistant_is_asked_and_the_choreography_goes_on(hass: HomeAssistant, stage) -> None:  # noqa: F811

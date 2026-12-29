@@ -30,6 +30,7 @@ _LOGGER = logging.getLogger(__name__)
 
 FULL_EVERY = 20
 UPLOAD_ATTEMPTS = 3
+RATE_S = 2.0  # the pictures a second are an average over so long
 REST_MIN = 5  # after so many minutes without a change, a curtain switches itself off, unless its owner chose another number
 REST_MOST_MIN = 24 * 60
 REST_CHECK_S = 15
@@ -93,7 +94,7 @@ class CurtainEngine:
             "skipped": [],
             "updated": None,
         }
-        self._last_frame_at: float | None = None
+        self._frames_at: list[float] = []  # when the job's last pictures were sent
         # Delta uploads only send changed pixels. A full picture goes out at the
         # start of every job and every FULL_EVERY frames, so the curtain can't
         # drift away from last_frame (power cut, Hello Fairy studio upload...).
@@ -160,6 +161,11 @@ class CurtainEngine:
         self.status["updated"] = dt_util.utcnow().isoformat()
         async_dispatcher_send(self.hass, SIGNAL_STATUS.format(self.address))
         self._notify()
+
+    @property
+    def watched(self) -> bool:
+        """Whether a page is open that shows this curtain."""
+        return bool(self._listeners)
 
     @callback
     def _notify(self) -> None:
@@ -466,11 +472,10 @@ class CurtainEngine:
         if frame != self.last_frame or brightness != self.level or self.showing != "picture":
             self._touch()
         now = monotonic()
-        fps = None
-        if self._last_frame_at is not None and self.running:
-            period = now - self._last_frame_at
-            fps = round(1.0 / period, 2) if period > 0 else None
-        self._last_frame_at = now
+        # Over RATE_S. The gap between two pictures alone jumps up and down even when they come evenly enough for the eye.
+        self._frames_at = [*[t for t in self._frames_at[:-1] if t >= now - RATE_S], *self._frames_at[-1:], now] if self.running else []
+        period = now - self._frames_at[0] if self._frames_at else 0.0
+        fps = round((len(self._frames_at) - 1) / period, 1) if period > 0 else None
         avg = self.status["avg_upload_s"]
         if result.packets:
             avg = result.seconds if avg is None else avg * 0.7 + result.seconds * 0.3
@@ -516,7 +521,7 @@ class CurtainEngine:
     ) -> int:
         await self.stop()
         self._stop = asyncio.Event()
-        self._last_frame_at = None
+        self._frames_at = []
         self._full_next = True
         self.job_serial += 1
         self._touch()

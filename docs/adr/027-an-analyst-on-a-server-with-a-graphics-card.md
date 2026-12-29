@@ -1,6 +1,6 @@
 # 027: An analyst on a server with a graphics card
 
-Date: 2026-12-28. Status: proposed. The role is built and tested, and the analysis was measured on the owner's server. No analyst runs there yet.
+Date: 2026-12-28. Status: accepted. The owner's server has run an analyst since 2026-12-28. Later that day, he decided that the server should also make the choreographies, in a second worker beside the analyst. For Curtain Studio, that one is the main worker, so nothing changes here.
 
 ## Context
 

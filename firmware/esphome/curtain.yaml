@@ -19,6 +19,7 @@ substitutions:
   curtain_one_breaks: 0us  # 0us sets it for each picture (README.md)
   curtain_zero_power: 2.5us  # 2 to 4.2; longer gives more light (README.md)
   curtain_one_power: 6.5us  # 5 to 8; shorter gives more pictures a second (README.md)
+  curtain_buffer: 64kB  # memory for pictures that Curtain Studio sends ahead of their time; 0 for none (README.md)
   curtain_feeds: "1"  # 2 with a second pair of wires to the far end of the curtain (README.md)
 
 esphome:
@@ -58,6 +59,7 @@ light:
     zero_power: ${curtain_zero_power}
     one_power: ${curtain_one_power}
     feeds: ${curtain_feeds}
+    buffer: ${curtain_buffer}
     gamma_correct: 1.0  # the pictures already hold the light each LED should give
     restore_mode: ALWAYS_OFF
     effects:
