@@ -841,7 +841,7 @@ The token works only for this API. It gives no access to the rest of Home Assist
 
 | Request | Response |
 |---|---|
-| `GET jobs/next` | 200 with the job, leased to the worker for `lease_s` seconds: 30 minutes, or 4 hours for a stand-in. `audio.url` is a path on this server. 204 if no job is waiting, if a stand-in asks and the main worker has called in the last hour, or if an analyst has called in the last day and another worker asks. |
+| `GET jobs/next` | 200 with the job, leased to the worker for `lease_s` seconds: 30 minutes, or 4 hours for a stand-in. `audio.url` is a path on this server. `text_sources` lists the values that a dossier may give as the source of its lyrics. 204 if no job is waiting, if a stand-in asks and the main worker has called in the last hour, or if an analyst has called in the last day and another worker asks. |
 | `GET jobs/<job_id>/audio` | The recording as 8-bit unsigned mono WAV. |
 | `POST jobs/<job_id>/result` | Accepts the song dossier (`docs/dossier.schema.json`). 200 when it is stored. 400 with `errors` when it is invalid; the worker may send a corrected dossier until its lease ends. 409 when the lease has expired. |
 | `POST jobs/<job_id>/fail` | Accepts `{"reason": "…"}`. The reason appears in *Settings → Auto shows → Worker*. |

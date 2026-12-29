@@ -153,7 +153,7 @@
       "required": ["text_source", "language", "lines"],
       "additionalProperties": false,
       "properties": {
-        "text_source": {"enum": ["music_assistant_lrc", "music_assistant_plain", "none"]},
+        "text_source": {"enum": ["music_assistant_lrc", "music_assistant_plain", "lrclib_lrc", "lrclib_plain", "none"]},
         "language": {"type": ["string", "null"], "description": "ISO 639-1, for example pl"},
         "lines": {
           "type": "array",
@@ -188,7 +188,7 @@
         },
         "lrc_check": {
           "type": ["object", "null"],
-          "description": "Music Assistant's synced lines against the alignment",
+          "description": "The synced lines against the alignment",
           "required": ["lines", "off_over_1s"],
           "properties": {"lines": {"type": "integer"}, "off_over_1s": {"type": "array", "items": {"type": "integer"}}}
         }

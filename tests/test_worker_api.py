@@ -122,7 +122,7 @@ async def test_a_whole_job_from_lease_to_dossier(hass: HomeAssistant, worker, ha
     response = await worker.client.get(f"{API}/jobs/next", headers=worker.headers())
     assert response.status == 200
     body = await response.json()
-    assert set(body) == {"job_id", "key", "cover", "song", "lyrics", "audio", "relay_beats", "palette", "lease_s"}
+    assert set(body) == {"job_id", "key", "cover", "song", "lyrics", "text_sources", "audio", "relay_beats", "palette", "lease_s"}
     assert body["key"] == KEY and body["cover"] is None
     assert body["lease_s"] == LEASE_S == 1800
     assert body["song"] == SONG and body["lyrics"] == LYRICS
@@ -130,6 +130,7 @@ async def test_a_whole_job_from_lease_to_dossier(hass: HomeAssistant, worker, ha
     assert body["audio"]["start_s"] == 0.4 and body["audio"]["duration_s"] == pytest.approx(18.0)
     assert body["audio"]["url"] == f"{API}/jobs/{job['job_id']}/audio"
     assert body["relay_beats"][0] == {"t": 1.0, "downbeat": True}
+    assert {"lrclib_lrc", "lrclib_plain"} <= set(body["text_sources"])  # without them, the worker would not look for lyrics itself
     assert body["palette"] == {"colours": ["#1d3557"], "source": "relay"}
     # Leased: nothing else waits.
     assert (await worker.client.get(f"{API}/jobs/next", headers=worker.headers())).status == 204
