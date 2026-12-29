@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import struct
 import zlib
+from collections.abc import Callable
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -31,6 +32,7 @@ class FakePlayer:
         self.board, self.time, self.size = board, board.time, size
         self.firmware, self.online = False, True
         self.slow_s = 0.0  # what the first answer after a connection takes
+        self.pause: Callable[[], float] = lambda: 0.5  # between two messages about what it shows
         self.opened = 0
         self.log: list[tuple[float, bytes]] = []  # what arrived, and when by the board's clock; b"": a new connection
         self.shown: list[tuple[float, int, bytes]] = []
@@ -70,7 +72,7 @@ class FakePlayer:
 
     async def _tell_often(self, wire: _Wire) -> None:
         while self.wire is wire:
-            await self.time.sleep(0.5)
+            await self.time.sleep(self.pause())
             self.go_on()
             if self.wire is wire:
                 self.tell_state()

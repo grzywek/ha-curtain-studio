@@ -707,7 +707,7 @@ class CurtainWorker(LaneWorker):
         self.ahead_after = -1e9  # the next try
         self.ahead_wait = AHEAD_AGAIN_S
         self.ahead_missed = 0  # how many pictures the board had left out before
-        self.ahead_told = (-1e9, 0)  # when the sensors heard the last time how many pictures the board had shown
+        self.ahead_told = (-1e9, 0, 0)  # when the sensors heard it the last time, how many pictures had been due on the board, and how many it had shown
 
     def stop_events(self) -> list[asyncio.Event]:
         return [self._stop] if self._stop is not None else []
@@ -943,7 +943,8 @@ class CurtainWorker(LaneWorker):
             link.hand_over()
             self.lit_until = None
             self.ahead_wait = AHEAD_AGAIN_S
-            self.ahead_told, self.ahead_missed = (now, link.player.state.shown), link.player.state.missed
+            shown, missed = link.player.state.shown, link.player.state.missed
+            self.ahead_told, self.ahead_missed = (now, shown + missed, shown), missed
         if ahead.trouble or not self._can_go_ahead() or now >= ahead.until:
             self._from_here(ahead.trouble or "the board has no more pictures")
             return False
@@ -992,9 +993,11 @@ class CurtainWorker(LaneWorker):
         ahead, state, now = self.ahead, self.engine.link.player.state, self.runner.time.now()
         number = min(max(0, ahead.number), ahead.last - 1)
         often = None
-        if state is not None and now - self.ahead_told[0] >= 2:
-            often = (state.shown - self.ahead_told[1]) / (now - self.ahead_told[0])
-            self.ahead_told = (now, state.shown)
+        if state is not None and now - self.ahead_told[0] >= 2 and (came := state.shown + state.missed - self.ahead_told[1]) > 0:
+            # How many of the pictures that were due it has shown. Its messages do not come evenly, so with the time between two of them by our clock
+            # the page said 13 a second and then 18, while the board showed every one (2026-12-29).
+            often = (state.shown - self.ahead_told[2]) / came / ahead.step
+            self.ahead_told = (now, state.shown + state.missed, state.shown)
         lit = None if self.ahead_lit is None else number in self.ahead_lit
         self.engine.shows(self.ahead_pictures[number * PICTURE_BYTES : (number + 1) * PICTURE_BYTES], self.level, lit, often=often)
         self.drawn = (pos + self.ahead_lead, now)

@@ -43,9 +43,9 @@ def seen(rig, since: float) -> list[tuple[float, int]]:  # noqa: F811
     return sorted(live + [(at, number(rig.board.player.rows(k))) for k, (at, _n, _p) in enumerate(rig.board.player.shown) if at >= since])
 
 
-def off(rig, start: float, pictures: list[tuple[float, int]]) -> float:  # noqa: F811
-    """The farthest a picture was from its moment in the song."""
-    return max(abs(n * STEP - (at - start + rig.engine.ahead)) for at, n in pictures)
+def off(rig, start: float, pictures: list[tuple[float, int]], rate: float = 1.0) -> float:  # noqa: F811
+    """The farthest a picture was from its moment in the song. `rate`: seconds of the choreography in one second of the song."""
+    return max(abs(n * STEP - (at - start + rig.engine.ahead) * rate) for at, n in pictures)
 
 
 async def test_the_board_takes_over_and_nobody_sees_it(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
@@ -160,6 +160,41 @@ async def test_a_board_that_restarts_gets_the_song_again(hass: HomeAssistant, ri
     await rig.time.advance(12)
     assert off(rig, start, seen(rig, back + 6)) < 0.6 * STEP and rig.engine.link.plays_itself
     assert rig.engine.running
+
+
+async def test_a_choreography_from_a_faster_recording_keeps_to_the_song(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
+    """On 2026-12-29, the lights ran ahead of a song because its choreography came from a recording that is 0.39 % faster. The board shows most pictures."""
+    rate = 1 / 1.0039
+    start = await play_show(hass, rig, lane((0, {**rig.look, "rate": rate})))
+    await rig.time.run_until(start + 50)
+    pictures = seen(rig, start + START_FADE_S + 0.1)
+    assert off(rig, start, pictures, rate) < 0.6 * STEP < off(rig, start, pictures)
+    assert player.shown[-1][0] > start + 49 and max(rig.board.times) < start + 4  # Home Assistant showed only the first ones
+
+
+async def test_messages_that_come_unevenly_do_not_change_the_count(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
+    """The page said 13 pictures a second while the board showed 15 (2026-12-29)."""
+    chance, told = random.Random(7), []
+    player.pause = lambda: chance.uniform(0.4, 1.4)
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 8)
+    for _ in range(80):
+        await rig.time.advance(0.5)
+        told.append(rig.engine.status["fps"])
+    assert set(told) == {15.0} and rig.engine.link.plays_itself
+
+
+async def test_pictures_that_the_board_left_out_are_counted(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 10)
+    player.go_on()
+    del player.shown[-10:]  # the board was busy when these were due
+    player.missed += 10
+    told = []
+    for _ in range(12):
+        await rig.time.advance(0.5)
+        told.append(rig.engine.status["fps"])
+    assert min(told) == pytest.approx(10, abs=1.5) and told[-1] == 15.0
 
 
 async def test_a_small_correction_is_not_seen(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
