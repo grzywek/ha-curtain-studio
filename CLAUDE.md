@@ -112,7 +112,8 @@ shows commit hashes in place of versions (2026-12-27).
   `ws_lighting.py`, the page's switch and the action `set_lighting_mode` change the mode. `moods.py` makes the curtain's pictures for each mode, and `runner.Reel`
   moves between them during a song. `lights_store.py` keeps the lights files (docs/lights-format.md) beside the choreographies.
 - The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
-  `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads. `room.py`
+  `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads;
+  `room_lamps.js` the section *Connect your lamps*, which makes the lamps' settings from the room file. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
 - The room's lamps (docs/adr/033): `lights_file.py` reads a lights file (docs/lights-format.md), `lamps.py` checks the lamps' settings and puts a file's
   cells onto a strip's pixels, `live_light.py` makes the light from the curtain's pictures for songs without a file. `room_lamps.py` `RoomLamps` plays
