@@ -23,8 +23,18 @@ try {
   start.writeUInt32BE(head.length, 5);
   writeFileSync(join(local, "songs/a.csch"), Buffer.concat([start, head, Buffer.from("pictures")]));
   writeFileSync(join(local, "songs/a.flac"), "sound");
+  const light = (designer) => {
+    const about = Buffer.from(JSON.stringify({ designer })), begin = Buffer.alloc(9);
+    begin.write("CSLT", "latin1");
+    begin[4] = 1;
+    begin.writeUInt32BE(about.length, 5);
+    return Buffer.concat([begin, about, Buffer.from("light")]);
+  };
+  writeFileSync(join(local, "songs/a.cslt"), light("a-model, medium, brief 1"));
+  writeFileSync(join(local, "songs/b.cslt"), light("automatic"));
   writeFileSync(join(local, "my-room.json"), JSON.stringify({ version: 1, name: "Secret room" }));
-  writeFileSync(join(local, "songs.json"), JSON.stringify([{ id: "secret-id", pictures: "songs/a.csch", audio: null }, { id: "b", pictures: "songs/a.csch", audio: "songs/a.flac" }]));
+  writeFileSync(join(local, "songs.json"), JSON.stringify([{ id: "secret-id", pictures: "songs/a.csch", audio: null }, { id: "b", audio: "songs/a.flac", rate: 1.01, offset: -2, choreographies: [
+    { name: "Secret own", pictures: "songs/a.csch", lights: [{ name: "Designed", file: "songs/a.cslt" }, { name: "Automatic", file: "songs/b.cslt" }] }, { name: "Tide", pictures: "songs/a.csch" }] }]));
   const { files, songs } = await collect(local, async (path) => readFileSync(path));
   out.songs = songs;
 
@@ -32,6 +42,9 @@ try {
   mkdirSync(lost);
   writeFileSync(join(lost, "songs.json"), JSON.stringify([{ id: "a", pictures: "songs/gone.csch", audio: null }]));
   out.lost = await tried(() => collect(lost));
+  writeFileSync(join(lost, "a.csch"), "CSLT");
+  writeFileSync(join(lost, "songs.json"), JSON.stringify([{ id: "a", pictures: "a.csch" }]));
+  out.mistaken = await tried(() => collect(lost));
 
   const password = randomBytes(12).toString("hex"); // it lives only in this process
   out.short = await tried(() => write(files, "four", to, FEW));
@@ -41,14 +54,16 @@ try {
   out.files = listed();
   const all = listed().map((f) => readFileSync(join(to, f)).toString("latin1")).join("\n");
   out.leaks = ["Secret", "secret-id", "Nobody", password, "my-room"].filter((word) => all.includes(word));
-  out.titleLeaks = listed().filter((f) => f.startsWith("data") && readFileSync(join(to, f)).includes("CSCH"));
+  out.titleLeaks = listed().filter((f) => f.startsWith("data") && readFileSync(join(to, f)).toString("latin1").match(/CSCH|CSLT/));
 
   const { lock } = JSON.parse(readFileSync(join(to, "data/lock.json"), "utf8")), data = (name) => readFileSync(join(to, "data", name));
   const open = await unlock(password, lock);
   out.room = JSON.parse(new TextDecoder().decode(await open("room.bin", data("room.bin")))).room.name;
-  out.sound = new TextDecoder().decode(await open("2b.bin", data("2b.bin")));
+  out.sound = new TextDecoder().decode(await open(songs[1].audio, data(songs[1].audio)));
+  const [designed] = songs[1].choreographies[0].lights;
+  out.light = new TextDecoder().decode(await open(designed.file, data(designed.file))).slice(0, 4);
   out.wrong = await unlock(`${password}x`, lock).then(() => "opened", (e) => (e instanceof WrongPassword ? "refused" : e.message));
-  out.swapped = await tried(() => open("1a.bin", data("2a.bin")));
+  out.swapped = await tried(() => open("1.bin", data("2.bin")));
   const broken = data("room.bin");
   broken[40] ^= 1;
   out.changed = await tried(() => open("room.bin", broken));

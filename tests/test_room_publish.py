@@ -24,8 +24,8 @@ def made() -> dict[str, Any]:
 
 
 def test_the_folder_has_everything_that_the_page_loads(made: dict[str, Any]) -> None:
-    code = [f"js/{name}.js" for name in ("locked", "room_gl", "room_light", "room_scene", "room_view", "room_walk", "visit")]
-    assert made["files"] == ["data/1a.bin", "data/2a.bin", "data/2b.bin", "data/lock.json", "data/room.bin", "index.html", *code]
+    code = [f"js/{name}.js" for name in ("locked", "room_gl", "room_light", "room_scene", "room_songs", "room_view", "room_walk", "visit")]
+    assert made["files"] == [*(f"data/{n}.bin" for n in range(1, 7)), "data/lock.json", "data/room.bin", "index.html", *code]
     assert made["missing"] == [] and made["used"] >= 4
 
 
@@ -36,6 +36,14 @@ def test_nothing_about_the_room_or_the_songs_can_be_read(made: dict[str, Any]) -
 def test_the_password_opens_the_files(made: dict[str, Any]) -> None:
     assert made["room"] == "Secret room" and made["sound"] == "sound"
     assert [(s["id"], s["title"], "audio" in s) for s in made["songs"]] == [("song1", "Secret song", False), ("song2", "Secret song", True)]
+
+
+def test_the_light_of_a_song_goes_along(made: dict[str, Any]) -> None:
+    assert made["light"] == "CSLT"
+    first, second = made["songs"]
+    assert [(c["name"], c["lights"]) for c in first["choreographies"]] == [("", [])]
+    assert [(c["name"], [(light["name"], light["designed"]) for light in c["lights"]]) for c in second["choreographies"]] == [("Secret own", [("Designed", True), ("Automatic", False)]), ("Tide", [])]
+    assert second["rate"] == 1.01 and second["offset"] == -2 and "a.csch is not a choreography file" in made["mistaken"]
 
 
 def test_nothing_else_opens_them(made: dict[str, Any]) -> None:

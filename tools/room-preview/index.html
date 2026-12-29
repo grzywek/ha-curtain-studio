@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Room preview</title>
-<style>html, body { margin: 0; background: #1b1c20; color: #e8e8ea; font-family: system-ui, sans-serif; } p { padding: 24px; }</style>
+<style>
+:root { color-scheme: light dark; }
+html, body { margin: 0; background: #1b1c20; color: #e8e8ea; font-family: system-ui, sans-serif; } p { padding: 24px; }
+/* The panel gives these colours in Home Assistant. Without them, the room is dark. */
+@media (prefers-color-scheme: light) {
+  html, body { background: #fff; color: #1b1c20; }
+  curtain-room { --primary-text-color: #1b1c20; --secondary-text-color: #5b5f68; --divider-color: #d9dbe0; --card-background-color: #fff; --secondary-background-color: #f0f1f4; --primary-color: #0b86d6; --warning-color: #a35200; }
+}
+</style>
 </head>
 <body>
 <!--
@@ -13,7 +21,7 @@
 -->
 <curtain-room page></curtain-room>
 <script type="module">
-const { readChoreography } = await import("/frontend/room_light.js");
+const { readChoreography, readLights } = await import("/frontend/room_light.js");
 await import("/frontend/room_view.js");
 const view = document.querySelector("curtain-room");
 const get = async (path) => {
@@ -21,10 +29,18 @@ const get = async (path) => {
   if (!answer.ok) throw new Error(`${path}: ${answer.status}`);
   return answer;
 };
+const bytes = async (path) => (await get(path)).arrayBuffer();
 try {
   const own = await fetch("/room.json"), { EXAMPLE_ROOM } = await import("/frontend/room_example.js");
   const text = own.ok ? await own.text() : JSON.stringify(EXAMPLE_ROOM), room = JSON.parse(text), key = "room-preview", kept = JSON.parse(localStorage.getItem(key) || "null");
-  view.songs = (await (await get("/songs")).json()).map((s) => ({ ...s, load: async () => ({ song: await readChoreography(await (await get(`/songs/${s.id}/pictures`)).arrayBuffer()), audio: s.sound ? `/songs/${s.id}/audio` : null }) }));
+  view.songs = (await (await get("/songs")).json()).map((s) => ({
+    ...s,
+    choreographies: s.choreographies.map((c) => ({
+      name: c.name,
+      load: async () => ({ song: await readChoreography(await bytes(c.pictures)), audio: s.sound ? `/songs/${s.id}/audio` : null }),
+      lights: c.lights.map((l) => ({ ...l, load: async () => readLights(await bytes(l.file)) })),
+    })),
+  }));
   const lightsOf = (r) => ({ name: r.name, lights: r.lights }), original = lightsOf(JSON.parse(text)); // only the lights: images would not fit in the browser's store
   view.addEventListener("room-changed", (e) => e.detail.name === original.name && localStorage.setItem(key, JSON.stringify({ from: original, room: lightsOf(e.detail) })));
   // The room file may be new since the last visit: what was changed here for a light goes into it, field by field.
