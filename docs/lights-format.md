@@ -55,6 +55,7 @@ How to read the data:
 | Item | Maximum |
 |---|---|
 | Song | 15 minutes |
+| `fps` | 60 |
 | Room | 20 lights, with 600 cells in total |
 | Whole file | 12,000,000 bytes |
 | Its light, unpacked | 200,000,000 bytes |
