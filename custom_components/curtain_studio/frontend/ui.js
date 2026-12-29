@@ -642,6 +642,20 @@ h3:first-child { margin-top:0; }
 .songplayer .bar { display:flex; align-items:center; gap:10px; }
 .songplayer .bar input { flex:1; min-width:0; }
 .songplayer output { font-size:13px; font-variant-numeric: tabular-nums; }
+/* the lamps of the room (room_lamps.js) */
+.rlamps { border-top:1px solid var(--divider-color); }
+.rlamp { display:grid; grid-template-columns: minmax(0, 1fr) minmax(0, 230px); gap:8px 12px; align-items:center; padding:10px 0; border-bottom:1px solid var(--divider-color); }
+.rlamp .who { min-width:0; overflow-wrap:anywhere; } .rlamp .who b { font-weight:500; } .rlamp .who .hint { display:block; }
+.rlamp .set, .rlamp details { grid-column:1 / -1; }
+.rlamp .set { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:end; }
+.rlamp .set label { display:flex; flex-direction:column; gap:3px; font-size:13px; color: var(--secondary-text-color); }
+.rlamp .set .wide { flex:1 1 200px; max-width:360px; }
+.rlamp .set .tick { flex-direction:row; align-items:center; gap:7px; min-height:var(--fe-ctl-h); }
+.rlamp input[type=text], .rlamp input[type=number], .rlamp select { font-size:16px; width:100%; min-width:0; } .rlamp .set input[type=number] { width:96px; }
+.rlamp .rng input { width:150px; }
+.rlamp summary { cursor:pointer; font-size:13px; color: var(--secondary-text-color); padding:4px 0; }
+#roomlamps { margin-top:18px; } #roomlamps .bad { color: var(--error-color, #c62828); }
+@media (max-width: 600px) { .rlamp { grid-template-columns: 1fr; } .rlamp .set .wide { max-width:none; } }
 .hide { display:none !important; }
 kbd { font-size:11px; padding:1px 5px; border-radius:4px; border:1px solid var(--divider-color); background: var(--secondary-background-color); }
 `;

@@ -27,6 +27,8 @@ export const MODES = [
   { id: "normal", name: "Normal", about: "Light that follows the song" },
   { id: "party", name: "Party", about: "As bright and fast as the lamps can go" },
 ];
+/** How much of its full light a light uses in a show, unless the user says otherwise: a GU10 gives far more light than the whole curtain. */
+export const STRENGTH = { curtain: 1, spot: 0.12, strip: 0.12, screen: 0.5 };
 export const CALM = 0.7;
 export const PARTY = 5;
 /** How bright a lamp gets in a mode at most, as a share of its full light (docs/lights-format.md). */

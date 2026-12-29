@@ -218,7 +218,16 @@ The tab **Room** shows a room with its curtain, LED strips and lamps, and the li
   - **Plan in the corner**: shows where you are. Click a place on it to go there.
 - **List of lights**: switch each light on or off, move it, turn it or change its brightness. An administrator's changes are saved. Other people's last until they leave the page.
 
-This tab does not send anything to your lamps. To describe your own room, with 3D models of your furniture if you have them, see [docs/room-file.md](docs/room-file.md).
+**Connect your lamps**, below the room, makes your real lamps play along with the music. An administrator chooses how each lamp or strip is connected:
+
+- *Light in Home Assistant*: works with any light that can be dimmed.
+- *LED strip on WLED*: enter the address of the strip's controller and check the pixel count. It is filled in from the strip's length, at 70 pixels per metre. If several strips share a controller, also enter the first pixel of each, counted from 0. [This guide](docs/wled-strips.md) shows how to set up WLED.
+
+Then press **Save lamps**. The list also shows what each lamp is doing now.
+
+Names, places and brightness come from the room, so the real lamps match the preview. If you move a lamp or change its brightness in the room, save the lamps again.
+
+The preview itself does not send anything to your lamps. To describe your own room, with 3D models of your furniture if you have them, see [docs/room-file.md](docs/room-file.md).
 
 The bar at the bottom always shows what is ready to send. Choose a duration ("until stopped", 5 min, 1 h…),
 then **Save** it to the library or **Show** it on the curtain.

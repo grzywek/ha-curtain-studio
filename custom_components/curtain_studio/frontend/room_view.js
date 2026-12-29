@@ -13,14 +13,12 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, length } = await load("room_scene.js");
 const { RoomView3D } = await load("room_gl.js");
 const { EYES, Fingers, between, clickTo, fits, lookOf, planOf, standNear, stepOf, stepTo, wayOf } = await load("room_walk.js");
-const { CALM, FPS, Follower, IDEAS, LINKS, MODES, PARTY, SLOW, beatAt, brightest, commandAt, commandsOf, demoSong, ideaAt, ideaFile, lightsAt, makeSong, passOver, pictureAt, placesOf, readChoreography, readLights, speaksFor } = await load("room_light.js");
+const { CALM, FPS, Follower, IDEAS, LINKS, MODES, PARTY, SLOW, STRENGTH, beatAt, brightest, commandAt, commandsOf, demoSong, ideaAt, ideaFile, lightsAt, makeSong, passOver, pictureAt, placesOf, readChoreography, readLights, speaksFor } = await load("room_light.js");
 const { choreographiesOf, findSongs, timingOf } = await load("room_songs.js");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-/** How much of its full light a light uses in a show, unless the user says otherwise: a GU10 gives far more light than the whole curtain. */
-const STRENGTH = { curtain: 1, spot: 0.12, strip: 0.12, screen: 0.5 };
 const ICONS = {
   sound: '<path d="M4 9v6h4l5 5V4L8 9zm12.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4zM14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600z"/>', close: '<path d="M18.300 7.100l-1.400-1.400L12 10.600 7.100 5.700 5.700 7.100l4.900 4.900-4.900 4.900 1.400 1.400 4.900-4.900 4.900 4.900 1.400-1.400-4.900-4.900z"/>',
   play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', more: '<path d="M7 10l5 5 5-5z"/>', silent: '<path d="M4 9v6h4l5 5V4L8 9zm12.6 3l2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/>', small: '<path d="M5 16h3v3h2v-5H5zM8 8H5v2h5V5H8zM14 19h2v-3h3v-2h-5zM16 8V5h-2v5h5V8z"/>', full: '<path d="M7 14H5v5h5v-2H7zM5 10h2V7h3V5H5zM17 17h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/>',
@@ -663,10 +661,14 @@ export class CurtainRoom extends HTMLElement {
   _showLighting() {
     for (const b of this.shadowRoot.querySelectorAll("[data-lighting]")) b.setAttribute("aria-pressed", b.dataset.lighting === this._lighting);
     this._choices();
-    const box = this.openLight && this.shadowRoot.querySelector(`[data-light="${CSS.escape(this.openLight)}"]`);
-    if (!box) return;
-    box.outerHTML = this._lightHtml(this.data.lights.find((l) => l.id === this.openLight));
-    this._wireLight(this.shadowRoot.querySelector(`[data-light="${CSS.escape(this.openLight)}"]`));
+    if (this.openLight) this._drawLight(this.openLight);
+  }
+  /** Draw a light in the list again. */
+  _drawLight(id) {
+    const box = () => this.shadowRoot.querySelector(`[data-light="${CSS.escape(id)}"]`);
+    if (!box()) return;
+    box().outerHTML = this._lightHtml(this.data.lights.find((l) => l.id === id));
+    this._wireLight(box());
   }
 
   // ------------------------------------------------------------ full screen
@@ -748,8 +750,14 @@ export class CurtainRoom extends HTMLElement {
   pause() {
     if (this.running) this.toggle();
   }
-  /** Change what the room file says about a light, from outside. */
+  /** Change what the room file says about a light, from outside: its `strength` or `party`, its `entity`, or the `curtain` that it is. */
   changeLight(id, changes) {
+    const light = this.data?.lights.find((l) => l.id === id);
+    if (light) {
+      Object.assign(light, changes);
+      this._anew();
+      this._drawLight(id);
+    }
     this._keep({ id }, changes);
     if (this.mode === "live") this._goLive();
   }

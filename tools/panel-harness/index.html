@@ -182,7 +182,7 @@ const answers = {
     ...forAll, music_list: data.plays.playlist || {},
     players: { "media_player.a26_2": delays }, fixtures: {},
     auto: { "media_player.a26_2": { enabled: true, draft: true, fixtures: [], fallback: null } },
-    available: { lights: [{ entity_id: "light.bedroom_led", name: "Espek-10 bedroom_led" }],
+    available: { lights: [{ entity_id: "light.bedroom_led", name: "Espek-10 bedroom_led" }, { entity_id: "light.shelf", name: "Shelf" }, { entity_id: "light.lamp", name: "Lamp by the window" }, { entity_id: "light.socket", name: "Socket" }],
                  players: [{ entity_id: "media_player.a26_2", name: "A26" }] },
   }),
   "curtain_studio/worker/status": () => ({
@@ -307,13 +307,15 @@ const answers = {
   "curtain_studio/schedule/preview": () => ({ rules: [], now_hours: 50 }),
 };
 const hass = {
-  user: { is_admin: true }, language: "en", themes: { darkMode: false },
+  // ?reader: somebody who is no administrator
+  user: { is_admin: !new URLSearchParams(location.search).has("reader") }, language: "en", themes: { darkMode: false },
   states: { "media_player.a26_2": {  // ?idle: nothing plays
     state: new URLSearchParams(location.search).has("idle") ? "idle" : "playing",
     attributes: { volume_level: 0.06, is_volume_muted: false, friendly_name: "A26", media_title: "Test Song", media_artist: "Test Artist",
                   media_content_id: "test://track/1", media_duration: 75, media_position: 0, media_position_updated_at: new Date(started).toISOString() } },
-    "light.shelf": { entity_id: "light.shelf", state: "on", attributes: { friendly_name: "Shelf", brightness: 90, rgb_color: [255, 60, 160] } },
-    "light.lamp": { entity_id: "light.lamp", state: "unavailable", attributes: { friendly_name: "Lamp by the window" } } },
+    "light.shelf": { entity_id: "light.shelf", state: "on", attributes: { friendly_name: "Shelf", brightness: 90, rgb_color: [255, 60, 160], supported_color_modes: ["color_temp", "xy"] } },
+    "light.socket": { entity_id: "light.socket", state: "on", attributes: { friendly_name: "Socket", supported_color_modes: ["onoff"] } },
+    "light.lamp": { entity_id: "light.lamp", state: "unavailable", attributes: { friendly_name: "Lamp by the window", supported_color_modes: ["xy"] } } },
   async callWS(msg) {
     window.calls.push(msg);
     if (window.reply[msg.type]) return window.reply[msg.type](msg);
