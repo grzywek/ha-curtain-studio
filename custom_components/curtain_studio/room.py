@@ -113,6 +113,7 @@ _place = vol.All(list, vol.ExactSequence([_metres] * 3), list)
 _size = vol.All(list, vol.ExactSequence([vol.All(_above_zero, vol.Range(max=FAR))] * 3), list)
 _pair = vol.All(list, vol.ExactSequence([_above_zero] * 2), list)
 _round = vol.Any(_above_zero, vol.All(list, vol.ExactSequence([_above_zero] * 3), list))
+_share = vol.All(_number, vol.Range(min=0, max=1))
 _name = vol.All(str, vol.Length(max=200))
 _entity = vol.Any(None, vol.All(str, vol.Match(r"^light\.[a-z0-9_]+$")))
 
@@ -123,7 +124,7 @@ def _object(fields: dict[Any, Any]) -> vol.Schema:
 
 _SHARED = {
     vol.Required("id"): vol.All(str, vol.Length(min=1, max=100)), vol.Optional("name"): _name, vol.Optional("note"): _name, vol.Optional("group"): _name,
-    vol.Required("lumens"): _above_zero, vol.Optional("strength"): vol.All(_number, vol.Range(min=0, max=1)), vol.Optional("link"): vol.In(LINKS),
+    vol.Required("lumens"): _above_zero, vol.Optional("strength"): _share, vol.Optional("party"): _share, vol.Optional("link"): vol.In(LINKS),
     vol.Optional("on"): bool, vol.Optional("show"): bool, vol.Optional("entity"): _entity, vol.Optional("white"): vol.Any(None, _colour),
 }
 _FLAT = {vol.Required("at"): _place, vol.Required("right"): _place, vol.Required("down"): _place}

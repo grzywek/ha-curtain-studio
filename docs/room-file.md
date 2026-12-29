@@ -127,7 +127,8 @@ Optional keys for every light:
 | `name`, `note` | What the list of lights shows |
 | `on` | `false` when the preview starts with this light switched off |
 | `group` | The group that `sockets` counts |
-| `strength` | How much of its light it uses in a show, 0 to 1 |
+| `strength` | The share of its full light that the lamp uses in a show in the lighting mode Normal, from 0 to 1. Calm uses 70 % of this. Without it, a strip or spot uses 0.12. |
+| `party` | The same share for the mode Party, from 0 to 1. If you leave it out, Party uses 5 times `strength`, up to 1. |
 | `link` | How fast it can follow, by its connection: `direct` (by wire), `wled`, `hue_fast` (the fast mode of a Hue bridge) or, the slowest, `hue` (through Home Assistant) |
 | `entity` | Its `light.…` in Home Assistant, for *Live* |
 | `white` | The colour of the lamp's white |
