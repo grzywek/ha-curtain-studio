@@ -14,6 +14,8 @@ which gets a few commands.
 - **Whose lamp.** What somebody took is his until the next song. The same song often gets a second show, a draft after a scene for example, and that
   does not free his lamp.
 
+**The light** comes from a lights file, or from `LiveLight` as long as a song has none. Both can take the place of the other during a song.
+
 Whoever uses it reads the file in an executor (`lights_file.read`) and checks the lamps (`lamps.check`). Nothing here decides which mode plays. Before
 the first `party`, its warning must have been accepted.
 """
@@ -32,6 +34,7 @@ from .clock import REAL_TIME, TimeSource, Track
 from .lamp_plan import MOST_FLASHES
 from .lamps import FAILED, TAKEN, Spread, brightest
 from .lights_file import Light, LightsFile, ModeLight
+from .live_light import LiveLight, LiveMode
 from .wire import Connect
 from .wled import Fetch, WledStream
 
@@ -131,8 +134,8 @@ class RoomLamps:
         self.hass, self.time, self.flashes = hass, time, flashes
         self.lamps: list[dict[str, Any]] = []
         self.runner: ShowRunner | None = None
-        self.file: LightsFile | None = None
-        self.mode: ModeLight | None = None
+        self.file: LightsFile | LiveLight | None = None
+        self.mode: ModeLight | LiveMode | None = None
         self.rate, self.beats, self.bars = 1.0, [], []
         self.version = 0  # of everything that a lamp's plan is made from
         self.wake = asyncio.Event()
@@ -189,9 +192,10 @@ class RoomLamps:
 
     # ---------------------------------------------------------------- what a show tells
     async def play(
-        self, runner: ShowRunner, file: LightsFile, mode: str, *, rate: float = 1.0, beats: Sequence[float] = (), bars: Sequence[float] = ()
+        self, runner: ShowRunner, file: LightsFile | LiveLight, mode: str, *, rate: float = 1.0, beats: Sequence[float] = (), bars: Sequence[float] = ()
     ) -> None:
-        """Play a show's light from now on, or as soon as its song plays. `beats` and `bars`: the song's, in seconds of the file.
+        """Play a show's light from now on, or as soon as its song plays. `beats` and `bars`: the song's, in seconds of the file. A `LiveLight` asks for
+        them itself.
 
         Raises ValueError if the file does not have the mode, and changes nothing then."""
         found = self._find(file, mode)
@@ -207,7 +211,7 @@ class RoomLamps:
         self.wake.set()
 
     @callback
-    def set_file(self, file: LightsFile, *, rate: float = 1.0, beats: Sequence[float] = (), bars: Sequence[float] = ()) -> None:
+    def set_file(self, file: LightsFile | LiveLight, *, rate: float = 1.0, beats: Sequence[float] = (), bars: Sequence[float] = ()) -> None:
         """Other light for the same song. Raises ValueError if it does not have the mode that plays, and changes nothing then."""
         if self.mode is None:
             raise ValueError("No song plays that the light could be for.")
@@ -272,6 +276,8 @@ class RoomLamps:
         A strip that is switched off in the settings is dark while another one on its controller plays: a stream takes the whole controller."""
         self.lamps = lamps
         self.version += 1
+        if isinstance(self.file, LiveLight):
+            self.file.arrange(lamps)
         bulbs, together = {}, {}
         for lamp in (lamp for lamp in lamps if lamp["enabled"]):
             if "light" in lamp:
@@ -304,12 +310,14 @@ class RoomLamps:
 
     # ---------------------------------------------------------------- which light
     @staticmethod
-    def _find(file: LightsFile, mode: str) -> ModeLight:
+    def _find(file: LightsFile | LiveLight, mode: str) -> ModeLight | LiveMode:
         if mode not in file.modes:
             raise ValueError(f"The lights file has no light for the mode {mode}. It has: {', '.join(file.modes)}.")
         return file.modes[mode]
 
-    def _use(self, file: LightsFile, mode: ModeLight, rate: float, beats: Sequence[float], bars: Sequence[float], seconds: float) -> None:
+    def _use(
+        self, file: LightsFile | LiveLight, mode: ModeLight | LiveMode, rate: float, beats: Sequence[float], bars: Sequence[float], seconds: float
+    ) -> None:
         other = file is not self.file
         self.file, self.mode, self.rate = file, mode, rate
         self.beats, self.bars = sorted(beats), sorted(bars)

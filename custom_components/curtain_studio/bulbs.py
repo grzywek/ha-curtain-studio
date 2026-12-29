@@ -3,6 +3,9 @@
 `Bulb` plays one lamp. It gets its plan from `lamp_plan.py` and sends each command at its moment, the lamp's delay earlier. All lamps share one Zigbee
 network, and `Airtime` counts what goes through it.
 
+Light that is made while a show plays (`live_light.py`) cannot be planned. The lamp then glides to the light of the moment, again and again, and in
+normal and party it jumps there on the first beat of each bar.
+
 **What a command costs.** Zigbee2MQTT and ZHA turn one `light.turn_on` into one Zigbee message for the brightness and a second one for the colour. So the
 colour is left out while it stays the same, which makes a beat cost half as much. If the network gets full, a beat goes without its colour, and slow
 glides wait.
@@ -38,7 +41,8 @@ from .const import DOMAIN
 from .fixtures import LightSnapshot
 from .lamp_plan import APART_S, Level, Step, joined, level, levels, light, plan
 from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, brightest, mean
-from .lights_file import Light
+from .lights_file import CALM, Light
+from .live_light import LiveLight
 from .wire import curtain_lights
 
 if TYPE_CHECKING:
@@ -53,6 +57,8 @@ DARK = 0.01  # a level below this is no light
 OFF_S = 2.0  # a lamp that stays dark for less gets its lowest brightness instead: switched off, it looks as if somebody had done it
 ECHO_S = 3.0  # Home Assistant may still report the state before a command for so long
 SETTLE_S = 1.5  # after a lamp was given back, its state in Home Assistant is the old one again after this time at the latest
+GLIDE_S = 1.0  # one glide to the light of the moment, while nobody knows what comes
+CALM_GLIDE_S = 2.5
 MESSAGES_PER_S = 18  # Philips names 55 ms for one message and 95 ms for the two of a command with a colour, on its own bridge
 FAILURES = 4  # so many commands without success in a row, and the lamp counts as not reached
 TRY_AGAIN_S = 10.0
@@ -158,6 +164,8 @@ class Bulb:
         self._times: list[float] = []
         self._planned = -1  # the room's `version` that the steps are for
         self._next = 0
+        self._glide_at = -1e9  # when the next glide of a live light is due
+        self._bar: float | None = None  # the last bar that the lamp jumped on
         self._rest: Step | None = None  # what is left of a glide that the lamp joined in its middle
         self._asked: tuple[str, int] | None = None  # the last command: on or off, and how bright
         self._colour: tuple[float, float] | None = None
@@ -292,11 +300,14 @@ class Bulb:
         if not self.room.plays:
             await self._sleep(None)
             return
-        if self._planned != self.room.version:
-            await self._plan()
-            return
         if self._gone():
             await self._sleep(TRY_AGAIN_S)
+            return
+        if isinstance(self.room.file, LiveLight):
+            await self._go_live(self.room.file)
+            return
+        if self._planned != self.room.version:
+            await self._plan()
             return
         at, rate, gap = self.room.place(self.offset), self.room.rate, self.gap * self.room.rate
         rested = self._sent_at + self.gap - self.time.now()  # until the lamp takes another command
@@ -333,6 +344,42 @@ class Bulb:
             return
         self._advance()
         await self._send(step, at, until)
+
+    async def _go_live(self, live: LiveLight) -> None:
+        """Glide to the light of this moment, jump there on the first beat of a bar, or sleep until one of these is due."""
+        room, now, calm = self.room, self.time.now(), self.room.mode.id == CALM
+        at, rested = room.place(self.offset), self._sent_at + self.gap - now
+        if self.again is not None:
+            if rested > EPS:
+                await self._sleep(rested)
+                return
+            into, self.again, self._bar = max(self.again, CALM_GLIDE_S if calm else 0.0), None, None
+            self._glide_at = now + into
+            await self._send(Step(at, into, self._level_at(at)), at, self._dark_until(at))
+            return
+        bar = None if calm else live.next_bar(at - STALE_S)
+        if bar is not None and bar == self._bar:
+            bar = live.next_bar(bar + EPS)
+        if bar is not None and bar <= at + EPS:
+            self._bar = bar
+            if rested <= EPS and room.air.wait(1) <= EPS:  # else the lamp glides through this bar
+                self._glide_at = now + self.gap
+                await self._send(Step(at, 0.0, self._level_at(at), True), at, self._dark_until(at))
+            return
+        until_bar = math.inf if bar is None else room.due(bar, self.offset) - now
+        wait = max(self._glide_at - now, rested)
+        if wait <= EPS:
+            wait = room.air.wait(2, room.bulb_count)
+        if wait > EPS or until_bar < self.gap:  # a glide right before the bar would take its place
+            await self._sleep(min(wait if wait > EPS else math.inf, until_bar))
+            return
+        seconds = CALM_GLIDE_S if calm else GLIDE_S
+        self._glide_at = now + seconds
+        await self._send(Step(at, seconds, self._level_at(at)), at, self._dark_until(at))
+
+    def _dark_until(self, at: float) -> float:
+        """Nobody knows how long a live light stays dark. The lamp is switched off if it still is at the next glide."""
+        return math.inf if self._asked is not None and self._asked[1] <= 1 else at
 
     def _until(self, more: int = 0) -> float:
         """When the next step comes, or one behind it."""
