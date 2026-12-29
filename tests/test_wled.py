@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio.lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN
 from custom_components.curtain_studio.wled import WledStream, web
-from custom_components.curtain_studio.wled_protocol import END, advice, look, packets
+from custom_components.curtain_studio.wled_protocol import END, advice, look, packets, takes_white, with_white
 
 from .fakes import FakeTime
 from .lamp_fakes import HOST, FakeWled
@@ -46,6 +46,45 @@ def test_a_long_strip_takes_several_packets_and_the_last_one_shows_them() -> Non
     assert sent[0][:10] == bytes([0x40, 7, 0x0B, 1]) + (300).to_bytes(4, "big") + (1440).to_bytes(2, "big")
     assert sent[1][:10] == bytes([0x41, 7, 0x0B, 1]) + (1740).to_bytes(4, "big") + (560).to_bytes(2, "big")
     assert sent[0][10:] + sent[1][10:] == rgb
+
+
+def test_the_white_goes_with_the_colours() -> None:
+    """The light that red, green and blue share comes from the white LEDs, and nothing is added."""
+    assert with_white(bytes((255, 200, 180, 90, 0, 40, 60, 60, 60))) == bytes((75, 20, 0, 180, 90, 0, 40, 0, 0, 0, 0, 60))
+    sent = packets(bytes((9, 9, 9)) * 500, 3, first=10, white=True)
+    assert [p[:10] for p in sent] == [
+        bytes([0x40, 3, 0x1B, 1]) + (40).to_bytes(4, "big") + (1440).to_bytes(2, "big"),
+        bytes([0x41, 3, 0x1B, 1]) + (1480).to_bytes(4, "big") + (560).to_bytes(2, "big"),
+    ]
+    assert sent[0][10:] + sent[1][10:] == bytes((0, 0, 0, 9)) * 500
+
+
+@pytest.mark.parametrize(
+    ("whole", "outputs", "takes"),
+    [
+        (255, [(32, 3)], True),
+        (255, [(32, 0), (30, 3)], True),
+        (3, [(32, 2)], True),  # one setting for all outputs wins
+        (2, [(32, 3)], False),  # Accurate works the white out again, from colours that have none left
+        (255, [(32, 2)], False),
+        (255, [(32, 3), (22, 0)], False),  # a strip without white LEDs would lose it
+        (255, [(22, 0)], False),
+        (255, [], False),
+    ],
+)
+def test_the_white_is_sent_only_where_it_arrives(whole: int, outputs: list[tuple[int, int]], takes: bool) -> None:
+    assert takes_white({"hw": {"led": {"rgbwm": whole, "ins": [{"type": kind, "rgbwm": mode} for kind, mode in outputs]}}}) is takes
+
+
+@pytest.mark.parametrize(("kind", "mode"), [(32, 0), (32, 2), (32, 3), (22, 0)])
+async def test_a_pale_colour_shines_as_it_was_drawn(time: FakeTime, wled: FakeWled, stream: WledStream, kind: int, mode: int) -> None:
+    """2026-12-29: the owner's strip is his kitchen light too. The setting that made pale colours right (Accurate) took the white slider away from Home
+    Assistant, and with the one that keeps it (Dual) WLED adds the white on top of the colours, unless Curtain Studio sends it."""
+    wled.config["hw"]["led"]["ins"][0].update(type=kind, rgbwm=mode)
+    pale = bytes((200, 120, 80)) * 100
+    stream.start(lambda: pale)
+    await time.advance(1)
+    assert wled.shown[-1][1] == pale
 
 
 # ------------------------------------------------------------------ the pace
@@ -301,8 +340,7 @@ def test_a_controller_that_is_set_up_well_needs_no_advice(wled: FakeWled) -> Non
         (("if", "live", "dmx"), {"addr": 4}, "DMX start address"),
         (("if", "live", "timeout"), 5, "Timeout"),
         (("hw", "led", "maxpwr"), 0, "limiter"),
-        (("hw", "led", "cr"), False, "CCT"),
-        (("hw", "led", "ins"), [{"type": 32, "rgbwm": 0, "maxpwr": 0}], "Accurate"),
+        (("hw", "led", "ins"), [{"type": 32, "rgbwm": 0, "maxpwr": 0}, {"type": 22, "rgbwm": 0, "maxpwr": 0}], "Dual"),
     ],
 )
 def test_a_wrong_setting_is_named(wled: FakeWled, place: tuple[str, ...], value: object, says: str) -> None:

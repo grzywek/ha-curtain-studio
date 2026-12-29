@@ -66,7 +66,7 @@ class FakeWled:
         self.answers = True  # whether its web server does
         self.timeout_s = 2.5
         self.config: dict[str, Any] = {
-            "hw": {"led": {"total": pixels, "maxpwr": 4000, "cr": True, "rgbwm": 255, "ins": [{"start": 0, "len": pixels, "type": 32, "rgbwm": 2, "maxpwr": 0}]}},
+            "hw": {"led": {"total": pixels, "maxpwr": 4000, "cr": False, "rgbwm": 255, "ins": [{"start": 0, "len": pixels, "type": 32, "rgbwm": 3, "maxpwr": 0}]}},
             "light": {"gc": {"bri": 1.0, "col": 2.2, "val": 2.2}},
             "if": {"live": {"en": True, "mso": False, "timeout": 25, "maxbri": True, "no-gc": True, "offset": 0, "dmx": {"addr": 1}}},
         }
@@ -97,16 +97,31 @@ class FakeWled:
             return
         assert port == 4048
         flags, sequence, kind, target, offset, length = struct.unpack_from(">BBBBIH", data)
-        assert flags & 0xC0 == 0x40 and 1 <= sequence <= 15 and kind == 0x0B and target == 1
-        assert len(data) == 10 + length and length <= 1440 and offset % 3 == 0
+        channels = {0x0B: 3, 0x1B: 4}[kind]
+        assert flags & 0xC0 == 0x40 and 1 <= sequence <= 15 and target == 1
+        assert len(data) == 10 + length and length <= 1440 and offset % channels == 0 and length % channels == 0
         if self.live_until < 0:
             self.pixels[:] = bytes(len(self.pixels))  # it clears the whole strip when a stream begins
         self.live_until = now + self.timeout_s
         if self.override:
             return
-        self.pixels[offset : offset + length] = data[10:][: max(0, len(self.pixels) - offset)]
+        start = offset // channels * 3
+        light = b"".join(self._light(data[at : at + channels]) for at in range(10, len(data), channels))
+        self.pixels[start : start + len(light)] = light[: max(0, len(self.pixels) - start)]
         if flags & 1:
             self.shown.append((now, bytes(self.pixels)))
+
+    def _light(self, sent: bytes) -> bytes:
+        """What a pixel shines, with the light of its white LEDs counted as red, green and blue (`Bus::autoWhiteCalc`)."""
+        red, green, blue, white = *sent[:3], sent[3] if len(sent) > 3 else 0
+        out = self.config["hw"]["led"]["ins"][0]
+        if out["type"] != 32:
+            white = 0  # no white LEDs
+        elif out["rgbwm"] == 2 or (out["rgbwm"] == 3 and not white):
+            white = min(red, green, blue)
+            if out["rgbwm"] == 2:
+                red, green, blue = red - white, green - white, blue - white
+        return bytes(min(255, colour + white) for colour in (red, green, blue))
 
     @property
     def live(self) -> bool:

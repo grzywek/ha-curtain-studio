@@ -2,7 +2,7 @@
 
 This guide shows how to set up an addressable LED strip so that Curtain Studio can play on it during a song. The strip hangs on an ESP32 board that already runs [WLED](https://kno.wled.ge/).
 
-**These steps have not been tested on a real strip yet.** They come from the source code of WLED 16.1 and are meant for WS2805 strips (red, green, blue, warm white and cold white, 24 V). WS2805 needs WLED 0.15 or newer.
+**These steps have not been tested on a real strip yet.** They come from the source code of WLED 16.1 and 0.15.4 and are meant for WS2805 strips (red, green, blue, warm white and cold white, 24 V). WS2805 needs WLED 0.15 or newer.
 
 During a song, Curtain Studio sends colours over the network, up to 30 times a second. When the song ends, WLED returns to its own colour or effect.
 
@@ -13,8 +13,8 @@ During a song, Curtain Studio sends colours over the network, up to 30 times a s
 | Output type | `WS2805 RGBCCT` for this strip, otherwise your strip's chip |
 | Length | The number of addressable pixels. One pixel is a group of 6 LEDs on a 24 V WS2805 strip, or 3 LEDs on a 12 V one |
 | Color Order | Start with `GRB`. Step 4 shows whether it is right |
-| Auto-calculate W channel from RGB | `Accurate`. Curtain Studio sends only red, green and blue, and WLED works out the white. With `None`, the white LEDs stay dark |
-| Calculate CCT from RGB | On. WLED then uses the colour to choose between warm and cold white |
+| Auto-calculate W channel from RGB | `Dual`. Curtain Studio controls the white itself during songs, and you can use the white slider in WLED and Home Assistant the rest of the day. `Accurate` looks the same during songs but removes that slider |
+| Calculate CCT from RGB | Off. Turning it on removes the slider for warm and cold white in WLED and Home Assistant |
 | Enable automatic brightness limiter | On. Under Maximum PSU Current, enter the current that your power supply can deliver, in mA. Do not go above what it can deliver, because a song can light the whole strip at once. WLED's default of 850 mA keeps a long strip dim |
 
 If you connect several strips to one board, give each its own output. Note the first pixel of each strip, counting from 0, and its length. You need them for the lamp's settings in Curtain Studio.

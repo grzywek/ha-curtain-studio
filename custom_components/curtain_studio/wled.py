@@ -24,7 +24,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .clock import REAL_TIME, TimeSource
 from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, WEB_PORT
 from .wire import Connect, Sender, open_port
-from .wled_protocol import DDP_PORT, END, INFO, STATE, UDP_PORT, look, next_number, packets, refuses
+from .wled_protocol import CONFIG, DDP_PORT, END, INFO, STATE, UDP_PORT, look, next_number, packets, refuses, takes_white
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +84,7 @@ class WledStream:
         self._sent_at = -1e9
         self._twice = False  # a new picture goes out in two slots, in case one gets lost
         self._live = False  # the controller shows our stream
+        self._white = False  # the white goes with the colours (wled_protocol.py)
         self._refused_at = -1e9
 
     # ---------------------------------------------------------------- start and stop
@@ -187,7 +188,7 @@ class WledStream:
         self._twice = fresh
         self._shown, self._sent_at = picture, now
         self._number = next_number(self._number)
-        for packet in packets(picture, self._number):
+        for packet in packets(picture, self._number, white=self._white):
             self._sender.sendto(packet)
         self._live = True
         self.pictures += 1
@@ -216,6 +217,9 @@ class WledStream:
         info = await self._ask(INFO)
         if info and isinstance(port := info.get("udpport"), int) and 0 < port < 65536:
             self._udp_port = port
+        if config := await self._ask(CONFIG):
+            self._white = takes_white(config)
+            self._shown = None  # the picture that stands goes out again in the right way
         while True:
             state = await self._ask(STATE)
             if state is None:

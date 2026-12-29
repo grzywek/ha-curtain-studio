@@ -204,7 +204,9 @@ shows commit hashes in place of versions (2026-12-27).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - What somebody changes on a lamp during a song is his until the next song (`TAKEN` in `lamps.py`): no command, no restore. A second show for the same song
   is not a new song (`RoomLamps._goes_on`). After a song, the lamps wait a few seconds for the next show before they return to their everyday light.
-- Light goes to WLED as linear values. Gamma belongs nowhere on that way, and the white LEDs are WLED's business (docs/wled-strips.md).
+- Send light to WLED as linear values. Do not apply gamma at any step.
+- Send white as a separate value (`wled_protocol.with_white`). If WLED calculates the white itself (its setting *Accurate* in place of *Dual*), the white
+  slider disappears from WLED and Home Assistant, and the strip no longer works as a white light.
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
 - The worker API (`/api/curtain_studio/worker/v1/`) uses `requires_auth = False` and accepts only the worker token,
   compared in constant time; that token opens nothing else. Recorded audio stays in `.cache/curtain_studio/capture/`

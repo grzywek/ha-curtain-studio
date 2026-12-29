@@ -7,8 +7,9 @@ of the old picture and send its pixels twice as often. DDP needs no setting, and
 **The end goes as WLED's own kind DRGB with 0 seconds**, which ends any stream at once, also one of DDP. If that packet gets lost, WLED goes back by
 itself after its setting *Timeout* (2.5 s).
 
-**White.** The packets have red, green and blue. WLED turns them into the strip's whites, because it knows how the strip is made. DDP could carry one
-white, but a strip like the WS2805 has two.
+**White.** On a strip with white LEDs, Curtain Studio takes the white out of each colour and sends it as a fourth value (`with_white`), if WLED leaves it
+as it comes (`takes_white`). WLED could work out the white itself (its setting *Accurate*), but it then removes the slider for white from its page and
+from Home Assistant, and the strip could no longer be a white light. WLED shares the white between warm and cold LEDs.
 
 This file uses nothing of Home Assistant or of Curtain Studio, so `tools/try_wled.py` runs with any Python.
 """
@@ -22,12 +23,12 @@ DDP_PORT = 4048
 UDP_PORT = 21324  # WLED's own protocols, if the controller does not name another one
 STATE, INFO, CONFIG = "/json/state", "/json/info", "/json/cfg"
 
-DATA_BYTES = 1440  # in one packet: 480 pixels
-VERSION_1, PUSH, RGB, DISPLAY = 0x40, 0x01, 0x0B, 1
+DATA_BYTES = 1440  # in one packet: 480 pixels, or 360 with a white
+VERSION_1, PUSH, RGB, RGBW, DISPLAY = 0x40, 0x01, 0x0B, 0x1B, 1
 END = bytes((2, 0))
 
-TWO_WHITES = (28, 32, 34)  # WLED's numbers of the chips with a warm and a cold white: FW1906, WS2805, SM16825
-WHITES = (29, 30, 31, *TWO_WHITES)  # and with any white besides the colours
+WHITES = (28, 29, 30, 31, 32, 34)  # WLED's numbers of the chips with a white besides the colours: FW1906, UCS8904, SK6812, TM1814, WS2805, SM16825
+MANUAL, DUAL, NO_GLOBAL = 0, 3, 255  # its setting "Auto-calculate W channel from RGB": None and Dual, and no global value for all outputs
 
 
 def next_number(number: int) -> int:
@@ -35,13 +36,45 @@ def next_number(number: int) -> int:
     return number % 15 + 1
 
 
-def packets(rgb: bytes, number: int, first: int = 0) -> list[bytes]:
-    """One picture for the pixels from `first` on, red, green and blue of each as linear light. The last packet makes WLED show it."""
+def _outputs(config: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    led = (config.get("hw") or {}).get("led") or {}
+    return led, [out for out in led.get("ins") or [] if isinstance(out, dict)]
+
+
+def _white_modes(config: dict[str, Any]) -> list[int]:
+    """How WLED works out the white of each output that has one."""
+    led, outputs = _outputs(config)
+    whole = led.get("rgbwm", NO_GLOBAL)
+    return [out.get("rgbwm", MANUAL) if whole == NO_GLOBAL else whole for out in outputs if out.get("type") in WHITES]
+
+
+def takes_white(config: dict[str, Any]) -> bool:
+    """Whether the controller shows a white that comes with the colours. Any other setting than None and Dual works the white out again from what is left
+    of the colours, which is none. An output without white LEDs would lose the white."""
+    modes = _white_modes(config)
+    return bool(modes) and len(modes) == len(_outputs(config)[1]) and all(mode in (MANUAL, DUAL) for mode in modes)
+
+
+def with_white(rgb: bytes) -> bytes:
+    """Red, green, blue and white of every pixel: the light that the three colours share comes from the white LEDs."""
+    out = bytearray()
+    for at in range(0, len(rgb), 3):
+        red, green, blue = rgb[at : at + 3]
+        white = min(red, green, blue)
+        out += bytes((red - white, green - white, blue - white, white))
+    return bytes(out)
+
+
+def packets(rgb: bytes, number: int, first: int = 0, *, white: bool = False) -> list[bytes]:
+    """One picture for the pixels from `first` on, red, green and blue of each as linear light. The last packet makes WLED show it.
+
+    `white`: whether the controller `takes_white`."""
+    data, kind, channels = (with_white(rgb), RGBW, 4) if white else (rgb, RGB, 3)
     out = []
-    for at in range(0, max(1, len(rgb)), DATA_BYTES):
-        part = rgb[at : at + DATA_BYTES]
-        flags = VERSION_1 | (PUSH if at + DATA_BYTES >= len(rgb) else 0)
-        out.append(struct.pack(">BBBBIH", flags, number, RGB, DISPLAY, first * 3 + at, len(part)) + part)
+    for at in range(0, max(1, len(data)), DATA_BYTES):
+        part = data[at : at + DATA_BYTES]
+        flags = VERSION_1 | (PUSH if at + DATA_BYTES >= len(data) else 0)
+        out.append(struct.pack(">BBBBIH", flags, number, kind, DISPLAY, first * channels + at, len(part)) + part)
     return out
 
 
@@ -67,8 +100,7 @@ def refuses(state: dict[str, Any]) -> bool:
 def advice(info: dict[str, Any], config: dict[str, Any], pixels: int = 0) -> list[str]:
     """What has to be set differently on the controller, one sentence each. `pixels`: how many the lamps on it need."""
     live = (config.get("if") or {}).get("live") or {}
-    led = (config.get("hw") or {}).get("led") or {}
-    outputs = [out for out in led.get("ins") or [] if isinstance(out, dict)]
+    led, outputs = _outputs(config)
     colour_gamma = ((config.get("light") or {}).get("gc") or {}).get("col", 1.0)
     has = (info.get("leds") or {}).get("count", 0)
     sync, strip = "Config → Sync Interfaces → Realtime", "Config → LED Preferences"
@@ -91,9 +123,6 @@ def advice(info: dict[str, Any], config: dict[str, Any], pixels: int = 0) -> lis
         out.append(f"{sync}: set “Timeout” to 2500 ms. With less than a second, the strip returns to the light set in WLED during quiet passages.")
     if not led.get("maxpwr") and not any(each.get("maxpwr") for each in outputs):
         out.append(f"{strip}: turn on “Enable automatic brightness limiter” and enter the current that your power supply can deliver, in mA.")
-    whites = [each for each in outputs if each.get("type") in WHITES]
-    if whites and led.get("rgbwm", 255) not in (1, 2, 4) and any(each.get("rgbwm", 0) not in (1, 2, 4) for each in whites):
-        out.append(f"{strip}: set “Auto-calculate W channel from RGB” to Accurate. The white LEDs currently stay dark during a show.")
-    if any(each.get("type") in TWO_WHITES for each in outputs) and not led.get("cr"):
-        out.append(f"{strip}: turn on “Calculate CCT from RGB”. Pale colours then use warm or cold white, whichever fits.")
+    if MANUAL in _white_modes(config) and not takes_white(config):
+        out.append(f"{strip}: set “Auto-calculate W channel from RGB” to Dual. The white LEDs currently stay dark during a show.")
     return out

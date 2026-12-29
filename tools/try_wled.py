@@ -83,14 +83,17 @@ def beat(pixels: int, light: float, seconds: float = 10.0) -> Iterator[tuple[str
         yield "", full(pixels, WHITE, light if n / FPS % 0.5 < FLASH_S - 1e-6 else light / 20)
 
 
-def show(pictures: Iterator[tuple[str, Picture]], first: int, send: Send, *, now: Callable[[], float], sleep: Callable[[float], None], say: Callable[[str], None]) -> None:
+def show(
+    pictures: Iterator[tuple[str, Picture]], first: int, send: Send, *,
+    now: Callable[[], float], sleep: Callable[[float], None], say: Callable[[str], None], white: bool = False,
+) -> None:
     """Send the pictures in even slots."""
     number, slot = 0, now()
     for text, picture in pictures:
         if text:
             say(text)
         number = protocol.next_number(number)
-        for packet in protocol.packets(picture, number, first):
+        for packet in protocol.packets(picture, number, first, white=white):
             send(protocol.DDP_PORT, packet)
         slot = max(slot + 1 / FPS, now())
         sleep(max(0.0, slot - now()))
@@ -118,12 +121,13 @@ def run(
     if not isinstance(info.get("leds"), dict):
         raise Trouble(f"{args.host} does not answer like a WLED controller.")
     say(f"WLED {info.get('ver', '?')} with {info['leds'].get('count', '?')} LEDs.")
-    for line in protocol.advice(info, get(protocol.CONFIG), args.first + args.pixels):
+    config = get(protocol.CONFIG)
+    for line in protocol.advice(info, config, args.first + args.pixels):
         say(f"- {line}")
     makers = {"dot": dot, "colours": colours, "beat": beat}
     try:
         for name in [args.test] if args.test else TESTS:
-            show(makers[name](args.pixels, args.brightness / 100), args.first, send, now=now, sleep=sleep, say=say)
+            show(makers[name](args.pixels, args.brightness / 100), args.first, send, now=now, sleep=sleep, say=say, white=protocol.takes_white(config))
     finally:
         port = info.get("udpport", protocol.UDP_PORT)
         for _ in range(2):  # one can get lost
