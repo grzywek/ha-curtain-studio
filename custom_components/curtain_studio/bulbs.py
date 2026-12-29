@@ -1,0 +1,469 @@
+"""Lamps that Home Assistant switches: how a lamp behind Zigbee plays the light of a lights file (docs/adr/033).
+
+`Bulb` plays one lamp. It gets its plan from `lamp_plan.py` and sends each command at its moment, the lamp's delay earlier. All lamps share one Zigbee
+network, and `Airtime` counts what goes through it.
+
+**What a command costs.** Zigbee2MQTT and ZHA turn one `light.turn_on` into one Zigbee message for the brightness and a second one for the colour. So the
+colour is left out while it stays the same, which makes a beat cost half as much. If the network gets full, a beat goes without its colour, and slow
+glides wait.
+
+**Whose lamp it is.** If somebody changes or switches off the lamp, it is his until the next song. Home Assistant gives a lamp's state the context of the
+last command for five seconds, whoever caused the change, and in a song there are several commands a second. So the context alone does not tell. A lamp
+counts as taken when
+
+- somebody else calls a light action for it, for a group it is in, or for its area, or
+- it reports to be off although the last command switched it on, or on although it switched it off, and that command was a while ago.
+
+Before the song, its state is kept as a scene (`LightSnapshot`), and it returns to that at the end.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import bisect
+import logging
+import math
+from collections import deque
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+from homeassistant.const import EVENT_CALL_SERVICE, STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.core import CALLBACK_TYPE, Context, Event, EventStateChangedData, HomeAssistant, State, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import color as color_util
+
+from .clock import TimeSource
+from .const import DOMAIN
+from .fixtures import LightSnapshot
+from .lamp_plan import APART_S, Level, Step, joined, level, levels, light, plan
+from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, brightest, mean
+from .lights_file import Light
+from .wire import curtain_lights
+
+if TYPE_CHECKING:
+    from .room_lamps import RoomLamps
+
+_LOGGER = logging.getLogger(__name__)
+
+EPS = 1e-3
+JOIN_S = 0.3  # from the room's light into the show, and after a jump in the song
+STALE_S = 0.08  # a flash that would come so late is left out (docs/adr/005)
+DARK = 0.01  # a level below this is no light
+OFF_S = 2.0  # a lamp that stays dark for less gets its lowest brightness instead: switched off, it looks as if somebody had done it
+ECHO_S = 3.0  # Home Assistant may still report the state before a command for so long
+SETTLE_S = 1.5  # after a lamp was given back, its state in Home Assistant is the old one again after this time at the latest
+MESSAGES_PER_S = 18  # Philips names 55 ms for one message and 95 ms for the two of a command with a colour, on its own bridge
+FAILURES = 4  # so many commands without success in a row, and the lamp counts as not reached
+TRY_AGAIN_S = 10.0
+CAN_GLIDE = 32  # LightEntityFeature.TRANSITION
+
+COLOURS = {"xy", "hs", "rgb", "rgbw", "rgbww"}
+SAME_COLOUR = 0.012  # as a distance in xy
+WHITE = 0.015  # so near to the light of a glowing body, a colour is a white
+
+
+# ------------------------------------------------------------------ colours
+def _xy(share: Level) -> tuple[float, float]:
+    """Linear light with the colours of a screen (sRGB) as a point in the CIE diagram."""
+    r, g, b = share
+    x, y, z = 0.4124 * r + 0.3576 * g + 0.1805 * b, 0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0193 * r + 0.1192 * g + 0.9505 * b
+    total = max(1e-9, x + y + z)
+    return x / total, y / total
+
+
+def _glowing(kelvin: float) -> tuple[float, float]:
+    """Where a glowing body of this temperature lies in the diagram (Kim et al., 1667 to 25000 K)."""
+    t = 1000 / kelvin
+    x = (-0.2661239 * t**3 - 0.2343589 * t**2 + 0.8776956 * t + 0.179910) if kelvin <= 4000 else (-3.0258469 * t**3 + 2.1070379 * t**2 + 0.2226347 * t + 0.24039)
+    if kelvin <= 2222:
+        return x, -1.1063814 * x**3 - 1.34811020 * x**2 + 2.18555832 * x - 0.20219683
+    if kelvin <= 4000:
+        return x, -0.9549476 * x**3 - 1.37418593 * x**2 + 2.09137015 * x - 0.16748867
+    return x, 3.0817580 * x**3 - 5.87338670 * x**2 + 3.75112997 * x - 0.37001483
+
+
+def colour_of(share: Level, attributes: dict[str, Any]) -> tuple[tuple[float, float], dict[str, Any]]:
+    """A colour (linear light, any brightness) as a lamp with these attributes takes it, and where it lies in the diagram.
+
+    A lamp with whites of its own gets white as a colour temperature: its white LEDs are brighter and show colours better than red, green and blue."""
+    modes = set(attributes.get("supported_color_modes") or [])
+    x, y = _xy(share)
+    if "color_temp" in modes:
+        low, high = attributes.get("min_color_temp_kelvin") or 2000, attributes.get("max_color_temp_kelvin") or 6500
+        kelvin = color_util.color_xy_to_temperature(x, y) if y > 0.2 else high
+        white = 1700 <= kelvin <= 15000 and math.dist((x, y), _glowing(kelvin)) < WHITE
+        if white or not modes & COLOURS:
+            kelvin = kelvin if white else high if share[2] > share[0] else low
+            return (x, y), {"color_temp_kelvin": round(min(high, max(low, kelvin)))}
+    if "xy" in modes:
+        return (x, y), {"xy_color": [round(x, 4), round(y, 4)]}
+    if modes & COLOURS:
+        top = max(*share, 1e-9)
+        rgb = [_for_screens(value / top) for value in share]
+        if modes & {"rgb", "rgbw", "rgbww"}:
+            return (x, y), {"rgb_color": rgb}
+        return (x, y), {"hs_color": list(color_util.color_RGB_to_hs(*rgb))}
+    return (x, y), {}
+
+
+def _for_screens(share: float) -> int:
+    """Linear light as a byte of an sRGB colour, which is what Home Assistant's rgb_color means."""
+    return round(255 * (12.92 * share if share <= 0.0031308 else 1.055 * share ** (1 / 2.4) - 0.055))
+
+
+# ------------------------------------------------------------------ the network
+class Airtime:
+    """What all lamps together have sent through the Zigbee network in the last second. Beats come on all lamps at once, so three messages at the same
+    moment are fine, but over a second the network must keep up."""
+
+    def __init__(self, time: TimeSource, per_s: float) -> None:
+        self.time, self.per_s = time, per_s
+        self._sent: deque[tuple[float, int]] = deque()
+
+    def wait(self, messages: int, keep: int = 0) -> float:
+        """Seconds until so many messages fit, while `keep` more would still fit for somebody else."""
+        now = self.time.now()
+        while self._sent and self._sent[0][0] <= now - 1.0 + 1e-9:
+            self._sent.popleft()
+        over = sum(count for _, count in self._sent) + min(messages + keep, self.per_s) - self.per_s
+        for at, count in self._sent:
+            if over <= 0:
+                break
+            over -= count
+            if over <= 0:
+                return at + 1.0 - now
+        return 0.0
+
+    def use(self, messages: int) -> None:
+        self._sent.append((self.time.now(), messages))
+
+
+# ------------------------------------------------------------------ one lamp
+class Bulb:
+    """One lamp from `begin` until `give_back`. It can begin again after a pause, but not once somebody has taken it."""
+
+    def __init__(self, room: RoomLamps, lamp: dict[str, Any], light: Light | None) -> None:
+        self.room, self.lamp, self.light = room, lamp, light
+        self.hass: HomeAssistant = room.hass
+        self.time = room.time
+        self.entity_id: str = lamp["light"]
+        self.offset = lamp["offset_ms"] / 1000
+        self.state, self.problem = IDLE, ""
+        self.commands = 0
+        self.context = Context()  # of all its commands
+        self.wake = asyncio.Event()
+        self.again = True  # the lamp has to find its place in the song
+        self._steps: list[Step] = []
+        self._times: list[float] = []
+        self._planned: str | None = None  # the lighting mode that the steps are for
+        self._next = 0
+        self._rest: Step | None = None  # what is left of a glide that the lamp joined in its middle
+        self._asked: tuple[str, int] | None = None  # the last command: on or off, and how bright
+        self._colour: tuple[float, float] | None = None
+        self._sent_at = -1e9
+        self._switched_by = -1e9  # when the lamp is on or off as a command last asked: at once, or at the end of its glide
+        self._failed = 0
+        self._snapshot: LightSnapshot | None = None
+        self._task: asyncio.Task | None = None
+        self._unsubs: list[CALLBACK_TYPE] = []
+        self._others: deque[str] = deque(maxlen=50)  # contexts of other people's light actions
+
+    # ---------------------------------------------------------------- begin and give back
+    def begin(self) -> None:
+        """Join the song."""
+        if self._task is None and self.state not in (TAKEN, FAILED):
+            self.again, self._asked, self._colour = True, None, None
+            self._task = self.hass.async_create_background_task(self._live(), name=f"curtain_studio lamp {self.entity_id}")
+
+    async def give_back(self) -> None:
+        """The lamp returns to what it was before, unless somebody else has it. Safe to call more than once."""
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        self._unwatch()
+        snapshot, self._snapshot = self._snapshot, None
+        if snapshot is None:
+            return
+        try:
+            if self.state == TAKEN:
+                await snapshot.forget()
+            else:
+                await snapshot.restore()
+                self._given_back()[self.entity_id] = self.time.now()
+                if self.state != FAILED:
+                    self._tell(IDLE)
+        except (HomeAssistantError, vol.Invalid) as err:
+            self._tell(NOT_REACHED, f"This lamp did not return to its earlier state after the song: {err}")
+
+    def _given_back(self) -> dict[str, float]:
+        """When each lamp was given back the last time, also by the song before."""
+        return self.hass.data.setdefault(DOMAIN, {}).setdefault("lamps_given_back", {})
+
+    def _tell(self, state: str, problem: str = "") -> None:
+        if (state, problem) == (self.state, self.problem):
+            return
+        self.state, self.problem = state, problem
+        if problem:
+            _LOGGER.warning("%s: %s", self.entity_id, problem)
+        self.room.changed()
+
+    # ---------------------------------------------------------------- the song
+    async def _live(self) -> None:
+        try:
+            if not await self._get_ready():
+                return
+            while self.state != TAKEN:
+                await self._go_on()
+        except Exception as err:  # noqa: BLE001 - a mistake with one lamp must not stay unseen, and the others go on
+            _LOGGER.exception("%s: the lamp stopped playing", self.entity_id)
+            self._tell(FAILED, f"This lamp stopped playing along: {err}")
+
+    async def _get_ready(self) -> bool:
+        while (state := self.hass.states.get(self.entity_id)) is not None and state.state == STATE_UNAVAILABLE:
+            self._tell(NOT_REACHED, "This lamp is unavailable in Home Assistant.")
+            await self._sleep(TRY_AGAIN_S)
+        if why := self._cannot(state):
+            self._tell(FAILED, why)
+            return False
+        await self._plan()
+        await self.time.sleep(self._given_back().get(self.entity_id, -1e9) + SETTLE_S - self.time.now())
+        self._snapshot = LightSnapshot(self.hass, f"curtain_studio_lamp_{self.context.id.lower()}", [self.entity_id], context=self.context)
+        try:
+            await self._snapshot.take()
+        except (HomeAssistantError, vol.Invalid) as err:
+            self._tell(FAILED, f"This lamp stays as it is because its state could not be saved: {err}")
+            return False
+        self._watch()
+        self._tell(PLAYING)
+        return True
+
+    def _cannot(self, state: State | None) -> str:
+        if state is None:
+            return "This lamp does not exist in Home Assistant. It may have been renamed or removed."
+        if curtain := curtain_lights(self.hass).get(self.entity_id):
+            return f"This lamp is the light of the curtain {curtain.title}, which shows its own pictures."
+        if not set(state.attributes.get("supported_color_modes") or []) - {"onoff"}:
+            return "This lamp cannot be dimmed."
+        return ""
+
+    @property
+    def gap(self) -> float:
+        return 1 / self.lamp["budget"]
+
+    @property
+    def _top(self) -> float:
+        return level(brightest(self.lamp, self.room.mode.id))
+
+    async def _plan(self) -> None:
+        room, mode = self.room, self.room.mode
+
+        def work() -> list[Step]:
+            curve = levels(mode, self.light, brightest(self.lamp, mode.id))
+            return plan(curve, mode.fps, top=self._top, gap=self.gap * room.rate, beats=room.beats, bars=room.bars, flashes=room.flashes / room.rate)
+
+        self._steps = await self.time.work(work)
+        self._times = [step.t for step in self._steps]
+        self._planned = mode.id
+        self.again = True
+
+    def _level_at(self, t: float) -> Level:
+        if self.light is None:
+            return 0.0, 0.0, 0.0
+        out: list[float] = []
+        self.room.mode.shares(t, out, self.light)
+        most = brightest(self.lamp, self.room.mode.id)
+        r, g, b = mean(out)
+        return level(r * most), level(g * most), level(b * most)
+
+    async def _go_on(self) -> None:
+        """Do the next thing, or sleep until it is due."""
+        if self._planned != self.room.mode.id:
+            await self._plan()
+        if not self.room.plays:
+            await self._sleep(None)
+            return
+        if self._gone():
+            await self._sleep(TRY_AGAIN_S)
+            return
+        at, rate, gap = self.room.place(self.offset), self.room.rate, self.gap * self.room.rate
+        rested = self._sent_at + self.gap - self.time.now()  # until the lamp takes another command
+        if self.again:
+            if rested > EPS:
+                await self._sleep(rested)
+                return
+            self.again = False
+            first, self._rest = joined(self._steps, self._level_at(at + JOIN_S * rate), at, gap, JOIN_S * rate)
+            self._next = bisect.bisect_right(self._times, at + EPS)
+            await self._send(first, at, self._until())
+            return
+        step = self._after()
+        if step is None:
+            await self._sleep(None)
+            return
+        if step.t > at + EPS:
+            await self._sleep(self.room.due(step.t, self.offset) - self.time.now())
+            return
+        until = self._until(1)
+        if until <= at + EPS:
+            self._advance()  # the next one is due as well
+            return
+        if step.jump or step.seconds < APART_S:  # its brightness has to be there in time, and its colour comes with it if the network has room
+            wait = max(rested, self.room.air.wait(1))
+        else:
+            wait = max(rested, self.room.air.wait(1 if self._colour_for(step) is None else 2, self.room.bulb_count))
+        late = (at - step.t) / rate + max(0.0, wait)
+        if step.jump and until - step.t < 2 * gap and late > STALE_S:
+            self._advance()  # a flash that comes too late is worse than none
+            return
+        if wait > EPS:
+            await self._sleep(wait)
+            return
+        self._advance()
+        await self._send(step, at, until)
+
+    def _until(self, more: int = 0) -> float:
+        """When the next step comes, or one behind it."""
+        step = self._after(more)
+        return math.inf if step is None else step.t
+
+    def _after(self, more: int = 0) -> Step | None:
+        """The next step, or one behind it. The rest of a joined glide comes first, unless the plan has gone on by then."""
+        i = self._next
+        if self._rest is not None and (i >= len(self._steps) or self._rest.t < self._steps[i].t - self.gap * self.room.rate):
+            if more == 0:
+                return self._rest
+            more -= 1
+        return self._steps[i + more] if i + more < len(self._steps) else None
+
+    def _advance(self) -> None:
+        if self._after() is not self._rest:
+            self._next += 1
+        self._rest = None
+
+    async def _sleep(self, seconds: float | None) -> None:
+        await self.time.wait([self.wake], seconds)
+        self.wake.clear()
+
+    # ---------------------------------------------------------------- commands
+    def _colour_for(self, step: Step) -> tuple[tuple[float, float], dict[str, Any]] | None:
+        """The colour that a step needs, or None if the lamp has it already."""
+        if max(step.to) < DARK:
+            return None
+        state = self.hass.states.get(self.entity_id)
+        place, data = colour_of((light(step.to[0]), light(step.to[1]), light(step.to[2])), dict(state.attributes) if state else {})
+        if not data or (self._colour is not None and math.dist(place, self._colour) < SAME_COLOUR):
+            return None
+        return place, data
+
+    async def _send(self, step: Step, at: float, until: float) -> None:
+        """Tell the lamp to be at the step's light when the step ends. `until`: when the next one comes."""
+        top, colour = max(step.to), self._colour_for(step)
+        data: dict[str, Any] = {}
+        if top < DARK and until - at >= OFF_S * self.room.rate:
+            asked = ("turn_off", 0)
+        else:
+            asked = ("turn_on", max(1, round(255 * min(1.0, top))))
+            data["brightness"] = asked[1]
+            if colour is not None and (self._asked is None or self.room.air.wait(2, self.room.bulb_count) <= EPS):
+                data.update(colour[1])
+            else:
+                colour = None
+        if asked == self._asked and colour is None:
+            return
+        state = self.hass.states.get(self.entity_id)
+        if state is not None and int(state.attributes.get("supported_features") or 0) & CAN_GLIDE:
+            data["transition"] = round(max(0.0, step.end - at) / self.room.rate, 1)
+        now = self.time.now()
+        if self._asked is None or self._asked[0] != asked[0]:
+            self._switched_by = now + (data.get("transition", 0.0) if asked[0] == "turn_off" else 0.0)
+        self._asked, self._sent_at = asked, now
+        if colour is not None:
+            self._colour = colour[0]
+        self.room.air.use(1 if colour is None else 2)
+        self.commands += 1
+        try:
+            await self.hass.services.async_call("light", asked[0], {"entity_id": self.entity_id, **data}, blocking=True, context=self.context)
+        except (HomeAssistantError, vol.Invalid) as err:
+            await self._did_not_take(err)
+        else:
+            if self._failed >= FAILURES:
+                self._tell(PLAYING)
+            self._failed = 0
+
+    async def _did_not_take(self, err: Exception) -> None:
+        self._failed += 1
+        self._asked = self._colour = None  # nobody knows what the lamp shows now
+        if self._failed >= FAILURES:
+            self._tell(NOT_REACHED, f"This lamp does not accept commands: {err}")
+            await self._sleep(TRY_AGAIN_S)
+            self.again = True
+        else:
+            _LOGGER.debug("%s did not take a command: %s", self.entity_id, err)
+
+    def _gone(self) -> bool:
+        """Whether the lamp is away. When it comes back, it finds its place in the song again."""
+        state = self.hass.states.get(self.entity_id)
+        if state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            if self.state == NOT_REACHED and self._failed < FAILURES:
+                self._tell(PLAYING)
+            return False
+        self._tell(NOT_REACHED, "This lamp is unavailable in Home Assistant.")
+        self.again, self._asked, self._colour = True, None, None
+        return True
+
+    # ---------------------------------------------------------------- whose lamp it is
+    def _watch(self) -> None:
+        self._unsubs = [
+            async_track_state_change_event(self.hass, [self.entity_id], self._reported),
+            self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._somebody_calls),
+        ]
+
+    def _unwatch(self) -> None:
+        for unsub in self._unsubs:
+            unsub()
+        self._unsubs = []
+
+    @callback
+    def _somebody_calls(self, event: Event) -> None:
+        if event.context.id == self.context.id or event.data.get("domain") not in ("light", "homeassistant"):
+            return
+        if event.data.get("service") not in ("turn_on", "turn_off", "toggle"):
+            return
+        if event.context.id not in self._others:
+            self._others.append(event.context.id)  # an action for a whole area does not name the lamp, but its state will have this context
+        named = (event.data.get("service_data") or {}).get("entity_id") or []
+        named = [name.strip() for name in named.split(",")] if isinstance(named, str) else named
+        if "all" in named or self.entity_id in named or any(self._is_in(group) for group in named):
+            self._take()
+
+    def _is_in(self, group: str) -> bool:
+        state = self.hass.states.get(group)
+        return state is not None and self.entity_id in (state.attributes.get("entity_id") or [])
+
+    @callback
+    def _reported(self, event: Event[EventStateChangedData]) -> None:
+        state = event.data["new_state"]
+        if state is None or state.state not in (STATE_ON, STATE_OFF):
+            self.wake.set()  # _gone tells it
+            return
+        old = event.data["old_state"]
+        if old is not None and old.state not in (STATE_ON, STATE_OFF):
+            self.wake.set()  # it is back, and how it comes back is nobody's choice
+            return
+        if event.context.id in self._others or (event.context.id != self.context.id and (event.context.user_id or event.context.parent_id)):
+            self._take()
+            return
+        if self._asked is None or (state.state == STATE_ON) == (self._asked[0] == "turn_on"):
+            return
+        if self.time.now() - self._switched_by > ECHO_S:
+            self._take()
+
+    @callback
+    def _take(self) -> None:
+        """Somebody uses the lamp. It gets no more commands in this song and is not put back afterwards."""
+        self._unwatch()
+        self._tell(TAKEN)
+        self.wake.set()
