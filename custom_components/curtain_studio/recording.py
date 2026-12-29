@@ -155,6 +155,11 @@ class LiveSong:
         self.dropped = self.dropped or reason
 
     @property
+    def reported_zero(self) -> float:
+        """When the song was at 0 according to the last report, as if it had played without its pauses and jumps. `zero` is when it really was."""
+        return self._now_zero
+
+    @property
     def paused(self) -> bool:
         return self.stretches[-1].until is not None
 

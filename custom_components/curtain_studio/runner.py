@@ -512,6 +512,11 @@ class ShowRunner:
         if self._stop_task is None and not self.done:
             self._stop_task = self.hass.async_create_task(self.stop(reason, between_songs=between_songs))
 
+    @property
+    def stops(self) -> bool:
+        """Whether the show is on its way to its end."""
+        return self._stop_task is not None
+
     async def stop(self, reason: str, *, between_songs: bool = False) -> None:
         """Stop every lane and put the lights back. Safe to call more than once.
 
@@ -1812,6 +1817,11 @@ class ShowManager:
             self.note(player, "unlike", "The sound doesn't match the analysis of this song. It may be another version of it.", "warn")
         else:
             self.unlike.discard(player)
+
+    @callback
+    def no_place(self, player: str, why: str) -> None:
+        """The listener fails to say where in the song it is, so the lights keep the usual delay."""
+        self.note(player, "unlike", f"The sound didn't show the position in the song, so the lights use the usual delay. {why}", "warn")
 
     def running_on(self, player: str) -> list[ShowRunner]:
         return [r for r in self.runners.values() if r.player == player and not r.done]

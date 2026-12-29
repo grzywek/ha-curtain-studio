@@ -27,7 +27,8 @@ The owner listens with a crossfade, so there is no silence between songs, and ev
   The speed is known only after the song has been analysed, which takes one full play. Until then, the page Sync recognises the steady drift and asks the owner to play the song once from start to end. It does not suggest another delay.
 
   The singing app is not covered. It plays its own files, and Curtain Studio does not compare them with a choreography made from Spotify.
-- **Another version of a song:** if nothing fits for 45 seconds, the page Sync says that the sound doesn't match the analysis. The lights then keep the usual delay.
+- **A song on repeat** (added on 2026-12-29): when a song starts again, the Spotify app reports only a new position, not a new song. Curtain Studio used to treat the last seconds of a song as its end and stop listening, so it found the place only the first time. It now starts listening again when the song repeats, and also when the owner pauses in the last 14 seconds and then resumes.
+- **Another version of a song:** if nothing fits for 45 seconds, the page Sync says that the sound doesn't match the analysis. The lights then keep the usual delay. If the listener can't tell the position in the song for 15 seconds, the diary on the page Sync says so and gives the reason.
 
 Songs without an analysis don't use this method. Their lights follow the beats that the listener hears (docs/adr/023).
 

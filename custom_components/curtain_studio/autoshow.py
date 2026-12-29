@@ -349,6 +349,8 @@ class AutoShows:
             return
         if key == self._keys.get(player):
             self._heard_length(player, track, key)
+            if self.capture is not None:
+                self.capture.goes_on(player, track)
             return
         self._keys[player], self._tracks[player] = key, track
         self._cancel(player)
@@ -620,7 +622,11 @@ class AutoShows:
 
     async def _decide(self, player: str, track: Track, key: str, cfg: dict[str, Any], song: str, *, again: bool = False) -> None:
         # `again`: the song's choreography has changed, so the show that this class started for the song gives way.
-        following = [r for r in self.manager.running_on(player) if track_matches(r.show, track) and not (again and r.trigger == "auto")]
+        # A show that this class started for the song before gives way too, although its title may fit this song: it ends with that song.
+        following = [
+            r for r in self.manager.running_on(player)
+            if track_matches(r.show, track) and not (r.trigger == "auto" and (again or not track.same_song(r.clock.track) or r.stops))
+        ]
         if following:
             runner = following[0]
             self._set(player, "show", song, line="A show is already playing for this song.", show=runner.show["name"],

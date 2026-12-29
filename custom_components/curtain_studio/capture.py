@@ -72,6 +72,7 @@ ALLOWED_RATES = (22050, 24000, 32000, 44100, 48000, 88200, 96000)
 RATE_TOLERANCE = 0.01
 RATE_FRAMES = 32  # frames measured before the rate is known (about 0.7 s at 44.1 kHz)
 START_LIMIT_S = 2.0
+NO_PLACE_S = 15.0  # the listener fails for so long to say where in the song it is, before the diary mentions it
 END_LIMIT_S = 2.0
 GAP_LIMIT_S = 1.0
 HOLE_MIN_S = 0.005  # a frame later than this counts as a hole in the relay's frames
@@ -458,7 +459,9 @@ class PlayerCapture:
         clock.start()
         before, now = self._last_live, self.manager.time.now()
         after = before is not None and before.ended is not None and now - before.ended < SEARCH_S
-        song = LiveSong(clock, track, name, now, follows=after and before.whole)
+        song = LiveSong(clock, track, name, now)
+        after = after and not song.dropped  # else it is the same song, which goes on after a pause close to its end
+        song.follows = after and before.whole
         song.old_length = before is not None and before.track.duration == track.duration
         if after:
             before.change = song.zero
@@ -523,7 +526,7 @@ class PlayerCapture:
     async def _keep_place(self, song: LiveSong) -> None:
         """A song that was analysed is followed by its sound, from its first seconds to its end (place.py)."""
         ears, time, keeper = self.manager.ears, self.manager.time, song.keeper
-        measured, unlike = None, False
+        measured, unlike, silent_since, told = None, False, None, False
         while True:  # until finish_song ends it
             self._moved.clear()
             await time.wait([self._moved], keeper.wait(time.now()))
@@ -538,12 +541,17 @@ class PlayerCapture:
             since = max(now - keeper.piece(now), song.stretches[-1].since)
             if song.paused or now - since < SHORT_S - 0.01:
                 continue
-            zero = song.zero + self.manager.store.usual_delay(self.player) if keeper.zero is None else keeper.zero
+            zero = song.reported_zero + self.manager.store.usual_delay(self.player) if keeper.zero is None else keeper.zero
             try:
                 place = await ears.place(self.player, measured.bands, since, now, since - zero)
             except ValueError as err:
-                _LOGGER.debug("Curtain Studio: %s", err)  # the page Sync says when the listener does not answer
+                _LOGGER.debug("Curtain Studio: %s", err)
+                silent_since = silent_since or now
+                if not told and now - silent_since > NO_PLACE_S:
+                    told = True
+                    self.manager.no_place(self.player, str(err))
                 continue
+            silent_since = None
             if not self._is_on(song, stretches) or keeper.changed != changed:
                 continue  # somebody moved the song while the listener was looking
             if place is not None and (heard := keeper.take(place)) is not None:
@@ -576,7 +584,10 @@ class PlayerCapture:
                 song.began = None
                 self.manager.song_began(self.player, None)
         if song.happened(kind, now):
+            track = song.clock.track
             self.finish_song()
+            if kind not in ("track", "gone", "pause"):
+                self._live_started(track, track.describe())  # the same song from its start again: nobody else tells of it
             return
         self._report_drop(song, song.name)
         if paused and not song.paused:
@@ -764,6 +775,7 @@ class CaptureManager:
         self.ears: Any = None  # listening.LiveBeats: the players' listeners
         self.song_began: Callable[..., None] = lambda *_: None  # runner.ShowManager.song_began
         self.song_unlike: Callable[[str, bool], None] = lambda *_: None  # and song_unlike
+        self.no_place: Callable[[str, str], None] = lambda *_: None  # and no_place
         self.measured: Callable[[Track | None], Awaitable[Measured | None]] = _nothing_measured  # the analysis of a song (__init__.py)
         self.players: dict[str, PlayerCapture] = {}
         self._tasks: set[asyncio.Task] = set()
@@ -794,6 +806,14 @@ class CaptureManager:
     @callback
     def song_started(self, player: str, track: Track) -> None:
         self.players.setdefault(player, PlayerCapture(self, player)).song_started(track)
+
+    @callback
+    def goes_on(self, player: str, track: Track) -> None:
+        """The song that was told of last still plays, or plays again. A pause in its last seconds has ended it here, and with that nobody followed its
+        sound any more (2026-12-29)."""
+        pc = self.players.get(player)
+        if pc is not None and track.source and pc.live is None and self.ears is not None and self.ears.has(player):
+            pc.song_started(track)
 
     @callback
     def player_idle(self, player: str) -> None:

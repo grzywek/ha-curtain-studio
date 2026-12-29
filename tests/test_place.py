@@ -191,6 +191,91 @@ async def test_after_a_jump_the_new_place_is_found(spotify) -> None:  # noqa: F8
     assert spotify.manager.players[MA_PLAYER].live.began == pytest.approx(now + 2.2 - 20)
 
 
+@pytest.mark.parametrize("early", [0, 4])
+async def test_a_song_on_repeat_is_followed_every_time(spotify, early: int) -> None:  # noqa: F811
+    """Incident 2026-12-29: the owner repeated a song seven times in Spotify. Its place was found only the first time, so the lights kept the usual
+    delay from then on and were out of time. `early`: with a crossfade, the song starts again before its end."""
+    heard, zero = Heard(spotify), spotify.time.now() + 1.9
+    heard.plays(zero, zero)
+    await start(spotify, 0)
+    played = 0.0
+    for delay in (2.6, 0.7, 3.1):
+        await spotify.time.advance(LENGTH - early - played)
+        zero = spotify.time.now() + delay
+        heard.plays(zero, zero)
+        set_live_player(spotify.hass, spotify.time, spotify.songs[0])
+        await spotify.hass.async_block_till_done()
+        assert spotify.began[-1] is None
+        played = delay + 4
+        await spotify.time.advance(played)
+        assert spotify.began[-1] is not None and spotify.manager.players[MA_PLAYER].live.began == pytest.approx(zero)
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
+@pytest.mark.parametrize("to", [5, 20])
+async def test_a_song_is_followed_after_a_pause_and_a_jump_close_to_its_end(spotify, to: int) -> None:  # noqa: F811
+    """The same evening: a pause in the last seconds of a song ended it, although the owner went back in it and played on."""
+    heard, zero = Heard(spotify), spotify.time.now() + 1.9
+    heard.plays(zero, zero)
+    await start(spotify, 0)
+    await spotify.time.advance(24)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], state="paused", position=24)
+    await spotify.hass.async_block_till_done()
+    await spotify.time.advance(40)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=24)
+    await spotify.hass.async_block_till_done()
+    spotify.manager.goes_on(MA_PLAYER, Track.from_state(spotify.hass.states.get(MA_PLAYER)))  # autoshow.py
+    zero = spotify.time.now() + 2.2 - 24
+    heard.plays(spotify.time.now() - 30, zero)  # nothing was heard during the pause
+    await spotify.time.advance(4.5)
+    assert spotify.manager.players[MA_PLAYER].live.began == pytest.approx(zero, abs=0.05)
+    zero = spotify.time.now() + 2.2 - to
+    heard.plays(zero + to, zero)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=to)
+    await spotify.hass.async_block_till_done()
+    await spotify.time.advance(7)
+    assert spotify.manager.players[MA_PLAYER].live.began == pytest.approx(zero, abs=0.05)
+    since, _until, near = heard.asked[-1]
+    assert near == pytest.approx(since - zero, abs=1)  # the listener is told where to look, or it may take a place that sounds the same
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
+async def test_the_place_that_is_expected_counts_the_pauses(spotify) -> None:  # noqa: F811
+    """Many songs have places that sound the same. The listener takes the one next to the place that is expected."""
+    heard, zero = Heard(spotify), spotify.time.now() + 1.9
+    heard.plays(zero, zero)
+    await start(spotify, 0)
+    await spotify.time.advance(10)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], state="paused", position=10)
+    await spotify.hass.async_block_till_done()
+    await spotify.time.advance(60)
+    heard.fails = True  # so that only the report says where the song is
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=10)
+    await spotify.hass.async_block_till_done()
+    asked = len(heard.asked)
+    await spotify.time.advance(4)
+    assert all(near < 20 for _since, _until, near in heard.asked[asked:]) and len(heard.asked) > asked
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
+async def test_a_listener_that_cannot_say_the_place_is_told_once(spotify) -> None:  # noqa: F811
+    """On 2026-12-29, the place of one song was not found for its whole length, and the diary said nothing about it."""
+    heard = Heard(spotify)
+    heard.fails = True
+    told = []
+    spotify.manager.no_place = lambda player, why: told.append((player, why))
+    await start(spotify, 0)
+    await spotify.time.advance(8)
+    assert told == []
+    await spotify.time.advance(18)
+    assert told == [(MA_PLAYER, "no answer")]
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
 async def test_the_delay_is_learned_from_the_songs_that_were_found(spotify) -> None:  # noqa: F811
     """With a crossfade, there is no silence to measure it from, so it was never known on the owner's speaker."""
     heard = Heard(spotify)

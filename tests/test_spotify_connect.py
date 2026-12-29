@@ -69,6 +69,15 @@ def test_the_same_recording_under_spotifys_title() -> None:
     assert not same_recording(known, Track("library://track/9", REMASTER, "The Fake Lanterns", "", 200.0))  # Music Assistant's own titles are exact
 
 
+@pytest.mark.parametrize(("one", "other", "same"), [
+    ("Song - Piano Version", "Song - Summer Rework", False), ("Song - Live", "Song - Radio Edit", False), ("Song - 2011 Remaster", "Song - Remastered 2011", True),
+    ("Song", "Song - 2011 Remaster", True), ("Song - Piano Version", "Song - Piano", True), ("Song (feat. Somebody)", "Song - Live", True),
+])
+def test_two_versions_of_a_song_are_two_songs(one: str, other: str, same: bool) -> None:
+    """2026-12-29: a rework was as long as the piano version may be with a crossfade, so it counted as the same song."""
+    assert live(one).called(other, "The Fake Lanterns") is same and live(other).called(one, "The Fake Lanterns") is same
+
+
 # ------------------------------------------------------------------ auto shows
 async def test_every_song_from_the_spotify_app_gets_its_own_look(hass: HomeAssistant, stage) -> None:  # noqa: F811
     await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK, "draft": False}}})
@@ -86,6 +95,23 @@ async def test_every_song_from_the_spotify_app_gets_its_own_look(hass: HomeAssis
         if stage.hass_auto.status[MA_PLAYER]["song"] == "Nobody Real – Paper Satellites" and shown(stage):
             break
     assert first.state == "ended" and [n for n in shown(stage) if "Paper Satellites" in n] == shown(stage) != []
+
+
+async def test_another_version_of_the_song_gets_a_show_of_its_own(hass: HomeAssistant, stage) -> None:  # noqa: F811
+    """Incident 2026-12-29: the show of the song before fitted the title of the next one too. So it counted as running for it, ended with its own song, and
+    the curtain was dark for the whole next one."""
+    await stage.store.save_settings({"auto": {MA_PLAYER: {"fallback": FALLBACK, "draft": False}}})
+    set_live_player(hass, stage.time, SONG)
+    await settle(hass, stage)
+    first = next(iter(stage.manager.runners.values()))
+    await stage.time.advance(35)
+    set_live_player(hass, stage.time, SONG, title=f"{SONG['name']} - Live")
+    for _ in range(100):
+        await asyncio.sleep(0.01)
+        await stage.time.advance(0.05)
+        if first.state == "ended" and shown(stage):
+            break
+    assert first.state == "ended" and len(shown(stage)) == 1
 
 
 async def test_a_source_that_names_no_song_gets_the_fallback_look(hass: HomeAssistant, stage) -> None:  # noqa: F811

@@ -176,6 +176,8 @@ shows commit hashes in place of versions (2026-12-27).
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
 - A speaker often has several players: Music Assistant's, those of other integrations and its groups. Auto shows follow only Music Assistant's, and one of
   a group runs the lights (`AutoShows._leader`): the one with a listener, else the speaker. On 2026-12-28 three of them took the curtain from each other.
+- When a song repeats, or continues after a pause in its last seconds, there is no new track. Anything that ends with a song must therefore restart by itself
+  (`PlayerCapture._live_event`, `CaptureManager.goes_on`). On 2026-12-29, the lights followed the sound only the first of eight times.
 - Spotify's delay is different in every song. Never treat one value as measured for all; only the sound says it (`song_began`). A new song has the
   length of the one before it for a moment, so whatever looks a song up must look again when the length changes (`AutoShows._heard_length`).
 - Songs from the Spotify app are recorded as the owner listens to them, with a crossfade and with pauses (2026-12-27: a whole evening gave no recording).

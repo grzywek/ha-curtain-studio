@@ -822,7 +822,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await worker.async_load()
     data["worker"] = worker
     capture = CaptureManager(hass, worker, store=shows)
-    capture.song_began, capture.song_unlike = show_manager.song_began, show_manager.song_unlike
+    capture.song_began, capture.song_unlike, capture.no_place = show_manager.song_began, show_manager.song_unlike, show_manager.no_place
 
     async def _measured(track):
         """The analysis of the song that plays, for finding the place in it by its sound (place.py)."""

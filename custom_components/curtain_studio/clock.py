@@ -97,6 +97,14 @@ def plain(text: str) -> str:
     return "".join(c for c in text.casefold() if c.isalnum())
 
 
+_ONLY_A_WORD = {"version", "edit", "mix", "recording", "the", "a", "of", "from"}
+
+
+def version(title: str) -> set[str]:
+    """The words with which a title names its version: {"piano"} for "Song - Piano Version". Empty: it names none."""
+    return set(re.findall(r"\w+", title.partition(" - ")[2].casefold())) - _ONLY_A_WORD
+
+
 def short_title(title: str) -> str:
     """A title without its version and guests, which Music Assistant keeps apart from the title and Spotify does not."""
     return _ADDED.sub("", title).strip() or title
@@ -148,8 +156,12 @@ class Track:
         """Whether a song goes by this title and artist, however its source writes them. A live source adds the version to the title."""
         if not plain(title):
             return False
-        if plain(self.title) != plain(title) and not (self.source and plain(short_title(self.title)) == plain(short_title(title))):
-            return False
+        if plain(self.title) != plain(title):
+            if not self.source or plain(short_title(self.title)) != plain(short_title(title)):
+                return False
+            mine, theirs = version(self.title), version(title)
+            if mine and theirs and not mine & theirs:
+                return False  # "Song - Piano Version" and "Song - Summer Rework" are two songs, also when they are equally long (2026-12-29)
         mine, theirs = plain(self.artist), plain(artist)
         return not mine or not theirs or theirs in mine or mine in theirs
 
