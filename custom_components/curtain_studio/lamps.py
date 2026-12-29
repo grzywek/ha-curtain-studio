@@ -25,6 +25,9 @@ STRENGTH = 0.12  # as in the room preview (frontend/room_view.js)
 CALM_SHARE = 0.7
 PARTY_TIMES = 5
 
+# What a lamp does at the moment: nothing, or it plays, cannot be reached, belongs to somebody else until the next song, or cannot take part.
+IDLE, PLAYING, NOT_REACHED, TAKEN, FAILED = "idle", "playing", "not_reached", "taken", "failed"
+
 
 def _number(value: Any) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):

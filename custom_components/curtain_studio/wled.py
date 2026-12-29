@@ -22,7 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .clock import REAL_TIME, TimeSource
-from .lamps import WEB_PORT
+from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, WEB_PORT
 from .wire import Connect, Sender, open_port
 from .wled_protocol import DDP_PORT, END, INFO, STATE, UDP_PORT, look, next_number, packets, refuses
 
@@ -35,8 +35,6 @@ WATCH_S = 1.0
 ANSWER_S = 2.0
 MISSES = 3  # so many questions without an answer, and the controller counts as not reached
 TRY_AGAIN_S = 5.0
-
-IDLE, PLAYING, NOT_REACHED, TAKEN, FAILED = "idle", "playing", "not_reached", "taken", "failed"
 
 Fetch = Callable[[str], Awaitable[dict[str, Any]]]  # path → the answer
 Draw = Callable[[], bytes]

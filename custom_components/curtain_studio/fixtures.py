@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from .budget import FixtureProfile
@@ -175,9 +175,10 @@ class LightFixture:
 class LightSnapshot:
     """The lights' state before a show, kept as a scene (scene.create) and restored at its end."""
 
-    def __init__(self, hass: HomeAssistant, scene_id: str, entities: list[str]) -> None:
+    def __init__(self, hass: HomeAssistant, scene_id: str, entities: list[str], *, context: Context | None = None) -> None:
         self.hass = hass
         self.scene_id = scene_id
+        self.context = context  # so that whoever watches the lights knows these calls
         self.entities = list(dict.fromkeys(entities))
         self.taken = False
 
@@ -190,7 +191,7 @@ class LightSnapshot:
                 "add the scene integration (scene: in configuration.yaml, part of default_config)"
             )
         await self.hass.services.async_call(
-            "scene", "create", {"scene_id": self.scene_id, "snapshot_entities": self.entities}, blocking=True
+            "scene", "create", {"scene_id": self.scene_id, "snapshot_entities": self.entities}, blocking=True, context=self.context
         )
         self.taken = True
 
@@ -199,10 +200,19 @@ class LightSnapshot:
         if not self.taken:
             return
         self.taken = False
+        await self.hass.services.async_call("scene", "turn_on", {"entity_id": f"scene.{self.scene_id}"}, blocking=True, context=self.context)
+        await self._remove()
+
+    async def forget(self) -> None:
+        """Remove the temporary scene and leave the lights as they are."""
+        if self.taken:
+            self.taken = False
+            await self._remove()
+
+    async def _remove(self) -> None:
         scene = f"scene.{self.scene_id}"
-        await self.hass.services.async_call("scene", "turn_on", {"entity_id": scene}, blocking=True)
         try:
-            await self.hass.services.async_call("scene", "delete", {"entity_id": scene}, blocking=True)
+            await self.hass.services.async_call("scene", "delete", {"entity_id": scene}, blocking=True, context=self.context)
         except HomeAssistantError as err:
-            # The lights are back; only the temporary scene stays until the next restart.
+            # Only the temporary scene stays, until the next restart.
             _LOGGER.warning("Curtain Studio could not remove %s: %s", scene, err)

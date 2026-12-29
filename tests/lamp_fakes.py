@@ -167,6 +167,8 @@ class FakeBulbs:
     async def _handle(self, call: ServiceCall) -> None:
         data = dict(call.data)
         ids = data.pop("entity_id")
+        if ids == "all":
+            ids = [state.entity_id for state in self.hass.states.async_all("light") if "supported_color_modes" in state.attributes]
         for entity_id in [ids] if isinstance(ids, str) else ids:
             self.calls.append((self.time.now(), entity_id, call.service, data, call.context))
             if self.fail is not None:

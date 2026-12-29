@@ -8,7 +8,8 @@ from itertools import pairwise
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.curtain_studio.wled import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, WledStream, web
+from custom_components.curtain_studio.lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN
+from custom_components.curtain_studio.wled import WledStream, web
 from custom_components.curtain_studio.wled_protocol import END, advice, look, packets
 
 from .fakes import FakeTime
