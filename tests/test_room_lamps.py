@@ -771,6 +771,47 @@ async def test_a_lamp_that_somebody_uses_is_his_until_the_next_song(rig: Rig, se
     assert rig.scenes.saved == {}
 
 
+async def test_a_lamp_that_is_taken_while_a_command_is_on_its_way_stays_his(rig: Rig) -> None:
+    """How the command ends says nothing about whose lamp it is, neither when it failed nor when the lamp answers again."""
+    slow = asyncio.Event()
+
+    async def on_its_way(service_call: Any) -> None:
+        if service_call.context.user_id is None:
+            await slow.wait()
+            raise HomeAssistantError("no answer")
+
+    await rig.start([bulb(), bulb("desk")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    rig.room._bulbs["light.sofa"]._failed = rig.room._bulbs["light.desk"]._failed = 3  # the next one counts as not reached
+    rig.hass.services.async_register("light", "turn_on", on_its_way)
+    await rig.time.advance(1)
+    await call(rig, "turn_on", {"entity_id": "light.sofa", "brightness": 50})
+    assert rig.states()["sofa"] == TAKEN
+    slow.set()
+    await rig.time.advance(1)
+    assert rig.states() == {"sofa": TAKEN, "desk": NOT_REACHED}
+
+
+async def test_a_lamp_that_answers_again_after_it_was_taken_stays_his(rig: Rig) -> None:
+    slow = asyncio.Event()
+
+    async def on_its_way(service_call: Any) -> None:
+        if service_call.context.user_id is None:
+            await slow.wait()
+
+    await rig.start([bulb()], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    rig.room._bulbs["light.sofa"]._failed = 4
+    rig.hass.services.async_register("light", "turn_on", on_its_way)
+    await rig.time.advance(1)
+    await call(rig, "turn_on", {"entity_id": "light.sofa", "brightness": 50})
+    slow.set()
+    await rig.time.advance(1)
+    assert rig.states() == {"sofa": TAKEN}
+
+
 async def test_a_lamp_switched_off_at_the_wall_is_left_alone(rig: Rig) -> None:
     """A Zigbee button bound to the lamp: Home Assistant only learns that it is off, and gives that the context of the last beat."""
     await rig.start([bulb()], beats=BEATS)

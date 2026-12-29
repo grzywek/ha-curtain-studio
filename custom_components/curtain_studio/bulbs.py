@@ -446,11 +446,13 @@ class Bulb:
         except (HomeAssistantError, vol.Invalid) as err:
             await self._did_not_take(err)
         else:
-            if self._failed >= FAILURES:
+            if self.state == NOT_REACHED:  # and not when somebody took the lamp meanwhile
                 self._tell(PLAYING)
             self._failed = 0
 
     async def _did_not_take(self, err: Exception) -> None:
+        if self.state == TAKEN:
+            return  # somebody took the lamp while the command was on its way
         self._failed += 1
         self._asked = self._colour = None  # nobody knows what the lamp shows now
         if self._failed >= FAILURES:
