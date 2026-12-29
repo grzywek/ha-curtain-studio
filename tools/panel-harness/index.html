@@ -44,6 +44,7 @@ const curtains = [curtain(HOME, "Home"), curtain(GARAGE, "Garage"), wired];
 const only = new URLSearchParams(location.search).get("only");  // ?only=wired: one curtain, by wire
 const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
+const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [] };
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 const made = { made: now(), designer: "a model, medium, brief 8", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
 // What Home Assistant decides for a song (Choreographies.find), in short: the choice if it can play, else the first one there is.
@@ -250,6 +251,14 @@ const answers = {
   "curtain_studio/backdrop/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()), api: "" }),
   "curtain_studio/worker/token": () => ({ token: fakeToken }),
   "curtain_studio/worker/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()) }),
+  "curtain_studio/lighting": () => lighting,
+  "curtain_studio/lighting/mode": ({ mode, accept_warning }) => {
+    if (mode === "party" && !lighting.party_accepted && !accept_warning) throw Object.assign(new Error(lighting.warning), { code: "warning" });
+    lighting.party_accepted ||= mode === "party";
+    lighting.mode = mode;
+    return lighting;
+  },
+  "curtain_studio/lighting/lamps": ({ lamps, curtain }) => Object.assign(lighting, { lamps: lamps.map((l) => ({ ...l, now: { id: l.id, name: l.name, state: "idle", problem: "", sent: 0 } })), curtain }),
   "curtain_studio/plays": () => data.plays,
   "curtain_studio/plays/settings": ({ type, ...changes }) => { Object.assign(data.plays.settings, changes); return data.plays; },
   "curtain_studio/plays/add": () => {
@@ -318,6 +327,7 @@ const hass = {
       window.subs[msg.type] = cb;
       if (msg.type === "curtain_studio/subscribe") setTimeout(() => cb(info.curtains.find((c) => c.address === msg.curtain) || info.curtains[0]), 0);
       if (msg.type === "curtain_studio/library/subscribe") setTimeout(() => cb({ items: [], playlists: [] }), 0);
+      if (msg.type === "curtain_studio/lighting/subscribe") setTimeout(() => cb(lighting), 0);
       if (msg.type === "curtain_studio/schedule/subscribe") setTimeout(() => cb({
         config: { rules: [], fallback: null },
         status: { curtains: { [HOME]: { enabled: true }, [GARAGE]: { enabled: false } } },

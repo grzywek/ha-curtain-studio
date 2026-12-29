@@ -48,6 +48,8 @@ from .const import (
 from .font import FONTS
 from .gallery import CATEGORIES
 from .library import Library
+from .lighting import CONFIRM_PARTY, Lighting, NeedsConfirmation
+from .lights_file import MODES
 from .listening import LiveBeats
 from .live_drawing import LiveDrawings
 from .player import REST_CHECK_S, CurtainEngine, curtain_device
@@ -67,6 +69,7 @@ from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 from .ws_choreography import CHOREOGRAPHY_WS
 from .ws_plays import PLAYS_WS
+from .ws_lighting import LIGHTING_WS
 from .ws_room import ROOM_WS
 
 _LOGGER = logging.getLogger(__name__)
@@ -364,6 +367,7 @@ PLAY_SHOW_SCHEMA = vol.Schema(
         vol.Optional("start", default="auto"): vol.In(["auto", "play", "follow"]),
     }
 )
+LIGHTING_MODE_SCHEMA = vol.Schema({vol.Required("mode"): vol.In(MODES), vol.Optional("accept_warning", default=False): cv.boolean})
 STOP_SHOW_SCHEMA = vol.Schema(
     {
         vol.Optional("media_player"): cv.entity_domain("media_player"),
@@ -559,6 +563,12 @@ async def _register_services(hass: HomeAssistant) -> None:
     async def stop_show(call: ServiceCall) -> None:
         await hass.data[DOMAIN]["show_manager"].stop(player=call.data.get("media_player"), show=call.data.get("show"))
 
+    async def set_lighting_mode(call: ServiceCall) -> None:
+        try:
+            await hass.data[DOMAIN]["lighting"].set_mode(call.data["mode"], accept_warning=call.data["accept_warning"])
+        except NeedsConfirmation as err:
+            raise ServiceValidationError(f"{err} {CONFIRM_PARTY}") from err
+
     hass.services.async_register(DOMAIN, "show_effect", show_effect, schema=EFFECT_SCHEMA)
     hass.services.async_register(DOMAIN, "show_picture", show_picture, schema=PICTURE_SCHEMA)
     hass.services.async_register(DOMAIN, "play", play, schema=PLAY_SCHEMA)
@@ -583,6 +593,7 @@ async def _register_services(hass: HomeAssistant) -> None:
         DOMAIN, "play_show", play_show, schema=PLAY_SHOW_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
     hass.services.async_register(DOMAIN, "stop_show", stop_show, schema=STOP_SHOW_SCHEMA)
+    hass.services.async_register(DOMAIN, "set_lighting_mode", set_lighting_mode, schema=LIGHTING_MODE_SCHEMA)
 
 
 # -------------------------------------------------------------------------- websocket
@@ -836,11 +847,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     backdrop = BackdropManager(hass, show_manager, choreographies=choreographies)
     await backdrop.async_load()
     data["backdrop"] = backdrop
+    # One lighting mode for the home, and the lamps that play beside the curtain (docs/adr/033).
+    data["lighting"] = show_manager.lighting = lighting = Lighting(hass, choreographies)
+    await lighting.async_load()
     # The room in 3D that the panel's tab Room shows (docs/adr/029).
     data["room"] = room = Room(hass)
     await room.async_load()
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS, *ROOM_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS, *ROOM_WS, *LIGHTING_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:
@@ -871,6 +885,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         await auto_shows.shutdown()
         await plays.shutdown()
         await show_manager.shutdown()
+        await lighting.shutdown()
 
     hass.bus.async_listen_once("homeassistant_stop", _stop_shows)
     frontend_dir = Path(__file__).parent / "frontend"

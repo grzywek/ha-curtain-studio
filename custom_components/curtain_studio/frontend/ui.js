@@ -389,6 +389,8 @@ button.act.tapbtn { width:100%; height:auto; min-height:88px; font-size:18px; wh
 .iconbtn.danger { background: var(--error-color, #c62828); color:#fff; }
 .iconbtn.small { width:30px; height:30px; border-radius:8px; } .iconbtn.small ha-icon { --mdc-icon-size:17px; }
 .iconbtn.ghost { background:none; }
+.moderow { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; font-size:13px; color: var(--secondary-text-color); }
+.moderow .seg { flex:1 1 210px; } .moderow .seg button { flex:1; }
 .slider { display:flex; align-items:center; gap:10px; font-size:13px; color: var(--secondary-text-color); }
 .slider input { flex:1; }
 .schedbox { border-radius:var(--fe-box-r); padding:10px 12px; background: var(--secondary-background-color); font-size:13px; display:flex; gap:10px; align-items:center; }

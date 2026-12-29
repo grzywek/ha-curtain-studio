@@ -77,6 +77,10 @@ export class RoomTab extends Tab {
       view.addEventListener("room-changed", (ev) => this._changed(ev.detail));
       view.live = { curtain: (fn) => this._follow(fn), states: () => this.app._hass.states };
       view.room = room || EXAMPLE_ROOM;
+      // The preview follows the mode of the home. A click in the preview tries another one here only.
+      const follow = () => this.app.lighting && (view.lighting = this.app.lighting.mode);
+      this.app.on((what) => what === "lighting" && follow());
+      follow();
       this._note();
       this._which();
       this.$("#roombox").append(view);

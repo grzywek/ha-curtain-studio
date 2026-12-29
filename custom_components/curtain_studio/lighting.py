@@ -1,0 +1,235 @@
+"""One lighting mode for all light of the home, and the lamps of the room that play next to the curtain (docs/adr/033).
+
+The owner on 2026-12-29: the curtain, the strips and the lamps are one light system, and he switches it while people are there. So there is one setting:
+
+- **calm**: in the background, for people who sit and talk: slow, soft, and nothing goes dark suddenly;
+- **normal**: the choreography as it is, and the picture flows out of the curtain into the room;
+- **party**: everything the lamps can do. The room may flash, so the first time needs a confirmation.
+
+The mode reaches everything that plays: the curtains (`runner.CurtainWorker`, `moods.py`), the lamps (`room_lamps.py`) and every kind of show. A change takes
+effect in the middle of a song.
+
+`Lighting` keeps the setting and the lamps, and owns the one `RoomLamps`. A show tells it when a song begins, jumps and ends.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.storage import Store
+
+from . import lamps as lamp_settings
+from .choreography import LIT, SIGNAL_CHOREOGRAPHY, ChoreographyError
+from .clock import REAL_TIME, TimeSource
+from .color import frame_light
+from .const import DOMAIN
+from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
+from .live_light import LiveLight
+from .room_lamps import RoomLamps
+
+if TYPE_CHECKING:
+    from .choreography import Choreographies
+    from .runner import CurtainWorker, ShowRunner
+
+_LOGGER = logging.getLogger(__name__)
+
+STORE_KEY = f"{DOMAIN}.lighting"
+STORE_VERSION = 1
+
+PARTY_WARNING = (
+    "In Party mode, lights across the whole room can briefly flash up to 10 times a second. This can trigger seizures in people with photosensitive "
+    "epilepsy. Make sure that nobody in the room has this condition."
+)
+CONFIRM_PARTY = 'The mode stays as it is for now. To confirm, choose Party once in Curtain Studio, or call the action "Set lighting mode" with "I have read the warning" switched on.'
+
+
+class NeedsConfirmation(ValueError):
+    """Party for the first time: the owner has to read the warning."""
+
+
+class Lighting:
+    """The mode and the lamps, saved in Home Assistant's storage."""
+
+    def __init__(self, hass: HomeAssistant, choreographies: Choreographies | None = None, time_source: TimeSource = REAL_TIME, **drivers: Any) -> None:
+        """`drivers`: how the lamps are reached, for tests (RoomLamps)."""
+        self.hass, self.choreographies, self.time = hass, choreographies, time_source
+        self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
+        self.mode = NORMAL
+        self.party_accepted = False
+        self.lamps: list[dict[str, Any]] = []
+        self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
+        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, **drivers)
+        self.runner: ShowRunner | None = None  # the show that has the lamps
+        self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
+        self._begins: asyncio.Task | None = None
+        self._unsub = async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load()
+        if not isinstance(stored, dict):
+            return
+        self.party_accepted = stored.get("party_accepted") is True
+        mode = stored.get("mode")
+        self.mode = mode if mode in MODES and (mode != PARTY or self.party_accepted) else NORMAL
+        self.curtain = stored.get("curtain")
+        try:
+            self.lamps = lamp_settings.check(stored.get("lamps") or [])
+        except ValueError as err:
+            # They stay in the store as they are until the owner saves others.
+            _LOGGER.error("The lamps of the room cannot be read, so they do not play: %s", err)
+            self._unread = stored["lamps"]
+        await self.room.change_lamps(self.lamps)
+
+    _unread: Any = None
+
+    async def _save(self) -> None:
+        await self._store.async_save(
+            {"mode": self.mode, "party_accepted": self.party_accepted, "curtain": self.curtain, "lamps": self.lamps if self._unread is None else self._unread}
+        )
+
+    @callback
+    def _told(self) -> None:
+        async_dispatcher_send(self.hass, SIGNAL_LIGHTING)
+
+    def status(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode, "modes": list(MODES), "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain,
+            "lamps": [{**lamp, "now": now} for lamp, now in zip(self.lamps, self.room.status(), strict=True)],
+        }
+
+    # ---------------------------------------------------------------- the owner's settings
+    async def set_mode(self, mode: str, *, accept_warning: bool = False) -> None:
+        """Change the mode everywhere, at once. Raises NeedsConfirmation for the first party, and ValueError for an unknown mode."""
+        if mode not in MODES:
+            raise ValueError(f"There is no lighting mode {mode}. Choose {', '.join(MODES)}.")
+        if mode == PARTY and not self.party_accepted:
+            if not accept_warning:
+                raise NeedsConfirmation(PARTY_WARNING)
+            self.party_accepted = True
+        if mode != self.mode:
+            self.mode = mode
+            if self.runner is not None:
+                if self.room.file is not None and mode in self.room.file.modes:
+                    self.room.set_mode(mode)
+                else:
+                    self.begin(self.runner)  # its light has to be made for this mode
+        self._told()  # the curtains' workers look at it too
+        await self._save()
+
+    async def save_lamps(self, lamps: Any, curtain: str | None = None) -> None:
+        """Other lamps or other settings for them. Raises ValueError with the first mistake."""
+        checked = lamp_settings.check(lamps)
+        self.lamps, self.curtain, self._unread = checked, curtain, None
+        await self._save()
+        await self.room.change_lamps(checked)
+        if self.runner is None:
+            self._told()
+        elif not self._belongs(self.runner):
+            await self.end(self.runner)
+
+    # ---------------------------------------------------------------- shows
+    def _curtain_of(self, runner: ShowRunner) -> CurtainWorker | None:
+        """The curtain in the lamps' room, if the show plays on it."""
+        from .runner import CurtainWorker  # noqa: PLC0415
+
+        curtains = [w for w in runner.workers if isinstance(w, CurtainWorker)]
+        if self.curtain is not None:
+            return next((w for w in curtains if w.engine.address == self.curtain), None)
+        return next((w for w in curtains if w.by_wire), curtains[0] if curtains else None)
+
+    def _belongs(self, runner: ShowRunner) -> bool:
+        return runner.trigger != "calibration" and any(lamp["enabled"] for lamp in self.lamps) and self._curtain_of(runner) is not None
+
+    @callback
+    def begin(self, runner: ShowRunner) -> None:
+        """A show follows its song now."""
+        if not self._belongs(runner):
+            return
+        if self._begins is not None:
+            self._begins.cancel()
+        self.runner = runner
+        self._begins = self.hass.async_create_background_task(self._begin(runner), name="curtain_studio lamps begin")
+
+    async def _begin(self, runner: ShowRunner) -> None:
+        curtain = self._curtain_of(runner)
+        if curtain is None:
+            return
+        look = curtain.cues[-1]["look"] if curtain.cues else {}
+        file, rate, beats, bars = None, 1.0, [], []
+        if look.get("type") == "choreography" and self.choreographies is not None:
+            try:
+                file = await self.choreographies.lights.of(look["id"])
+                found = await self.choreographies.beats(look["id"]) if file is not None else {}
+            except ChoreographyError as err:
+                _LOGGER.warning("The lamps cannot follow the choreography %s: %s", look["id"], err)
+                file = None
+            else:
+                rate = look.get("rate", 1.0)
+                beats = list(found.get("times", []))
+                bars = [beats[n] for n in found.get("bars", [])]
+        if runner.done or self.runner is not runner:
+            return
+        if file is None or self.mode not in file.modes:
+            # A lamp's place in the song and the curtain's picture come from the same clock, so this light needs no speed of its own.
+            file = LiveLight(lambda: self._picture(curtain), self.lamps, beats=lambda: self._beats(runner), time=self.time)
+            rate, beats, bars = 1.0, [], []
+        shown = [{**lamp, "enabled": False} if lamp.get("light") in self._own_lights(runner) else lamp for lamp in self.lamps]
+        if shown != self.room.lamps:
+            await self.room.change_lamps(shown)
+        await self.room.play(runner, file, self.mode, rate=rate, beats=beats, bars=bars)
+
+    @staticmethod
+    def _own_lights(runner: ShowRunner) -> set[str]:
+        """The lamps that a saved show switches itself. It knows better what they do in this song."""
+        from .runner import LightWorker  # noqa: PLC0415
+
+        return {w.fixture.entity_id for w in runner.workers if isinstance(w, LightWorker)}
+
+    @staticmethod
+    def _picture(curtain: CurtainWorker) -> bytes | None:
+        """What the audience sees on the curtain now, in linear light. None: it is dark."""
+        engine = curtain.engine
+        if engine.resting or engine.showing != "picture" or engine._content is None:  # noqa: SLF001
+            return None
+        return frame_light(engine._content[0])  # noqa: SLF001
+
+    @staticmethod
+    def _beats(runner: ShowRunner) -> tuple[list[float], list[float]]:
+        return runner.beats, runner.downbeats
+
+    @callback
+    def poke(self, runner: ShowRunner, kind: str) -> None:
+        """The song jumped, paused or goes on."""
+        if runner is self.runner:
+            self.room.poke(kind)
+
+    async def end(self, runner: ShowRunner, *, between_songs: bool = False) -> None:
+        """The show is over. Between two songs, the lamps keep their light for a moment."""
+        if runner is not self.runner:
+            return
+        self.runner = None
+        if self._begins is not None:
+            self._begins.cancel()
+            self._begins = None
+        if between_songs:
+            self.room.leave(runner)
+        else:
+            await self.room.give_back(runner)
+
+    @callback
+    def _choreography_changed(self, _key: str | None, change: str) -> None:
+        if change == LIT and self.runner is not None and not self.runner.done:
+            self.begin(self.runner)  # the light for the song that plays has come
+
+    async def shutdown(self) -> None:
+        self._unsub()
+        if self._begins is not None:
+            self._begins.cancel()
+        await self.room.stop()
+
+
+__all__ = ["CALM", "NORMAL", "PARTY", "SIGNAL_LIGHTING", "Lighting", "NeedsConfirmation"]

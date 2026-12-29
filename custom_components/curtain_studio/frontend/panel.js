@@ -9,6 +9,12 @@ const { esc, LedGrid, STYLE, DURATIONS, animate, TYPE_LABELS, MOVEMENT_LABELS, s
 
 const ORIGIN = { page: "from Curtain Studio", manual: "by a service / automation", schedule: "by the schedule", show: "by a music show" };
 const PREF = "curtain_studio.prefs";
+/** docs/adr/033 */
+const LIGHT_MODES = [
+  ["calm", "Calm", "Slow, soft background light, for talking"],
+  ["normal", "Normal", "Light as designed for each song"],
+  ["party", "Party", "Full light. The room can flash"],
+];
 const LIVE_LABEL = "Live beats (first play)";
 
 /** CSS colour of a Home Assistant light: rgb, hs or colour temperature (Tanner Helland's approximation). */
@@ -134,7 +140,7 @@ class CurtainStudioPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
-    for (const k of ["_unsub", "_unsubLib", "_unsubSched"]) {
+    for (const k of ["_unsub", "_unsubLib", "_unsubSched", "_unsubLight"]) {
       this[k]?.then((u) => u()).catch(() => {});
       this[k] = null;
     }
@@ -148,6 +154,33 @@ class CurtainStudioPanel extends HTMLElement {
       this._selectCurtain(this.curtain);
       this._subscribeShared();
       this._startShowPoll();
+    }
+  }
+
+  // ------------------------------------------------------------- the lighting mode of the home
+  /** Every open page shows the mode that was chosen last, whoever chose it. */
+  _showLighting(status) {
+    this.lighting = status;
+    this.$("moderow")?.classList.remove("hide");
+    this.shadowRoot.querySelectorAll("#lightmode button").forEach((b) => {
+      b.classList.toggle("on", b.dataset.mode === status.mode);
+      b.setAttribute("aria-pressed", String(b.dataset.mode === status.mode));
+    });
+    this.emit("lighting");
+  }
+  async setLighting(mode) {
+    if (mode === this.lighting?.mode) return;
+    const ask = (more) => this._hass.callWS({ type: "curtain_studio/lighting/mode", mode, ...more });
+    try {
+      this._showLighting(await ask({}));
+    } catch (e) {
+      if (e.code !== "warning") return this.toast(e.message || String(e), true);
+      if (!confirm(`${e.message}\n\nSwitch to Party?`)) return;
+      try {
+        this._showLighting(await ask({ accept_warning: true }));
+      } catch (again) {
+        this.toast(again.message || String(again), true);
+      }
     }
   }
 
@@ -272,9 +305,10 @@ class CurtainStudioPanel extends HTMLElement {
       this._renderSched();
       this.emit("schedule");
     }, { type: "curtain_studio/schedule/subscribe" });
+    this._unsubLight = this._hass.connection.subscribeMessage((status) => this._showLighting(status), { type: "curtain_studio/lighting/subscribe" });
   }
 
-  /** Tabs listen to shared data changes ("library", "schedule", "snapshot", "shows"). */
+  /** Tabs listen to shared data changes ("library", "schedule", "snapshot", "shows", "lighting"). */
   on(fn) {
     this._listeners.add(fn);
   }
@@ -363,6 +397,8 @@ class CurtainStudioPanel extends HTMLElement {
           <button class="iconbtn" id="stop" title="Stop (keep the last picture)"><ha-icon icon="mdi:stop"></ha-icon></button>
           <button class="iconbtn" id="off" title="Turn the curtain off"><ha-icon icon="mdi:power"></ha-icon></button>
         </div>
+        <div class="moderow hide" id="moderow"><span class="lbl" id="modelabel">Lighting mode</span>
+          <div class="seg" id="lightmode" role="group" aria-labelledby="modelabel">${LIGHT_MODES.map(([id, name, about]) => `<button data-mode="${id}" title="${about}">${name}</button>`).join("")}</div></div>
         <div class="showcard hide" id="showcard"></div>
         <div class="slider"><ha-icon icon="mdi:brightness-6"></ha-icon><input type="range" id="brightness" min="1" max="100"><output id="bval"></output></div>
         <div class="errbar hide" id="error"><ha-icon icon="mdi:alert-circle-outline"></ha-icon><span id="errtext"></span></div>
@@ -418,6 +454,10 @@ class CurtainStudioPanel extends HTMLElement {
     const br = this.$("brightness");
     br.addEventListener("input", () => (this.$("bval").textContent = br.value + "%"));
     br.addEventListener("change", () => this.call("settings", { brightness: Number(br.value) }));
+    this.$("lightmode").addEventListener("click", (ev) => {
+      const mode = ev.target.closest("button[data-mode]")?.dataset.mode;
+      if (mode) this.setLighting(mode);
+    });
     this.$("tabbar").addEventListener("click", (ev) => {
       const t = ev.target.closest("button[data-tab]")?.dataset.tab;
       if (t) this.openTab(t);

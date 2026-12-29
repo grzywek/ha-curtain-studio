@@ -1,0 +1,158 @@
+"""One lighting mode for the home, and the lamps of the room beside the curtain in a whole show (docs/adr/033). Time is virtual."""
+
+from __future__ import annotations
+
+import pytest
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+
+from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.lighting import STORE_KEY, Lighting, NeedsConfirmation
+from custom_components.curtain_studio.ws_lighting import LIGHTING_WS
+
+from .fakes import SONG, FakeTime
+from .lamp_fakes import HOST, FakeWled, header, mode_bytes, pack
+from .test_choreography import file
+from .test_choreography_plays import SCENE, lane, rig, wired  # noqa: F401 - fixtures
+from .test_lights_store import MADE
+from .test_wired_player import play_show
+
+SHELF = {"id": "shelf", "name": "Shelf", "wled": {"host": HOST, "pixels": 10}, "cells": 5, "strength": 0.4, "party": 1.0}
+LIGHTS = [{"id": "shelf", "kind": "strip", "cells": 5}]
+
+
+def light() -> bytes:
+    """Red in calm, green in normal, blue in party."""
+    seconds = SONG["duration"]
+    body = b"".join(mode_bytes(LIGHTS, seconds, 2, lambda *_, c=colour: c) for colour in ((255, 0, 0), (0, 255, 0), (0, 0, 255)))
+    song = {k: SONG[k] for k in ("title", "artist", "duration", "uris")}
+    return pack(header(LIGHTS, [{"id": m, "fps": 2} for m in ("calm", "normal", "party")], song=song, choreography=MADE), body)
+
+
+@pytest.fixture
+async def room(hass: HomeAssistant, rig):  # noqa: F811
+    """The living room: a curtain by wire and a strip."""
+    rig.wled = FakeWled(rig.time, 10)
+    rig.lighting = Lighting(hass, rig.choreographies, rig.time, connect=rig.wled.connect, fetch=lambda host, port: rig.wled.fetch)
+    await rig.lighting.async_load()
+    rig.manager.lighting = rig.lighting
+    await rig.lighting.save_lamps([SHELF])
+    yield rig
+    await rig.time.run(rig.lighting.shutdown()) if hasattr(rig.time, "run") else await rig.lighting.shutdown()
+
+
+def shown(rig) -> tuple[int, int, int]:  # noqa: F811
+    """The colour of the strip's first pixel now."""
+    return tuple(rig.wled.shown[-1][1][:3])
+
+
+async def test_the_strip_plays_the_songs_light_in_the_mode_of_the_home(hass: HomeAssistant, room) -> None:
+    await room.choreographies.lights.take(room.key, light())
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + 5)
+    assert shown(room) == (0, 102, 0)  # 0.4 of 255
+    await room.lighting.set_mode("calm")
+    await room.time.run_until(start + 8)
+    assert shown(room) == pytest.approx((71, 0, 0), abs=1)
+    await room.lighting.set_mode("party", accept_warning=True)
+    await room.time.run_until(start + 11)
+    assert shown(room) == (0, 0, 255)
+
+
+async def test_a_song_without_light_of_its_own_gets_it_from_the_curtain(hass: HomeAssistant, room) -> None:
+    room.key = await room.choreographies.store(file(SONG, body=bytes((0, 0, 200)) * 400 * round(SONG["duration"] * 15)))
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + 6)
+    r, g, b = shown(room)
+    assert b > 60 and b > 3 * max(r, g)
+
+
+async def test_light_that_arrives_during_its_song_plays_at_once(hass: HomeAssistant, room) -> None:
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + 5)
+    await room.choreographies.lights.take(room.key, light())
+    await room.time.run_until(start + 8)
+    assert shown(room) == (0, 102, 0)
+
+
+async def test_scenes_light_the_room_too(hass: HomeAssistant, room) -> None:
+    start = await play_show(hass, room, lane((0, SCENE)))
+    await room.time.run_until(start + 10)
+    assert any(max(pixels) > 20 for _at, pixels in room.wled.shown)
+
+
+async def test_the_strip_gets_its_own_light_back_when_the_owner_stops_the_show(hass: HomeAssistant, room) -> None:
+    await room.choreographies.lights.take(room.key, light())
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + 5)
+    assert room.lighting.status()["lamps"][0]["now"]["state"] == "playing"
+    await room.manager.stop()
+    await room.time.run_until(start + 6)
+    sent = len(room.wled.shown)
+    await room.time.run_until(start + 9)
+    assert len(room.wled.shown) == sent and room.lighting.runner is None
+    assert room.lighting.status()["lamps"][0]["now"]["state"] == "idle"
+
+
+async def test_the_lamps_stay_with_the_curtain_of_their_room(hass: HomeAssistant, room) -> None:
+    await room.lighting.save_lamps([SHELF], "another curtain")
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + 5)
+    assert room.wled.shown == [] and room.lighting.runner is None
+
+
+# ------------------------------------------------------------------ the setting
+async def test_the_first_party_needs_a_confirmation(hass: HomeAssistant, hass_storage) -> None:
+    lighting = Lighting(hass, time_source=FakeTime())
+    with pytest.raises(NeedsConfirmation, match="seizures"):
+        await lighting.set_mode("party")
+    assert lighting.mode == "normal"
+    await lighting.set_mode("party", accept_warning=True)
+    await lighting.set_mode("calm")
+    await lighting.set_mode("party")  # he has read it
+    with pytest.raises(ValueError, match="disco"):
+        await lighting.set_mode("disco")
+    again = Lighting(hass, time_source=FakeTime())
+    await again.async_load()
+    assert (again.mode, again.party_accepted) == ("party", True)
+
+
+async def test_lamps_that_cannot_be_read_stay_in_the_store(hass: HomeAssistant, hass_storage) -> None:
+    """A mistake in the file must not cost the owner his settings."""
+    broken = [{"id": "shelf"}]
+    hass_storage[STORE_KEY] = {"version": 1, "minor_version": 1, "key": STORE_KEY, "data": {"mode": "calm", "party_accepted": False, "curtain": None, "lamps": broken}}
+    lighting = Lighting(hass, time_source=FakeTime())
+    await lighting.async_load()
+    assert lighting.lamps == [] and lighting.mode == "calm"
+    await lighting.set_mode("normal")
+    assert hass_storage[STORE_KEY]["data"]["lamps"] == broken
+
+
+async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_client) -> None:
+    lighting = Lighting(hass, time_source=FakeTime())
+    hass.data.setdefault(DOMAIN, {})["lighting"] = lighting
+    assert await async_setup_component(hass, "websocket_api", {})
+    for command in LIGHTING_WS:
+        websocket_api.async_register_command(hass, command)
+    client = await hass_ws_client(hass)
+
+    async def ask(command: str, **more):
+        await client.send_json_auto_id({"type": f"curtain_studio/{command}", **more})
+        return await client.receive_json()
+
+    status = (await ask("lighting"))["result"]
+    assert (status["mode"], status["modes"], status["lamps"]) == ("normal", ["calm", "normal", "party"], [])
+    refused = await ask("lighting/mode", mode="party")
+    assert refused["error"]["code"] == "warning" and "seizures" in refused["error"]["message"]
+    assert (await ask("lighting/mode", mode="party", accept_warning=True))["result"]["mode"] == "party"
+    assert (await ask("lighting/mode", mode="disco"))["error"]["code"] == "invalid"
+    saved = (await ask("lighting/lamps", lamps=[SHELF]))["result"]["lamps"][0]
+    assert saved["wled"]["pixels"] == 10 and saved["now"]["state"] == "idle"
+    wrong = await ask("lighting/lamps", lamps=[{**SHELF, "wled": {"host": "http://x", "pixels": 10}}])
+    assert "without http://" in wrong["error"]["message"] and len(lighting.lamps) == 1
+    await client.send_json_auto_id({"type": "curtain_studio/lighting/subscribe"})
+    assert (await client.receive_json())["success"] and (await client.receive_json())["event"]["mode"] == "party"
+    await lighting.set_mode("calm")
+    assert (await client.receive_json())["event"]["mode"] == "calm"
+    await lighting.shutdown()

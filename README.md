@@ -181,6 +181,24 @@ A card shows:
 
 The card's *Stop* button stops the show.
 
+### Lighting modes
+
+Under the stage (the picture of your curtain), choose how the lights follow the music. The mode is Normal until you change it.
+
+| Mode | What it does |
+| --- | --- |
+| Calm | Stays in the background while people sit and talk. Pictures move slowly and softly, and nothing goes dark suddenly |
+| Normal | Shows songs as they were designed |
+| Party | Uses the full brightness of the lamps, and the room can flash |
+
+The mode applies to all curtains and lamps in the room. If you change it during a song, the lights switch over within about a second.
+
+You can also change it with the entity *Lighting mode* or the action `curtain_studio.set_lighting_mode`, for example from a wall button.
+
+**Warning:** Party can flash up to 10 times a second for a moment. This can trigger seizures in people with photosensitive epilepsy. Curtain Studio asks you to confirm this once for your home, before Party is used for the first time. Think of guests who come later, too.
+
+A curtain on Bluetooth shows the same pictures in all modes. The lamps of its room still follow the mode.
+
 ### The room in 3D
 
 The tab **Room** shows a room with its curtain, LED strips and lamps, and the light they cast on walls and furniture. You see an invented room until an administrator opens and saves your own room file under *Files*.

@@ -1,6 +1,8 @@
 # The lights file, version 1
 
-A lights file holds what the lamps and LED strips of one room do during a song, in up to three lighting modes: `calm`, `normal` and `party`. It goes with one choreography (docs/choreography-format.md), whose pictures it does not change. The worker writes it, Curtain Studio and the room preview play it. docs/adr/033 explains the design.
+A lights file describes what the lamps and LED strips of one room do during a song, in up to three lighting modes: `calm`, `normal` and `party`. It belongs to one choreography (docs/choreography-format.md) and does not change that choreography's pictures. The worker writes the file; Curtain Studio and the room preview play it. docs/adr/033 explains the design.
+
+The file does not describe the lamps themselves. Their place and length are in the room file, and how each one is connected is a setting in Curtain Studio.
 
 | Bytes | Content |
 |---|---|
@@ -8,36 +10,62 @@ A lights file holds what the lamps and LED strips of one room do during a song, 
 | 4 | the version, 1 |
 | 5–8 | the header length in bytes, big-endian |
 | next | the header: a JSON object in UTF-8 |
-| the rest | the light, compressed with zlib |
+| the rest | the light of all modes, compressed with zlib as one stream |
 
 **The header:**
 
 | Field | Meaning |
 |---|---|
-| `song` | `title`, `artist`, `duration` in seconds and `uris`, as in the choreography's file |
+| `song` | `title`, `artist`, `duration` in seconds and `uris`, as in the choreography file |
 | `choreography` | the `made` time of the choreography this file belongs to |
-| `made`, `by`, `designer`, `idea` | as in the choreography's file. `designer` is `automatic` when a program made the light from the pictures and the beats |
-| `lights` | the lamps, in the order of the data: `{"id", "kind", "cells"}`. `kind` is `strip` or `spot`; `cells` is the number of colours along a strip, and 1 for a spot |
-| `modes` | the lighting modes, in the order of the data: `{"id", "fps", "curtain"}`. `curtain` is optional: how many pictures a second the curtain has of its own in this mode |
+| `made`, `by`, `designer`, `idea` | as in the choreography file. `designer` is `automatic` when a program made the light from the pictures and the beats |
+| `lights` | the lamps, in the order of the data: `{"id", "kind", "cells"}`. `id` is the lamp's `id` in the room file (docs/room-file.md). `kind` is `strip` or `spot`. `cells` is the number of colours along a strip, and 1 for a spot |
+| `modes` | the lighting modes, in the order of the data: `{"id", "fps", "curtain"}`. `curtain` is optional: the pictures per second when this mode has its own curtain pictures |
 
-`id` of a light is the `id` that the room file gives it (docs/room-file.md).
-
-**The light** of each mode follows that of the mode before:
+**The light** is stored one mode after another. Each mode contains:
 
 1. **The lamps:** `duration` × `fps` moments, rounded up. Each moment has three bytes (red, green, blue) for every cell of every light, in the order of `lights`. A strip begins at the end that the room file calls `from`.
-2. **The curtain**, only if the mode has the field `curtain`: `duration` × `curtain` pictures, rounded up, in the form of the choreography file. They take the place of the choreography's pictures in this mode.
+2. **The curtain**, only if the mode has the field `curtain`: `duration` × `curtain` pictures, rounded up, in the form of the choreography file. In this mode, they replace the choreography's pictures.
 
-- **Time:** moment *n*, counted from 0, belongs to second *n* / `fps` of the choreography.
-- **Between two moments,** a player mixes the bytes of both by the time between them.
-- **Values of the lamps:** a byte *b* stands for the share (*b* / 255)² of the light that the lamp gives in this mode at most. So dark colours keep enough steps.
-- **Values of the curtain:** linear light from 0 to 255, already corrected for the curtain, as in the choreography file.
+How to read the data:
 
-**How bright a lamp gets** at a share of 1 is a setting of the room and not of the file:
+- **Time:** moment *n*, counted from 0, belongs to second *n* / `fps` of the choreography, and picture *n* of the curtain to second *n* / `curtain`.
+- **Between two moments or pictures:** a player mixes the bytes of both, according to the time between them. The first one also holds before the song begins, and the last one after its end.
+- **Lamp values:** a byte *b* means (*b* / 255)² of the lamp's brightest light in this mode. The square keeps enough steps for dark colours.
+- **Curtain values:** linear light from 0 to 255, already corrected for the curtain, as in the choreography file.
 
-| Mode | Its brightest light |
+**A lamp's brightest light** is a setting of the room, not of the file:
+
+| Mode | Brightest light |
 |---|---|
 | `normal` | the lamp's `strength` |
 | `calm` | 0.7 × `strength` |
-| `party` | the lamp's `party`, or 5 × `strength` when it is missing, and never more than 1 |
+| `party` | the lamp's `party`, or 5 × `strength` if it is missing. Neither is more than 1 |
 
-A program that plays the file refuses it if its header is wrong or the data does not have the promised length. It ignores unknown fields, and it leaves lamps dark whose `id` is not in the file. A song has at most 15 minutes, a room at most 20 lights with together at most 600 cells. The whole file has at most 12 MB.
+**A program that plays the file:**
+
+- refuses it if it does not start with `CSLT`, has another version, exceeds a limit below, has a wrong header, or if the data does not have the expected length
+- refuses it for a choreography whose `made` time is not the file's `choreography`
+- makes the light itself, from the pictures, for a mode that the file does not have
+- ignores unknown fields
+- leaves a lamp dark if its `id` is not in the file
+
+**Limits:**
+
+| Item | Maximum |
+|---|---|
+| Song | 15 minutes |
+| Room | 20 lights, with 600 cells in total |
+| Whole file | 12,000,000 bytes |
+| Its light, unpacked | 200,000,000 bytes |
+
+## The worker's requests
+
+These requests are part of the worker API, version 1 (`/api/curtain_studio/worker/v1`), and need its token.
+
+| Request | Meaning |
+|---|---|
+| `GET lights/missing` | returns `{"missing": [{"id", "made"}]}`: the choreographies without a lights file, or with one for an older version, the newest first. `id` is the song's key, with `:` and the id of the universal choreography for one of its drawings. A stand-in and an analyst get an empty list while the main worker does this work. |
+| `POST lights/<id>` | sends a lights file as the body. Returns 200 with `{"stored": id}`, 400 with `{"errors": [...]}`, or 413 if the file is too large |
+
+An older Curtain Studio answers 404 to both. The worker then keeps its lights files and sends them after an update.

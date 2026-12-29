@@ -690,6 +690,32 @@ play_show:
         select:
           options: [auto, play, follow]
 
+set_lighting_mode:
+  name: Set lighting mode
+  description: Choose how the curtains and the room's lamps follow the music. You can change this during a song too.
+  fields:
+    mode:
+      name: Mode
+      description: Calm keeps the light in the background. Normal shows the light as designed for each song. Party uses the full light and can flash.
+      required: true
+      selector:
+        select:
+          options:
+            - label: Calm
+              value: calm
+            - label: Normal
+              value: normal
+            - label: Party
+              value: party
+    accept_warning:
+      name: I have read the warning
+      description: >-
+        In Party mode, lights can briefly flash up to 10 times a second. This can trigger seizures in people with photosensitive
+        epilepsy. You only need to confirm this the first time.
+      default: false
+      selector:
+        boolean:
+
 stop_show:
   name: Stop show
   description: Stop running music shows and put the lights back as they were before. The curtains keep their last look.
