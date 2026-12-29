@@ -418,7 +418,8 @@ class RoomLamps:
     async def _return(self) -> None:
         """Give all lamps back at once. Nothing interrupts it: a lamp whose snapshot was half restored could not be put back a second time."""
         if self._returning is None:
-            self._returning = self.hass.async_create_background_task(self._return_all(), name="curtain_studio room lamps back")
+            # Not eager: without a lamp, the task would be over before it is known here, and `_run` would wait for it for good without a pause.
+            self._returning = self.hass.async_create_background_task(self._return_all(), name="curtain_studio room lamps back", eager_start=False)
         await asyncio.shield(self._returning)
 
     async def _return_all(self) -> None:

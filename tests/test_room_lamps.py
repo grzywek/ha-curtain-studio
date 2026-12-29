@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 import time as real
+from collections.abc import Iterator
+from contextlib import contextmanager
 from itertools import pairwise
 from types import SimpleNamespace
 from typing import Any
@@ -975,3 +978,40 @@ async def test_a_picture_for_long_strips_takes_little_time(rig: Rig) -> None:
     for _ in range(20):
         controller.draw()
     assert (real.perf_counter() - begun) / 20 < 0.005
+
+
+# ------------------------------------------------------------------ nothing left to give back
+@contextmanager
+def no_endless_loop(seconds: float = 5.0) -> Iterator[None]:
+    """A loop that never waits would stop the test run as it stopped Home Assistant. This ends it from outside."""
+
+    def stop(*_: Any) -> None:
+        raise AssertionError("the event loop was blocked")
+
+    before = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+@pytest.mark.parametrize("left", [[], [{**strip(), "enabled": False}]])
+async def test_a_room_without_a_lamp_left_does_not_block_home_assistant(rig: Rig, left: list[dict[str, Any]]) -> None:
+    """2026-12-29: the owner saved the settings without a connected lamp while a song played, and his Home Assistant stopped answering. The way back of
+    no lamps at all is over before the task for it is known, so the room waited for a finished task again and again without ever pausing."""
+    await rig.start([strip()])
+    rig.runner.play(0.0)
+    await rig.time.advance(2)
+    with no_endless_loop():
+        await rig.room.change_lamps(check(left))
+        await rig.room.give_back(rig.runner)
+        rig.room.poke("resume")
+        await rig.time.advance(2)
+        assert not rig.wled.live
+        await rig.room.change_lamps(check([strip()]))
+        await rig.next_show()
+        rig.runner.play(0.0)
+        await rig.time.advance(2)
+    assert rig.wled.live

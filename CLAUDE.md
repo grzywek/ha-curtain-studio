@@ -204,6 +204,9 @@ shows commit hashes in place of versions (2026-12-27).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
 - What somebody changes on a lamp during a song is his until the next song (`TAKEN` in `lamps.py`): no command, no restore. A second show for the same song
   is not a new song (`RoomLamps._goes_on`). After a song, the lamps wait a few seconds for the next show before they return to their everyday light.
+- Pass `eager_start=False` to `hass.async_create_background_task` if the coroutine clears the attribute that stores its task. By default, the coroutine runs
+  at once, up to its first pause, so it can finish before the attribute is set. A loop that waits for the finished task then never pauses. This froze the
+  owner's Home Assistant (2026-12-29).
 - Send light to WLED as linear values. Do not apply gamma at any step.
 - Send white as a separate value (`wled_protocol.with_white`). If WLED calculates the white itself (its setting *Accurate* in place of *Dual*), the white
   slider disappears from WLED and Home Assistant, and the strip no longer works as a white light.
