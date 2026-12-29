@@ -2121,7 +2121,7 @@ class MusicTab extends Tab {
           <span class="lbl">plays in the last</span><select id="pl_days" aria-label="Period"><option value="7">7 days</option><option value="30">30 days</option></select></div>
         <p class="hint">A play counts after half of the song or 4 minutes, whichever comes first, on speakers with auto shows. If you remove a song from the playlist, it won't be added again.</p>
         <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_choreo">Create choreographies for songs on this playlist</label></div>
-        <div class="row"><span class="lbl">At most</span><input type="number" id="pl_perday" min="1" max="10" aria-label="Choreographies a day"><span class="lbl">a day</span></div>
+        <div class="row"><span class="lbl">At most</span><input type="number" id="pl_perday" min="1" max="100" aria-label="Choreographies a day"><span class="lbl">a day</span></div>
         <p class="hint">The worker designs up to this many choreographies a day for songs on this playlist. The rest wait for another day. Each one uses part of your AI plan's limit. Choreographies you ask for yourself don't count towards this number. Curtain Studio requests a choreography only once for each song. To request it again, use the list above.</p>
         <div class="row"><button class="act" id="pl_now"><ha-icon icon="mdi:playlist-plus"></ha-icon>Add the playing song</button></div>
         <div id="pl_state"></div>

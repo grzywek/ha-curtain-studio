@@ -51,6 +51,7 @@ END_S = 10.0
 CHECK_GAP_S = 60.0  # skipping through songs ends one every few seconds; the playlist is not read each time
 ANSWER_S = 60.0  # how long Music Assistant gets for one answer
 SHOWN = 10
+MOST_PER_DAY = 100  # the owner wants to use up what is left of his plan on some days (2026-12-29); 10 was too few
 
 SETTINGS = vol.Schema(
     {
@@ -58,7 +59,7 @@ SETTINGS = vol.Schema(
         vol.Optional("plays", default=3): vol.All(int, vol.Range(min=2, max=20)),
         vol.Optional("days", default=30): vol.In((7, 30)),
         vol.Optional("choreographies", default=False): bool,
-        vol.Optional("per_day", default=2): vol.All(int, vol.Range(min=1, max=10)),
+        vol.Optional("per_day", default=2): vol.All(int, vol.Range(min=1, max=MOST_PER_DAY)),
     }
 )
 

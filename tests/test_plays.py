@@ -775,7 +775,8 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
     }
     assert (await ask("plays/settings", add=True, plays=2))["result"]["settings"]["plays"] == 2
     assert (await ask("plays/settings", days=7))["result"]["settings"] == {"add": True, "plays": 2, "days": 7, "choreographies": False, "per_day": 2}
-    for wrong in ({"plays": 1}, {"plays": 21}, {"days": 14}, {"per_day": 0}, {"per_day": 11}):
+    assert (await ask("plays/settings", per_day=100))["result"]["settings"]["per_day"] == 100  # 2026-12-29: "At most 10 a day" stopped the owner
+    for wrong in ({"plays": 1}, {"plays": 21}, {"days": 14}, {"per_day": 0}, {"per_day": 101}):
         assert not (await ask("plays/settings", **wrong))["success"]
     desk.playlist.items = [SONG]
     set_ma_player(hass, desk.time, SONG)
