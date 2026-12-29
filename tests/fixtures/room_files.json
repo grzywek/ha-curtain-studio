@@ -790,6 +790,76 @@
    "fine": false
   },
   {
+   "name": "a light for party",
+   "path": [
+    "lights",
+    2,
+    "party"
+   ],
+   "value": 0.6,
+   "fine": true
+  },
+  {
+   "name": "a light that stays dark in party",
+   "path": [
+    "lights",
+    2,
+    "party"
+   ],
+   "value": 0,
+   "fine": true
+  },
+  {
+   "name": "more than a lamp can give in party",
+   "path": [
+    "lights",
+    2,
+    "party"
+   ],
+   "value": 1.2,
+   "fine": false
+  },
+  {
+   "name": "a light for party below zero",
+   "path": [
+    "lights",
+    2,
+    "party"
+   ],
+   "value": -0.1,
+   "fine": false
+  },
+  {
+   "name": "a light for party in words",
+   "path": [
+    "lights",
+    2,
+    "party"
+   ],
+   "value": "full",
+   "fine": false
+  },
+  {
+   "name": "true for a light for party",
+   "path": [
+    "lights",
+    2,
+    "party"
+   ],
+   "value": true,
+   "fine": false
+  },
+  {
+   "name": "more than a lamp can give",
+   "path": [
+    "lights",
+    2,
+    "strength"
+   ],
+   "value": 1.5,
+   "fine": false
+  },
+  {
    "name": "a warm white by name",
    "path": [
     "lights",

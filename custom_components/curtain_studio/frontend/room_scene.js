@@ -26,6 +26,11 @@ function positive(v, what, fallback) {
   if (!isNumber(v) || v <= 0) throw new RoomError(`${what} has to be a number above 0.`);
   return v;
 }
+function share(v, what) {
+  if (v === undefined) return null;
+  if (!isNumber(v) || v < 0 || v > 1) throw new RoomError(`${what} has to be a number from 0 to 1.`);
+  return v;
+}
 
 export const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 export const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -155,7 +160,7 @@ export function readRoom(raw) {
     const light = {
       id: String(l.id), name: l.name || l.id, kind: l.kind, lumens: positive(l.lumens, `${what}: “lumens”`), on: l.on !== false, show: l.show !== false,
       link: l.link || (l.kind === "strip" ? "wled" : l.kind === "spot" ? "hue" : "direct"), entity: l.entity || null, note: l.note || "", group: l.group || "",
-      white: l.white ? linearColour(l.white, `${what}: “white”`) : null,
+      white: l.white ? linearColour(l.white, `${what}: “white”`) : null, strength: share(l.strength, `${what}: “strength”`), party: share(l.party, `${what}: “party”`),
     };
     if (l.kind === "spot") {
       light.at = vec(l.at, `${what}: “at”`);

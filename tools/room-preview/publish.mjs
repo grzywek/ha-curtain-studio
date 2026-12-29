@@ -4,7 +4,7 @@
 //     node tools/room-preview/publish.mjs --to DIR   writes to an empty folder of your choice
 //     node tools/room-preview/publish.mjs --code     renews only the page's code in the folder, without a password
 //
-// The room, the choreographies and the recordings come from local/ (see serve.py). They are encrypted, because anyone who knows the
+// The room, the choreographies with their light and the recordings come from local/ (see serve.py). They are encrypted, because anyone who knows the
 // address can download the files. Only the page's code stays readable; it is public anyway. Needs ffmpeg to make the recordings smaller.
 import { execFile } from "node:child_process";
 import { randomInt } from "node:crypto";
@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import { lockAll } from "./guest/locked.js";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url)), LOCAL = join(HERE, "local"), FRONTEND = join(HERE, "../../custom_components/curtain_studio/frontend");
-export const CODE = ["room_gl.js", "room_light.js", "room_scene.js", "room_view.js", "room_walk.js"];
+export const CODE = ["room_gl.js", "room_light.js", "room_scene.js", "room_songs.js", "room_view.js", "room_walk.js"];
 const GUEST = ["locked.js", "visit.js"];
 export const SHORTEST = 5; // the owner's choice (2026-12-28)
 const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"; // without letters that look like digits
@@ -24,10 +24,11 @@ const LETTERS = "abcdefghijkmnpqrstuvwxyz23456789"; // without letters that look
 /** Makes a password that is hard to guess: four groups of four, 80 bits. */
 export const makePassword = () => Array.from({ length: 4 }, () => Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join("")).join("-");
 
-/** Reads the song details from a choreography file. */
-export function heading(bytes) {
-  if (bytes.subarray(0, 4).toString("latin1") !== "CSCH") throw new Error("This is not a choreography file.");
-  return JSON.parse(bytes.subarray(9, 9 + bytes.readUInt32BE(5)).toString("utf8")).song;
+/** Reads a choreography file (CSCH) or a lights file (CSLT) and its header. */
+function reads(from, path, magic) {
+  const bytes = readFileSync(resolve(from, path));
+  if (bytes.subarray(0, 4).toString("latin1") !== magic) throw new Error(`${path} is not a ${magic === "CSCH" ? "choreography" : "lights"} file.`);
+  return { bytes, head: JSON.parse(bytes.subarray(9, 9 + bytes.readUInt32BE(5)).toString("utf8")) };
 }
 
 /** Finds the room file the way serve.py does: room.json, or the only other room file. */
@@ -54,15 +55,30 @@ async function smaller(audio) {
 /** Collects every file the page reads, by the name it has there. The names reveal nothing about the songs. */
 export async function collect(from = LOCAL, sound = smaller) {
   const listed = join(from, "songs.json"), wanted = existsSync(listed) ? JSON.parse(readFileSync(listed, "utf8")) : [], files = {}, songs = [];
-  const lost = wanted.flatMap((s) => [s.pictures, s.audio]).filter((path) => path && !existsSync(resolve(from, path)));
+  const versionsOf = (s) => s.choreographies || [{ name: "", pictures: s.pictures, lights: s.lights }];
+  const lost = wanted.flatMap((s) => [...versionsOf(s).flatMap((v) => [v.pictures, ...(v.lights || []).map((l) => l.file)]), s.audio]).filter((path) => path && !existsSync(resolve(from, path)));
   if (lost.length) throw new Error(`songs.json names files that are not there:\n  ${lost.join("\n  ")}`);
-  await Promise.all(wanted.map(async (s, i) => {
-    const pictures = readFileSync(resolve(from, s.pictures)), { title, artist, duration } = heading(pictures), song = (songs[i] = { id: `song${i + 1}`, title, artist, duration, pictures: `${i + 1}a.bin` });
-    files[song.pictures] = pictures;
-    if (!s.audio) return;
-    song.audio = `${i + 1}b.bin`;
-    song.kind = "audio/mp4";
-    files[song.audio] = await sound(resolve(from, s.audio));
+  let count = 0;
+  const keep = (bytes) => {
+    const name = `${++count}.bin`;
+    files[name] = bytes;
+    return name;
+  };
+  for (const [i, s] of wanted.entries()) {
+    const choreographies = versionsOf(s).map(({ name, pictures, lights }) => {
+      const { bytes, head } = reads(from, pictures, "CSCH");
+      return { name, pictures: keep(bytes), song: head.song, lights: (lights || []).map((l) => {
+        const light = reads(from, l.file, "CSLT");
+        return { name: l.name, designed: light.head.designer !== "automatic", file: keep(light.bytes) };
+      }) };
+    });
+    const { title, artist, duration } = choreographies[0].song;
+    for (const c of choreographies) delete c.song;
+    songs.push({ id: `song${i + 1}`, title, artist, duration, rate: s.rate, offset: s.offset, choreographies });
+  }
+  const left = [...wanted.entries()].filter(([, s]) => s.audio);
+  await Promise.all(Array.from({ length: 4 }, async () => { // so many recordings at a time
+    for (let next; (next = left.shift()); ) Object.assign(songs[next[0]], { audio: keep(await sound(resolve(from, next[1].audio))), kind: "audio/mp4" });
   }));
   files["room.bin"] = Buffer.from(JSON.stringify({ room: JSON.parse(readFileSync(roomFile(from), "utf8")), songs }));
   return { files, songs };
@@ -142,7 +158,7 @@ async function main() {
   else if (password.length < SHORTEST) throw new Error(`The password needs at least ${SHORTEST} characters, because anyone can download the locked files and try to guess it.`);
   else if (password !== await ask("Repeat the password: ")) throw new Error("The passwords do not match. Nothing was written.");
   await write(files, password, to);
-  for (const s of songs) console.log(`  ${s.artist} – ${s.title}${s.audio ? "" : " (no sound: recording missing)"}`);
+  for (const s of songs) console.log(`  ${s.artist} – ${s.title}${s.audio ? "" : " (no sound: recording missing)"}${s.choreographies.some((c) => c.lights.length) ? "" : " (no light of its own)"}`);
   console.log(`\nDone: ${to}\n\nTo publish, upload everything in this folder: index.html, js and data. The page address must start with https://.\n\nTo try it here first, run:\n  python3 -m http.server 8783 --bind 127.0.0.1 --directory "${to}"\nand open http://127.0.0.1:8783/`);
 }
 

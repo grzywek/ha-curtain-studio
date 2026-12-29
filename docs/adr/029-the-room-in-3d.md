@@ -1,6 +1,6 @@
 # 029: The room in 3D, as a preview and live
 
-Date: 2026-12-28. Status: accepted for the preview and the live view. How the lights play along in real shows is decided in docs/adr/019, which is still proposed.
+Date: 2026-12-28. Status: accepted for the preview and the live view. docs/adr/033 decides how the lights work in real shows, and their three lighting modes.
 
 ## Context
 
@@ -17,6 +17,17 @@ The preview is only useful if its light behaves like real light. A strip under a
 - **Mirrors show the room.** The owner's hallway has a mirror as high as the wall, and a strip above it seems twice as long. When a mirror is in the picture, and only then, the page draws the room a second time, as seen from behind the mirror. Mirrors also pass on light that other surfaces reflect. Light that travels straight from a lamp or the curtain to a mirror and on into the room is left out, because the owner's lights hardly shine into the mirror.
 - **A picture that flows out of the curtain keeps to the beat.** Each light repeats what the curtain's edge showed a little earlier. The picture flows 6.4 m per beat, and the start of each light is rounded to a beat or to halfway between two. At first, the delay was counted in seconds (2.2 m a second). A strip 3.2 m from the curtain then changed about 1.45 s after the curtain, at no fixed point of the beat, and the owner saw it as late.
 - **A strip is 1 cm wide when its light is calculated, and its position decides how far the light gets.** As a thin line, it threw hard-edged shadows. In the owner's trough, a strip close behind the lip lit the ceiling only 8 cm beyond the lip. The preview now has it on the back wall of the trough, with its LEDs facing the hallway. There it lights the ceiling as far as the opposite wall.
+- **A song can bring its own light** (added 2026-12-29). The preview reads lights files (docs/lights-format.md) and lists them before the ideas, which are the light effects it makes itself from the curtain's pictures. A song starts with its first lights file. If the file does not name a lamp, that lamp plays the idea “The picture flows out”, so a strip added in the preview still shows something. For real lamps, the format asks for such a lamp to stay dark.
+- **The lighting mode is a switch beside the play button.** The light takes a second to change over. The ideas adapt to the mode as well. In normal they are what they were before.
+  - Calm: they follow several seconds of the song at once and always keep some light in the room.
+  - Party: they are nearly dark between beats, and each beat strikes all lights at the same time. In a first version, the beat travelled through the room with the colours. The lights lit up one after another, and the room never got dark.
+- **A slow lamp gets its commands chosen from the whole song.** A Hue bulb takes four commands a second, so a flash of 0.1 s mostly falls between two. The preview therefore looks ahead and chooses:
+  - The strongest change gets its moment first. Changes on a beat count 1.5 times as much.
+  - A flash gets two commands: one to change the light and one to change it back. If there is no room for both, the flash is left out.
+  - Two commands can be 0.19 s apart, but in any four seconds there are about 16 at most.
+
+  The ideas use the same choice in party, but not in calm and normal, because the owner likes how they look there.
+- **One song can have several choreographies**, its own and universal ones, with a picker beside its title. The songs are in a list with a search field, because the owner wants to try all of them, about 40 songs.
 - **Lights have their brightness in lumens and the delay of their connection.** A Hue bulb through Home Assistant gets four commands a second, a WLED strip thirty. The preview shows that delay, because an idea that works on a strip can fail on a bulb.
 - **Photos provide only the materials.** Pieces of surfaces, such as floorboards, cupboard doors, cloth and a painting, are cut out of photos and straightened, and the original lighting is removed. The room file stores them as images. Furniture gets rounded edges, and cushions get a cushion shape.
 - **Furniture can be a mesh, with simple boxes used to calculate its light.** The owner has the maker's model of his stools. For his sofa he has only pictures, so a script of his builds its mesh. A mesh has tens of thousands of triangles, too many for tracing light. Instead, a few boxes (`blocks`) in the same place cast the shadow and reflect light. The light on the mesh itself is calculated at points all over it, 2 to 3 cm apart, and each corner mixes the three nearest. Cushions work the same way. A tool in the repository turns OBJ and GLB files into models. The models themselves stay out of the repository, because their licences may forbid sharing them.

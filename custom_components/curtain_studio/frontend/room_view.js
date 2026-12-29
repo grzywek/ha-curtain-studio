@@ -1,14 +1,20 @@
 // Curtain Studio – the room in 3D with its lights (docs/adr/029): <curtain-room>, used by the panel's tab Room and by tools/room-preview.
 //
-// `room`: a room file (room_scene.js reads it). `songs`: [{id, title, artist, duration, load()}], where load() gives {song, audio}: the song as
-// room_light.js wants it and the address of its sound. `live`: {curtain(fn), states()}, what really shines; without it there is only the preview.
-// The event "room-changed" carries the room file with the lights as the user has set them.
+// `room`: a room file (room_scene.js reads it). The event "room-changed" carries it with the lights as the user has set them.
+// `songs`: [{id, title, artist, sound, rate, offset, choreographies: [{name, lights, load()}]}]. load() gives {song, audio}: the song as room_light.js wants
+//   it and the address of its sound. `lights`: [{name, designed, load()}], the lights files made for it, the best one first; their load() gives what
+//   readLights gives. `rate` and `offset`: room_songs.js. `sound`: whether there is a recording, as far as that is known. A song with one
+//   choreography can have `lights` and `load` itself.
+// `lighting`: the lighting mode, "calm", "normal" or "party" (docs/adr/033). It can be set at any time. The event "lighting-changed" says that the user has
+//   chosen another one here.
+// `live`: {curtain(fn), states()}, what really shines; without it there is only the preview.
 const V = new URL(import.meta.url).search;
 const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, length } = await load("room_scene.js");
 const { RoomView3D } = await load("room_gl.js");
 const { EYES, Fingers, between, clickTo, fits, lookOf, planOf, standNear, stepOf, stepTo, wayOf } = await load("room_walk.js");
-const { IDEAS, LINKS, FPS, Follower, beatAt, demoSong, ideaAt, makeSong, pictureAt, placesOf, readChoreography } = await load("room_light.js");
+const { CALM, FPS, Follower, IDEAS, LINKS, MODES, PARTY, SLOW, beatAt, brightest, commandAt, commandsOf, demoSong, ideaAt, ideaFile, lightsAt, makeSong, passOver, pictureAt, placesOf, readChoreography, readLights, speaksFor } = await load("room_light.js");
+const { choreographiesOf, findSongs, timingOf } = await load("room_songs.js");
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -16,6 +22,7 @@ const linear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 /** How much of its full light a light uses in a show, unless the user says otherwise: a GU10 gives far more light than the whole curtain. */
 const STRENGTH = { curtain: 1, spot: 0.12, strip: 0.12, screen: 0.5 };
 const ICONS = {
+  sound: '<path d="M4 9v6h4l5 5V4L8 9zm12.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4zM14 3.200v2.100a7 7 0 0 1 0 13.400v2.100a9 9 0 0 0 0-17.600z"/>', close: '<path d="M18.300 7.100l-1.400-1.400L12 10.600 7.100 5.700 5.700 7.100l4.900 4.900-4.900 4.900 1.400 1.400 4.900-4.900 4.900 4.900 1.400-1.400-4.900-4.900z"/>',
   play: '<path d="M8 5v14l11-7z"/>', pause: '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>', more: '<path d="M7 10l5 5 5-5z"/>', silent: '<path d="M4 9v6h4l5 5V4L8 9zm12.6 3l2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/>', small: '<path d="M5 16h3v3h2v-5H5zM8 8H5v2h5V5H8zM14 19h2v-3h3v-2h-5zM16 8V5h-2v5h5V8z"/>', full: '<path d="M7 14H5v5h5v-2H7zM5 10h2V7h3V5H5zM17 17h-3v2h5v-5h-2zM14 5v2h3v3h2V5z"/>',
   ArrowUp: '<path d="M12 5l7 7-1.4 1.4L13 8.8V19h-2V8.8l-4.6 4.6L5 12z"/>', ArrowDown: '<path d="M12 19l-7-7 1.4-1.4 4.6 4.6V5h2v10.2l4.6-4.6L19 12z"/>',
   e: '<path d="M12 4l6 6-1.4 1.4L12 6.8l-4.6 4.6L6 10zM12 11l6 6-1.4 1.4-4.6-4.6-4.6 4.6L6 17z"/>', q: '<path d="M12 20l-6-6 1.4-1.4 4.6 4.6 4.6-4.6L18 14zM12 13L6 7l1.4-1.4 4.6 4.6 4.6-4.6L18 7z"/>',
@@ -64,10 +71,25 @@ canvas.plan { position:static; grid-area:1 / 1; width:auto; height:auto; backgro
 .bar { grid-area:2 / 1 / 3 / 4; display:flex; align-items:center; gap:10px; background:rgba(0,0,0,.6); color:#fff; border-radius:12px; padding:8px 12px; }
 .bar button { flex:none; display:grid; place-items:center; width:38px; height:38px; border:none; border-radius:10px; background:rgba(255,255,255,.14); color:#fff; cursor:pointer; }
 .bar button:hover { background:rgba(255,255,255,.26); }
-.bar .song { min-width:0; flex:0 1 230px; }
+.bar .song { min-width:0; flex:0 1 230px; display:flex; gap:6px; } .bar .song:has(select) { flex-basis:320px; }
+.bar #song { display:block; place-items:normal; width:auto; flex:1 1 auto; min-width:0; padding:0 10px; text-align:left; font:inherit; line-height:1.25; }
+#song > * { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #song span { font-size:12px; opacity:.75; }
+.bar #version { flex:0 1 110px; width:auto; }
+.modes { flex:none; display:flex; gap:2px; padding:3px; border-radius:11px; background:rgba(255,255,255,.14); }
+.bar .modes button { display:block; width:auto; flex:1 1 auto; height:32px; padding:0 12px; border-radius:8px; background:none; font:inherit; font-size:14px; }
+.bar .modes button:hover { background:rgba(255,255,255,.16); } .bar .modes button[aria-pressed=true] { background:#fff; color:#111; font-weight:600; }
+.songs { position:absolute; z-index:2; left:max(12px, env(safe-area-inset-left)); bottom:76px; width:min(400px, calc(100% - 24px)); max-height:calc(100% - 96px); display:flex; flex-direction:column; border-radius:12px; background:#16171b; color:#fff; box-shadow:0 8px 32px rgba(0,0,0,.5); overflow:hidden; }
+.songs .row { padding:10px 10px 8px 12px; } .songs input { flex:1; min-width:0; height:38px; border:none; border-radius:10px; background:rgba(255,255,255,.12); color:inherit; padding:0 12px; font:inherit; font-size:16px; }
+.songs .more { color:inherit; } .songs .more:hover { background:rgba(255,255,255,.16); }
+.found { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:0 6px; }
+.found [role=option] { display:flex; align-items:center; gap:10px; min-height:44px; padding:4px 8px; border-radius:8px; cursor:pointer; }
+.found [role=option].at, .found [role=option]:hover { background:rgba(255,255,255,.12); } .found [aria-selected=true] b { color:var(--accent); }
+.found .grow { flex:1; min-width:0; } .found b, .found .artist { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; } .found .artist { font-size:12.5px; font-weight:400; opacity:.7; }
+.found svg { flex:none; width:18px; height:18px; display:block; } .found .none { opacity:.35; }
+.tag { flex:none; border-radius:6px; padding:1px 7px; font-size:12px; background:#fff; color:#111; } .tag.made { background:rgba(255,255,255,.14); color:#fff; }
+.songs p { margin:0; padding:8px 14px 10px; font-size:12.5px; opacity:.7; }
 .bar input { flex:1 1 80px; min-width:60px; }
 .bar output { font-variant-numeric:tabular-nums; font-size:12px; white-space:nowrap; }
-.silent { flex:none; display:grid; opacity:.7; }
 .beat { flex:none; width:10px; height:10px; border-radius:50%; background:#fff; opacity:.15; }
 select, .field { height:36px; min-width:0; max-width:100%; border-radius:10px; border:1px solid var(--line); background:var(--soft); color:inherit; padding:0 10px; font:inherit; }
 .bar select { width:100%; background:rgba(255,255,255,.12); border:none; color:#fff; }
@@ -81,7 +103,7 @@ h3 { margin:0 0 8px; font-size:14px; font-weight:600; }
 .idea { display:block; width:100%; text-align:left; border:1px solid transparent; border-radius:10px; background:none; color:inherit; font:inherit; padding:8px 10px; cursor:pointer; }
 .idea:hover { background:var(--soft); }
 .idea[aria-checked=true] { background:var(--soft); border-color:var(--accent); }
-.idea b { display:block; font-weight:600; } .idea span { color:var(--muted); font-size:13px; }
+.idea b { display:block; font-weight:600; } .idea span { color:var(--muted); font-size:13px; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow:hidden; }
 .light { border-bottom:1px solid var(--line); padding:8px 0; }
 .light:last-child { border-bottom:none; }
 .row { display:flex; align-items:center; gap:10px; }
@@ -96,7 +118,7 @@ h3 { margin:0 0 8px; font-size:14px; font-weight:600; }
 .switch:checked { background:var(--accent); } .switch:checked::after { transform:translateX(16px); }
 .edit { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px 10px; align-items:center; padding:10px 0 6px 28px; font-size:13px; }
 .edit label { color:var(--muted); } .edit output { min-width:52px; text-align:right; font-variant-numeric:tabular-nums; }
-.edit select { grid-column:2 / 4; } .edit .places { grid-column:2 / 4; display:flex; gap:6px; } .edit .places input { width:100%; padding:0 6px; }
+.edit .hint { grid-column:1 / 4; margin:-4px 0 2px; } .edit select { grid-column:2 / 4; } .edit .places { grid-column:2 / 4; display:flex; gap:6px; } .edit .places input { width:100%; padding:0 6px; }
 input[type=range] { width:100%; accent-color:var(--accent); height:24px; margin:0; }
 :is(button, select, input, canvas):focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .plain { border:1px solid var(--line); border-radius:10px; background:none; color:inherit; font:inherit; height:36px; padding:0 12px; cursor:pointer; }
@@ -104,7 +126,8 @@ input[type=range] { width:100%; accent-color:var(--accent); height:24px; margin:
 .buttons { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .warn { color:var(--warning-color, #ffb74d); } .error { padding:24px; max-width:60ch; }
 [hidden] { display:none !important; }
-@container (max-width: 520px) { .bar { flex-wrap:wrap; } .bar .song { order:-1; flex:1 1 100%; } .busy { grid-area:1 / 1 / 2 / 4; } canvas.plan { grid-area:2 / 1; } .pad { grid-area:2 / 3; } .bar { grid-area:3 / 1 / 4 / 4; } }
+@container (max-width: 1080px) { .bar { flex-wrap:wrap; } .bar .modes { order:1; flex:1 1 100%; } }
+@container (max-width: 520px) { .bar .song { order:-1; flex:1 1 100%; } .songs { top:12px; bottom:12px; right:12px; width:auto; max-height:none; } .busy { grid-area:1 / 1 / 2 / 4; } canvas.plan { grid-area:2 / 1; } .pad { grid-area:2 / 3; } .bar { grid-area:3 / 1 / 4 / 4; } }
 @container (max-width: 860px) { .room, :host([page]) .room { grid-template-columns:1fr; grid-template-rows:auto auto; height:auto; } .stage { height:min(62vh, 110vw); } :host([page]) .stage { height:min(68dvh, 140vw); position:sticky; top:0; z-index:1; } .side { border-left:none; overflow:visible; } select, .field { font-size:16px; } }
 /* Full screen on a phone: the picture alone. Safari on an iPhone gives it only to videos, so there the picture fills the page ("filled"). */
 :host([filled]) { position:fixed; inset:0; z-index:100; }
@@ -120,10 +143,17 @@ export class CurtainRoom extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.idea = IDEAS[0].id;
-    this.mode = "preview";
+    this.mode = "preview"; // or "live"
+    this._lighting = "normal";
+    this.shares = { calm: 0, normal: 1, party: 0 }; // of the light, while one mode passes over into another
     this._songs = [];
     this.song = null;
-    this.at = 0;
+    this.at = 0; // seconds of the recording
+    this.timing = timingOf();
+    this.versions = []; // the choreographies of the song
+    this.sources = []; // the lights files of the choreography
+    this.source = this.file = null; // the chosen one, and what is in it
+    this.wish = {}; // the names of the `version` and the `light` that the user has chosen: each song that has them begins with them
     this.names = false;
     this.map = true;
     this.house = true; // a song often begins in the dark, so the room opens with its normal lights on
@@ -139,6 +169,9 @@ export class CurtainRoom extends HTMLElement {
     };
     for (const type of ["pointerdown", "pointermove", "keydown"]) this.addEventListener(type, used, true);
     this._onFull = () => this._fullIcon();
+    this.shadowRoot.addEventListener("pointerdown", (e) => {
+      if (!e.composedPath().some((o) => o.id === "song" || o.classList?.contains("songs"))) this._openSongs(false);
+    });
   }
   set songs(list) {
     this._songs = list || [];
@@ -150,6 +183,15 @@ export class CurtainRoom extends HTMLElement {
   }
   get room() {
     return this.raw;
+  }
+  set lighting(mode) {
+    if (!MODES.some(({ id }) => id === mode)) throw new Error(`There is no lighting mode “${mode}”.`);
+    if (mode === this._lighting) return;
+    this._lighting = mode;
+    if (this.view3d) this._showLighting();
+  }
+  get lighting() {
+    return this._lighting;
   }
   /** On the page for friends (tools/room-preview/publish.mjs) there is nothing to open and nothing to save. */
   get guest() {
@@ -176,7 +218,8 @@ export class CurtainRoom extends HTMLElement {
   _start() {
     this._stop();
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="room"><div class="stage"><canvas tabindex="0" aria-label="The room in 3D. Click where you want to stand, drag to look around, or walk with the arrow keys."></canvas><svg class="mark" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path/></svg><div class="names"></div>
-      <div class="top"></div><div class="low"><div class="busy" role="status" hidden></div><canvas class="plan" title="Click a place on the plan to go there" aria-hidden="true"></canvas><div class="pad">${WALKS.map(([key, name]) => `<button data-walk="${key}" aria-label="${name}" title="${name}">${icon(key)}</button>`).join("")}</div><div class="bar"></div></div></div><div class="side"></div></div>`;
+      <div class="top"></div><div class="low"><div class="busy" role="status" hidden></div><canvas class="plan" title="Click a place on the plan to go there" aria-hidden="true"></canvas><div class="pad">${WALKS.map(([key, name]) => `<button data-walk="${key}" aria-label="${name}" title="${name}">${icon(key)}</button>`).join("")}</div><div class="bar"></div></div>
+      <div class="songs" role="dialog" aria-label="Songs" hidden><div class="row"><input id="search" type="search" role="combobox" aria-expanded="true" aria-controls="found" aria-autocomplete="list" aria-label="Find a song" placeholder="Find a song" autocomplete="off" spellcheck="false"><button class="more" id="closesongs" aria-label="Close the list">${icon("close")}</button></div><div class="found" id="found" role="listbox" aria-label="Songs"></div><p role="status"></p></div></div><div class="side"></div></div>`;
     try {
       this.data = readRoom(this.raw);
       this.view3d = new RoomView3D(this.$("canvas"), { onProgress: (p) => this._progress(p) });
@@ -186,8 +229,8 @@ export class CurtainRoom extends HTMLElement {
       return;
     }
     this._images(this.view3d);
-    for (const l of this.data.lights) l.strength ??= this.raw.lights.find((r) => r.id === l.id).strength ?? STRENGTH[l.kind];
-    this.places = placesOf(this.data.lights);
+    for (const l of this.data.lights) l.strength ??= STRENGTH[l.kind];
+    this._places();
     this.scale = Math.min(devicePixelRatio || 1, matchMedia("(pointer: coarse)").matches ? 1.25 : 2);
     this.way = this.plan = null;
     this._setView(this.data.views.find((v) => v.id === this.viewId) || this.data.views[0], true);
@@ -269,8 +312,7 @@ export class CurtainRoom extends HTMLElement {
     this.$(".side").innerHTML = `
       ${this._live ? `<section><div class="seg"><button data-mode="preview" aria-pressed="${!live}">Preview</button><button data-mode="live" aria-pressed="${live}">Live</button></div>
         <p class="muted" id="livenote" role="status"></p></section>` : ""}
-      <section><h3 id="ideas">What the room lights do</h3><div role="radiogroup" aria-labelledby="ideas">${IDEAS.map((i) => `<button class="idea" role="radio" data-idea="${i.id}" aria-checked="${i.id === this.idea}"><b>${esc(i.name)}</b><span>${esc(i.about)}</span></button>`).join("")}</div>
-        ${live ? `<p class="muted">Lamps in Home Assistant show their real state. The others play this idea in the curtain's colours, without the beat.</p>` : ""}</section>
+      <section><h3 id="ideas">What the room lights do</h3><div role="radiogroup" aria-labelledby="ideas" id="choices"></div><p class="muted" id="lightsnote" role="status"></p></section>
       <section><h3>Lights</h3>${sockets ? `<p class="muted ${used > sockets.bulbs ? "warn" : ""}" id="sockets">${this._socketText(used)}</p>` : ""}
         <div>${shown.map((l) => this._lightHtml(l)).join("")}</div>
         ${lights.some((l) => !l.show) ? `<div class="light"><label class="row"><span class="grow"><span class="name">Normal room lights</span><span class="muted">Kitchen, ceiling and hanging lamps, for comparison</span></span><input type="checkbox" class="switch" id="house" ${this.house ? "checked" : ""}></label></div>` : ""}</section>
@@ -278,10 +320,11 @@ export class CurtainRoom extends HTMLElement {
         <label class="row" style="padding:6px 0"><span class="grow">The eye gets used to the light</span><input type="checkbox" class="switch" id="adapt" ${this.view3d.adapt ? "checked" : ""}></label>
         <label class="row" style="padding:6px 0"><span class="grow">Plan of the room</span><input type="checkbox" class="switch" id="map" ${this.map ? "checked" : ""}></label>
         <label class="row" style="padding:6px 0"><span class="grow">Light names</span><input type="checkbox" class="switch" id="names" ${this.names ? "checked" : ""}></label></section>
-      <section>${this.guest ? "" : `<h3>Files</h3><p class="muted">Open a choreography (.csch) with its recording, or another room (.json). You can also drop the files on the picture.</p>
-        <div class="buttons"><button class="plain" id="open">Open files…</button><button class="plain" id="save">Save the room file</button></div><input type="file" id="files" multiple hidden accept=".csch,.json,audio/*">`}<p class="muted warn" id="fileerror" role="alert"></p>
+      <section>${this.guest ? "" : `<h3>Files</h3><p class="muted">Open a choreography (.csch) with its recording and light (.cslt), or another room (.json). You can also drop the files on the picture.</p>
+        <div class="buttons"><button class="plain" id="open">Open files…</button><button class="plain" id="save">Save the room file</button></div><input type="file" id="files" multiple hidden accept=".csch,.cslt,.json,audio/*">`}<p class="muted warn" id="fileerror" role="alert"></p>
         ${this.data.credits.map((c) => `<p class="muted">${esc(c)}</p>`).join("")}</section>`;
     this._wire();
+    this._choices();
     this._transport();
     this._labels();
     this._say();
@@ -301,7 +344,7 @@ export class CurtainRoom extends HTMLElement {
     const tilt = spot ? [Math.round((Math.asin(Math.max(-1, Math.min(1, l.aim[0]))) * 180) / Math.PI), Math.round((Math.asin(Math.max(-1, Math.min(1, l.aim[2]))) * 180) / Math.PI)] : null;
     return `<div class="light" data-light="${esc(l.id)}"><div class="row"><span class="dot"></span><span class="grow"><span class="name" title="${esc(l.name)}">${esc(l.name)}</span><span class="muted about">${esc(this._about(l, null))}</span></span>
       ${l.kind === "curtain" ? "" : `<button class="more" aria-expanded="${open}" aria-label="Settings for ${esc(l.name)}">${icon("more")}</button>`}<input type="checkbox" class="switch" data-on aria-label="${esc(l.name)} takes part" ${l.on ? "checked" : ""}></div>
-      ${open ? `<div class="edit">${range("strength", "Brightness", 0, 100, 1, Math.round(l.strength * 100), `${Math.round(l.strength * 100)} %`)}
+      ${open ? `<div class="edit">${this._brightness(l, range)}
         ${range("lumens", "Full light", 50, strip ? 3000 : 1000, 10, l.lumens, `${Math.round(l.lumens)} lm`)}
         ${spot ? range("beam", "Beam", 15, 120, 1, l.beam, `${l.beam}°`) + range("tiltx", "Tilt, window", -45, 45, 1, tilt[0], `${tilt[0]}°`) + range("tiltz", "Tilt, side", -45, 45, 1, tilt[1], `${tilt[1]}°`) : ""}
         ${spot ? `<label>Place, m</label><div class="places">${number("at.0", l.at[0], "Along the room")}${number("at.1", l.at[1], "Height")}${number("at.2", l.at[2], "Across the room")}</div>` : ""}
@@ -309,8 +352,15 @@ export class CurtainRoom extends HTMLElement {
         <label for="link-${esc(l.id)}">Connection</label><select id="link-${esc(l.id)}" data-link>${Object.entries(LINKS).map(([k, v]) => `<option value="${k}" ${k === l.link ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select>
         ${this._live ? `<label for="entity-${esc(l.id)}">Lamp</label><select id="entity-${esc(l.id)}" data-entity><option value="">Not in Home Assistant yet</option>${this._entities(l)}</select>` : ""}</div>` : ""}</div>`;
   }
+  /** The slider for the brightness that the current mode uses. Calm has none of its own. */
+  _brightness(l, range) {
+    const party = this._lighting === "party", share = Math.round((party ? brightest(l, "party") : l.strength) * 100);
+    const hint = this._lighting === "calm" ? `Calm uses ${CALM * 100} % of this.` : party && l.party === null ? `Not set yet. Party uses ${PARTY} times the Normal brightness.` : "";
+    return range(party ? "party" : "strength", `Brightness in ${party ? "Party" : "Normal"}`, 0, 100, 1, share, `${share} %`) + (hint && `<p class="muted hint">${hint}</p>`);
+  }
   /** The line under a light's name: what it is, or live, what it does. */
   _about(l, states) {
+    if (!states && this.file && l.kind !== "curtain" && !this.file.lights.some((o) => o.id === l.id)) return `Not in “${this.source.name}”: plays “${IDEAS[0].name}”`;
     if (!states || l.kind === "curtain") return l.note || LINKS[l.link]?.name || "";
     if (!l.entity) return "Not in Home Assistant yet: plays the idea";
     const state = states[l.entity];
@@ -326,50 +376,7 @@ export class CurtainRoom extends HTMLElement {
   _wire() {
     const all = (sel) => [...this.shadowRoot.querySelectorAll(sel)];
     for (const b of all("[data-mode]")) b.onclick = () => this._setMode(b.dataset.mode);
-    for (const b of all("[data-idea]"))
-      b.onclick = () => {
-        this.idea = b.dataset.idea;
-        this._anew();
-        for (const o of all("[data-idea]")) o.setAttribute("aria-checked", o === b);
-      };
-    for (const box of all("[data-light]")) {
-      const light = this.data.lights.find((l) => l.id === box.dataset.light);
-      box.querySelector("[data-on]").onchange = (e) => {
-        light.on = e.target.checked;
-        this._keep(light, { on: light.on });
-        const note = this.$("#sockets");
-        if (note) {
-          const used = this.data.lights.filter((l) => l.group === this.data.sockets.group && l.on).length;
-          note.textContent = this._socketText(used);
-          note.classList.toggle("warn", used > this.data.sockets.bulbs);
-        }
-      };
-      const more = box.querySelector(".more");
-      if (more) more.onclick = () => this._openLight(this.openLight === light.id ? null : light.id);
-      for (const input of box.querySelectorAll("[data-set]")) {
-        const set = (done) => this._change(light, input.dataset.set, Number(input.value), input.nextElementSibling, done);
-        input.oninput = () => set(false);
-        input.onchange = () => set(true);
-      }
-      for (const input of box.querySelectorAll("[data-place]"))
-        input.onchange = () => {
-          const [key, i] = input.dataset.place.split("."), before = light[key][i];
-          if (!Number.isFinite(input.valueAsNumber)) return void (input.value = before.toFixed(2));
-          light[key][i] = input.valueAsNumber;
-          if (light.kind === "strip" && length(sub(light.to, light.from)) < 0.05) return void ((light[key][i] = before), (input.value = before.toFixed(2)));
-          this._keep(light, { [key]: light[key] });
-          this._moved(light);
-        };
-      const link = box.querySelector("[data-link]");
-      if (link)
-        link.onchange = () => {
-          light.link = link.value;
-          delete this.followers[light.id];
-          this._keep(light, { link: light.link });
-        };
-      const entity = box.querySelector("[data-entity]");
-      if (entity) entity.onchange = () => this._keep(light, { entity: (light.entity = entity.value || null) });
-    }
+    for (const box of all("[data-light]")) this._wireLight(box);
     this.$("#exposure").oninput = (e) => {
       this.view3d.exposure = Number(e.target.value);
       this.$("#exposureout").textContent = this._ev();
@@ -393,12 +400,51 @@ export class CurtainRoom extends HTMLElement {
       this.$("#files").onchange = (e) => this._files([...e.target.files]);
       this.$("#save").onclick = () => this._saveFile();
     }
+    this._wireSongs();
     const stage = this.$(".stage");
     stage.ondragover = (e) => e.preventDefault();
     stage.ondrop = (e) => {
       e.preventDefault();
       if (!this.guest) this._files([...e.dataTransfer.files]);
     };
+  }
+  _wireLight(box) {
+    const light = this.data.lights.find((l) => l.id === box.dataset.light);
+    box.querySelector("[data-on]").onchange = (e) => {
+      light.on = e.target.checked;
+      this._keep(light, { on: light.on });
+      const note = this.$("#sockets");
+      if (note) {
+        const used = this.data.lights.filter((l) => l.group === this.data.sockets.group && l.on).length;
+        note.textContent = this._socketText(used);
+        note.classList.toggle("warn", used > this.data.sockets.bulbs);
+      }
+    };
+    const more = box.querySelector(".more");
+    if (more) more.onclick = () => this._openLight(this.openLight === light.id ? null : light.id);
+    for (const input of box.querySelectorAll("[data-set]")) {
+      const set = (done) => this._change(light, input.dataset.set, Number(input.value), input.nextElementSibling, done);
+      input.oninput = () => set(false);
+      input.onchange = () => set(true);
+    }
+    for (const input of box.querySelectorAll("[data-place]"))
+      input.onchange = () => {
+        const [key, i] = input.dataset.place.split("."), before = light[key][i];
+        if (!Number.isFinite(input.valueAsNumber)) return void (input.value = before.toFixed(2));
+        light[key][i] = input.valueAsNumber;
+        if (light.kind === "strip" && length(sub(light.to, light.from)) < 0.05) return void ((light[key][i] = before), (input.value = before.toFixed(2)));
+        this._keep(light, { [key]: light[key] });
+        this._moved(light);
+      };
+    const link = box.querySelector("[data-link]");
+    if (link)
+      link.onchange = () => {
+        light.link = link.value;
+        delete this.followers[light.id];
+        this._keep(light, { link: light.link });
+      };
+    const entity = box.querySelector("[data-entity]");
+    if (entity) entity.onchange = () => this._keep(light, { entity: (light.entity = entity.value || null) });
   }
   _openLight(id) {
     this.openLight = id;
@@ -413,11 +459,12 @@ export class CurtainRoom extends HTMLElement {
   }
   /** A slider of a light. Its light on the walls is worked out again only when the slider is let go. */
   _change(light, key, value, output, done) {
-    if (key === "strength") {
-      light.strength = value / 100;
+    if (key === "strength" || key === "party") {
+      light[key] = value / 100;
       this._anew();
       output.textContent = `${value} %`;
-      if (done) this._keep(light, { strength: light.strength });
+      if (key === "party") output.parentElement.querySelector(".hint")?.remove(); // now it is set
+      if (done) this._keep(light, { [key]: light[key] });
       return;
     }
     if (key === "tiltx" || key === "tiltz") {
@@ -436,9 +483,13 @@ export class CurtainRoom extends HTMLElement {
     if (light.kind === "strip") light.w = Math.max(2, Math.min(400, Math.round(length(sub(light.to, light.from)) * (this.raw.lights.find((l) => l.id === light.id).parts || 14))));
     this.view3d.pixels[light.id] = new Float32Array(light.w * light.h * 3);
     this.view3d.partsChanged(light);
-    this.places = placesOf(this.data.lights);
+    this._places();
     delete this.followers[light.id];
     this._labels();
+  }
+  _places() {
+    this.places = placesOf(this.data.lights);
+    this.wide = Object.fromEntries(this.places.map((p) => [p.light.id, p.pixels.length]));
   }
   _keep(light, changes) {
     Object.assign(this.raw.lights.find((l) => l.id === light.id), changes);
@@ -456,7 +507,11 @@ export class CurtainRoom extends HTMLElement {
     error.textContent = "";
     try {
       const room = files.find((f) => /\.json$/i.test(f.name)), pictures = files.find((f) => /\.csch$/i.test(f.name)), sound = files.find((f) => f.type.startsWith("audio/") || /\.(flac|mp3|m4a|wav|ogg)$/i.test(f.name));
-      if (!room && !pictures && !sound) throw new Error("None of these files is a room, a choreography or a recording.");
+      const lights = await Promise.all(files.filter((f) => /\.cslt$/i.test(f.name)).map(async (f) => {
+        const file = await readLights(await f.arrayBuffer());
+        return { name: f.name.replace(/\.cslt$/i, ""), designed: file.designer !== "automatic", load: async () => file };
+      }));
+      if (!room && !pictures && !sound && !lights.length) throw new Error("None of these files is a room, a choreography, a recording or light for a song.");
       if (room) {
         const raw = JSON.parse(await room.text());
         readRoom(raw); // says what is wrong before the old room goes
@@ -464,10 +519,14 @@ export class CurtainRoom extends HTMLElement {
         this.room = raw;
         this.dispatchEvent(new CustomEvent("room-changed", { detail: structuredClone(raw) }));
       }
-      if (pictures) this._use(await readChoreography(await pictures.arrayBuffer()), sound ? URL.createObjectURL(sound) : null);
+      if (pictures) this._use(await readChoreography(await pictures.arrayBuffer()), sound ? URL.createObjectURL(sound) : null, "file");
       else if (sound) {
         if (!this.song) throw new Error("Open the choreography for this recording too.");
-        this._use(this.song, URL.createObjectURL(sound));
+        this._use(this.song, URL.createObjectURL(sound), "file", { sources: this.sources });
+      }
+      if (lights.length) {
+        this.sources = pictures ? lights : [...lights, ...this.sources];
+        await this._play(lights[0]);
       }
     } catch (e) {
       const said = e instanceof SyntaxError ? "This room file is not valid JSON." : e.message;
@@ -485,20 +544,131 @@ export class CurtainRoom extends HTMLElement {
     const bar = this.$(".bar");
     if (!bar) return;
     bar.hidden = this.mode === "live";
-    const known = this._songs.length ? [...this._songs] : [{ id: "demo", title: "Test loop", artist: "" }];
-    if (this.song && !known.some((s) => s.id === this.songId)) known.unshift({ id: this.songId || "file", title: this.song.title, artist: this.song.artist });
-    bar.innerHTML = `<button id="play" aria-label="Play">${icon("play")}</button><span class="beat" title="Beat"></span><span class="song"><select id="song" aria-label="Song">${known.map((s) => `<option value="${esc(s.id)}" ${s.id === this.songId ? "selected" : ""}>${esc([s.artist, s.title].filter(Boolean).join(" – "))}</option>`).join("")}</select></span>
-      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><output id="time">0:00</output><span class="silent" role="img" aria-label="No sound" title="There is no recording of this song here, so it plays without sound.${this.guest ? "" : " You can open one under Files."}" ${this.silent ? "" : "hidden"}>${icon("silent")}</span><button id="full"></button>`;
+    const { title, artist } = this._songs.find((s) => s.id === this.songId) || this.song || { title: "Loading…" };
+    bar.innerHTML = `<button id="play" aria-label="Play">${icon("play")}</button><span class="beat" title="Beat"></span><span class="song"><button id="song" aria-haspopup="dialog" aria-expanded="false" title="${this.silent ? `This song has no recording here, so it plays without sound.${this.guest ? "" : " You can open one under Files."}` : "Choose a song"}"><b>${esc(title)}</b><span>${esc([this.silent ? "No recording" : "", artist].filter(Boolean).join(" · ")) || "Choose a song"}</span></button>
+      ${this.versions.length > 1 ? `<select id="version" aria-label="Choreography">${this.versions.map((v, i) => `<option value="${i}" ${v.name === this.version ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select>` : ""}</span>
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in the song"><output id="time">0:00</output><div class="modes" role="group" aria-label="Lighting mode">${MODES.map((m) => `<button data-lighting="${m.id}" title="${esc(m.about)}" aria-pressed="${m.id === this._lighting}">${esc(m.name)}</button>`).join("")}</div><button id="full"></button>`;
     this.$("#play").onclick = () => this.toggle();
-    this.$("#song").onchange = (e) => {
-      this.touched = true;
-      this._choose(e.target.value, true);
+    this.$("#song").onclick = () => this._openSongs(this.$(".songs").hidden);
+    if (this.$("#version")) this.$("#version").onchange = (e) => {
+      this.wish.version = this.versions[e.target.value].name;
+      this._choose(this.songId, false, true);
     };
-    this.$("#seek").oninput = (e) => this.seek((Number(e.target.value) / 1000) * (this.song?.duration || 0));
+    for (const b of bar.querySelectorAll("[data-lighting]")) b.onclick = () => {
+      this.lighting = b.dataset.lighting;
+      this.dispatchEvent(new CustomEvent("lighting-changed", { detail: this._lighting }));
+    };
+    this.$("#seek").oninput = (e) => this.seek((Number(e.target.value) / 1000) * this.long);
     this.$("#full").onclick = () => this._full(!this._isFull());
     this._fullIcon();
     this._playIcon();
   }
+  // ------------------------------------------------------------ the list of songs
+  _wireSongs() {
+    const search = this.$("#search");
+    search.oninput = () => this._find();
+    search.onkeydown = (e) => {
+      const rows = [...this.$("#found").children], at = rows.findIndex((r) => r.classList.contains("at"));
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") this._point(rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]);
+      else if (e.key === "Enter" && at >= 0) rows[at].click();
+      else if (e.key === "Escape") this._openSongs(false);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    this.$("#closesongs").onclick = () => this._openSongs(false);
+    this.$("#found").onclick = (e) => {
+      const row = e.target.closest("[data-song]");
+      if (!row) return;
+      this.touched = true;
+      this._openSongs(false);
+      this._choose(row.dataset.song, true);
+    };
+  }
+  _openSongs(open) {
+    const box = this.$(".songs"), button = this.$("#song");
+    if (!box || box.hidden === !open) return;
+    box.hidden = !open;
+    button?.setAttribute("aria-expanded", open);
+    if (!open) return void (box.contains(this.shadowRoot.activeElement) && button?.focus());
+    this.$("#search").value = "";
+    this._find();
+    if (!matchMedia("(pointer: coarse)").matches) this.$("#search").focus(); // a phone would cover the list with its keyboard
+  }
+  /** The songs that have what is typed. A mark says what each one has: a recording, and light that somebody designed or a program made. */
+  _find() {
+    const all = this._songs.length ? this._songs : [{ id: "demo", title: "Test loop", artist: "" }], shown = findSongs(all, this.$("#search").value), heard = all.some((s) => s.sound), box = this.$("#found");
+    box.innerHTML = shown.map((s, i) => {
+      const versions = choreographiesOf(s), lights = versions.flatMap((v) => v.lights || []), about = [s.artist, versions.length > 1 ? `${versions.length} choreographies` : ""].filter(Boolean).join(" · ");
+      return `<div role="option" id="found-${i}" data-song="${esc(s.id)}" aria-selected="${s.id === this.songId}"><span class="grow"><b>${esc(s.title)}</b><span class="artist">${esc(about)}</span></span>
+        ${lights.length ? `<span class="tag ${lights.some((l) => l.designed) ? "" : "made"}" title="${lights.some((l) => l.designed) ? "Light designed for this song" : "Light made by a program"}">${lights.some((l) => l.designed) ? "Designed" : "Automatic"}</span>` : ""}${heard ? `<span role="img" class="${s.sound ? "" : "none"}" aria-label="${s.sound ? "With sound" : "Without sound"}" title="${s.sound ? "With sound" : "Without sound"}">${icon(s.sound ? "sound" : "silent")}</span>` : ""}</div>`;
+    }).join("");
+    this.$(".songs p").textContent = !shown.length ? "No song matches all of these words." : shown.length < all.length ? `${shown.length} of ${all.length} songs` : `${all.length} ${all.length === 1 ? "song" : "songs"}`;
+    this._point(box.querySelector("[aria-selected=true]") || box.firstElementChild);
+  }
+  /** The row that the arrow keys have reached. */
+  _point(row) {
+    for (const r of this.$("#found").children) r.classList.toggle("at", r === row);
+    if (row) (this.$("#search").setAttribute("aria-activedescendant", row.id), row.scrollIntoView({ block: "nearest" }));
+    else this.$("#search").removeAttribute("aria-activedescendant");
+  }
+
+  // ------------------------------------------------------------ where the lights' light comes from
+  /** What the lamps can play: the lights files of the song first, then the ideas. Live, only the ideas are left. */
+  _choices() {
+    const box = this.$("#choices");
+    if (!box) return;
+    const live = this.mode === "live", sources = live ? [] : this.sources, chosen = live ? null : this.source;
+    const about = (s) => (s === chosen && this.file?.idea) || (s.designed ? "Made for this song and these lamps." : "Made by a program from the pictures and beats.");
+    const row = (more, name, text, on) => `<button class="idea" role="radio" ${more} aria-checked="${on}"><b>${esc(name)}</b><span>${esc(text)}</span></button>`;
+    box.innerHTML = sources.map((s, i) => row(`data-source="${i}"`, s.name, about(s), s === chosen)).join("") + IDEAS.map((i) => row(`data-idea="${i.id}"`, i.name, i.about, !chosen && i.id === this.idea)).join("");
+    for (const b of box.children)
+      b.onclick = () => {
+        if (b.dataset.idea) this.idea = b.dataset.idea;
+        else this.wish.light = sources[b.dataset.source].name;
+        this._play(b.dataset.source ? sources[b.dataset.source] : null);
+      };
+    const note = [];
+    if (live) note.push("Lamps in Home Assistant show their real state. The others play this idea in the curtain's colours, without following the beat. They use the lighting mode chosen under Preview.");
+    else if (this.lost) note.push(`“${chosen.name}” could not be opened. The lamps play “${IDEAS[0].name}” instead. Reason: ${this.lost}`);
+    else if (this.file && !this.file.modes[this._lighting]) note.push(`“${chosen.name}” has no light for ${this._modeName()}. The lamps play “${IDEAS[0].name}” instead.`);
+    if (!live && this.file && this.song?.made && this.file.choreography !== this.song.made) note.push("This light was made for another version of the choreography, so it may not match the pictures.");
+    if (this._lighting === "party") note.push("Party flashes. This can trigger seizures in people with photosensitive epilepsy.");
+    this.$("#lightsnote").textContent = note.join(" ");
+  }
+  _modeName() {
+    return MODES.find((m) => m.id === this._lighting).name;
+  }
+  /** Let the lamps play one of the song's lights files, or, with null, the idea. The old light goes on until the new one is there. */
+  async _play(source) {
+    const wanted = (this.wantedLight = {}), read = await this._read(source);
+    if (wanted !== this.wantedLight) return; // something else was chosen meanwhile
+    this._light(source, read);
+    this._choices();
+  }
+  /** What is in a lights file, or why that is not known. */
+  async _read(source) {
+    try {
+      return { file: source && (await source.load()), lost: "" };
+    } catch (e) {
+      console.error(e);
+      return { file: null, lost: e.message };
+    }
+  }
+  _light(source, { file, lost }) {
+    [this.source, this.file, this.lost] = [source, file, lost];
+    this._anew();
+  }
+  /** The mode has changed: its button, the note and the slider of the open light. */
+  _showLighting() {
+    for (const b of this.shadowRoot.querySelectorAll("[data-lighting]")) b.setAttribute("aria-pressed", b.dataset.lighting === this._lighting);
+    this._choices();
+    const box = this.openLight && this.shadowRoot.querySelector(`[data-light="${CSS.escape(this.openLight)}"]`);
+    if (!box) return;
+    box.outerHTML = this._lightHtml(this.data.lights.find((l) => l.id === this.openLight));
+    this._wireLight(this.shadowRoot.querySelector(`[data-light="${CSS.escape(this.openLight)}"]`));
+  }
+
   // ------------------------------------------------------------ full screen
   _isFull() {
     return this.hasAttribute("filled") || !!document.fullscreenElement;
@@ -522,9 +692,10 @@ export class CurtainRoom extends HTMLElement {
   }
   /** On the full screen, the buttons go away while the song plays and nobody touches anything. */
   _rest(now) {
-    this.toggleAttribute("idle", this._isFull() && this.running && !this.held?.size && now - (this.usedAt || 0) > 4000);
+    this.toggleAttribute("idle", this._isFull() && this.running && !this.held?.size && this.$(".songs").hidden && now - (this.usedAt || 0) > 4000);
   }
-  async _choose(id, play = false) {
+  /** Open a song. `stay`: it is the same one with another choreography, so it goes on where it is. */
+  async _choose(id, play = false, stay = false) {
     const wanted = (this.wanted = {}), entry = this._songs.find((s) => s.id === id);
     this.songId = id;
     const say = (text) => {
@@ -533,9 +704,11 @@ export class CurtainRoom extends HTMLElement {
     };
     const slow = setTimeout(say, 400, "Loading the song…");
     try {
-      const { song, audio } = entry ? await entry.load() : { song: demoSong(), audio: await demoSound() };
+      const versions = entry ? choreographiesOf(entry) : [], version = versions.find((v) => v.name === this.wish.version) || versions[0], sources = version?.lights || [];
+      const source = sources.find((s) => s.name === this.wish.light) || sources[0] || null, timing = timingOf(entry);
+      const [{ song, audio }, read] = await Promise.all([version ? version.load() : demoSound().then((audio) => ({ song: demoSong(), audio })), this._read(source)]);
       if (wanted !== this.wanted) return; // another song was chosen meanwhile
-      this._use(song, audio, id, play);
+      this._use(song, audio, id, { play, stay, versions, version: version?.name, sources, source, read, timing });
     } catch (e) {
       const said = this.$("#fileerror");
       if (said) said.textContent = `Could not open the song: ${e.message}`;
@@ -545,18 +718,25 @@ export class CurtainRoom extends HTMLElement {
       if (wanted === this.wanted) say(null);
     }
   }
-  _use(song, audio, id = "file", play = false) {
-    this.song = song;
-    this.songId = id;
-    this.followers = {};
-    this.at = 0;
-    this.audio.pause();
-    if (audio) this.audio.src = audio;
-    this.silent = !audio;
-    this.running = false;
-    this._house(true);
+  _use(song, audio, id, { play = false, stay = false, versions = [], version = this.version, sources = [], source = null, read = { file: null, lost: "" }, timing = timingOf() } = {}) {
+    Object.assign(this, { song, songId: id, versions, version, sources, timing, wantedLight: null, followers: {} });
+    this._light(source, read);
+    if (!stay) {
+      this.at = 0;
+      this.audio.pause();
+      if (audio) this.audio.src = audio;
+      this.silent = !audio;
+      this.running = false;
+      this._house(true);
+    }
     this._transport();
+    this._choices();
     if (play) this.toggle();
+  }
+  /** How long the song plays here: as long as its recording, and without one as long as the choreography. */
+  get long() {
+    const { duration } = this.audio;
+    return this.silent || !(duration > 0 && duration < Infinity) ? this.timing.long(this.song?.duration || 0) : duration;
   }
   /** The normal lights go out when the song starts, unless the user has decided about them. */
   _house(on) {
@@ -584,7 +764,7 @@ export class CurtainRoom extends HTMLElement {
     this._playIcon();
   }
   seek(t) {
-    this.at = Math.max(0, Math.min(this.song?.duration || 0, t));
+    this.at = Math.max(0, Math.min(this.long, t));
     if (!this.silent) this.audio.currentTime = this.at;
     this.followers = {};
     this._house(false);
@@ -645,6 +825,10 @@ export class CurtainRoom extends HTMLElement {
     if (!this.view3d || !this.$(".stage").clientWidth) return; // in a tab that is not open
     this._pace(seconds);
     this._walk(seconds);
+    if (this.shares[this._lighting] < 1) {
+      this.shares = passOver(this.shares, this._lighting, seconds);
+      this._anew();
+    }
     if (this.mode === "live") this._showLive(now);
     else if (this.song) this._showSong(seconds);
     this.houseLevel += Math.max(-seconds / 0.8, Math.min(seconds / 0.8, (this.house ? 1 : 0) - this.houseLevel));
@@ -682,38 +866,69 @@ export class CurtainRoom extends HTMLElement {
         const off = this.audio.currentTime - this.at; // the player reports its place in steps
         this.at = Math.abs(off) > 0.12 ? this.audio.currentTime : this.at + off * 0.08;
         if (this.audio.ended) this.running = false;
-      } else if (this.at >= this.song.duration) this.running = false;
+      } else if (this.at >= this.long) this.running = false;
       if (!this.running) this._playIcon();
     }
-    const beat = beatAt(this.song, this.at), curtain = this.data.lights.find((l) => l.kind === "curtain");
-    if (curtain) this._put(curtain, curtain.on ? pictureAt(this.song, this.at) : new Float32Array(1200));
-    this._idea(this.song, this.at, beat);
-    const seek = this.$("#seek"), dot = this.$(".beat");
-    if (seek && this.shadowRoot.activeElement !== seek) seek.value = Math.round((this.at / this.song.duration) * 1000);
-    const time = `${clock(this.at)} / ${clock(this.song.duration)}`;
+    const at = this.timing.at(this.at), long = this.long, beat = beatAt(this.song, at), seek = this.$("#seek"), dot = this.$(".beat");
+    this._room(this.song, at, this.at, this.file);
+    if (seek && this.shadowRoot.activeElement !== seek) seek.value = Math.round((this.at / long) * 1000);
+    const time = `${clock(this.at)} / ${clock(long)}`;
     if (this.$("#time").textContent !== time) this.$("#time").textContent = time;
     dot.style.opacity = beat ? 0.15 + 0.85 * Math.exp(-beat.since / 0.12) * (beat.first ? 1 : 0.55) : 0.15;
   }
   _showLive(now) {
     const curtain = this.data.lights.find((l) => l.kind === "curtain"), states = this._live.states() || {}, song = this._liveSong(now);
     if (curtain && this.now) this._put(curtain, this.now);
+    this._lamps(song, song && Math.max(0, song.duration - 0.25), now / 1000, null, states);
+  }
+  /** The curtain and the lamps at a second of the choreography. `now`: a clock for the lamps, in seconds. `file`: the light made for the song. */
+  _room(song, t, now, file) {
+    const curtain = this.data.lights.find((l) => l.kind === "curtain"), picture = new Float32Array(1200), modes = this._modes(), light = {};
+    for (const mode of modes) {
+      if (file) light[mode] = lightsAt(file, mode, t, this.wide);
+      if (!curtain?.on) continue;
+      const shown = light[mode]?.curtain || pictureAt(song, t);
+      for (let i = 0; i < 1200; i++) picture[i] += shown[i] * this.shares[mode];
+    }
+    if (curtain) this._put(curtain, picture);
+    this._lamps(song, t, now, file && light, {});
+  }
+  /** The modes that the light is made of now: one, and while it passes over, the others too. */
+  _modes() {
+    return MODES.map(({ id }) => id).filter((id) => this.shares[id] > 0);
+  }
+  /** `light`: what the song's lights file has for this moment, by mode. A lamp that it does not name, or a mode, gets the first idea. */
+  _lamps(song, t, now, light, states) {
+    const modes = this._modes(), beat = song && beatAt(song, t), live = this.mode === "live";
     for (const place of this.places) {
       const l = place.light, state = l.entity && states[l.entity];
-      if (state) this._shine(l, stateColour(state));
-      else if (song && l.on) this._put(l, (this.followers[l.id] ||= new Follower(l.link)).follow(scaled(ideaAt(this.idea, song, Math.max(0, song.duration - 0.25), place), l.strength), now / 1000));
-      else this._shine(l, [0, 0, 0]);
-    }
-  }
-  _idea(song, t, beat) {
-    for (const place of this.places) {
-      const l = place.light;
-      if (!l.on) {
-        this._shine(l, [0, 0, 0]);
+      if (state || !song || !l.on) {
+        this._shine(l, state ? stateColour(state) : [0, 0, 0]);
         continue;
       }
-      const wanted = scaled(ideaAt(this.idea, song, t, place), l.strength);
-      this._put(l, (this.followers[l.id] ||= new Follower(l.link)).follow(wanted, t, beat?.index ?? null));
+      const link = LINKS[l.link] || LINKS.direct, wanted = new Float32Array(place.pixels.length * 3);
+      let first = null; // the moment that goes first
+      for (const mode of modes) {
+        const chosen = mode === this._lighting, share = this.shares[mode] * brightest(l, mode);
+        const own = light && speaksFor(this.file, mode, l.id), idea = this.source && !live ? IDEAS[0].id : this.idea, slow = link.every >= SLOW;
+        let colours, moment = null;
+        // A lamp that takes only a few commands a second gets them chosen from the whole song. In calm and normal, an idea does without.
+        if (slow && (own || (mode === "party" && song.beats.length && !live))) {
+          const command = commandAt(commandsOf(own ? this.file : this._planned(idea, song, place), mode, l.id, link.every, song.beats), t, place.pixels.length);
+          [colours, moment] = [command.colours, `${mode} ${command.index}`];
+        } else if (own) colours = light[mode].lights[l.id];
+        else [colours, moment] = [ideaAt(idea, song, t, place, mode), beat?.index ?? null];
+        if (chosen) first = moment;
+        for (let i = 0; i < wanted.length; i++) wanted[i] += colours[i] * share;
+      }
+      this._put(l, (this.followers[l.id] ||= new Follower(l.link)).follow(wanted, now, first));
     }
+  }
+  /** An idea in party for one lamp and the whole song. It is worked out once for each song, idea and place of the lamp. */
+  _planned(idea, song, place) {
+    const all = (this.plans ||= new WeakMap()), known = all.get(place) || {};
+    if (known.song !== song || known.idea !== idea) all.set(place, Object.assign(known, { song, idea, file: ideaFile(idea, song, place, "party") }));
+    return known.file;
   }
   _put(light, pixels) {
     this.view3d.setPixels(light.id, pixels);
@@ -727,6 +942,11 @@ export class CurtainRoom extends HTMLElement {
     p.plain = true;
     this._put(light, p);
   }
+  _most(id) {
+    const light = this.data.lights.find((l) => l.id === id);
+    return light.kind === "curtain" ? light.strength : brightest(light, this._lighting);
+  }
+  /** The colours and the lines in the list of lights. */
   _dots() {
     const states = this.mode === "live" ? this._live.states() || {} : null;
     for (const box of this.shadowRoot.querySelectorAll("[data-light]")) {
@@ -739,7 +959,7 @@ export class CurtainRoom extends HTMLElement {
         if (p[i] + p[i + 1] + p[i + 2] > 0.02) lit++;
         for (let c = 0; c < 3; c++) sum[c] += p[i + c];
       }
-      const top = Math.max(...sum, 1e-6), level = Math.min(1, (top / Math.max(1, lit) / (this.data.lights.find((l) => l.id === box.dataset.light).strength || 1)) * 1.4) ** 0.5;
+      const top = Math.max(...sum, 1e-6), level = Math.min(1, (top / Math.max(1, lit) / (this._most(box.dataset.light) || 1)) * 1.4) ** 0.5;
       box.querySelector(".dot").style.background = `rgb(${sum.map((v) => Math.round(255 * (v / top) ** 0.45 * level)).join()})`;
     }
   }
@@ -1010,8 +1230,6 @@ export class CurtainRoom extends HTMLElement {
     g.stroke();
   }
 }
-
-const scaled = (pixels, k) => pixels.map((v) => v * k);
 
 /** The colour of a Home Assistant light in linear light, 0 to 1 of what the lamp can give. */
 export function stateColour(state) {
