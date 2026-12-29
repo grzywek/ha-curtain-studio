@@ -65,12 +65,12 @@ export class RoomTab extends Tab {
   static dock = false;
 
   html() {
-    return `<div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div>`;
+    return `<div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div><div id="roomlamps"></div>`;
   }
   async mount() {
     this.save = debounce((room) => this._save(room), 800);
     try {
-      const [{ room }, { makeSong }, { EXAMPLE_ROOM }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_view.js")]);
+      const [{ room }, { makeSong }, { EXAMPLE_ROOM }, { RoomLamps }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_lamps.js"), load("room_view.js")]);
       this.example = !room;
       this.heavy = heavyOf(room || {}).now;
       const view = (this.view = document.createElement("curtain-room"));
@@ -78,18 +78,27 @@ export class RoomTab extends Tab {
       view.live = { curtain: (fn) => this._follow(fn), states: () => this.app._hass.states };
       view.room = room || EXAMPLE_ROOM;
       // The preview follows the mode of the home. A click in the preview tries another one here only.
-      const follow = () => this.app.lighting && (view.lighting = this.app.lighting.mode);
+      this.lamps = new RoomLamps(this.$("#roomlamps"), this.app, { room: () => (this.example ? null : view.room), curtain: () => this.curtain, change: (id, changes) => view.changeLight(id, changes) });
+      const follow = () => {
+        if (!this.app.lighting) return;
+        view.lighting = this.app.lighting.mode;
+        this.lamps.update(this.app.lighting);
+      };
       this.app.on((what) => what === "lighting" && follow());
       follow();
       this._note();
       this._which();
       this.$("#roombox").append(view);
       if (this.app.current !== this) view.pause();
+      this.lamps.refresh();
       view.songs = songsOf(this.app, await this.app.ws({ type: "curtain_studio/choreographies" }, { quiet: true }), makeSong);
     } catch (e) {
       console.error(e);
       this.$("#roomnote").textContent = `Could not load the room: ${e.message || e}`;
     }
+  }
+  show() {
+    this.lamps?.refresh();
   }
   hide() {
     this.view?.pause();
@@ -124,6 +133,7 @@ export class RoomTab extends Tab {
   // ------------------------------------------------------------ saving
   _changed(room) {
     this._which();
+    this.lamps.changed();
     if (this.app.isAdmin) this.save(room);
   }
   async _save(room) {
@@ -136,7 +146,10 @@ export class RoomTab extends Tab {
     try {
       await this.app.ws({ type: "curtain_studio/room/save", room: fresh ? { ...rest, ...heavy } : rest });
       this.heavy = now;
-      this.example = false;
+      if (this.example) {
+        this.example = false;
+        this.lamps.changed();
+      }
       this._note();
     } catch {} // the page has said why (panel.js, ws)
   }

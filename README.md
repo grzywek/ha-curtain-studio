@@ -218,7 +218,16 @@ The tab **Room** shows a room with its curtain, LED strips and lamps, and the li
   - **Plan in the corner**: shows where you are. Click a place on it to go there.
 - **List of lights**: switch each light on or off, move it, turn it or change its brightness. An administrator's changes are saved. Other people's last until they leave the page.
 
-This tab does not send anything to your lamps. To describe your own room, with 3D models of your furniture if you have them, see [docs/room-file.md](docs/room-file.md).
+**Connect your lamps**, below the room, makes your real lamps play along with the music. An administrator chooses how each lamp or strip is connected:
+
+- *Light in Home Assistant*: works with any light that can be dimmed.
+- *LED strip on WLED*: enter the address of the strip's controller and check the pixel count. It is filled in from the strip's length, at 70 pixels per metre. If several strips share a controller, also enter the first pixel of each, counted from 0.
+
+Then press **Save lamps**. The list also shows what each lamp is doing now.
+
+Names, places and brightness come from the room, so the real lamps match the preview. If you move a lamp or change its brightness in the room, save the lamps again.
+
+The preview itself does not send anything to your lamps. To describe your own room, with 3D models of your furniture if you have them, see [docs/room-file.md](docs/room-file.md).
 
 The bar at the bottom always shows what is ready to send. Choose a duration ("until stopped", 5 min, 1 h…),
 then **Save** it to the library or **Show** it on the curtain.
@@ -917,6 +926,9 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
 | `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
+| `curtain_studio/lighting`, `curtain_studio/lighting/subscribe` | Returns the lighting mode and the current state of each lamp in the room. `subscribe` also sends an update after every change. |
+| `curtain_studio/lighting/mode` (`mode`, optional `accept_warning`) | Sets the lighting mode: `calm`, `normal` or `party`. Until somebody has confirmed the warning about flashing light once, `party` fails with the code `warning`. To confirm, send it with `accept_warning: true`. |
+| `curtain_studio/lighting/lamps` (`lamps`, optional `curtain`) | Saves how the room's lamps are connected, and the address of its curtain as the actions take it. Admins only. |
 | `curtain_studio/room`, `curtain_studio/room/save` (`room`) | Returns and saves the room file for the tab Room. Only an administrator can save. If the room has no `images` or `models` key, the stored ones are kept. |
 | `curtain_studio/choreographies/beats` (`song_key`, optional `universal_id`) | Returns the beats in the file of a song's own choreography, or of a default one drawn for it (`universal_id`): `times` in seconds, and `bars`, the numbers of the beats that start a bar, counted from 0. |
 | `curtain_studio/sync/state` (`media_player`) | Returns the song on a player, whether it comes from a live source such as Spotify Connect (`live`), whether its beats are known, and the delay in use. |
