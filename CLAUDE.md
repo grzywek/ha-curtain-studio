@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.plays`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.lighting`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -107,6 +107,12 @@ shows commit hashes in place of versions (2026-12-27).
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
   copies of the songs' measurements, so that either worker can go on with a song.
 - An analyst on a computer with a graphics card (docs/adr/027) does all analyses as long as it keeps calling (`analyst_works`). It gets nothing else.
+- One lighting mode for the home (docs/adr/033), calm, normal or party: `lighting.py` `Lighting` holds the mode and the room's lamps. `select.py`,
+  `ws_lighting.py`, the page's switch and the action `set_lighting_mode` change the mode. `moods.py` makes the curtain's pictures for each mode, and `runner.Reel`
+  moves between them during a song. `lights_store.py` keeps the lights files (docs/lights-format.md) beside the choreographies.
+- The lamps beside the curtain: `RoomLamps` in `room_lamps.py` plays a lights file from song to song. If a show has none, it uses `live_light.py`. Strips:
+  `wled.py` streams to stock WLED (`wled_protocol.py`, docs/wled-strips.md). Lamps in Home Assistant: `bulbs.py` sends the few commands that `lamp_plan.py`
+  chooses for Zigbee. `lamps.py` checks the settings of both. Tests use the fakes in `tests/lamp_fakes.py`.
 - The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
@@ -133,6 +139,10 @@ shows commit hashes in place of versions (2026-12-27).
 - One Bluetooth connection per curtain: Curtain Studio refuses to start while the same curtain is set up in
   Hello Fairy Bluetooth Lights.
 - A call without `curtain` reaches every curtain; `speed_test` needs exactly one (docs/adr/004).
+- The curtain, the strips and the lamps are one light system (the owner, 2026-12-29). Everything that plays must look right on all of them, in calm, normal and
+  party. A new effect that works only on the curtain, or in only one mode, is not finished. In calm, nothing goes dark suddenly.
+- If somebody switches or changes a lamp during a song, the show leaves it alone until the next song (`bulbs.py`). After a song, the lamps wait a few seconds for
+  the next show before they return to their everyday light (`RoomLamps.leave`).
 - A curtain by wire always gets a signal (`firmware/esphome`, `signal.h`): without one it takes twice the current;
   it flickered with every change and broke down at 10 % brightness (2026-12-25). A 1 and a 0 must give
   the same light in the same time (`one_break_at_`). Otherwise, a picture with one bright side flickers.

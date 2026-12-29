@@ -101,6 +101,14 @@
       },
       "profile": {
         "name": "Speed profile"
+      },
+      "lighting_mode": {
+        "name": "Lighting mode",
+        "state": {
+          "calm": "Calm",
+          "normal": "Normal",
+          "party": "Party"
+        }
       }
     },
     "number": {
