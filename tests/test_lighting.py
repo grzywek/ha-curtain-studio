@@ -106,6 +106,23 @@ async def test_the_lamps_stay_with_the_curtain_of_their_room(hass: HomeAssistant
     assert room.wled.shown == [] and room.lighting.runner is None
 
 
+async def test_a_strip_that_is_connected_during_a_song_joins_in(hass: HomeAssistant, room) -> None:
+    """The owner connects a strip while music plays, and wants to see it work."""
+    await room.lighting.save_lamps([])
+    await room.choreographies.lights.take(room.key, light())
+    start = await play_show(hass, room, lane((0, room.look)))
+    await room.time.run_until(start + 3)
+    assert room.wled.shown == []
+    await room.lighting.save_lamps([SHELF])
+    await room.time.run_until(start + 6)
+    assert shown(room) == (0, 102, 0)
+    await room.lighting.save_lamps([{**SHELF, "enabled": False}])
+    await room.time.run_until(start + 8)
+    sent = len(room.wled.shown)
+    await room.time.run_until(start + 9)
+    assert len(room.wled.shown) == sent and room.lighting.runner is None
+
+
 # ------------------------------------------------------------------ the setting
 async def test_the_first_party_needs_a_confirmation(hass: HomeAssistant, hass_storage) -> None:
     lighting = Lighting(hass, time_source=FakeTime())

@@ -27,6 +27,7 @@ from .choreography import LIT, SIGNAL_CHOREOGRAPHY, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .color import frame_light
 from .const import DOMAIN
+from .lamps import IDLE
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
 from .live_light import LiveLight
 from .room_lamps import RoomLamps
@@ -63,7 +64,8 @@ class Lighting:
         self.lamps: list[dict[str, Any]] = []
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
         self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, **drivers)
-        self.runner: ShowRunner | None = None  # the show that has the lamps
+        self.show: ShowRunner | None = None  # the last one that began to follow its song
+        self.runner: ShowRunner | None = None  # the same, if the lamps play with it
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
         self._begins: asyncio.Task | None = None
         self._unsub = async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
@@ -96,9 +98,10 @@ class Lighting:
         async_dispatcher_send(self.hass, SIGNAL_LIGHTING)
 
     def status(self) -> dict[str, Any]:
+        now = {each["id"]: each for each in self.room.status()}  # while the owner saves other lamps, these are still the old ones for a moment
         return {
             "mode": self.mode, "modes": list(MODES), "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain,
-            "lamps": [{**lamp, "now": now} for lamp, now in zip(self.lamps, self.room.status(), strict=True)],
+            "lamps": [{**lamp, "now": now.get(lamp["id"], {"id": lamp["id"], "name": lamp["name"], "state": IDLE, "problem": "", "sent": 0})} for lamp in self.lamps],
         }
 
     # ---------------------------------------------------------------- the owner's settings
@@ -121,15 +124,17 @@ class Lighting:
         await self._save()
 
     async def save_lamps(self, lamps: Any, curtain: str | None = None) -> None:
-        """Other lamps or other settings for them. Raises ValueError with the first mistake."""
+        """Other lamps or other settings for them, also during a song: a new strip joins in at once. Raises ValueError with the first mistake."""
         checked = lamp_settings.check(lamps)
         self.lamps, self.curtain, self._unread = checked, curtain, None
         await self._save()
         await self.room.change_lamps(checked)
-        if self.runner is None:
-            self._told()
-        elif not self._belongs(self.runner):
-            await self.end(self.runner)
+        show = self.show
+        if show is not None and not show.done and self._belongs(show):
+            self.begin(show)
+        elif self.runner is not None:
+            await self._let_go(self.runner)
+        self._told()
 
     # ---------------------------------------------------------------- shows
     def _curtain_of(self, runner: ShowRunner) -> CurtainWorker | None:
@@ -147,6 +152,7 @@ class Lighting:
     @callback
     def begin(self, runner: ShowRunner) -> None:
         """A show follows its song now."""
+        self.show = runner
         if not self._belongs(runner):
             return
         if self._begins is not None:
@@ -209,8 +215,12 @@ class Lighting:
 
     async def end(self, runner: ShowRunner, *, between_songs: bool = False) -> None:
         """The show is over. Between two songs, the lamps keep their light for a moment."""
-        if runner is not self.runner:
-            return
+        if runner is self.show:
+            self.show = None
+        if runner is self.runner:
+            await self._let_go(runner, between_songs=between_songs)
+
+    async def _let_go(self, runner: ShowRunner, *, between_songs: bool = False) -> None:
         self.runner = None
         if self._begins is not None:
             self._begins.cancel()
