@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import pytest
+import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.curtain_studio.const import DOMAIN
@@ -14,6 +17,7 @@ from custom_components.curtain_studio.ws_lighting import LIGHTING_WS
 from .fakes import SONG, FakeTime
 from .lamp_fakes import HOST, FakeWled, header, mode_bytes, pack
 from .test_choreography import file
+from .test_config_flow import add_by_wire, board  # noqa: F401 - a fixture
 from .test_choreography_plays import SCENE, lane, rig, wired  # noqa: F401 - fixtures
 from .test_lights_store import MADE
 from .test_wired_player import play_show
@@ -156,3 +160,22 @@ async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_cl
     await lighting.set_mode("calm")
     assert (await client.receive_json())["event"]["mode"] == "calm"
     await lighting.shutdown()
+
+
+async def test_the_mode_is_an_entity_and_an_action(hass: HomeAssistant, board) -> None:  # noqa: F811
+    """For dashboards, automations and a button on the wall. Two curtains have one mode."""
+    await add_by_wire(hass, board)
+    entity = er.async_get(hass).async_get_entity_id("select", DOMAIN, "lighting_mode")
+    assert hass.states.get(entity).state == "normal" and hass.states.get(entity).attributes["options"] == ["calm", "normal", "party"]
+    await hass.services.async_call("select", "select_option", {"entity_id": entity, "option": "calm"}, blocking=True)
+    assert hass.data[DOMAIN]["lighting"].mode == "calm" and hass.states.get(entity).state == "calm"
+    with pytest.raises(ServiceValidationError, match="seizures"):
+        await hass.services.async_call("select", "select_option", {"entity_id": entity, "option": "party"}, blocking=True)
+    with pytest.raises(ServiceValidationError, match="seizures"):
+        await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "party"}, blocking=True)
+    assert hass.states.get(entity).state == "calm"
+    await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "party", "accept_warning": True}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).state == "party"
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "disco"}, blocking=True)

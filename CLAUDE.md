@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.plays`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.lighting`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -30,6 +30,7 @@ node tools/room-preview/publish.mjs   # the same as a folder for friends, locked
 python3 tools/try_on_curtain.py --home <Home Assistant's address> <song file>   # colours of a song on the real curtain
 PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html   # movements in time with a song, to compare with its sound
 python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a curtain by wire; --songs for a song
+python3 tools/try_wled.py --host <address> --pixels <length>   # a new LED strip on WLED: its settings, length, colour order and timing
 .venv/bin/python tools/sync_from_film.py film.mov        # how much later the light comes than the sound, from a phone's film
 ```
 
@@ -107,9 +108,17 @@ shows commit hashes in place of versions (2026-12-27).
 - A second worker while the main one is away (docs/adr/020): `worker_api.py` decides who gets work (`main_away`); `measurements.py` keeps
   copies of the songs' measurements, so that either worker can go on with a song.
 - An analyst on a computer with a graphics card (docs/adr/027) does all analyses as long as it keeps calling (`analyst_works`). It gets nothing else.
+- One lighting mode for the home (docs/adr/033), calm, normal or party: `lighting.py` `Lighting` holds the mode and the room's lamps. `select.py`,
+  `ws_lighting.py`, the page's switch and the action `set_lighting_mode` change the mode. `moods.py` makes the curtain's pictures for each mode, and `runner.Reel`
+  moves between them during a song. `lights_store.py` keeps the lights files (docs/lights-format.md) beside the choreographies.
 - The 3D room (docs/adr/029, `docs/room-file.md`), in `frontend/`: `tabs_room.js` the tab; `room_view.js` the component `<curtain-room>`, also used by
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
+- The room's lamps (docs/adr/033): `lights_file.py` reads a lights file (docs/lights-format.md), `lamps.py` checks the lamps' settings and puts a file's
+  cells onto a strip's pixels, `live_light.py` makes the light from the curtain's pictures for songs without a file. `room_lamps.py` `RoomLamps` plays
+  either from song to song: strips through `wled.py` (`WledStream`; `wled_protocol.py` has the packets and WLED's settings, `docs/wled-strips.md` the guide
+  for owners), lamps in Home Assistant through `bulbs.py` with the few commands that `lamp_plan.py` chooses. Tests: `tests/lamp_fakes.py`.
+- `wled_protocol.py` imports only the standard library: `tools/try_wled.py` loads it without Home Assistant.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
@@ -133,6 +142,8 @@ shows commit hashes in place of versions (2026-12-27).
 - One Bluetooth connection per curtain: Curtain Studio refuses to start while the same curtain is set up in
   Hello Fairy Bluetooth Lights.
 - A call without `curtain` reaches every curtain; `speed_test` needs exactly one (docs/adr/004).
+- The curtain, the strips and the lamps are one light system (the owner, 2026-12-29). Everything that plays must look right on all of them, in calm, normal and
+  party. A new effect that works only on the curtain, or in only one mode, is not finished. In calm, nothing goes dark suddenly.
 - A curtain by wire always gets a signal (`firmware/esphome`, `signal.h`): without one it takes twice the current;
   it flickered with every change and broke down at 10 % brightness (2026-12-25). A 1 and a 0 must give
   the same light in the same time (`one_break_at_`). Otherwise, a picture with one bright side flickers.
@@ -190,6 +201,9 @@ shows commit hashes in place of versions (2026-12-27).
 - The compiler drops and reports a plan anchor it cannot place: `line`, `word` and `hit` need a dossier, and nothing is
   tied to a line under 0.2 confidence or with a first word under 0.05. Only `t` anchors snap (to a downbeat within half a beat).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
+- What somebody changes on a lamp during a song is his until the next song (`TAKEN` in `lamps.py`): no command, no restore. A second show for the same song
+  is not a new song (`RoomLamps._goes_on`). After a song, the lamps wait a few seconds for the next show before they return to their everyday light.
+- Light goes to WLED as linear values. Gamma belongs nowhere on that way, and the white LEDs are WLED's business (docs/wled-strips.md).
 - Auto-show drafts are not saved; a saved show without a song (title, URI or match) never starts by itself.
 - The worker API (`/api/curtain_studio/worker/v1/`) uses `requires_auth = False` and accepts only the worker token,
   compared in constant time; that token opens nothing else. Recorded audio stays in `.cache/curtain_studio/capture/`

@@ -163,7 +163,8 @@ async def test_old_entries_without_a_connection_stay_on_bluetooth(hass: HomeAssi
 async def test_the_curtains_light_and_the_boards_light_are_two_devices(hass: HomeAssistant, board) -> None:
     entry = await add_by_wire(hass, board)
     devices = dr.async_get(hass)
-    own = dr.async_entries_for_config_entry(devices, entry.entry_id)
+    # The third one, "Curtain Studio", has the lighting mode, which belongs to the home and to no curtain.
+    own = [d for d in dr.async_entries_for_config_entry(devices, entry.entry_id) if (DOMAIN, "home") not in d.identifiers]
     assert [d.id for d in own] != [board.device.id] and len(own) == 1
     registry = er.async_get(hass)
     light = next(e for e in er.async_entries_for_config_entry(registry, entry.entry_id) if e.domain == "light")

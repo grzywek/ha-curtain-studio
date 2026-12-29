@@ -221,7 +221,7 @@ The tab **Room** shows a room with its curtain, LED strips and lamps, and the li
 **Connect your lamps**, below the room, makes your real lamps play along with the music. An administrator chooses how each lamp or strip is connected:
 
 - *Light in Home Assistant*: works with any light that can be dimmed.
-- *LED strip on WLED*: enter the address of the strip's controller and check the pixel count. It is filled in from the strip's length, at 70 pixels per metre. If several strips share a controller, also enter the first pixel of each, counted from 0.
+- *LED strip on WLED*: enter the address of the strip's controller and check the pixel count. It is filled in from the strip's length, at 70 pixels per metre. If several strips share a controller, also enter the first pixel of each, counted from 0. [This guide](docs/wled-strips.md) shows how to set up WLED.
 
 Then press **Save lamps**. The list also shows what each lamp is doing now.
 
@@ -521,6 +521,7 @@ Other services:
 - `stop`, `resume_schedule`, `settings`, `speed_test`
 - `color_test` shows what a curtain does with the colour values 181 to 253. Album colours use 253 as warm white.
 - `play_show`, `stop_show`: see [Music shows](#music-shows)
+- `set_lighting_mode`: see [Lighting modes](#lighting-modes)
 
 The full field list is in *Developer tools → Actions*. For several Home screens with different styles,
 build them in the Home tab and save them to the library, then `play` the library item.
@@ -897,7 +898,7 @@ The token works only for this API. It gives no access to the rest of Home Assist
 | `PUT songs/<key>` | Saves a copy of a song's measurements, a ZIP file of up to 3 MB. 200 with `{"stored": key}`. 400 if the body is not a ZIP file or the key has the wrong form. 404 if the song has no dossier. 413 if the file is too large. |
 | `GET songs/<key>` | Returns the copy as a ZIP file, or 404 if there is none. |
 
-The requests for choreographies and covers are in `docs/choreography-format.md`.
+The requests for choreographies and covers are in `docs/choreography-format.md`, and those for the light of the room in `docs/lights-format.md`.
 
 | Websocket command | What it does |
 |---|---|
@@ -926,9 +927,9 @@ The requests for choreographies and covers are in `docs/choreography-format.md`.
 | `curtain_studio/calibration/click/state` (`media_player`) | Returns the click track's position on the show clock, the speaker delay, the click grid, and the player's state, volume and mute, so the page can flash on the high clicks and say why nothing is heard. |
 | `curtain_studio/calibration/click/fixture` (`media_player`, `fixture`) | Flashes one curtain or light on the high click of each bar and starts the questions for it. |
 | `curtain_studio/calibration/click/answer` (`media_player`, `fixture`, `answer`: `device_first`, `together` or `screen_first`) | Moves the device's reaction time after one answer and saves it. Returns `offset_ms`, `step_ms`, `answers` and `done`. |
-| `curtain_studio/lighting`, `curtain_studio/lighting/subscribe` | Returns the lighting mode and the current state of each lamp in the room. `subscribe` also sends an update after every change. |
-| `curtain_studio/lighting/mode` (`mode`, optional `accept_warning`) | Sets the lighting mode: `calm`, `normal` or `party`. Until somebody has confirmed the warning about flashing light once, `party` fails with the code `warning`. To confirm, send it with `accept_warning: true`. |
-| `curtain_studio/lighting/lamps` (`lamps`, optional `curtain`) | Saves how the room's lamps are connected, and the address of its curtain as the actions take it. Admins only. |
+| `curtain_studio/lighting`, `curtain_studio/lighting/subscribe` | Returns the lighting mode of the home and the lamps of the room, with each lamp's settings and current state. `subscribe` also sends them after every change. |
+| `curtain_studio/lighting/mode` (`mode`, `accept_warning`) | Changes the lighting mode to `calm`, `normal` or `party`. Because Party can flash fast, the first `party` in this home is refused with the code `warning` and a text to display. To proceed, resend it with `accept_warning: true`. |
+| `curtain_studio/lighting/lamps` (`lamps`, `curtain`) | Replaces the list of the room's lamps and saves which curtain hangs there (its address, as in `curtain_studio/info`). Admins only. |
 | `curtain_studio/room`, `curtain_studio/room/save` (`room`) | Returns and saves the room file for the tab Room. Only an administrator can save. If the room has no `images` or `models` key, the stored ones are kept. |
 | `curtain_studio/choreographies/beats` (`song_key`, optional `universal_id`) | Returns the beats in the file of a song's own choreography, or of a default one drawn for it (`universal_id`): `times` in seconds, and `bars`, the numbers of the beats that start a bar, counted from 0. |
 | `curtain_studio/sync/state` (`media_player`) | Returns the song on a player, whether it comes from a live source such as Spotify Connect (`live`), whether its beats are known, and the delay in use. |
