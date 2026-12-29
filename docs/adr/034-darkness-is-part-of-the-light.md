@@ -1,6 +1,6 @@
 # 034: Darkness is part of the light, and each mode has its own brightness
 
-Date: 2026-12-29. Status: accepted. Adds to docs/adr/033.
+Date: 2026-12-29, changed on 2026-12-30. Status: accepted. Adds to docs/adr/033.
 
 ## Context
 
@@ -29,8 +29,10 @@ A bar's strength is the amount of light the design gives the lamps and the curta
 - **Party:** the lamps are off in dark stretches. Open stretches work like this:
   - They are divided into phrases of about 8 bars.
   - Before each phrase, the lamps go off and the curtain goes almost dark for two beats. The light then returns at once, on the first beat of a bar.
-  - Each phrase has one colour, as if all lamps had the same coloured filter.
-  - Dim light gets dimmer, so the gaps between beats are dark.
+  - Light is short (`party.py`). Lights come on at once and fade within about a beat, even if the design leaves them on. Movements in the design keep their path and rhythm.
+  - A strip that would only shine gets a movement instead: a light runs along it, jumps, chases others, fills the strip or sparkles. The movement changes every 16 beats and doubles in speed at the end of a phrase. The whole strip flashes on the first beat of a bar.
+  - The ceiling lamps take turns blinking with the beat. All of them flash on the first beat of a bar.
+  - The design's colours and gradients all stay.
 - **Limits:** every stretch lasts at least 6 seconds. If a dark stretch is longer than 45 seconds, the room opens at its strongest bar.
 
 **Each mode has a Brightness, and Normal and Party also have a Darkness.** Both go from 0 to 100, and every mode remembers its own values.
@@ -53,19 +55,20 @@ In Calm, colours get paler above a Brightness of 50, because a bright room in de
 | Mode | Share of a song in which the room is dark | Light kept in the brightest moments |
 |---|---|---|
 | Normal | 29 % | all |
-| Party | 63 % | about 70 % |
+| Party | 63 % | about half |
 
 In Normal, the lamps are down for about half of a song. The weak glow and the curtain often give more than 5 % of the brightest light, so the room counts as dark less often.
 
 ## Consequences
 
 - All finished songs and all universal choreographies change at once. No design has to be paid for again, and no file has to be sent again.
-- The designer's idea for the lamps is seen only in open stretches. The brief in the worker's repository tells the next designers about this.
+- The designer's idea for the lamps shows only in open stretches. In Party, a strip that the designer left shining gets a standard movement in the design's colours. The brief in the worker's repository tells the next designers about this.
 - The numbers are calculated, not measured in the room. Only the owner can say whether 60 and 70 are right.
 - Other lights in the room, such as ceiling lamps, are not touched. If they are on, a party is not dark.
 
 ## Rejected
 
+- **One colour for each phrase in Party.** This was the first version, on 2026-12-29. The owner rejected it before seeing it: he wants less light, more movement and all the colours.
 - **Making all lamps weaker.** The great moments would get weaker too, and the room would still not go dark.
 - **Designing the light of all songs again.** That costs about 2.60 USD a song at list prices, and a design cannot follow a slider.
 - **A light sensor.** Those that Home Assistant can read report every few seconds at best, and we already know what the lamps give. A sensor could still be useful for noticing how bright the day is.

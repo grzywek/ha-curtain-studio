@@ -10,8 +10,7 @@ So this module goes over the light that was designed for normal and party. The s
   much longer than LONGEST_DARK_S.
 - **Normal:** the lamps come up within a beat, and go down within a bar.
 - **Party:** an open stretch is cut into phrases of about PHRASE bars. Before each of them, everything goes dark for two beats, also the curtain, and on the
-  first beat the lamps are there at once. Each phrase has one colour, as if a coloured filter was in front of all lamps. Dim light gets dimmer, so the
-  gaps between the beats are dark.
+  first beat the lamps are there at once. In between, they flash, slide and blink, and nothing shines for long (`party.py`).
 
 At Darkness 0, the light stays as it was designed. Calm is never changed here.
 
@@ -28,6 +27,7 @@ from collections.abc import Sequence
 from typing import NamedTuple
 
 from .choreography import FPS, PICTURE_BYTES
+from . import party as party_light
 from .lights_file import CALM, PARTY, ModeLight
 
 DEFAULT = {"normal": 60, "party": 70}  # the setting Darkness, from 0 to 100
@@ -39,17 +39,11 @@ LONGEST_DARK_S, LEAVES_S = 45.0, 12.0  # a longer dark stretch opens at its stro
 AROUND_S = 40.0  # a bar is also compared with those so close to it: the first refrain opens the room, although the last one is louder
 WINDOW_S = 2.0  # stands for a bar where nobody knows the beats
 LONGEST_BAR_S = 6.0
-PHRASE = 8  # bars of one colour
-COLOUR = 1.25  # how much of the other colours the filter takes away at Darkness 100
-DIMMER = 0.8  # in party, light to the power of 1 + this at Darkness 100
+PHRASE = 8  # bars, in party
 BEFORE_BEATS, BEFORE_S = 2, 1.2  # everything is dark for so long before each phrase in party
 BEFORE_LEFT = 0.1  # of the curtain's light is left then
 FADE_S = 0.15  # how fast it goes there
-PARTY_CLOSE_S = 0.4
-SAMPLES = 1500  # cells that a stretch's colour is found from
 
-Colour = tuple[float, float, float]
-WHITE: Colour = (1.0, 1.0, 1.0)
 _SQUARE = bytes((value * value + 127) // 255 for value in range(256))
 
 
@@ -177,43 +171,11 @@ def phrases(parts: Sequence[Stretch], bars: Sequence[float]) -> list[Stretch]:
     return out
 
 
-# ------------------------------------------------------------------ which colour
-def _colour(data: bytes) -> Colour:
-    """The colour that has the most light in these cells, at its full light. Mixing all of them would give a grey."""
-    step = max(1, len(data) // 3 // SAMPLES)
-    light = [0.0] * 12
-    sums = [[0.0, 0.0, 0.0] for _ in range(12)]
-    for r, g, b in zip(data[0 :: 3 * step], data[1 :: 3 * step], data[2 :: 3 * step], strict=False):
-        r, g, b = r * r, g * g, b * b
-        high, low = max(r, g, b), min(r, g, b)
-        if high - low < 0.2 * high or high < 64:
-            continue  # white, or almost dark
-        turn = (g - b) / (high - low) % 6 if high == r else (b - r) / (high - low) + 2 if high == g else (r - g) / (high - low) + 4
-        hue = int(turn * 2 + 0.5) % 12
-        light[hue] += high
-        each = sums[hue]
-        each[0], each[1], each[2] = each[0] + r, each[1] + g, each[2] + b
-    # Neighbours count as well: a colour that lies between two hues would lose against a weaker one otherwise.
-    best = max(range(12), key=lambda n: light[n] + (light[n - 1] + light[(n + 1) % 12]) / 2)
-    whole = [sums[best - 1][c] / 2 + sums[best][c] + sums[(best + 1) % 12][c] / 2 for c in range(3)]
-    top = max(whole)
-    return WHITE if top <= 0 else (whole[0] / top, whole[1] / top, whole[2] / top)
-
-
 # ------------------------------------------------------------------ the light
-def _table(share: float, power: float) -> bytes:
-    """What a byte of a lights file becomes: its light to the power of `power`, and `share` of that. The byte is the root of the light."""
+def _dimmed(data: bytes, share: float) -> bytes:
+    """`share` of the light. A byte of a lights file is the root of its light."""
     root = math.sqrt(share)
-    return bytes(int(255 * (value / 255) ** power * root + 0.5) for value in range(256))
-
-
-def _through(data: bytes, share: float, power: float, colour: Colour) -> bytes:
-    if share >= 1 and power == 1 and colour == WHITE:
-        return data
-    out = bytearray(len(data))
-    for c in range(3):
-        out[c::3] = data[c::3].translate(_table(share * colour[c], power))
-    return bytes(out)
+    return data if share >= 1 else data.translate(bytes(int(value * root + 0.5) for value in range(256)))
 
 
 def _beat(beats: Sequence[float], t: float) -> float:
@@ -227,19 +189,18 @@ def _before(parts: Sequence[Stretch], n: int, beats: Sequence[float]) -> float:
     return min(BEFORE_S, BEFORE_BEATS * _beat(beats, parts[n].start), (parts[n - 1].end - parts[n - 1].start) / 2)
 
 
-def lamps(mode: ModeLight, parts: Sequence[Stretch], beats: Sequence[float], darkness: int) -> ModeLight:
+def lamps(mode: ModeLight, parts: Sequence[Stretch], beats: Sequence[float], bars: Sequence[float], darkness: int) -> ModeLight:
     """The mode with its lamps dark in the dark stretches. `parts`: for party, from `phrases`. For an executor."""
     share, party, size = darkness / 100, mode.id == PARTY, mode.everything.size
     left = GLOW * max(0.0, 1 - share / BLACK[mode.id]) ** 2
-    power = 1 + DIMMER * share if party else 1.0
-    data, out = bytes(mode.moments), []
+    data, out, phrase = bytes(mode.moments), [], 0
 
     def at(t: float) -> int:
         return min(mode.count, max(0, _whole(t * mode.fps)))
 
-    def put(first: int, last: int, gate: float, colour: Colour = WHITE) -> None:
+    def put(first: int, last: int, gate: float) -> None:
         if last > first:
-            out.append(_through(data[first * size : last * size], gate, power, colour))
+            out.append(_dimmed(data[first * size : last * size], gate))
 
     def pass_over(first: int, steps: int, *, up: bool) -> None:
         for k in range(steps):
@@ -249,16 +210,16 @@ def lamps(mode: ModeLight, parts: Sequence[Stretch], beats: Sequence[float], dar
     for n, part in enumerate(parts):
         first, last = at(part.start), at(part.end)
         if not part.open:
-            if n:
-                steps = min(last - first, _whole((PARTY_CLOSE_S if party else min(2.5, 4 * _beat(beats, part.start))) * mode.fps))
+            if n and not party:  # in party, the light has faded with the last beat
+                steps = min(last - first, _whole(min(2.5, 4 * _beat(beats, part.start)) * mode.fps))
                 pass_over(first, steps, up=False)
                 first += steps
             put(first, last, left)
         elif party:
             dark = max(first, last - _whole(_before(parts, n + 1, beats) * mode.fps)) if n + 1 < len(parts) and parts[n + 1].open else last
-            clear = _colour(data[first * size : last * size])
-            put(first, dark, 1.0, tuple(1 - min(1.0, COLOUR * share) * (1 - c) for c in clear))
+            out.append(party_light.play(mode, first, dark, beats, bars, share, phrase))
             put(dark, last, left)
+            phrase += 1
         else:
             if n:
                 steps = min(last - first, _whole(_beat(beats, part.start) * mode.fps))
@@ -288,13 +249,16 @@ def curtain(pictures: bytes, parts: Sequence[Stretch], beats: Sequence[float], d
     return b"".join(out)
 
 
-def shaped(mode: ModeLight, pictures: bytes, beats: Sequence[float], bars: Sequence[float], duration: float, darkness: int) -> tuple[ModeLight, bytes]:
-    """A mode's light for the lamps and its pictures for the curtain, with the setting Darkness. For an executor."""
+def shaped_lamps(mode: ModeLight, pictures: bytes, beats: Sequence[float], bars: Sequence[float], duration: float, darkness: int) -> ModeLight:
+    """A mode's light for the lamps with the setting Darkness. In party, this takes a few tenths of a second for a song. For an executor."""
     if mode.id == CALM or not darkness:
-        return mode, pictures
+        return mode
     parts = stretches(mode, pictures, bars, duration, darkness)
-    if mode.id != PARTY:
-        return lamps(mode, parts, beats, darkness), pictures
-    parts = phrases(parts, bars)
-    return lamps(mode, parts, beats, darkness), curtain(pictures, parts, beats, darkness)
+    return lamps(mode, phrases(parts, bars) if mode.id == PARTY else parts, beats, bars, darkness)
 
+
+def shaped_curtain(mode: ModeLight, pictures: bytes, beats: Sequence[float], bars: Sequence[float], duration: float, darkness: int) -> bytes:
+    """A mode's pictures for the curtain with the setting Darkness. Quick, because the curtain must not wait for the lamps. For an executor."""
+    if mode.id != PARTY or not darkness:
+        return pictures
+    return curtain(pictures, phrases(stretches(mode, pictures, bars, duration, darkness), bars), beats, darkness)

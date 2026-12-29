@@ -59,7 +59,6 @@ LEARNS_S = 25.0  # how fast the limit between a bright and a dark picture moves
 CLEARLY = 0.02  # above the limit or below it, before the room opens or closes
 OPENS_S = {NORMAL: 0.6, PARTY: 0.05}
 CLOSES_S = {NORMAL: 2.0, PARTY: 0.4}
-ONE_COLOUR = 32  # beats, in party
 TAIL_M = 1.5  # the light that runs through the room in party
 HIT_S = 0.22
 FLASH = 0.1  # of the lamp's light: a smaller rise is no flash (WCAG 2.3.1)
@@ -411,7 +410,7 @@ class LiveLight:
         """Party: over the picture, which gets dim, a light that starts at the curtain on each beat, and a hit on the first beat of a bar."""
         force = 0.25 + 0.75 * self._force
         one, two = self._one or BLACK, self._two
-        colour = one if beat.number // ONE_COLOUR % 2 == 0 else two
+        colour = one if beat.number % 2 == 0 else two
         dim = 0.12 + 0.1 * force
         head = beat.way * self._farthest
         run, hit = 0.35 + 0.65 * force, beat.hit * (0.6 + 0.4 * force)

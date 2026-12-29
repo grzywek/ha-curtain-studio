@@ -188,9 +188,9 @@ class LightsFile:
 
 
 def with_modes(file: LightsFile, modes: dict[str, ModeLight]) -> LightsFile:
-    """The same file with other light in some modes."""
+    """The same file with these modes in place of its own."""
     other = copy.copy(file)
-    other.modes = {**file.modes, **modes}
+    other.modes = modes
     return other
 
 

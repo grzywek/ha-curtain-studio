@@ -116,8 +116,9 @@ shows commit hashes in place of versions (2026-12-27).
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads;
   `room_lamps.js` the section *Connect your lamps*, which makes the lamps' settings from the room file. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
-- Brightness and Darkness of each mode (docs/adr/034): `darkness.py` keeps the lamps dark in the weaker parts of a song and is applied in `lights_store.py`. `live_light.py` does the
-  same for songs without a file, and `frontend/room_dark.js` does it in the preview. Change `darkness.py` and `room_dark.js` together, then run `python -m tests.test_darkness` to write
+- Brightness and Darkness of each mode (docs/adr/034): `darkness.py` keeps the lamps dark in the weaker parts of a song and is applied in `lights_store.py`. `party.py` makes the
+  flashes, slides and blinks of party. `live_light.py` does the
+  same for songs without a file, and `frontend/room_dark.js` does it in the preview. Change them together, then run `python -m tests.test_darkness` to write
   `tests/fixtures/darkness.json` again.
 - The room's lamps (docs/adr/033): `lights_file.py` reads a lights file (docs/lights-format.md), `lamps.py` checks the lamps' settings and puts a file's
   cells onto a strip's pixels, `live_light.py` makes the light from the curtain's pictures for songs without a file. `room_lamps.py` `RoomLamps` plays

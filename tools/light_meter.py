@@ -34,7 +34,8 @@ def meter(file: LightsFile, header: dict, pictures: bytes, mode: str, dark: int,
     design, beats, duration = file.modes[mode], [float(t) for t in beats_of(header)["times"]], header["song"]["duration"]
     if design.picture_count:
         pictures = moods.own_pictures(design, len(pictures) // PICTURE_BYTES)
-    plays, pictures = darkness.shaped(design, pictures, beats, bar_times(header), duration, dark)
+    song = pictures, beats, bar_times(header), duration, dark
+    plays, pictures = darkness.shaped_lamps(design, *song), darkness.shaped_curtain(design, *song)
     curtain_lumens = next((one.get("lumens", CURTAIN_LUMENS) for one in lights.values() if one["kind"] == "curtain"), CURTAIN_LUMENS)
     curtain, lamps = [], []
     for n in range(len(pictures) // PICTURE_BYTES):

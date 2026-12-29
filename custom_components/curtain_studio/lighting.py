@@ -224,8 +224,8 @@ class Lighting:
         file, rate, beats, bars = None, 1.0, [], []
         if look.get("type") == "choreography" and self.choreographies is not None:
             try:
-                dark, bright = ({mode: levels.get(key, 0) for mode, levels in self.levels.items()} for key in ("darkness", "brightness"))
-                file = await self.choreographies.lights.shaped(look["id"], dark, bright)
+                levels = self.levels[self.mode]
+                file = await self.choreographies.lights.shaped(look["id"], self.mode, levels.get("darkness", 0), levels["brightness"])
                 found = await self.choreographies.beats(look["id"]) if file is not None else {}
             except ChoreographyError as err:
                 _LOGGER.warning("The lamps cannot follow the choreography %s: %s", look["id"], err)

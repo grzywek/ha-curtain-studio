@@ -22,8 +22,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-SHAPED = 4  # modes with their darkness that stay in memory: normal and party of this song and the one before
-
 
 class Lights:
     """The lights files of the choreographies in `store`. The facts of a file are in its choreography's facts, as `lights`."""
@@ -33,20 +31,21 @@ class Lights:
         self.hass = store.hass
         self._files: OrderedDict[str, LightsFile] = OrderedDict()
         self._pictures: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # by the choreography's id and the mode
-        self._shaped: OrderedDict[tuple[str, str, int], tuple[ModeLight, bytes]] = OrderedDict()  # and by the darkness
+        self._dark: OrderedDict[tuple[str, str, int], bytes] = OrderedDict()  # and by the darkness
+        self._lamps: OrderedDict[tuple[str, str, int], ModeLight] = OrderedDict()  # the same for the light of the lamps
 
     def forget(self, choreography: str) -> None:
         """What is in memory belongs to a choreography that was replaced or deleted."""
         self._files.pop(choreography, None)
-        for store in (self._pictures, self._shaped):
+        for store in (self._pictures, self._dark, self._lamps):
             for kept in [k for k in store if k[0] == choreography]:
                 del store[kept]
 
     @staticmethod
-    def _keep(kept: OrderedDict, key: Any, value: Any, most: int = KEPT) -> None:
+    def _keep(kept: OrderedDict, key: Any, value: Any) -> None:
         kept[key] = value
         kept.move_to_end(key)
-        while len(kept) > most:
+        while len(kept) > KEPT:
             kept.popitem(last=False)
 
     # ---------------------------------------------------------------- for the worker
@@ -115,40 +114,38 @@ class Lights:
             self._keep(self._files, choreography, file)
             return file
 
-    async def shaped(self, choreography: str, dark: dict[str, int], brightness: dict[str, int]) -> LightsFile | None:
-        """The light for a choreography as the owner has set the modes (docs/adr/034): `dark` and `brightness` are his settings for each. None: there is
-        none. Raises ChoreographyError."""
+    async def shaped(self, choreography: str, mode: str, dark: int, brightness: int) -> LightsFile | None:
+        """The light for a choreography in one mode, as the owner has set that mode (docs/adr/034). The other modes are not in it, because each takes
+        time to make. None: there is no light. Raises ChoreographyError."""
         file = await self.of(choreography)
-        if file is None:
-            return None
-        modes = {}
-        for name, mode in file.modes.items():
-            if (white := paleness(name, brightness.get(name, 0))) > 0:
-                modes[name] = await self.hass.async_add_executor_job(paler, mode, white)
-            elif dark.get(name):
-                modes[name] = (await self._dark(choreography, file, name, dark[name]))[0]
-        return with_modes(file, modes)
+        if file is None or (plays := file.modes.get(mode)) is None:
+            return file and with_modes(file, {})
+        if (white := paleness(mode, brightness)) > 0:
+            plays = await self.hass.async_add_executor_job(paler, plays, white)
+        elif dark:
+            key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
+            if (there := self._lamps.get(key)) is None:
+                there = await self.hass.async_add_executor_job(darkness.shaped_lamps, plays, *await self._song(choreography, file, mode), dark)
+            self._keep(self._lamps, key, there)
+            plays = there
+        return with_modes(file, {mode: plays})
 
-    async def _dark(self, choreography: str, file: LightsFile, mode: str, dark: int) -> tuple[ModeLight, bytes]:
-        """A mode's light and the curtain's pictures with the setting Darkness."""
-        key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
-        if (there := self._shaped.get(key)) is not None:
-            self._shaped.move_to_end(key)
-            return there
+    async def _song(self, choreography: str, file: LightsFile, mode: str) -> tuple[bytes, list[float], list[float], float]:
+        """What the darkness depends on: the curtain's pictures as they were designed, the beats, the first beats of the bars, and the length."""
         pictures, beats = await self._designed(choreography, mode), await self.store.beats(choreography)
         times = [float(beat) for beat in beats["times"]]
-        made = await self.hass.async_add_executor_job(
-            darkness.shaped, file.modes[mode], pictures, times, [times[n] for n in beats["bars"]], file.duration, dark
-        )
-        self._keep(self._shaped, key, made, SHAPED)
-        return made
+        return pictures, times, [times[n] for n in beats["bars"]], file.duration
 
     async def pictures(self, choreography: str, mode: str, dark: int = 0) -> bytes:
         """The curtain's pictures in a lighting mode, as many as the choreography has. `dark`: the owner's setting Darkness, which only a choreography with
         light for the room can follow. Raises ChoreographyError."""
-        if dark and (file := await self.of(choreography)) is not None and mode in file.modes:
-            return (await self._dark(choreography, file, mode, dark))[1]
-        return await self._designed(choreography, mode)
+        if mode != moods.PARTY or not dark or (file := await self.of(choreography)) is None or mode not in file.modes:
+            return await self._designed(choreography, mode)
+        key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
+        if (there := self._dark.get(key)) is None:
+            there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], *await self._song(choreography, file, mode), dark)
+        self._keep(self._dark, key, there)
+        return there
 
     async def _designed(self, choreography: str, mode: str) -> bytes:
         pictures = await self.store.pictures(choreography)

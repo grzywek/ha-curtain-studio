@@ -34,10 +34,10 @@ def loud(t: float) -> bool:
     return any(a <= t < b for a, b in REFRAINS)
 
 
-def song(mode: str = "party", colour=lambda t, light, cell: (200, 200, 200) if loud(t) else (100, 100, 100), fps: int = 30):
+def song(mode: str = "party", colour=lambda t, light, cell: (200, 200, 200) if loud(t) else (100, 100, 100), fps: int = 30, lights=STRIP):
     song = {"title": "Neon Harbour", "artist": "Nobody", "duration": SONG_S, "uris": []}
-    body = mode_bytes(STRIP, SONG_S, fps, lambda light, cell, t: colour(t, light, cell))
-    file = LightsFile(header(STRIP, [{"id": mode, "fps": fps}], song=song), body)
+    body = mode_bytes(lights, SONG_S, fps, lambda light, cell, t: colour(t, light, cell))
+    file = LightsFile(header(lights, [{"id": mode, "fps": fps}], song=song), body)
     pictures = b"".join(bytes([120 if loud(n / FPS) else 60]) * PICTURE_BYTES for n in range(SONG_S * FPS))
     return file.modes[mode], pictures
 
@@ -91,7 +91,7 @@ def test_party_is_cut_into_phrases() -> None:
 
 # ------------------------------------------------------------------ the light
 def shaped(mode, pictures, dark: int):
-    return darkness.shaped(mode, pictures, BEATS, BARS, SONG_S, dark)
+    return darkness.shaped_lamps(mode, pictures, BEATS, BARS, SONG_S, dark), darkness.shaped_curtain(mode, pictures, BEATS, BARS, SONG_S, dark)
 
 
 def test_in_party_the_room_is_black_and_then_there_at_once() -> None:
@@ -132,51 +132,37 @@ def test_without_darkness_and_in_calm_everything_stays_as_designed() -> None:
     assert shaped(calm, pictures, 100) == (calm, pictures)
 
 
-def test_each_phrase_of_a_party_has_one_colour() -> None:
-    """On the owner's strip, several colours changed on every bar: "it blasts colours like crazy, and there is no club mood at all"."""
-    def colours(t: float, _light: str, _cell: int) -> tuple[int, int, int]:
-        level = 230 if loud(t) else 60
-        return (0, 0, level) if int(t / 0.5) % 3 else (level, level // 4, 0)
-
-    mode, pictures = song(colour=colours)
-    lit, _ = shaped(mode, pictures, 80)
-    blue, amber = light(lit, 40.6), light(lit, 40.1 if int(40.1 / 0.5) % 3 == 0 else 40.6)
-    seen = [light(lit, 40 + n / 10) for n in range(100)]
-    assert max(max(c) for c in seen) > 180
-    assert all(SHARES[r] < 0.02 for r, _g, _b in seen), (blue, amber)  # amber is behind a blue filter: dark
-
-
-def test_dim_light_gets_dimmer_in_party() -> None:
-    mode, pictures = song(colour=lambda t, light, cell: (255, 0, 0) if cell == 0 else (120, 0, 0) if loud(t) else (50, 0, 0))
-    lit, _ = shaped(mode, pictures, 70)
-    assert light(lit, 45, 0)[0] == 255 and light(lit, 45, 1)[0] < 90
-
-
 CASES = Path(__file__).parent / "fixtures" / "darkness.json"
+CASE_LIGHTS = [
+    {"id": "wash", "kind": "strip", "cells": 6}, {"id": "stripes", "kind": "strip", "cells": 6}, {"id": "one", "kind": "spot", "cells": 1},
+    {"id": "two", "kind": "spot", "cells": 1},
+]
 
 
 def make_case(name: str, dark: int) -> dict[str, Any]:
     """What becomes of a song that tests/frontend/room_dark.mjs can make too. After a change of the rules, `python -m tests.test_darkness` writes the
     file again."""
-    def colour(t: float, _light: str, _cell: int) -> tuple[int, int, int]:
+    def colour(t: float, light: str, cell: int) -> tuple[int, int, int]:
         level = 30 + (int(t / BAR_S) * 53 % 97) + (90 if loud(t) else 0)
-        return (level, 0, int(level * 0.7)) if int(t * 2) % 2 else (0, level // 2, level)
+        if light == "stripes" and (cell + int(t * 6)) % 4 >= 2:
+            return 0, 0, 0
+        return (level, 0, int(level * 0.7)) if (int(t * 2) + cell) % 2 else (0, level // 2, level)
 
-    mode, pictures = song(name, colour, 10)
+    mode, pictures = song(name, colour, 10, CASE_LIGHTS)
     parts = darkness.stretches(mode, pictures, BARS, SONG_S, dark)
     if name == "party":
         parts = darkness.phrases(parts, BARS)
     lit, curtain = shaped(mode, pictures, dark)
     return {
         "mode": name, "dark": dark, "parts": [[p.start, p.end, p.open] for p in parts],
-        "lamps": [list(lit.moment(n, lit.everything)[:3]) for n in range(0, lit.count, 23)],
+        "lamps": [list(lit.moment(n, lit.everything)) for n in range(0, lit.count, 23)],
         "curtain": [curtain[n * PICTURE_BYTES] for n in range(0, SONG_S * FPS, 7)],
     }
 
 
 def all_cases() -> dict[str, Any]:
     return {
-        "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "cells": 5, "refrains": [list(r) for r in REFRAINS]},
+        "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "lights": CASE_LIGHTS, "refrains": [list(r) for r in REFRAINS]},
         "songs": [make_case(mode, dark) for mode, dark in (("normal", 60), ("normal", 25), ("party", 70), ("party", 40), ("party", 100))],
     }
 
