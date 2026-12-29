@@ -531,6 +531,52 @@ async def test_the_room_gets_its_light_back_when_no_song_follows(rig: Rig) -> No
     assert rig.wled.live and set(rig.states().values()) == {PLAYING}
 
 
+async def test_a_show_that_somebody_stops_gives_the_room_its_light_at_once(rig: Rig) -> None:
+    await rig.start([strip(), bulb()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(5)
+    stopped = rig.runner
+    stopped.state, stopped.done = "stopping", True
+    await rig.room.give_back(stopped)
+    assert not rig.wled.live and rig.hass.states.get("light.sofa").attributes["brightness"] == 90
+    assert set(rig.states().values()) == {IDLE} and rig.scenes.saved == {}
+    sent = len(rig.wled.packets), len(rig.bulbs.calls)
+    await rig.time.advance(10)
+    assert (len(rig.wled.packets), len(rig.bulbs.calls)) == sent
+    begins = rig.time.now()
+    (await rig.next_show(blue)).play(0.0)
+    await rig.time.advance(3)
+    assert rig.wled.live and rig.wled.at(rig.time.now())[:3] == b"\x00\x00\xff"
+    assert rig.bulbs.of("light.sofa", begins) and set(rig.states().values()) == {PLAYING}
+    await rig.room.give_back(stopped)
+    await rig.time.advance(3)
+    assert rig.wled.live and set(rig.states().values()) == {PLAYING}, "it has the lamps no more"
+
+
+async def test_a_song_that_begins_while_the_lamps_go_back_waits_for_them(rig: Rig) -> None:
+    """Otherwise the light of the show that was stopped would be saved as the room's."""
+    await rig.start([bulb()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(5)
+    go_on = asyncio.Event()
+
+    async def slow(service_call: Any) -> None:
+        await go_on.wait()
+        await rig.scenes._handle(service_call)
+
+    rig.hass.services.async_register("scene", "turn_on", slow)
+    stopping = asyncio.create_task(rig.room.give_back(rig.runner))
+    await rig.time.advance(0.1)
+    (await rig.next_show(blue)).play(0.0)
+    await rig.time.advance(3)
+    go_on.set()
+    await stopping
+    await rig.time.advance(3)
+    assert rig.states() == {"sofa": PLAYING}
+    await rig.room.stop()
+    assert rig.hass.states.get("light.sofa").attributes["brightness"] == 90
+
+
 async def test_a_show_that_was_replaced_cannot_end_the_next_one(rig: Rig) -> None:
     await rig.start([strip(), bulb()], red)
     first = rig.runner
