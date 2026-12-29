@@ -42,6 +42,9 @@ def counting(name: str, cell: int, t: float) -> tuple[int, int, int]:
     return min(255, round(t * 10)), 0, 0
 
 
+THREE_MODES = {"calm": still, "normal": still, "party": still}
+
+
 class Rig:
     """A room, a song and somebody to start it."""
 
@@ -55,12 +58,20 @@ class Rig:
         self.room: RoomLamps | None = None
 
     async def start(self, lamps: list[dict[str, Any]], colours: Any = pulse, *, mode: str = "normal", lights: Any = None, fps: float = 30, **more: Any) -> RoomLamps:
-        file = read(lights_file(lights or LIGHTS, colours, fps=fps))
+        """A show takes the lamps. Its song plays when the test says so."""
+        song = {key: more.pop(key) for key in ("rate", "beats", "bars") if key in more}
         self.room = self.runner.lamps = RoomLamps(
-            self.hass, self.runner, check(lamps), file, mode, connect=self.wled.connect, fetch=lambda host, port: self.wled.fetch, **more
+            self.hass, check(lamps), time=self.time, connect=self.wled.connect, fetch=lambda host, port: self.wled.fetch, **more
         )
-        await self.room.start()
+        await self.room.play(self.runner, read(lights_file(lights or LIGHTS, colours, fps=fps)), mode, **song)
         return self.room
+
+    async def next_show(self, colours: Any = pulse, *, title: str = "Another Song", mode: str = "normal", **song: Any) -> FakeRunner:
+        """The room's lamps get another show, which does not play yet."""
+        self.runner = FakeRunner(self.time, title=title)
+        self.runner.lamps = self.room
+        await self.room.play(self.runner, read(lights_file(LIGHTS, colours)), mode, **song)
+        return self.runner
 
     async def close(self) -> None:
         if self.room is not None:
@@ -298,17 +309,21 @@ async def test_the_long_way_into_the_dark_is_nobodys_hand_on_the_switch(rig: Rig
 
 # ------------------------------------------------------------------ the brightness of the modes
 async def test_another_mode_during_the_song(rig: Rig) -> None:
-    await rig.start([strip(strength=0.1), bulb(strength=0.1)], {"calm": still, "normal": still, "party": still})
+    await rig.start([strip(strength=0.1), bulb(strength=0.1)], THREE_MODES)
     rig.runner.play(0.0)
     await rig.time.advance(3)
     normal = rig.wled.at(rig.time.now())[0]
     assert rig.bulbs.calls[-1][3]["brightness"] == round(255 * level(0.1 * (200 / 255) ** 2))
+    changed = rig.time.now()
     rig.room.set_mode("party")
-    await rig.time.advance(1)
-    assert rig.wled.at(rig.time.now())[0] == pytest.approx(5 * normal, abs=5)
+    await rig.time.advance(1.1)
+    way = [picture[0] for when, picture in rig.wled.shown if when > changed]
+    assert way == sorted(way) and len(way) >= 25 and max(b - a for a, b in pairwise(way)) <= 6, "the strip passes over in a second"
+    assert way[-1] == pytest.approx(5 * normal, abs=5)
+    assert rig.bulbs.calls[-1][0] == changed and rig.bulbs.calls[-1][3]["transition"] == 1.0
     assert rig.bulbs.calls[-1][3]["brightness"] == round(255 * level(0.5 * (200 / 255) ** 2))
     rig.room.set_mode("calm")
-    await rig.time.advance(1)
+    await rig.time.advance(1.1)
     assert rig.wled.at(rig.time.now())[0] == pytest.approx(0.7 * normal, abs=1)
 
 
@@ -405,16 +420,14 @@ async def test_a_short_gap_leaves_the_lamps_as_they_are(rig: Rig) -> None:
     assert rig.wled.open_ports == [4048]
 
 
-async def test_the_next_song_keeps_the_rooms_own_light_as_well(rig: Rig) -> None:
+async def test_a_song_right_after_the_end_keeps_the_rooms_own_light_as_well(rig: Rig) -> None:
     """Home Assistant shows a lamp's state from the song before for a moment. It must not become the light that the room returns to."""
     await rig.start([bulb()])
     rig.runner.play(0.0)
     await rig.time.advance(4)
-    first = rig.room
-    await first.stop()
+    rig.runner.pause()
+    await rig.time.advance(1.05)
     rig.bulbs.report("light.sofa", True, brightness=255)  # the last beat's report arrives after the lamp was given back
-    rig.runner.clock.playing, rig.runner.state = False, "waiting"
-    await rig.start([bulb()])
     rig.runner.play(0.0)
     await rig.time.advance(1)
     rig.bulbs.report("light.sofa", True, brightness=90)
@@ -472,6 +485,208 @@ async def test_a_way_back_that_failed_is_told(rig: Rig) -> None:
     assert "the coordinator is away" in rig.room.status()[0]["problem"]
 
 
+# ------------------------------------------------------------------ from song to song
+def red(name: str, cell: int, t: float) -> tuple[int, int, int]:
+    return 255, 0, 0
+
+
+def blue(name: str, cell: int, t: float) -> tuple[int, int, int]:
+    return 0, 0, 255
+
+
+async def test_the_lamps_pass_from_one_song_to_the_next(rig: Rig) -> None:
+    """The room's own light does not come up in between."""
+    await rig.start([strip(), bulb()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(5)
+    rig.runner.end()
+    await rig.time.advance(2)
+    dim = rig.wled.at(rig.time.now())[0]
+    assert 80 < dim < 200, "the strip gets darker while it waits"
+    begins = rig.time.now()
+    (await rig.next_show(blue)).play(0.0)
+    await rig.time.advance(3)
+    way = [picture[:3] for when, picture in rig.wled.shown if when >= begins]
+    assert way[0][0] == pytest.approx(dim, abs=8) and way[7][0] > 20 and way[7][2] > 80, "no cut and no gap"
+    assert way[-1] == b"\x00\x00\xff" and next(n for n, each in enumerate(way) if each[2] == 255) <= 16
+    (_, service, data), = rig.bulbs.of("light.sofa", begins)
+    assert service == "turn_on" and data["transition"] == 0.5 and data["xy_color"][1] < 0.1
+    assert [each for each, _ in rig.scenes.calls] == ["create"] and rig.wled.open_ports == [4048], "one snapshot and one stream for both songs"
+    await rig.room.stop()
+    assert rig.hass.states.get("light.sofa").attributes["brightness"] == 90 and not rig.wled.live
+
+
+async def test_the_room_gets_its_light_back_when_no_song_follows(rig: Rig) -> None:
+    await rig.start([strip(), bulb()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(5)
+    rig.runner.end()
+    await rig.time.advance(5.9)
+    assert rig.wled.live and rig.wled.at(rig.time.now())[0] <= 1
+    assert rig.hass.states.get("light.sofa").attributes["brightness"] == 255
+    await rig.time.advance(0.2)
+    assert not rig.wled.live and rig.hass.states.get("light.sofa").attributes["brightness"] == 90
+    (await rig.next_show(blue)).play(0.0)
+    await rig.time.advance(3)
+    assert rig.wled.live and set(rig.states().values()) == {PLAYING}
+
+
+async def test_a_show_that_was_replaced_cannot_end_the_next_one(rig: Rig) -> None:
+    await rig.start([strip(), bulb()], red)
+    first = rig.runner
+    first.play(0.0)
+    await rig.time.advance(3)
+    (await rig.next_show(blue)).play(0.0)
+    first.end()
+    await rig.time.advance(10)
+    assert rig.wled.live and rig.wled.at(rig.time.now())[:3] == b"\x00\x00\xff"
+
+
+async def test_a_show_whose_song_does_not_play_yet_gets_the_lamps_when_it_does(rig: Rig) -> None:
+    await rig.start([strip(), bulb()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    show = await rig.next_show(blue)
+    await rig.time.advance(4)
+    assert rig.wled.live and rig.wled.at(rig.time.now())[2] == 0
+    show.play(0.0)
+    await rig.time.advance(1)
+    assert rig.wled.at(rig.time.now())[:3] == b"\x00\x00\xff"
+
+
+async def test_a_lamp_stays_his_when_the_same_song_gets_another_show(rig: Rig) -> None:
+    """A draft takes the place of the scene that the song began with, and that is a new runner (ShowManager._launch)."""
+    await rig.start([strip(), bulb(), bulb("desk")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(4)
+    await call(rig, "turn_off", {"entity_id": "light.sofa"})
+    rig.wled.on = False
+    await rig.time.advance(2)
+    rig.runner.end()
+    (await rig.next_show(title="Invented Song")).play(6.1)
+    await rig.time.advance(3)
+    assert rig.states() == {"shelf": TAKEN, "sofa": TAKEN, "desk": PLAYING}
+    rig.runner.end()
+    (await rig.next_show(title="Invented Song")).play(0.0)
+    await rig.time.advance(3)
+    assert rig.states() == {"shelf": PLAYING, "sofa": PLAYING, "desk": PLAYING}, "the same song from its start is a new one"
+
+
+async def test_better_light_for_the_same_song(rig: Rig) -> None:
+    await rig.start([strip(), bulb(), bulb("desk")], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(4)
+    await call(rig, "turn_off", {"entity_id": "light.desk"})
+    came = rig.time.now()
+    rig.room.set_file(read(lights_file(LIGHTS, {"normal": blue})))
+    await rig.time.advance(2)
+    way = [picture[:3] for when, picture in rig.wled.shown if when > came]
+    assert 0 < way[6][0] < 255 and 0 < way[6][2] < 255 and way[-1] == b"\x00\x00\xff"
+    assert [data["xy_color"][1] < 0.1 for _, _, data in rig.bulbs.of("light.sofa", came)] == [True]
+    assert rig.states() == {"shelf": PLAYING, "sofa": PLAYING, "desk": TAKEN}
+    with pytest.raises(ValueError, match="normal"):
+        rig.room.set_file(read(lights_file(LIGHTS, {"calm": red})))
+    await rig.time.advance(1)
+    assert rig.wled.at(rig.time.now())[:3] == b"\x00\x00\xff"
+
+
+async def test_light_without_the_mode_that_plays_changes_nothing(rig: Rig) -> None:
+    await rig.start([strip()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    with pytest.raises(ValueError, match="party"):
+        await rig.next_show(blue, mode="party")
+    rig.runner = rig.room.runner
+    await rig.time.advance(3)
+    assert rig.wled.at(rig.time.now())[:3] == b"\xff\x00\x00"
+
+
+async def test_a_plan_that_was_begun_for_other_light_is_not_played(rig: Rig) -> None:
+    """The plan takes a moment on a small computer, and the light changes meanwhile."""
+    rig.time.work_s = 0.4
+    await rig.start([bulb()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(0.2)
+    rig.room.set_file(read(lights_file(LIGHTS, blue)))
+    await rig.time.advance(3)
+    assert [data["xy_color"][1] < 0.1 for *_, data, _ in rig.bulbs.calls] == [True]
+
+
+# ------------------------------------------------------------------ other settings
+async def test_other_settings_while_the_lamps_play(rig: Rig) -> None:
+    rig.bulbs.add("light.lounge", brightness=44)
+    await rig.start([strip(), bulb(), bulb("desk")], still)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    full = rig.wled.at(rig.time.now())[0]
+    changed = rig.time.now()
+    await rig.room.change_lamps(check([strip(strength=0.5), bulb(strength=0.2), {**bulb("door"), "light": "light.lounge"}]))
+    await rig.time.advance(3)
+    assert rig.wled.at(rig.time.now())[0] == pytest.approx(full / 2, abs=1) and rig.wled.open_ports == [4048]
+    assert [data["brightness"] for _, _, data in rig.bulbs.of("light.sofa", changed)] == [round(255 * level(0.2 * (200 / 255) ** 2))]
+    assert rig.hass.states.get("light.desk").attributes["brightness"] == 90, "a lamp that is gone from the settings is given back"
+    assert rig.bulbs.of("light.lounge", changed) and rig.states() == {"shelf": PLAYING, "sofa": PLAYING, "door": PLAYING}
+    await rig.room.change_lamps([])
+    assert not rig.wled.live and rig.hass.states.get("light.lounge").attributes["brightness"] == 44
+    await rig.time.advance(3)
+    assert rig.scenes.saved == {} and rig.states() == {}
+
+
+async def test_a_lamp_that_comes_back_into_the_settings_was_given_back_first(rig: Rig) -> None:
+    """Otherwise the show's light would be saved as the room's."""
+    await rig.start([bulb()], still)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    go_on = asyncio.Event()
+
+    async def slow(service_call: Any) -> None:
+        await go_on.wait()
+        await rig.scenes._handle(service_call)
+
+    rig.hass.services.async_register("scene", "turn_on", slow)
+    both = [asyncio.create_task(rig.room.change_lamps(check(lamps))) for lamps in ([], [bulb()])]
+    await rig.time.advance(2)
+    go_on.set()
+    await asyncio.gather(*both)
+    await rig.time.advance(3)
+    assert rig.states() == {"sofa": PLAYING}
+    await rig.room.stop()
+    assert rig.hass.states.get("light.sofa").attributes["brightness"] == 90
+
+
+async def test_the_end_of_a_shorter_strip_gets_dark(rig: Rig) -> None:
+    """WLED keeps the last colour of a pixel that nobody sends any more."""
+    await rig.start([strip()], still)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    await rig.room.change_lamps(check([{**strip(), "wled": {"host": HOST, "pixels": 3}}]))
+    await rig.time.advance(1)
+    shown = rig.wled.at(rig.time.now())
+    assert all(shown[3 * n] for n in range(3)) and not any(shown[9:])
+
+
+async def test_settings_before_the_first_song(rig: Rig) -> None:
+    await rig.start([])
+    await rig.room.change_lamps(check([strip(), bulb()]))
+    await rig.time.advance(1)
+    assert rig.wled.packets == [] and rig.bulbs.calls == []
+    rig.runner.play(0.0)
+    await rig.time.advance(2)
+    assert set(rig.states().values()) == {PLAYING}
+
+
+async def test_after_the_end_for_good_nothing_starts_again(rig: Rig) -> None:
+    await rig.start([strip(), bulb()])
+    rig.runner.play(0.0)
+    await rig.time.advance(2)
+    await rig.room.stop()
+    sent = len(rig.wled.packets), len(rig.bulbs.calls)
+    (await rig.next_show()).play(0.0)
+    await rig.room.change_lamps(check([strip(), bulb("desk")]))
+    await rig.time.advance(3)
+    assert (len(rig.wled.packets), len(rig.bulbs.calls)) == sent
+
+
 # ------------------------------------------------------------------ somebody else
 async def call(rig: Rig, service: str, target: dict[str, Any]) -> Context:
     who = Context(user_id="somebody")
@@ -493,16 +708,21 @@ async def test_a_lamp_that_somebody_uses_is_his_until_the_next_song(rig: Rig, se
     await rig.time.advance(4)
     assert rig.states() == {"sofa": TAKEN, "desk": PLAYING}
     assert len(rig.bulbs.of("light.sofa", taken_at)) == 1 and len(rig.bulbs.of("light.desk", taken_at)) > 10
-    await rig.room.stop()
-    state = rig.hass.states.get("light.sofa")
-    assert (state.state, state.attributes["brightness"]) == (("off", None) if service == "turn_off" else ("on", 50)), "it is not put back either"
-    assert rig.scenes.saved == {}
-    rig.runner.clock.playing, rig.runner.state = False, "waiting"
+
+    def as_he_left_it() -> bool:
+        state = rig.hass.states.get("light.sofa")
+        return (state.state, state.attributes["brightness"]) == (("off", None) if service == "turn_off" else ("on", 50))
+
+    rig.runner.end()
+    await rig.time.advance(3)
+    assert as_he_left_it()
     begins = rig.time.now()
-    await rig.start([bulb()])
-    rig.runner.play(0.0)
+    (await rig.next_show(beats=BEATS)).play(0.0)
     await rig.time.advance(5)
-    assert rig.states() == {"sofa": PLAYING} and rig.bulbs.of("light.sofa", begins)
+    assert rig.states()["sofa"] == PLAYING and len(rig.bulbs.of("light.sofa", begins)) > 10
+    await rig.room.stop()
+    assert as_he_left_it(), "his light is what the lamp returns to now"
+    assert rig.scenes.saved == {}
 
 
 async def test_a_lamp_switched_off_at_the_wall_is_left_alone(rig: Rig) -> None:
@@ -663,7 +883,8 @@ async def test_a_picture_for_long_strips_takes_little_time(rig: Rig) -> None:
     lamps = [{"id": each["id"], "wled": {"host": HOST, "pixels": 300, "first": 300 * n}} for n, each in enumerate(lights)]
     room = await rig.start(lamps, lambda name, cell, t: (cell, round(t * 3) % 256, 9), lights=lights, fps=10)
     rig.runner.play(1.05)
+    controller, = room._controllers.values()
     begun = real.perf_counter()
     for _ in range(20):
-        room._controllers[0].draw()
+        controller.draw()
     assert (real.perf_counter() - begun) / 20 < 0.005

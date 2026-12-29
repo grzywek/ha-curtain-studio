@@ -198,9 +198,9 @@ class FakeBulbs:
 class FakeRunner:
     """The part of a ShowRunner that the lamps use, on a clock that the test moves."""
 
-    def __init__(self, time: FakeTime, *, delay: float = 0.0) -> None:
+    def __init__(self, time: FakeTime, *, delay: float = 0.0, title: str = SONG["title"]) -> None:
         self.time = time
-        self.clock = PushedClock(Track("", SONG["title"], SONG["artist"], "", SONG["duration"]), time)
+        self.clock = PushedClock(Track("", title, SONG["artist"], "", SONG["duration"]), time)
         self.delay = delay
         self.state = "waiting"
         self.done = False
@@ -219,6 +219,11 @@ class FakeRunner:
         self.state = "playing"
         self.lamps.poke("start" if was == "waiting" else kind or "glide")
         return self.time.now() - position + self.delay
+
+    def end(self) -> None:
+        """The song is over, as `ShowRunner.stop` tells it."""
+        self.state, self.done = "ended", True
+        self.lamps.leave(self)
 
     def pause(self) -> None:
         self.clock.push(self.clock.position(), False)
