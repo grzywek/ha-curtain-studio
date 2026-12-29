@@ -15,6 +15,7 @@ During a song, Curtain Studio sends colours over the network, up to 30 times a s
 | Color Order | `RGB` for WS2805; other strips usually need `GRB`. Step 4 shows whether your choice is right |
 | Auto-calculate W channel from RGB | `Dual`. Curtain Studio controls the white itself during songs, and you can use the white slider in WLED and Home Assistant the rest of the day. `Accurate` looks the same during songs but removes that slider |
 | Calculate CCT from RGB | Off. Turning it on removes the slider for warm and cold white in WLED and Home Assistant |
+| CCT additive blending | Set to 100 %. This lets the warm and cold white LEDs both shine at full power. At 0 %, they share the power, so the strip gives only about half as much white light |
 | Enable automatic brightness limiter | On. Under Maximum PSU Current, enter the current that your power supply can deliver, in mA. Do not go above what it can deliver, because a song can light the whole strip at once. WLED's default of 850 mA keeps a long strip dim |
 
 A WS2805 strip has two data lines. Connect the main one (`DI` or `D1`) to the board's data output. Connect the backup one (`BI` or `D2`) to minus, together with `GND`. The [chip's datasheet](https://www.world-semi.com/downloads/datasheets/en/ws2805-1.6.pdf) asks for this.
