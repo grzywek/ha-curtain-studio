@@ -78,11 +78,13 @@ export class RoomTab extends Tab {
   static dock = false;
 
   html() {
-    return `<div id="roomtest"></div><div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div><div id="roomlamps"></div>`;
+    return `<div id="roomtv" style="margin-bottom:20px"></div><div id="roomtest"></div><div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div><div id="roomlamps"></div>`;
   }
   async mount() {
     this.save = debounce((room) => this._save(room), 800);
     try {
+      const { TelevisionCard } = await load("room_tv.js");
+      this.television = new TelevisionCard(this.$("#roomtv"), this.app);
       const [{ room }, light, { EXAMPLE_ROOM }, { RoomLamps }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_lamps.js"), load("room_view.js")]);
       this.example = !room;
       this.heavy = heavyOf(room || {}).now;
@@ -99,6 +101,7 @@ export class RoomTab extends Tab {
         view.lighting = this.app.lighting.mode;
         view.levels = this.app.lighting.levels;
         this.lamps.update(this.app.lighting);
+        this.television.update(this.app.lighting);
       };
       this.app.on((what) => what === "lighting" && follow());
       follow();

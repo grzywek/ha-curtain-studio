@@ -217,6 +217,31 @@ Other lights in the room stay as they are. For a dark room, switch them off.
 
 A curtain on Bluetooth shows the same pictures in all modes. The lamps of its room still follow the mode.
 
+### Light with television
+
+The curtain, strips and lamps can glow in the colours of the picture while you watch television. You need a projector, television or box with Android TV or Google TV. The curtain takes part if it is connected by wire. Strips and lamps also work without a curtain.
+
+1. Open the tab **Room** and switch on **Light with television**.
+2. On the projector, install *Universal Ambient Light* from Google Play.
+3. In the app, choose *Hyperion* as the output. The app usually finds Curtain Studio by itself. If not, enter the address and port shown in the tab Room.
+4. Start the light in the app and allow it to record the screen.
+
+The lights follow the picture as soon as something is on.
+
+To make each light match the part of the picture nearest to it, add the screen to your room file (`kind: "screen"`, see [docs/room-file.md](docs/room-file.md)). Without it, the strips and lamps show the colours of the whole picture.
+
+- **Brightness:** the sliders below the switch set the curtain, the strips and the lamps. They apply only while you watch. If the picture looks pale, turn down the curtain and the lamps. At 0 %, the curtain stays off.
+- **Music:** songs come first. The lights return to the picture about ten seconds after the music ends, or after a 15-second pause.
+- **Normal light:** a strip or lamp that is already on stays as it is. Switch it off, and it joins in.
+- **Black picture:** apps with copy protection, such as Netflix, hide their picture from other apps. The lights go dark, and after a minute they return to what they were before.
+- **Only white light:** some devices also hide HDR videos. Choose a lower quality in the video app, for example 1080p.
+
+Only one device can send its picture. If you get another projector, the tab Room asks whether to use it.
+
+If the app also controls the same strips and lamps directly, they flicker. Remove its other outputs and keep only *Hyperion*.
+
+For a button on the wall, use the entity *Light with television*.
+
 ### The room in 3D
 
 The tab **Room** shows a room with its curtain, LED strips and lamps, and the light they cast on walls and furniture. You see an invented room until an administrator opens and saves your own room file under *Files*.
