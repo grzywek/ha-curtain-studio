@@ -5,8 +5,10 @@ to right, a curtain at the side the left or the right edge. The further a light 
 other end of the room show the mean colour of the picture. The room file says where the screen and the lights are (docs/room-file.md). Without it, every light looks at the
 whole picture.
 
-**A glow, not a copy.** `shrink` turns a picture into 16 × 18 fields of linear light, without the black bars of a film. `glow` takes half of the white out of a colour, because on
-a wall pale colours all look like the same grey, and lifts dim pictures a little. A black picture is a dark room.
+**A glow, not a copy.** `shrink` turns a picture into 16 × 18 fields of linear light, without the black bars of a film. `clear` takes most of the white out of every field, before
+their mean is made: what is white or grey in a picture gives little light, and what has a colour decides which one the room gets. In the first version, half of the white stayed, and
+the owner saw too much of it (2026-12-30): most of a television picture is pale, and on a wall all pale colours look like the same white. `glow` lifts dim pictures a little. A black
+picture is a dark room.
 
 The lighting mode of the home only decides how fast the light follows. In calm, nothing goes dark suddenly.
 
@@ -36,8 +38,9 @@ BLACK = 0.006  # of the light of white: a field with less is black. A film's bla
 BARS_S = 2.0  # black bars count once they have been there so long: a dark scene has dark edges too
 MOST_ROWS, MOST_COLS = 4, 3  # of bars on each side
 
-WHITE_OUT = 0.5  # so much of its white is taken out of a colour
-LIFT = 0.65  # light to this power: a dim scene would hardly show on a wall
+FIELD_WHITE_OUT = 0.85  # so much of its white is taken out of each field
+WHITE_OUT = 0.6  # and out of the mean of several, because different colours together are pale again
+LIFT = 0.55  # light to this power: a dim scene would hardly show on a wall
 
 NEAR, WIDER, WIDEST = 0.07, 0.16, 0.6  # how much of the picture a light looks at: beside the screen, more for each metre, and at most (standard deviation, 1 = its width)
 QUICK_S, SLOWER_S, SLOWEST_S = 0.35, 0.25, 1.2  # how slowly it follows: beside the screen, more for each metre, and at most
@@ -114,13 +117,24 @@ class Bars:
             self.rows, self.cols = rows, cols
 
 
+def clear(fields: Fields) -> Fields:
+    """The fields without most of their white. White itself gets dim. It is not made up for: a white wall would light the room in the tint that it happens to have."""
+    out: Fields = ([], [], [])
+    for red, green, blue in zip(*fields, strict=True):
+        white = FIELD_WHITE_OUT * min(red, green, blue)
+        out[0].append(red - white)
+        out[1].append(green - white)
+        out[2].append(blue - white)
+    return out
+
+
 def glow(red: float, green: float, blue: float) -> Point:
     """The colour that a light shows for this one of the picture."""
     white = WHITE_OUT * min(red, green, blue)
-    top = max(red, green, blue)
+    top = max(red, green, blue) - white
     if top <= BLACK:
         return 0.0, 0.0, 0.0
-    share = ((top - BLACK) / (1 - BLACK)) ** LIFT / (top - white)
+    share = ((top - BLACK) / (1 - BLACK)) ** LIFT / top
     return (red - white) * share, (green - white) * share, (blue - white) * share
 
 
@@ -270,4 +284,4 @@ class TvCurtain:
         return out
 
 
-__all__ = ["Bars", "Fields", "Look", "Points", "TvCurtain", "TvLight", "curtain_looks", "glow", "look_from", "looks", "shrink"]
+__all__ = ["Bars", "Fields", "Look", "Points", "TvCurtain", "TvLight", "clear", "curtain_looks", "glow", "look_from", "looks", "shrink"]

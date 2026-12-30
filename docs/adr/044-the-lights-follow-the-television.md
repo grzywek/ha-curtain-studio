@@ -1,6 +1,6 @@
 # 044: The lights follow the television
 
-Date: 2026-12-30. Status: accepted. Not yet tried in the owner's room.
+Date: 2026-12-30. Status: accepted, and changed the same evening after the owner had seen it in his room.
 
 ## Context
 
@@ -22,7 +22,7 @@ An app on the projector can capture the screen instead. The owner tried Universa
   - the strip in the hallway shows the right side
 
   Lights further from the screen show a wider part and follow more slowly.
-- **It is a glow, not a copy.** Colours lose half of their white, because pale colours look grey on a wall. Dim scenes are brightened a little, and a black picture means a dark room. Black bars around a film are ignored.
+- **It is a glow, not a copy.** The coloured parts of the picture decide the colour of the light, while white and grey parts add little. In 2.37.0, only half of the white was removed from the colours, and on the first evening the owner saw too much white: most television pictures are pale, and on a wall all pale colours look like the same white. Now about nine tenths are removed. Dim scenes are brightened a little, and a black picture leaves the room dark. Black bars around a film are ignored.
 - **The television has its own brightness** for the curtain, the strips and the lamps, because light in the room washes out the black in a projected picture. The curtain and the lamps start low.
 - **The lighting mode decides only how fast the light follows.** It is slow in calm, where nothing goes dark suddenly, and faster in normal and party.
 

@@ -31,7 +31,7 @@ from .const import DOMAIN
 from .lamps import MIDDLE
 from .lighting import TELEVISION, Lighting, curtain_share
 from .lights_file import SIGNAL_LIGHTING
-from .tv_light import BLACK, Bars, Fields, TvCurtain, TvLight, shrink
+from .tv_light import BLACK, Bars, Fields, TvCurtain, TvLight, clear, shrink
 from .tv_pictures import PORT, Picture, Pictures
 from .wire import PICTURE_S
 from .wired_player import START_FADE_S, WiredEngine
@@ -260,9 +260,10 @@ class Television:
         """The newest picture as fields of light, made once for everybody who asks."""
         if (picture := self.pictures.latest) is not self._read:
             self._read = picture
-            self._fields = None if picture is None else self._bars.cut(shrink(picture), self.time.now())
-            if self._fields is not None and max(map(max, self._fields)) > BLACK:
+            whole = None if picture is None else self._bars.cut(shrink(picture), self.time.now())
+            if whole is not None and max(map(max, whole)) > BLACK:
                 self._bright_at = self.time.now()
+            self._fields = None if whole is None else clear(whole)
         return self._fields
 
     # ---------------------------------------------------------------- when the lights follow

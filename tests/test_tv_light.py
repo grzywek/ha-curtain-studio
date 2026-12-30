@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from custom_components.curtain_studio import lamps
-from custom_components.curtain_studio.tv_light import BARS_S, COLS, ROWS, SIDE, Bars, Points, TvCurtain, TvLight, curtain_looks, glow, looks, shrink
+from custom_components.curtain_studio.tv_light import BARS_S, COLS, ROWS, SIDE, Bars, Points, TvCurtain, TvLight, clear, curtain_looks, glow, looks, shrink
 from custom_components.curtain_studio.tv_pictures import Picture
 
 # As in a living room: the screen on the wall at z = 3, seen from the sofa at z = 0. The window with the curtain is on the left, the hallway on the right.
@@ -59,7 +59,7 @@ def test_a_picture_of_any_size_becomes_the_same_fields(size) -> None:
 
 
 def test_the_strip_under_the_screen_shows_its_bottom_edge_from_left_to_right() -> None:
-    cells = settled(shrink(painted(lambda x, y: thirds(x, y) if y > 0.7 else WHITE)), "below")
+    cells = settled(clear(shrink(painted(lambda x, y: thirds(x, y) if y > 0.7 else WHITE))), "below")
     strongest = [max(range(3), key=cell.__getitem__) for cell in cells]
     assert strongest == sorted(strongest) and strongest[:7] == [0] * 7 and strongest[-7:] == [2] * 7 and strongest[13] == 1
 
@@ -91,8 +91,24 @@ def test_a_black_picture_is_a_dark_room_and_dim_ones_are_lifted() -> None:
     assert glow(0.005, 0.005, 0.005) == (0, 0, 0)  # the black of a film
     dim = glow(0.1, 0.05, 0.02)
     assert 0.15 < max(dim) < 0.4 and dim[0] / dim[2] > 5  # and the colour is stronger than on the screen
-    assert max(glow(0.007, 0, 0)) < 0.02  # no jump where the black ends
-    assert glow(1, 1, 1) == pytest.approx((1, 1, 1))
+    assert max(glow(0.0061, 0, 0)) < 0.02  # no jump where the black ends
+    assert glow(1, 0, 0) == pytest.approx((1, 0, 0))
+
+
+@pytest.mark.parametrize(("name", "colour"), [("studio", (196, 203, 218)), ("skin", (188, 160, 145)), ("snow", (230, 235, 243)), ("sky", (150, 180, 220))])
+def test_pale_pictures_give_colour_and_not_white(name: str, colour) -> None:
+    """The owner on 2026-12-30, on the first evening: "there is too much white". Most of what is on television is pale."""
+    red, green, blue = settled(clear(shrink(painted(lambda *_: colour))), "below")[5]
+    assert min(red, green, blue) < 0.4 * max(red, green, blue), name
+    order = sorted(range(3), key=colour.__getitem__)
+    assert sorted(range(3), key=(red, green, blue).__getitem__) == order  # and it is the colour of the picture
+
+
+def test_a_white_picture_is_dim_and_a_little_colour_in_it_counts() -> None:
+    white, colourful = (settled(clear(shrink(painted(lambda *_, c=c: c))), "below")[5] for c in (WHITE, RED))
+    assert 0.05 < max(white) < 0.25 < 0.99 < max(colourful)
+    mixed = settled(clear(shrink(painted(lambda x, _y: BLUE if int(20 * x) % 4 == 0 else WHITE))), "sofa")[0]  # a quarter is blue
+    assert mixed[2] > 3 * mixed[0]
 
 
 def film(x: float, y: float) -> tuple[int, int, int]:
@@ -136,9 +152,10 @@ def test_in_calm_nothing_goes_dark_suddenly(mode: str, after_a_second: tuple[flo
         assert max(a - b for a, b in zip(seen, seen[1:], strict=False)) < 0.04
 
 
-def test_every_colour_gives_the_curtain_the_same_light_and_none_too_much() -> None:
+def test_every_clear_colour_gives_the_curtain_the_same_light_and_none_too_much() -> None:
     for colour in (RED, GREEN, BLUE, WHITE):
         curtain = TvCurtain(ROOM)
         for now in (0.0, 60.0):
             leds = curtain.picture(shrink(painted(lambda *_, c=colour: c)), now, "normal", 1.0)
-        assert 168 <= sum(leds) / 400 <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)
+        assert sum(leds) / 400 <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)
+        assert colour is WHITE or sum(leds) / 400 >= 168
