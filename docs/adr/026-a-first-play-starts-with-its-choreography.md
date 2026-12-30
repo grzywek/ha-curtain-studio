@@ -22,6 +22,8 @@ He wanted the four picture scenes removed and was unsure about the eight abstrac
 2. If no picture arrives by then, the scene starts.
 3. If the drawing arrives later, it fades in over the scene, as before.
 
+Since 2026-12-30, when a drawing ends too early, the scene no longer returns at once. The curtain stays dark, and Curtain Studio asks again after 2 seconds. The scene plays only after three failures in a row. For songs without their own choreography, the owner wants to see only the default choreographies.
+
 The older choreographies still need the beat, so they still arrive late.
 
 **The colour setting for scenes now also applies to universal choreographies:**

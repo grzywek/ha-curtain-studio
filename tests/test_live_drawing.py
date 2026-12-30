@@ -186,15 +186,32 @@ async def test_the_change_is_a_fade(hass: HomeAssistant, first) -> None:
     assert second(first) is None and first.board.rows()[602::3].count(0) < 10  # some of the drawing's light is everywhere
 
 
-async def test_when_the_pictures_end_the_scene_comes_back(hass: HomeAssistant, first) -> None:
+async def test_when_the_pictures_end_the_curtain_waits_for_the_next_try(hass: HomeAssistant, first) -> None:
+    """The owner on 2026-12-30: the default choreographies "should replace the fallback ones too"."""
     first.painter.stops = 12.0
     await spotify(hass, first)
     await first.time.run_until(first.started + 11.5)
     assert second(first) == pytest.approx(11.5, abs=0.2)
+    await first.time.run_until(first.started + 12 + LIVE_FADE_S + 0.5)
+    assert not any(first.board.rows()[600:]), "dark, and no scene"
+    first.painter.stops, first.painter.first = None, 0.3
+    await first.time.run_until(first.started + 12 + AGAIN_S + 4)
+    assert len(first.painter.asked) == 2 and second(first) == pytest.approx(first.board.times[-1] - first.started + first.engine.ahead, abs=0.1)
+
+
+async def test_the_scene_comes_when_three_tries_in_a_row_have_failed(hass: HomeAssistant, first) -> None:
+    """So the curtain is not dark for a whole song when the listener's computer has a problem."""
+    first.painter.stops = 12.0
+    await spotify(hass, first)
+    await first.time.run_until(first.started + 11.5)
     first.painter.refuses = "no sound of this song has come"
-    await first.time.run_until(first.started + 12 + LIVE_FADE_S + 1)
-    assert second(first) is None
-    assert (await settle(first, "fallback")) and first.board.times[-1] > first.started + 13  # and it moves
+    await first.time.run_until(first.started + 12 + 2 * AGAIN_S - 0.5)
+    assert len(first.painter.asked) == 2 and not any(first.board.rows()[600:])
+    await first.time.run_until(first.started + 12 + 2 * AGAIN_S + LIVE_FADE_S + 3)
+    assert len(first.painter.asked) == TRIES and any(first.board.rows()[600:]) and second(first) is None
+    assert (await settle(first, "fallback")) and first.board.times[-1] > first.started + 18  # and it moves
+    await first.time.advance(30)
+    assert len(first.painter.asked) == TRIES
 
 
 async def test_the_owners_choice_and_switches_count(hass: HomeAssistant, first) -> None:

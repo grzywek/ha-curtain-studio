@@ -2094,7 +2094,7 @@ class MusicTab extends Tab {
           <div id="mu_other_songs"></div>
         </details>
         <details id="mu_scenes"><summary><b>Scenes</b></summary>
-          <p class="hint">A scene plays when no choreography can: on curtains connected by Bluetooth, or when a song is new and no choreography can be drawn while it plays. Pick a scene to preview it on the stage.</p>
+          <p class="hint">Scenes are a backup. They play on curtains connected by Bluetooth, and with new songs when no listener can draw one of the choreographies above. Pick a scene to preview it on the stage.</p>
           <div class="row"><label for="mu_bpm">Preview tempo</label><select id="mu_bpm">
             <option value="0">Free motion</option><option value="80">80 BPM</option>
             <option value="120" selected>120 BPM</option><option value="160">160 BPM</option>

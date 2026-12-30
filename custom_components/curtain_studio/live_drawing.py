@@ -14,7 +14,8 @@ While it draws, ``GET <address>/state`` may have ``drawings``: under the request
 it. `report` takes the parts that the page Playing shows.
 
 `LiveDrawings` asks for the pictures as soon as an auto show plays a scene on a curtain by wire, and gives them to its show. `sources.py` keeps the
-curtain dark until the first one comes, for WAITS_S at most. When none come any more, it fades to the scene. The owner's choice for a song and the switches of the universal choreographies count here too.
+curtain dark until the first one comes, for WAITS_S at most. When a drawing ends too early, the curtain waits in the dark for the next try. Only after
+TRIES of them does it show a scene: the owner wants to see the default choreographies from the first second, and no others (2026-12-30). The owner's choice for a song and the switches of the universal choreographies count here too.
 """
 
 from __future__ import annotations
@@ -45,8 +46,9 @@ _LOGGER = logging.getLogger(__name__)
 HOLDS_S = 0.2  # a picture stays this long when the next one is late
 FAR_S = 30.0  # a picture for a moment further away than this is a mistake
 JUMPED_S = 1.5  # the song is somewhere else than the drawing believes: it starts again from there
-AGAIN_S = 5.0  # before the next try, when a drawing has ended
-TRIES = 3  # for a song, as long as no picture came
+AGAIN_S = 2.0  # before the next try, when a drawing has ended
+TRIES = 3  # in a row for a song
+LASTED_S = 30.0  # a drawing that went on for so long was no failure
 WAITS_S = 4.0  # the scene stays away this long for the first picture
 CONNECT_S, SILENT_S = 3.0, 20.0  # an older choreography needs about 8 seconds for its first picture: it waits for the beat
 RECORD = struct.calcsize(">d") + PICTURE_BYTES
@@ -92,6 +94,10 @@ class Drawing:
         self.report: dict[str, Any] | None = None
         self.task: asyncio.Task | None = None
 
+    @property
+    def lasted(self) -> bool:
+        return self.ended is not None and self.came and self.ended - self.asked >= LASTED_S
+
     def at(self, moment: float) -> bytes | None:
         """The picture that is due at a moment (monotonic seconds), or None if there is none."""
         for due, picture in reversed(self.pictures):
@@ -100,10 +106,12 @@ class Drawing:
         return None
 
     def awaited(self, now: float, moment: float) -> bool:
-        """Whether its first picture is still to come at a moment, and soon, so that no scene has to start before it."""
+        """Whether a picture is still to come at a moment, and soon, so that no scene has to start before it."""
+        if self.ended is not None:
+            return self.tries < TRIES and self.at(moment) is None
         if self.begins is not None:
             return now < self.asked + WAITS_S and moment < self.begins - 0.5 / FPS
-        return self.ended is None and now < self.asked + WAITS_S
+        return now < self.asked + WAITS_S
 
     def take(self, record: bytes, ahead: float, now: float) -> None:
         due = struct.unpack(">d", record[:8])[0] - ahead
@@ -145,10 +153,10 @@ class LiveDrawings:
             return
         old, zero = self.now.get(player), clock.mono_at(runners[0].player_offset)
         same = old is not None and (old.song, old.universal) == (song, wanted) and abs(zero - old.zero) < JUMPED_S
-        if not same or (old.ended is not None and self.time.now() >= old.ended + AGAIN_S and (old.came or old.tries < TRIES)):
+        if not same or (old.ended is not None and self.time.now() >= old.ended + AGAIN_S and (old.lasted or old.tries < TRIES)):
             self.rest(player)
             drawing = self.now[player] = Drawing(song, wanted, self.choreographies.universal[wanted]["name"], zero, self.time.now())
-            if same and not old.came:
+            if same and not old.lasted:
                 drawing.tries = old.tries + 1
             drawing.task = self.hass.async_create_background_task(self._draw(player, listener, drawing, track), name=f"curtain_studio live drawing {player}")
         now = self.now[player]
