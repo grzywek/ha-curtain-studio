@@ -46,6 +46,18 @@ async def test_a_songs_measurements_are_kept_and_given_out(desk) -> None:  # noq
     assert [p.name for p in desk.queue.measurements.dir.iterdir()] == [f"{KEY}.zip"]  # nothing half-written stays
 
 
+async def test_a_song_whose_measurements_arrive_late_does_not_have_to_play_again(desk) -> None:  # noqa: F811
+    """2026-12-30: the worker asked for the design a second after the analysis was stored, and the measurements came four seconds later."""
+    await analysed(desk)
+    await desk.store.request(SONG)
+    assert await desk.store.next("w") and await desk.store.fail(KEY, "no measurements", record_again=True)
+    desk.store.failed[f"{KEY}:sea"] = {"version": "1", "reason": "no measurements"}
+    assert desk.store.needs_recording(KEY) and await desk.store.next("w") is None
+    assert (await call(desk, "put", f"songs/{KEY}", data=ZIP)).status == 200
+    assert not desk.store.needs_recording(KEY) and f"{KEY}:sea" not in desk.store.failed
+    assert (await desk.store.next("w"))["key"] == KEY
+
+
 async def test_a_stand_in_that_gets_no_work_can_still_send_and_fetch_them(desk) -> None:  # noqa: F811
     await analysed(desk)
     await call(desk, "get", "jobs/next")  # the main worker is there

@@ -61,6 +61,9 @@ class Measurements:
         async with self._files:
             await self.hass.async_add_executor_job(_write, self._path(key), data)
             await self._prune()
+        # They come some seconds after the analysis. A worker that asked in between has said that they are lost, and the owner should play the song again
+        # (2026-12-30, the second song of a night).
+        await self.choreographies.recorded(key)
 
     async def _prune(self) -> None:
         """Keep the copies of the songs that played last, and of those whose request is open: its design needs them.
