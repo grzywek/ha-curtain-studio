@@ -249,7 +249,7 @@ You need a curtain connected by wire and a Music Assistant player with auto show
 **Connect your lamps**, below the room, makes your real lamps play along with the music. An administrator chooses how each lamp or strip is connected:
 
 - *Light in Home Assistant*: works with any light that can be dimmed.
-- *LED strip on WLED*: enter the address of the strip's controller and check the pixel count. It is filled in from the strip's length, at 70 pixels per metre. If several strips share a controller, also enter the first pixel of each, counted from 0. [This guide](docs/wled-strips.md) shows how to set up WLED.
+- *LED strip on WLED*: enter the address of the strip's controller and check the pixel count. It is filled in from the strip's length, at 70 pixels per metre. If several strips share a controller, also enter the first pixel of each, counted from 0. [This guide](docs/wled-strips.md) shows how to set up the strip on WLED, or on an ESP32 that already runs ESPHome.
 
 Then press **Save lamps**. The list also shows what each lamp is doing now.
 

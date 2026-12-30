@@ -41,4 +41,4 @@ docs/adr/019 planned one colour for each of seven places in the room, made from 
 - **A separate design for each mode:** three designs would cost three times as much, and the modes would not look like the same song.
 - **Making the modes only by dimming and filtering one light:** party needs movements that normal does not have.
 - **Putting the light into the choreography's file:** a new light would mean sending the pictures again, and older versions of Curtain Studio refuse data they do not know.
-- **Our own firmware for the strips:** WLED supports the strip's chip with its two whites, and ESPHome's strip driver does not. Our board's advance playback (docs/adr/032) may become worth it if the network makes the strips stutter.
+- **Our own firmware for the strips:** WLED supports the strip's chip with its two whites, and ESPHome's strip driver does not. Our board's advance playback (docs/adr/032) may become worth it if the network makes the strips stutter. (docs/adr/042 adds a component of our own for a strip on a board that already runs ESPHome.)

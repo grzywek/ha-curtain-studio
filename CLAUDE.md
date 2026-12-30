@@ -130,6 +130,8 @@ shows commit hashes in place of versions (2026-12-27).
   for owners), lamps in Home Assistant through `bulbs.py` with the few commands that `lamp_plan.py` chooses. Tests: `tests/lamp_fakes.py`.
 - The light test (docs/adr/041), in the tab Room: `light_test_score.py` is the score of its piano piece, the only place where it is written. `tools/light_test/render.py` makes the sound from it (`sounds/`, `light_test_sound.py`
   serves it) and `light_test_light.py` the light. `light_test.py` `LightTest` plays it as the choreography `KEY` in `Choreographies.builtin`; `ShowManager.testing` keeps other shows away meanwhile.
+- A strip on a board with ESPHome (docs/adr/042): `firmware/esphome/components/curtain_studio_strip` answers like WLED. `stream.h` and `pages.h` must fit `wled_protocol.py` and `wled.py`;
+  `tests/test_strip_firmware.py` runs them against each other.
 - `wled_protocol.py` imports only the standard library: `tools/try_wled.py` loads it without Home Assistant.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.

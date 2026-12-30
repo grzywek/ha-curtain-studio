@@ -1,5 +1,7 @@
 # ESPHome for a Hello Fairy curtain on two wires
 
+This guide covers the curtain. For an LED strip on a board with ESPHome, see [LED strips on WLED](../../docs/wled-strips.md#a-strip-on-a-board-with-esphome).
+
 With this component, an ESP32-S3 drives the LEDs of a 20×20 Hello Fairy curtain directly, without its Bluetooth controller. The curtain appears in Home Assistant as a light. The reasons and sources are in `docs/adr/013`.
 
 It works only with curtains that have **two** wires between the controller and the curtain. Curtains with three wires use different LEDs.

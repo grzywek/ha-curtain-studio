@@ -70,6 +70,50 @@ There is one exception: if the strip was already off before the song, WLED does 
 
 At low brightness, a strip has only a few steps of light: 12 % of full light is 30 of 255. Curtain Studio spreads the steps over neighbouring pixels so that slow fades look smooth.
 
-## Why not ESPHome
+## A strip on a board with ESPHome
 
-ESPHome 2026.12 cannot drive a WS2805, because its LED drivers support at most one white channel. A change that adds a second one [was closed without being merged](https://github.com/esphome/esphome/pull/12414).
+If your ESP32 already runs ESPHome for other things, it can drive the strip as well. Installing WLED would replace everything else on the board.
+
+ESPHome 2026.12 cannot drive a WS2805 by itself, so Curtain Studio provides a component for it. Curtain Studio talks to it just as it does to WLED. You need:
+
+- ESPHome 2026.12 or newer
+- an ESP32, ESP32-S2, ESP32-S3 or ESP32-C3
+
+Add this to the board's YAML. If it already has `external_components:` or `light:`, add only the entries below that line.
+
+```yaml
+external_components:
+  - source:
+      type: git
+      url: https://github.com/grzywek/ha-curtain-studio
+      ref: main
+      path: firmware/esphome/components
+    refresh: 0s
+    components: [curtain_studio_strip]
+
+light:
+  - platform: curtain_studio_strip
+    name: Hallway strip
+    pin: GPIO4
+    num_leds: 64
+    max_current: 3.5A
+    effects:
+      - addressable_rainbow:
+```
+
+| Setting | Value |
+|---|---|
+| `pin` | The pin for the strip's main data line (`DI` or `D1`). Use a short wire, without a MOSFET in between. Connect the backup line (`BI` or `D2`) to minus, and the board's `GND` to the minus of the strip's power supply |
+| `num_leds` | The number of pixels, as under Length in step 1. Use the Rainbow effect to check that the colours reach the end |
+| `max_current` | The current that the strip's power supply can deliver, with some margin: `3.5A` for 100 W at 24 V. If a picture needs more, the whole picture is dimmed |
+| `channel_order` | Optional; the default is `RGBWWCW`. If the colours are mixed up, change the first three letters. If warm and cold white are swapped, end with `CWWW`: `RGBCWWW` |
+
+Then connect the strip:
+
+1. Install the new configuration on the board.
+2. Give the board a fixed address, as in step 3 of this guide.
+3. In Curtain Studio, connect the strip as *LED strip on WLED*, with this address and the number of pixels.
+
+The settings in steps 1 and 2 of this guide are only for WLED. This component already behaves as they ask.
+
+In Home Assistant, the strip is a light with colours, warm and cold white and ESPHome's effects. During a song, it behaves as described above: if somebody changes the light, the show on this strip ends until the next song.
