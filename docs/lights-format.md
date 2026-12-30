@@ -50,7 +50,8 @@ These values apply when the mode's setting *Brightness* is 50 %. In `normal` and
 - refuses it for a choreography whose `made` time is not the file's `choreography`
 - makes the light itself, from the pictures, for a mode that the file does not have
 - ignores unknown fields
-- leaves a lamp dark if its `id` is not in the file
+- if a strip's `id` is not in the file, gives it the light of the previous strip on the same WLED controller
+- if any other lamp's `id` is not in the file, leaves it dark
 
 **Limits:**
 

@@ -179,8 +179,18 @@ class RoomLamps:
         return brightest(lamp, self.mode.id, self._brightness(self.mode.id))
 
     def light(self, lamp: dict[str, Any]) -> Light | None:
-        """Where a lamp's light is in the file."""
-        return None if self.file is None else self.file.by_id.get(lamp["id"])
+        """Where a lamp's light is in the file.
+
+        A strip that came after a song's light was designed plays that of the strip before it on the same controller: it is mostly its
+        continuation. Otherwise it would stay dark until every song is designed again."""
+        if self.file is None or (found := self.file.by_id.get(lamp["id"])) is not None or "wled" not in lamp:
+            return None if self.file is None else found
+        mine = lamp["wled"]
+        before = [
+            (other["wled"]["first"], other["id"]) for other in self.lamps
+            if other["id"] in self.file.by_id and (w := other.get("wled")) and (w["host"], w["port"]) == (mine["host"], mine["port"]) and w["first"] < mine["first"]
+        ]
+        return self.file.by_id[max(before)[1]] if before else None
 
     def place(self, offset: float) -> float:
         """The second of the file that a lamp with this offset gets now."""

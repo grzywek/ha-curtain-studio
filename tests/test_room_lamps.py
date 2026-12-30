@@ -355,6 +355,23 @@ async def test_two_strips_on_one_controller_play_in_one_stream(rig: Rig) -> None
     assert rig.wled.open_ports == [4048]
 
 
+async def test_a_strip_that_the_file_does_not_know_goes_on_with_the_one_before_it(rig: Rig) -> None:
+    """A strip that is added later would be dark in every song that is designed already."""
+    lamps = [
+        {"id": "shelf", "wled": {"host": HOST, "pixels": 4, "first": 0}, "strength": 1.0},
+        {"id": "new", "wled": {"host": HOST, "pixels": 2, "first": 4}, "strength": 1.0},
+        {"id": "elsewhere", "wled": {"host": "192.0.2.77", "pixels": 2}, "strength": 1.0},
+    ]
+    await rig.start(lamps, lambda name, cell, t: (255, 0, 0) if cell == 0 else (0, 0, 255) if cell == STRIP["cells"] - 1 else (0, 0, 0))
+    rig.runner.play(0.0)
+    await rig.time.advance(1)
+    shown = rig.wled.at(rig.time.now())
+    first, last = shown[12:15], shown[15:18]
+    assert first[0] and not first[2] and last[2] and not last[0]
+    said = {each["id"]: each["problem"] for each in rig.room.status()}
+    assert "nothing for this lamp" not in said["new"] and "nothing for this lamp" in said["elsewhere"]
+
+
 async def test_lamps_without_light_in_the_file_stay_dark_and_say_so(rig: Rig) -> None:
     lamps = [{"id": "kitchen", "wled": {"host": HOST, "pixels": 8}}, {"id": "hall", "light": "light.sofa"}]
     await rig.start(lamps, still)
