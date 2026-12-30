@@ -2,7 +2,7 @@
 
 This guide shows how to set up an addressable LED strip so that Curtain Studio can play on it during a song. The strip hangs on an ESP32 board that already runs [WLED](https://kno.wled.ge/).
 
-This guide is for WS2805 strips (red, green, blue, warm white and cold white, 24 V). They need WLED 0.15 or newer. The steps come from the source code of WLED 16.1 and 0.15.4. We checked the settings with one WS2805 strip on a Gledopto GL-C-309WL with WLED 0.15.4 and the tool from step 4. **Curtain Studio has not played a song on it yet.**
+This guide is for WS2805 strips (red, green, blue, warm white and cold white, 24 V). They need WLED 0.15 or newer. The steps come from the source code of WLED 16.1 and 0.15.4. We use these settings ourselves: Curtain Studio plays songs on two WS2805 strips, each on a Gledopto controller with WLED 0.15.4.
 
 During a song, Curtain Studio sends colours over the network, up to 30 times a second. When the song ends, WLED returns to its own colour or effect.
 
@@ -58,6 +58,7 @@ The tool checks the settings above and tells you which ones do not fit. Then a d
 | The dot ends too early or too late | Correct the length |
 | Red, green and blue are mixed up | Change Color Order |
 | White looks blue where it should be warm | Choose `WW & CW` under Swap, next to Color Order |
+| Only every second pixel lights up, along the whole strip | Switch off the power and check the two data lines at the start of the strip. The main line (`DI` or `D1`) goes to the board's data output, the backup line (`BI` or `D2`) to minus. If they are already connected this way, swap the two lines: the labels can be wrong |
 | The first two pixels always show the same colour | The second pixel is reading the backup data line. Check that this line is on minus, and keep the data wire short. If that doesn't help, set Length to one pixel less, so that the picture ends at the end of the strip. The first two pixels then stay alike, and everything else works |
 | The flashes are uneven | The board's Wi-Fi is probably weak. Try a board with a network cable or an antenna |
 
