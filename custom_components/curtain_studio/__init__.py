@@ -48,7 +48,7 @@ from .const import (
 from .font import FONTS
 from .gallery import CATEGORIES
 from .library import Library
-from .lighting import CONFIRM_PARTY, Lighting, NeedsConfirmation
+from .lighting import CONFIRM_PARTY, SETTINGS as LIGHTING_SETTINGS, Lighting, NeedsConfirmation
 from .lights_file import MODES
 from .listening import LiveBeats
 from .live_drawing import LiveDrawings
@@ -371,8 +371,7 @@ LEVEL = vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
 LIGHTING_MODE_SCHEMA = vol.Schema(
     {
         vol.Required("mode"): vol.In(MODES),
-        vol.Optional("brightness"): LEVEL,
-        vol.Optional("darkness"): LEVEL,
+        **{vol.Optional(name): LEVEL for name in LIGHTING_SETTINGS},
         vol.Optional("accept_warning", default=False): cv.boolean,
     }
 )
@@ -575,7 +574,7 @@ async def _register_services(hass: HomeAssistant) -> None:
         lighting, mode = hass.data[DOMAIN]["lighting"], call.data["mode"]
         try:
             await lighting.set_mode(mode, accept_warning=call.data["accept_warning"])
-            await lighting.set_levels(mode, brightness=call.data.get("brightness"), darkness=call.data.get("darkness"))
+            await lighting.set_levels(mode, **{name: call.data[name] for name in LIGHTING_SETTINGS if name in call.data})
         except NeedsConfirmation as err:
             raise ServiceValidationError(f"{err} {CONFIRM_PARTY}") from err
         except ValueError as err:

@@ -2,7 +2,7 @@
 // and answers with the same facts about them. It needs no browser.
 import { readFileSync } from "node:fs";
 
-const { curtainShare, darkened, dimmed, paleness, phrases, stretches, LEVELS } = await import(new URL("../../custom_components/curtain_studio/frontend/room_dark.js", import.meta.url));
+const { curtainShare, darkened, dimmed, fuller, lift, phrases, stretches, LEVELS } = await import(new URL("../../custom_components/curtain_studio/frontend/room_dark.js", import.meta.url));
 const { songs, song } = JSON.parse(readFileSync(new URL("../fixtures/darkness.json", import.meta.url), "utf8"));
 const { seconds, bar, fps, lights, refrains } = song, FPS = 15;
 let cells = 0;
@@ -29,4 +29,4 @@ const made = songs.map(({ mode: id, dark }) => {
   };
 });
 const at = [0, 10, 50, 75, 100];
-console.log(JSON.stringify({ songs: made, levels: LEVELS, dimmed: at.map((b) => dimmed(0.1, b)), paleness: at.map(paleness), curtain: at.map(curtainShare) }));
+console.log(JSON.stringify({ songs: made, levels: LEVELS, dimmed: at.map((b) => dimmed(0.1, b)), lift: at.map(lift), fuller: [...fuller({ fps, moments: 1, data: Uint8Array.from({ length: cells * 3 }, (_, i) => (i * 37) % 200) }, lights, 0.7, 0.35, 0.2).data], curtain: at.map(curtainShare) }));

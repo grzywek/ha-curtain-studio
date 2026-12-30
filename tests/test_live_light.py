@@ -267,7 +267,10 @@ def test_the_room_is_dark_while_the_picture_is_weak(mode: str) -> None:
         return max(seen[round(start / MOMENT) : round(end / MOMENT)])
 
     for start in (80, 120):  # by now it knows the song
-        assert most(start + 6, start + 26) < 0.03
+        quiet = moments[round((start + 6) / MOMENT) : round((start + 26) / MOMENT)]
+        assert most(start + 6, start + 26) < 0.35 and max(sum(max(cell) > 0.03 for cell in moment["shelf"]) for moment in quiet) <= 2, "one small light"
+        gaps = [n for n, moment in enumerate(quiet) if max(map(max, moment["shelf"])) > 0.03]
+        assert max(b - a for a, b in pairwise(gaps)) * MOMENT < 3, "the strip does not look dead (2026-12-30)"
         assert most(start + 32, start + 38) > 0.5
     opened = next(n * MOMENT for n in range(round(108 / MOMENT), len(seen)) if seen[n] > 0.1)
     assert opened % 2 < 0.4  # on the first beat of a bar
@@ -284,9 +287,9 @@ def test_a_live_room_is_not_dark_for_too_long() -> None:
     assert max(gaps) < 60
 
 
-def test_a_bright_calm_room_is_pale() -> None:
+def test_calm_gets_white_when_the_owner_wants_it() -> None:
     stage = Stage(lamp(), shows=lambda t: picture(BLUE))
-    stage.light._pale = lambda: 0.65  # noqa: SLF001
+    stage.light._for_calm = lambda: (0.0, 0.0, 0.65)  # noqa: SLF001
     r, g, b = stage.play("calm", 1)[-1]["shelf"][0]
     assert r > 0.6 and g > 0.45 and b > 0.3
 

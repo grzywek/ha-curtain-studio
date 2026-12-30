@@ -42,7 +42,7 @@ How to read the data:
 | `calm` | 0.7 × `strength` |
 | `party` | the lamp's `party`, or 5 × `strength` if it is missing. Neither is more than 1 |
 
-These values apply when the mode's setting *Brightness* is 50 %. In `normal` and `party`, Curtain Studio also keeps the lamps dark during the weaker parts of a song. The setting *Darkness* controls how much. docs/adr/034 describes both settings.
+These values apply when the mode's setting *LED strips* or *Lamps* is 50 %. In `normal` and `party`, Curtain Studio also keeps the room dark during the weaker parts of a song, with one small light on the strips. The setting *Darkness* controls how much. docs/adr/034 and 035 describe this settings.
 
 **A program that plays the file:**
 

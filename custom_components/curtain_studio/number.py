@@ -1,12 +1,13 @@
-"""Numbers: the brightness of each curtain, and for the home how bright and how dark the lighting mode is (docs/adr/034)."""
+"""Numbers: the brightness of each curtain, and for the home the settings of the lighting mode (docs/adr/034)."""
 
 from __future__ import annotations
 
 from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -16,18 +17,36 @@ from .entity import EngineEntity
 from .lighting import Lighting
 from .lights_file import SIGNAL_LIGHTING
 
+ICONS = {
+    "curtain": "mdi:curtains", "strips": "mdi:led-strip-variant", "lamps": "mdi:lightbulb-spot", "darkness": "mdi:weather-night", "white": "mdi:white-balance-incandescent",
+}
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
-    numbers: list[NumberEntity] = [BrightnessNumber(entry.runtime_data)]
+    add([BrightnessNumber(entry.runtime_data)])
     lighting = hass.data[DOMAIN].get("lighting")
-    if lighting is not None and lighting.numbers_of in (None, entry.entry_id):  # like the mode itself (select.py): once for the home
-        lighting.numbers_of = entry.entry_id
-        numbers += [LevelNumber(lighting, "brightness"), LevelNumber(lighting, "darkness")]
-    add(numbers)
+    if lighting is None or lighting.numbers_of not in (None, entry.entry_id):  # like the mode itself (select.py): once for the home
+        return
+    lighting.numbers_of = entry.entry_id
+    registry = er.async_get(hass)
+    if (old := registry.async_get_entity_id("number", DOMAIN, "lighting_brightness")) is not None:
+        registry.async_remove(old)  # one for everything, until 2.31
+    waiting = list(ICONS)
+
+    @callback
+    def look() -> None:
+        """A slider for strips or lamps comes with the first of them."""
+        here = [key for key in waiting if lighting.has(key)]
+        waiting[:] = [key for key in waiting if key not in here]
+        if here:
+            add([LevelNumber(lighting, key) for key in here])
+
+    look()
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_LIGHTING, look))
 
 
 class LevelNumber(NumberEntity):
-    """Brightness or Darkness of the lighting mode that is on. Each mode remembers its own."""
+    """A setting of the lighting mode that is on (lighting.LEVELS). Each mode remembers its own."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -40,7 +59,7 @@ class LevelNumber(NumberEntity):
     def __init__(self, lighting: Lighting, key: str) -> None:
         self.lighting, self.key = lighting, key
         self._attr_translation_key = self._attr_unique_id = f"lighting_{key}"
-        self._attr_icon = "mdi:brightness-6" if key == "brightness" else "mdi:weather-night"
+        self._attr_icon = ICONS[key]
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, "home")}, name="Curtain Studio", entry_type=DeviceEntryType.SERVICE)
 
     async def async_added_to_hass(self) -> None:
@@ -51,7 +70,7 @@ class LevelNumber(NumberEntity):
 
     @property
     def available(self) -> bool:
-        return self.key in self.lighting.levels[self.lighting.mode]  # Calm has no Darkness
+        return self.key in self.lighting.levels[self.lighting.mode]  # Calm has no Darkness, and only Calm has White
 
     @property
     def native_value(self) -> float | None:

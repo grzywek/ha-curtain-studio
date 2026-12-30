@@ -115,8 +115,17 @@
       "brightness": {
         "name": "Brightness"
       },
-      "lighting_brightness": {
-        "name": "Lighting brightness"
+      "lighting_curtain": {
+        "name": "Curtain brightness"
+      },
+      "lighting_strips": {
+        "name": "LED strip brightness"
+      },
+      "lighting_lamps": {
+        "name": "Lamp brightness"
+      },
+      "lighting_white": {
+        "name": "White light"
       },
       "lighting_darkness": {
         "name": "Lighting darkness"

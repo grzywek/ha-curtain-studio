@@ -56,11 +56,14 @@ def takes_white(config: dict[str, Any]) -> bool:
 
 
 def with_white(rgb: bytes) -> bytes:
-    """Red, green, blue and white of every pixel: the light that the three colours share comes from the white LEDs."""
+    """Red, green, blue and white of every pixel. The white LEDs give the light that the three colours share, but only in a colour that is close to
+    white: in a clear one, their warm white would show as a yellow veil (2026-12-30). Such a colour still gets a white of 1, because with none at all
+    WLED's setting *Dual* adds the full white by itself."""
     out = bytearray()
     for at in range(0, len(rgb), 3):
         red, green, blue = rgb[at : at + 3]
-        white = min(red, green, blue)
+        white, top = min(red, green, blue), max(red, green, blue)
+        white = max(1, white * max(0, 2 * white - top) // top) if white else 0
         out += bytes((red - white, green - white, blue - white, white))
     return bytes(out)
 

@@ -11,7 +11,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from custom_components.curtain_studio.const import DOMAIN
-from custom_components.curtain_studio.lighting import STORE_KEY, Lighting, NeedsConfirmation
+from custom_components.curtain_studio.lighting import LEVELS, STORE_KEY, Lighting, NeedsConfirmation
 from custom_components.curtain_studio.ws_lighting import LIGHTING_WS
 
 from .fakes import SONG, FakeTime
@@ -173,10 +173,13 @@ async def test_the_first_party_needs_a_confirmation(hass: HomeAssistant, hass_st
 
 async def test_each_mode_remembers_its_brightness_and_darkness(hass: HomeAssistant, hass_storage) -> None:
     lighting = Lighting(hass, time_source=FakeTime())
-    assert lighting.status()["levels"] == {"calm": {"brightness": 50}, "normal": {"brightness": 50, "darkness": 60}, "party": {"brightness": 50, "darkness": 70}}
+    assert lighting.status()["levels"] == LEVELS
     await lighting.set_mode("calm")
     await lighting.set_levels(brightness=15.4)
-    await lighting.set_levels("party", darkness=90, brightness=80)
+    await lighting.set_levels("party", darkness=90, curtain=10, strips=70)
+    await lighting.set_levels(white=30)
+    with pytest.raises(ValueError, match="Only Calm has the setting White"):
+        await lighting.set_levels("party", white=30)
     assert lighting.setting == ("calm", 0, pytest.approx(0.164, abs=0.001))
     with pytest.raises(ValueError, match="Calm has no Darkness setting"):
         await lighting.set_levels(darkness=10)
@@ -185,7 +188,21 @@ async def test_each_mode_remembers_its_brightness_and_darkness(hass: HomeAssista
             await lighting.set_levels(brightness=wrong)
     again = Lighting(hass, time_source=FakeTime())
     await again.async_load()
-    assert again.levels == {"calm": {"brightness": 15}, "normal": {"brightness": 50, "darkness": 60}, "party": {"brightness": 80, "darkness": 90}}
+    assert again.levels == {
+        "calm": {"curtain": 30, "strips": 15, "lamps": 15, "white": 30}, "normal": LEVELS["normal"], "party": {"curtain": 10, "strips": 70, "lamps": 50, "darkness": 90},
+    }
+
+
+async def test_one_brightness_from_before_becomes_three(hass: HomeAssistant, hass_storage) -> None:
+    """Until 2.31 a mode had one brightness, and 50 meant the curtain as it was designed."""
+    kept = {"calm": {"brightness": 100}, "normal": {"brightness": 36, "darkness": 100}, "party": {"brightness": 51, "darkness": 79}}
+    hass_storage[STORE_KEY] = {"version": 1, "minor_version": 1, "key": STORE_KEY, "data": {"mode": "calm", "lamps": [], "levels": kept}}
+    lighting = Lighting(hass, time_source=FakeTime())
+    await lighting.async_load()
+    assert lighting.levels == {
+        "calm": {"curtain": 100, "strips": 100, "lamps": 100, "white": 0}, "normal": {"curtain": 72, "strips": 36, "lamps": 36, "darkness": 100},
+        "party": {"curtain": 100, "strips": 51, "lamps": 51, "darkness": 79},
+    }
 
 
 async def test_settings_from_before_the_darkness_and_broken_ones_are_filled_in(hass: HomeAssistant, hass_storage) -> None:
@@ -194,7 +211,7 @@ async def test_settings_from_before_the_darkness_and_broken_ones_are_filled_in(h
     lighting = Lighting(hass, time_source=FakeTime())
     await lighting.async_load()
     assert lighting.mode == "party" and len(lighting.lamps) == 1
-    assert lighting.levels == {"calm": {"brightness": 50}, "normal": {"brightness": 50, "darkness": 60}, "party": {"brightness": 50, "darkness": 70}}
+    assert lighting.levels == LEVELS
 
 
 async def test_lamps_that_cannot_be_read_stay_in_the_store(hass: HomeAssistant, hass_storage) -> None:
@@ -228,8 +245,9 @@ async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_cl
     assert (await ask("lighting/mode", mode="disco"))["error"]["code"] == "invalid"
     saved = (await ask("lighting/lamps", lamps=[SHELF]))["result"]["lamps"][0]
     assert saved["wled"]["pixels"] == 10 and saved["now"]["state"] == "idle"
-    assert (await ask("lighting/levels", brightness=70, darkness=20))["result"]["levels"]["party"] == {"brightness": 70, "darkness": 20}
-    assert (await ask("lighting/levels", mode="calm", brightness=10))["result"]["levels"]["calm"] == {"brightness": 10}
+    assert (await ask("lighting/levels", brightness=70, darkness=20))["result"]["levels"]["party"] == {"curtain": 100, "strips": 70, "lamps": 70, "darkness": 20}
+    assert (await ask("lighting/levels", mode="calm", brightness=10))["result"]["levels"]["calm"] == {"curtain": 20, "strips": 10, "lamps": 10, "white": 0}
+    assert (await ask("lighting/levels", curtain=10))["result"]["levels"]["party"] == {"curtain": 10, "strips": 70, "lamps": 70, "darkness": 20}
     assert "from 0 to 100" in (await ask("lighting/levels", brightness=170))["error"]["message"]
     wrong = await ask("lighting/lamps", lamps=[{**SHELF, "wled": {"host": "http://x", "pixels": 10}}])
     assert "without http://" in wrong["error"]["message"] and len(lighting.lamps) == 1
@@ -258,12 +276,19 @@ async def test_the_mode_is_an_entity_and_an_action(hass: HomeAssistant, board) -
     with pytest.raises(vol.Invalid):
         await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "disco"}, blocking=True)
     # The same for its settings: an evening with little light on one button.
-    bright, dark = (er.async_get(hass).async_get_entity_id("number", DOMAIN, f"lighting_{key}") for key in ("brightness", "darkness"))
+    def number(key: str) -> str | None:
+        return er.async_get(hass).async_get_entity_id("number", DOMAIN, f"lighting_{key}")
+
+    bright, dark = number("curtain"), number("darkness")
+    assert number("strips") is number("lamps") is None  # there are none yet
+    await hass.data[DOMAIN]["lighting"].save_lamps([SHELF])
+    await hass.async_block_till_done()
+    assert hass.states.get(number("strips")).state == "50" and number("lamps") is None
     assert hass.states.get(dark).state == "70"
     await hass.services.async_call("number", "set_value", {"entity_id": dark, "value": 40}, blocking=True)
     assert hass.data[DOMAIN]["lighting"].levels["party"]["darkness"] == 40
     await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "calm", "brightness": 15}, blocking=True)
     await hass.async_block_till_done()
-    assert (hass.states.get(bright).state, hass.states.get(dark).state) == ("15", "unavailable")
+    assert (hass.states.get(bright).state, hass.states.get(dark).state) == ("30", "unavailable")
     with pytest.raises(ServiceValidationError, match="Calm has no Darkness setting"):
         await hass.services.async_call(DOMAIN, "set_lighting_mode", {"mode": "calm", "darkness": 15}, blocking=True)

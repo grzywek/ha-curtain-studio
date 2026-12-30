@@ -129,9 +129,10 @@ class RoomLamps:
         changed: Callable[[], None] | None = None,
         connect: Connect | None = None,
         fetch: Callable[[str, int], Fetch] | None = None,
-        brightness: Callable[[str], float] = lambda _mode: MIDDLE,
+        brightness: Callable[[dict[str, Any], str], float] = lambda _lamp, _mode: MIDDLE,
     ) -> None:
-        """`lamps`: from `lamps.check`. `changed` is called when a lamp's state changes. `brightness`: the owner's setting for a mode."""
+        """`lamps`: from `lamps.check`. `changed` is called when a lamp's state changes. `brightness`: the owner's setting for a
+        lamp in a mode."""
         self.hass, self.time, self.flashes = hass, time, flashes
         self.lamps: list[dict[str, Any]] = []
         self.runner: ShowRunner | None = None
@@ -176,7 +177,7 @@ class RoomLamps:
 
     def brightest(self, lamp: dict[str, Any]) -> float:
         """The share of its full light that a lamp gives at most now."""
-        return brightest(lamp, self.mode.id, self._brightness(self.mode.id))
+        return brightest(lamp, self.mode.id, self._brightness(lamp, self.mode.id))
 
     def light(self, lamp: dict[str, Any]) -> Light | None:
         """Where a lamp's light is in the file.

@@ -707,11 +707,44 @@ set_lighting_mode:
               value: normal
             - label: Party
               value: party
-    brightness:
-      name: Brightness
+    curtain:
+      name: Curtain brightness
+      description: How bright the curtains are in this mode. At 100 %, they have the brightness that is set for each curtain. Saved for this mode.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    strips:
+      name: LED strip brightness
       description: >-
-        How bright the curtains and lamps are in this mode. At 50 %, each lamp has the brightness that is set for it. At 100 %, it has
-        its full brightness. Saved for this mode.
+        How bright the LED strips are in this mode. At 50 %, each strip has the brightness that is set for it. At 100 %, it has its full
+        brightness. Saved for this mode.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    lamps:
+      name: Lamp brightness
+      description: The same for the lamps in Home Assistant. Saved for this mode.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    brightness:
+      name: Brightness of everything
+      description: >-
+        Changes the curtains, strips and lamps together. At 50 %, all of them are as bright as they are set. Saved for this mode.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    white:
+      name: White light
+      description: How much white is mixed into the colours of the strips and lamps. Only in Calm. Saved for this mode.
       selector:
         number:
           min: 0

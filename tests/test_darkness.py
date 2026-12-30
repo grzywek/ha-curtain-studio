@@ -16,7 +16,7 @@ import pytest
 from custom_components.curtain_studio import darkness
 from custom_components.curtain_studio.choreography import FPS, PICTURE_BYTES
 from custom_components.curtain_studio.darkness import LEAST_S, LONGEST_DARK_S, MOST_DARK, Stretch
-from custom_components.curtain_studio.lamps import PALE, brightest, paleness, paler
+from custom_components.curtain_studio.lamps import LIFT, brightest, fuller, lift
 from custom_components.curtain_studio.lighting import LEVELS, curtain_share
 from custom_components.curtain_studio.lights_file import SHARES, LightsFile
 
@@ -97,13 +97,13 @@ def shaped(mode, pictures, dark: int):
 def test_in_party_the_room_is_black_and_then_there_at_once() -> None:
     mode, pictures = song()
     lit, curtain = shaped(mode, pictures, 70)
-    assert light(lit, 20) == (0, 0, 0) and light(lit, 39.9) == (0, 0, 0)
+    assert all(light(lit, t, cell) == (0, 0, 0) for t in (39.1, 39.5, 39.9) for cell in range(5))
     assert min(light(lit, 40)) > 150  # the first beat of the refrain
 
     def at(t: float) -> int:
         return curtain[round(t * FPS) * PICTURE_BYTES]
 
-    assert at(38.5) == 60 and at(39.5) <= 7 and at(40) == 120  # the curtain, too, is almost dark for two beats before
+    assert at(38) == 60 and at(39.5) <= 7 and at(40) == 120  # the curtain, too, is almost dark for two beats before
     assert len(curtain) == len(pictures) and lit.count == mode.count
 
 
@@ -118,7 +118,7 @@ def test_normal_plays_with_the_dark_more_slowly_and_leaves_the_curtain_alone() -
     mode, pictures = song("normal")
     lit, curtain = shaped(mode, pictures, 75)
     assert curtain is pictures
-    assert 0 < light(lit, 20)[0] < 40  # a glow stays
+    assert all(any(light(lit, 20 + n / 10, cell)[0] < 40 for cell in range(4)) for n in range(40))  # only a glow and one small light
     rise = [light(lit, 40 + n / 30)[0] for n in range(20)]
     assert rise == sorted(rise) and rise[2] < 100 and rise[-1] == 200
     out = [light(lit, 64 + n / 30)[0] for n in range(70)]
@@ -126,10 +126,74 @@ def test_normal_plays_with_the_dark_more_slowly_and_leaves_the_curtain_alone() -
 
 
 def test_without_darkness_and_in_calm_everything_stays_as_designed() -> None:
+    normal, pictures = song("normal")
+    assert shaped(normal, pictures, 0) == (normal, pictures)
     mode, pictures = song()
-    assert shaped(mode, pictures, 0) == (mode, pictures)
+    assert shaped(mode, pictures, 0)[0] is mode
     calm, pictures = song("calm")
     assert shaped(calm, pictures, 100) == (calm, pictures)
+
+
+@pytest.mark.parametrize(("name", "longest"), [("party", 1.6), ("normal", 3.5)])
+@pytest.mark.parametrize("dark", [80, 100])
+def test_the_strips_never_look_dead(name: str, longest: float, dark: int) -> None:
+    """2026-12-30: at a Darkness of 79 % the strips were dark for 43 seconds, and the owner thought that they had stopped until he moved the slider."""
+    lights = [{"id": "left", "kind": "strip", "cells": 20}, {"id": "right", "kind": "strip", "cells": 20}, {"id": "spot", "kind": "spot", "cells": 1}]
+    mode, pictures = song(name, lights=lights)
+    lit, _curtain = shaped(mode, pictures, dark)
+    for first in (0, 20):
+        since = most = 0
+        for n in range(lit.count):
+            strip = lit.moment(n, lit.everything)[3 * first : 3 * first + 60]
+            since = 0 if max(strip) > 60 else since + 1
+            most = max(most, since)
+        assert most / lit.fps <= longest, "with the two dark beats before a phrase"
+    quiet = [lit.moment(n, lit.everything)[:60] for n in range(10 * 30, 30 * 30)]
+    assert sum(sum(value > 60 for value in strip[::3]) for strip in quiet) / len(quiet) < 4, "and the room is still dark"
+
+
+def test_a_strip_that_the_design_leaves_dark_gets_its_small_light_from_the_curtain() -> None:
+    mode, _pictures = song(colour=lambda t, light, cell: (200, 200, 200) if loud(t) else (0, 0, 0))
+    pictures = bytes([10, 90, 0]) * (400 * SONG_S * FPS)
+    lit, _curtain = shaped(mode, pictures, 70)
+    seen = [light(lit, 10 + n / 30, cell) for n in range(90) for cell in range(4)]
+    assert max(g for _r, g, _b in seen) > 100 and all(b == 0 and r <= g for r, g, b in seen)
+
+
+# ------------------------------------------------------------------ the pulse of the curtain
+def test_the_curtain_pulses_on_every_beat_in_party() -> None:
+    """2026-12-30, about a choreography in party: "no rhythm is visible on the curtain at all, it looks like a still picture"."""
+    pictures = bytes([100]) * (PICTURE_BYTES * SONG_S * FPS)
+    out = darkness.pulsed(pictures, BEATS, BARS, 70)
+
+    def at(t: float) -> int:
+        return out[round(t * FPS) * PICTURE_BYTES]
+
+    assert at(20) == 100 and at(20.4) <= 30  # the first beat of a bar
+    assert at(20.5) == pytest.approx(70, abs=4) and at(20.9) <= 30
+    assert darkness.pulsed(pictures, [], [], 70) == pictures
+    softer = darkness.pulsed(pictures, BEATS, BARS, 0)
+    assert softer[round(20.4 * FPS) * PICTURE_BYTES] >= 48
+
+
+def test_a_picture_that_already_pulses_is_not_made_darker() -> None:
+    values = [max(20, int(100 - 160 * (n / FPS % 0.5))) for n in range(SONG_S * FPS)]
+    pictures = b"".join(bytes([value]) * PICTURE_BYTES for value in values)
+    out = darkness.pulsed(pictures, BEATS, BEATS, 70)
+    assert all(abs(out[n * PICTURE_BYTES] - values[n]) <= 20 for n in range(len(values)))
+
+
+def test_the_light_comes_back_where_the_beats_stop() -> None:
+    pictures = bytes([100]) * (PICTURE_BYTES * SONG_S * FPS)
+    out = darkness.pulsed(pictures, [1.0, 1.5, 2.0, 10.0, 10.5], [1.0, 10.0], 70)
+    assert out[round(5 * FPS) * PICTURE_BYTES] == 100 and out[round(2.4 * FPS) * PICTURE_BYTES] < 40
+
+
+def test_a_fast_song_pulses_at_most_three_times_a_second() -> None:
+    pictures, beats = bytes([100]) * (PICTURE_BYTES * SONG_S * FPS), [n * 0.3 for n in range(500)]
+    out = darkness.pulsed(pictures, beats, beats[::4], 100)
+    values = [out[n * PICTURE_BYTES] for n in range(10 * FPS, 20 * FPS)]
+    assert sum(b > a + 10 for a, b in zip(values, values[1:], strict=False)) <= 18
 
 
 CASES = Path(__file__).parent / "fixtures" / "darkness.json"
@@ -137,6 +201,11 @@ CASE_LIGHTS = [
     {"id": "wash", "kind": "strip", "cells": 6}, {"id": "stripes", "kind": "strip", "cells": 6}, {"id": "one", "kind": "spot", "cells": 1},
     {"id": "two", "kind": "spot", "cells": 1},
 ]
+
+
+def first_cell(name: str) -> int:
+    names = [each["id"] for each in CASE_LIGHTS]
+    return sum(each["cells"] for each in CASE_LIGHTS[: names.index(name)])
 
 
 def make_case(name: str, dark: int) -> dict[str, Any]:
@@ -163,7 +232,7 @@ def make_case(name: str, dark: int) -> dict[str, Any]:
 def all_cases() -> dict[str, Any]:
     return {
         "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "lights": CASE_LIGHTS, "refrains": [list(r) for r in REFRAINS]},
-        "songs": [make_case(mode, dark) for mode, dark in (("normal", 60), ("normal", 25), ("party", 70), ("party", 40), ("party", 100))],
+        "songs": [make_case(mode, dark) for mode, dark in (("normal", 60), ("normal", 25), ("party", 70), ("party", 40), ("party", 100), ("party", 0))],
     }
 
 
@@ -184,7 +253,10 @@ def test_the_room_preview_shows_the_same() -> None:
     assert page["levels"] == LEVELS
     steps = (0, 10, 50, 75, 100)
     assert page["dimmed"] == pytest.approx([brightest(LAMP, "normal", b) for b in steps])
-    assert page["paleness"] == pytest.approx([paleness("calm", b) for b in steps])
+    assert page["lift"] == pytest.approx([lift(b) for b in steps])
+    cells = sum(each["cells"] for each in CASE_LIGHTS)
+    alike, _pictures = song("calm", lambda _t, name, cell: tuple((3 * (first_cell(name) + cell) + c) * 37 % 200 for c in range(3)), 10, CASE_LIGHTS)
+    assert page["fuller"] == list(fuller(alike, 0.7, 0.35, 0.2).moments[: 3 * cells])
     assert page["curtain"] == pytest.approx([curtain_share(b) for b in steps])
 
 
@@ -201,12 +273,22 @@ def test_brightness_goes_from_nothing_to_all_the_light_a_lamp_has() -> None:
     assert brightest({"strength": 0.0, "party": None}, "normal", 100) == 0  # the owner switched this one off
 
 
-def test_a_bright_calm_room_is_almost_white() -> None:
-    assert paleness("calm", 50) == paleness("party", 100) == 0 and paleness("calm", 100) == PALE
+def test_a_bright_calm_room_keeps_its_colours() -> None:
+    """2026-12-30: with more brightness, calm got white and yellow. "I just want it bright in the room, but colourful"."""
+    assert lift(50) == 0 and lift(100) == LIFT
+    mode, _ = song("calm", lambda *_: (30, 0, 120))
+    bright = light(fuller(mode, lift(100), lift(100), 0.0), 10)
+    assert SHARES[bright[2]] > 0.6 and bright[1] == 0
+    assert colorsys.rgb_to_hsv(*bright)[0] == pytest.approx(colorsys.rgb_to_hsv(30, 0, 120)[0], abs=0.01)
+    only_strips = fuller(mode, lift(100), 0.0, 0.0)
+    assert light(only_strips, 10, 4) == (30, 0, 120) and light(only_strips, 10, 3) == bright
+
+
+def test_white_is_mixed_in_only_when_the_owner_wants_it() -> None:
     mode, _ = song("calm", lambda *_: (0, 0, 120))
-    pale = light(paler(mode, PALE), 10)
+    pale = light(fuller(mode, 0.0, 0.0, 1.0), 10)
     _hue, saturation, _value = colorsys.rgb_to_hsv(*(SHARES[v] for v in pale))
-    assert saturation < 0.5 and SHARES[pale[0]] > 0.6
+    assert saturation < 0.25 and pale[0] == 255
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from .lights_file import CALM, MAX_CELLS, MAX_LIGHTS, PARTY, ModeLight
+from .lights_file import CALM, MAX_CELLS, MAX_LIGHTS, PARTY, SPOT, ModeLight
 from .showmodel import DEFAULT_BUDGET, MAX_OFFSET_MS
 
 WEB_PORT = 80
@@ -27,8 +27,8 @@ CALM_SHARE = 0.7
 PARTY_TIMES = 5
 MIDDLE = 50  # the setting Brightness at which a lamp gets as much light as its strength says. 0 to 100
 DIMS = 2.2  # below it, light falls so that the eye sees even steps
-PALE = 0.65  # of calm light is white at Brightness 100
-WHITE = (1.0, 0.75, 0.45)  # a warm one, in linear light
+LIFT = 0.7  # of the way to its full light goes a colour of calm at Brightness 100
+WHITE = (1.0, 0.9, 0.78)  # for the setting White in calm, in linear light. The owner found a warmer one yellow (2026-12-30)
 
 # What a lamp does at the moment: nothing, or it plays, cannot be reached, belongs to somebody else until the next song, or cannot take part.
 IDLE, PLAYING, NOT_REACHED, TAKEN, FAILED = "idle", "playing", "not_reached", "taken", "failed"
@@ -154,17 +154,28 @@ def brightest(lamp: dict[str, Any], mode: str, brightness: float = MIDDLE) -> fl
     return most ** (1 - min(1.0, brightness / MIDDLE - 1))
 
 
-def paleness(mode: str, brightness: float) -> float:
-    """How much white is in calm light. A bright room in deep colours is no room to sit in, so with more light the colours get paler."""
-    way = min(1.0, max(0.0, brightness / MIDDLE - 1)) if mode == CALM else 0.0
-    return PALE * way * way * (3 - 2 * way)
+def lift(brightness: float) -> float:
+    """How much of the way to their full light the colours of calm go, 0 to LIFT. Calm is designed dim. A strip that gives all its light would still
+    show the dim design, so above MIDDLE the colours themselves get brighter."""
+    return LIFT * min(1.0, max(0.0, brightness / MIDDLE - 1))
 
 
-def paler(mode: ModeLight, share: float) -> ModeLight:
-    """The lamps' light with `share` of white in it. For an executor."""
-    data, out = bytes(mode.moments), bytearray(len(mode.moments))
-    for c, white in enumerate(WHITE):
-        out[c::3] = data[c::3].translate(bytes(int(255 * math.sqrt((1 - share) * (value / 255) ** 2 + share * white) + 0.5) for value in range(256)))
+def fuller(mode: ModeLight, strips: float, spots: float, white: float) -> ModeLight:
+    """Calm light with brighter colours, and with `white` of white in it, 0 to 1. `strips`, `spots`: from `lift`. The hues stay. For an executor."""
+    data, size, out = bytes(mode.moments), mode.everything.size, bytearray(mode.moments)
+    for light in mode.lights:
+        way = spots if light.kind == SPOT else strips
+        if not way:
+            continue
+        tops = [int(top ** (1 - way) * 255**way + 0.5) for top in range(256)]
+        for at in range(light.at, light.at + light.size, 3):
+            cell = [data[at + c :: size] for c in range(3)]
+            for c, values in enumerate(cell):
+                out[at + c :: size] = bytes([value * tops[top] // top if top else 0 for value, top in zip(values, map(max, *cell), strict=True)])
+    if white:
+        for c, share in enumerate(WHITE):
+            table = bytes(int(255 * math.sqrt((1 - white) * (value / 255) ** 2 + white * share) + 0.5) for value in range(256))
+            out[c::3] = out[c::3].translate(table)
     return mode.lit(memoryview(bytes(out)))
 
 

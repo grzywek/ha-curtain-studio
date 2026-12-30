@@ -1,5 +1,7 @@
 # 034: Darkness is part of the light, and each mode has its own brightness
 
+**Changed in part by docs/adr/035:** the strips keep a small light in dark stretches, the curtain pulses in Party, Brightness is split into three settings, and white in Calm has a setting of its own.
+
 Date: 2026-12-29, changed on 2026-12-30. Status: accepted. Adds to docs/adr/033.
 
 ## Context

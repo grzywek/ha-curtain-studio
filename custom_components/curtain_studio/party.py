@@ -38,6 +38,9 @@ SOFT = 0.8  # of its light: a spot that flashes between the first beats of the b
 STEPS = 16  # of brightness
 CHANGES, HURRIES = 16, 4  # beats with one movement, and the last ones of a phrase, which are twice as fast
 SLIDES = ("run", "jump", "burst", "chase", "fill", "sparks")
+SMALL = 0.16  # half as wide as the small light of `quiet`, as a share of the strip
+FAINT = 24  # a colour with less light than this is dark
+QUIET_BEAT_S, QUIET_BAR_S = 0.5, 2.0  # where nobody knows the beats
 
 
 def _whole(value: float) -> int:
@@ -169,4 +172,91 @@ def play(mode: ModeLight, first: int, last: int, beats: Sequence[float], bars: S
     return b"".join(b"".join(parts) for parts in zip(*done, strict=True))
 
 
-__all__ = ["SLIDES", "play"]
+# ------------------------------------------------------------------ between the phrases
+def small(x: float, way: float, back: bool, cells: int) -> float:
+    """How bright the small light of a quiet stretch is at place `x` of a strip, 0 to 1. `way`: how far it has gone from one end to the other."""
+    wide = max(SMALL, 1 / cells)
+    return max(0.0, 1 - abs((1 - x if back else x) - way * (1 + 2 * wide) + wide) / wide)
+
+
+def small_share(dark: float) -> float:
+    """The most light of the small light, as a share of the lamp's in this mode. `dark`: the setting Darkness, 0 to 1."""
+    return 0.5 - 0.3 * dark
+
+
+def _steps(marks: Sequence[float], usual: float, first: int, last: int, fps: float) -> list[tuple[int, float]]:
+    """The moments `first` to `last` cut at the marks: the number of each step, and for each of its moments how far it has gone."""
+    out = []
+    for n in range(first, last):
+        t = n / fps + 1e-6
+        k = bisect.bisect_right(marks, t) - 1
+        gap = marks[k + 1] - marks[k] if 0 <= k < len(marks) - 1 else usual
+        since = t - marks[k] if k >= 0 else t
+        out.append((k, since / gap) if since < gap else (k + 1000 + int(since / gap), since / gap % 1))
+    return out
+
+
+def _runs(steps: Sequence[tuple[int, float]]) -> list[tuple[int, int]]:
+    starts = [n for n in range(len(steps)) if not n or steps[n][0] != steps[n - 1][0]]
+    return list(zip(starts, [*starts[1:], len(steps)], strict=True))
+
+
+def _clearest(picture: bytes) -> tuple[int, int, int]:
+    """The clearest colour of a picture of the curtain."""
+    leds = list(zip(picture[0::3], picture[1::3], picture[2::3], strict=True))
+    return max(leds, key=lambda led: (max(led) - min(led), max(led)))
+
+
+def quiet(
+    mode: ModeLight, first: int, last: int, beats: Sequence[float], bars: Sequence[float], share: float, shown: bytes, often: float, left: bytes, party: bool
+) -> bytes:
+    """The moments `first` to `last` of a stretch that belongs to the curtain: one small light at a time runs along the strips, on the beats in party and
+    once a bar in normal, and one spot glows in each bar.
+
+    The owner on 2026-12-30: with a high Darkness, the strips were dark for 43 seconds and seemed to have died. So the room stays dark, and still lives.
+    `shown`: the curtain's pictures, `often` a second. They give the colour where the design has none. `left`: what is left of the designed light."""
+    size, out = mode.everything.size, bytearray(left)
+    long, short = _steps(bars, QUIET_BAR_S, first, last, mode.fps), _steps(beats, QUIET_BEAT_S, first, last, mode.fps)
+    full, picture_bytes = 255 * math.sqrt(small_share(share)), 1200
+    count, seen = len(shown) // picture_bytes, {}
+    turns = {SPOT: 0, "strip": 0}
+    spots = sum(light.kind == SPOT for light in mode.lights)
+
+    def colour(light: Light, start: int, end: int) -> tuple[float, ...]:
+        cells = []
+        for n in (first + start, first + (start + end) // 2):
+            data = bytes(mode.moments[n * size + light.at : n * size + light.at + light.size])
+            cells += zip(data[0::3], data[1::3], data[2::3], strict=True)
+        best = max(cells, key=max)
+        if (top := max(best)) >= FAINT:
+            return tuple(value * full / top for value in best)
+        at = min(count - 1, _whole((first + start) / mode.fps * often))
+        if at not in seen:
+            seen[at] = _clearest(shown[at * picture_bytes : (at + 1) * picture_bytes])
+        top = max(seen[at])
+        return tuple(full * math.sqrt(value / top) for value in seen[at]) if top >= FAINT else ()
+
+    for light in mode.lights:
+        spot = light.kind == SPOT
+        turn = turns[SPOT if spot else "strip"]
+        turns[SPOT if spot else "strip"] += 1
+        steps = long if spot or not party else short
+        for start, end in _runs(steps):
+            number = steps[start][0]
+            if number % spots != turn if spot else number % 2 != turn % 2:
+                continue
+            if not (tone := colour(light, start, end)):
+                continue
+            back = number // 2 % 2 == 1
+            for n in range(start, end):
+                way = steps[n][1]
+                for cell in range(light.cells):
+                    gain = 1 - way if spot else small((cell + 0.5) / light.cells, way, back, light.cells)
+                    if gain > 0:
+                        at = n * size + light.at + 3 * cell
+                        for c in range(3):
+                            out[at + c] = max(out[at + c], _whole(tone[c] * gain))
+    return bytes(out)
+
+
+__all__ = ["SLIDES", "play", "quiet", "small", "small_share"]

@@ -14,7 +14,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 
 from . import darkness, moods
 from .choreography import KEPT, LIGHTS, LIT, PICTURE_BYTES, SIGNAL_CHOREOGRAPHY, ChoreographyError, _write
-from .lamps import paleness, paler
+from .lamps import fuller
 from .lights_file import LightsError, LightsFile, ModeLight, read, with_modes
 
 if TYPE_CHECKING:
@@ -114,14 +114,14 @@ class Lights:
             self._keep(self._files, choreography, file)
             return file
 
-    async def shaped(self, choreography: str, mode: str, dark: int, brightness: int) -> LightsFile | None:
+    async def shaped(self, choreography: str, mode: str, dark: int, calm: tuple[float, ...] = ()) -> LightsFile | None:
         """The light for a choreography in one mode, as the owner has set that mode (docs/adr/034). The other modes are not in it, because each takes
-        time to make. None: there is no light. Raises ChoreographyError."""
+        time to make. `calm`: for calm, what `lamps.fuller` takes. None: there is no light. Raises ChoreographyError."""
         file = await self.of(choreography)
         if file is None or (plays := file.modes.get(mode)) is None:
             return file and with_modes(file, {})
-        if (white := paleness(mode, brightness)) > 0:
-            plays = await self.hass.async_add_executor_job(paler, plays, white)
+        if any(calm):
+            plays = await self.hass.async_add_executor_job(fuller, plays, *calm)
         elif dark:
             key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
             if (there := self._lamps.get(key)) is None:
@@ -132,18 +132,27 @@ class Lights:
 
     async def _song(self, choreography: str, file: LightsFile, mode: str) -> tuple[bytes, list[float], list[float], float]:
         """What the darkness depends on: the curtain's pictures as they were designed, the beats, the first beats of the bars, and the length."""
+        return *await self._timed(choreography, mode), file.duration
+
+    async def _timed(self, choreography: str, mode: str) -> tuple[bytes, list[float], list[float]]:
+        """The curtain's pictures as they were designed, the beats, and the first beats of the bars."""
         pictures, beats = await self._designed(choreography, mode), await self.store.beats(choreography)
-        times = [float(beat) for beat in beats["times"]]
-        return pictures, times, [times[n] for n in beats["bars"]], file.duration
+        times = [float(beat) for beat in beats.get("times", ())]
+        return pictures, times, [times[n] for n in beats.get("bars", ())]
 
     async def pictures(self, choreography: str, mode: str, dark: int = 0) -> bytes:
-        """The curtain's pictures in a lighting mode, as many as the choreography has. `dark`: the owner's setting Darkness, which only a choreography with
-        light for the room can follow. Raises ChoreographyError."""
-        if mode != moods.PARTY or not dark or (file := await self.of(choreography)) is None or mode not in file.modes:
+        """The curtain's pictures in a lighting mode, as many as the choreography has. In party, they pulse with the beats. `dark`: the owner's setting
+        Darkness. Only a choreography with light for the room goes dark before its phrases. Raises ChoreographyError."""
+        if mode != moods.PARTY:
             return await self._designed(choreography, mode)
+        file = await self.of(choreography)
         key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
         if (there := self._dark.get(key)) is None:
-            there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], *await self._song(choreography, file, mode), dark)
+            if file is not None and mode in file.modes:
+                there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], *await self._song(choreography, file, mode), dark)
+            else:
+                pictures, times, bars = await self._timed(choreography, mode)
+                there = await self.hass.async_add_executor_job(darkness.pulsed, pictures, times, bars, dark)
         self._keep(self._dark, key, there)
         return there
 

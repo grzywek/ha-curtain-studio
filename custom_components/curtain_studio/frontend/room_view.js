@@ -13,7 +13,7 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, length } = await load("room_scene.js");
 const { RoomView3D } = await load("room_gl.js");
 const { EYES, Fingers, between, clickTo, fits, lookOf, planOf, standNear, stepOf, stepTo, wayOf } = await load("room_walk.js");
-const { LEVELS, curtainShare, dimmed, settled } = await load("room_dark.js");
+const { LEVELS, LEVEL_NAMES, curtainShare, dimmed, settled } = await load("room_dark.js");
 const { CALM, FPS, Follower, IDEAS, LINKS, MODES, PARTY, SLOW, STRENGTH, beatAt, brightest, commandAt, commandsOf, demoSong, ideaAt, ideaFile, lightsAt, makeSong, passOver, pictureAt, placesOf, readChoreography, readLights, speaksFor } = await load("room_light.js");
 const { choreographiesOf, findSongs, timingOf } = await load("room_songs.js");
 
@@ -650,11 +650,12 @@ export class CurtainRoom extends HTMLElement {
   }
   /** The sliders of the mode that is on. */
   _drawLevels() {
-    const box = this.$("#levels"), levels = this._levels[this._lighting], names = { brightness: "Brightness", darkness: "Darkness" };
+    const box = this.$("#levels"), kinds = new Set(this.data.lights.filter((l) => l.show && l.on).map((l) => l.kind));
+    const levels = Object.fromEntries(Object.entries(this._levels[this._lighting]).filter(([key]) => (key !== "strips" || kinds.has("strip")) && (key !== "lamps" || kinds.has("spot"))));
     box.hidden = this.mode === "live";
     if (box.contains(this.shadowRoot.activeElement) && box.dataset.mode === this._lighting) return; // somebody is moving one
     box.dataset.mode = this._lighting;
-    box.innerHTML = Object.entries(levels).map(([key, value]) => `<label for="level-${key}">${names[key]}</label><input type="range" id="level-${key}" min="0" max="100" value="${value}"><output>${value} %</output>`).join("");
+    box.innerHTML = Object.entries(levels).map(([key, value]) => `<label for="level-${key}">${LEVEL_NAMES[key]}</label><input type="range" id="level-${key}" min="0" max="100" value="${value}"><output>${value} %</output>`).join("");
     for (const key of Object.keys(levels)) {
       const input = this.$(`#level-${key}`);
       input.oninput = () => (input.nextElementSibling.textContent = `${input.value} %`);
@@ -931,7 +932,7 @@ export class CurtainRoom extends HTMLElement {
       if (file) light[mode] = lightsAt(file, mode, t, this.wide);
       if (!curtain?.on) continue;
       const shown = light[mode]?.curtain || pictureAt(song, t);
-      const share = this.shares[mode] * curtainShare(this._levels[mode].brightness);
+      const share = this.shares[mode] * curtainShare(this._levels[mode].curtain);
       for (let i = 0; i < 1200; i++) picture[i] += shown[i] * share;
     }
     if (curtain) this._put(curtain, picture);
@@ -992,7 +993,7 @@ export class CurtainRoom extends HTMLElement {
   }
   /** How bright a lamp gets in a mode at most, with the mode's Brightness. */
   _brightest(light, mode) {
-    return dimmed(brightest(light, mode), this._levels[mode].brightness);
+    return dimmed(brightest(light, mode), this._levels[mode][light.kind === "strip" ? "strips" : "lamps"]);
   }
   /** The colours and the lines in the list of lights. */
   _dots() {

@@ -6,8 +6,9 @@ The owner on 2026-12-29: the curtain, the strips and the lamps are one light sys
 - **normal**: the choreography as it is, and the picture flows out of the curtain into the room;
 - **party**: everything the lamps can do. The room may flash, so the first time needs a confirmation.
 
-Two more settings belong to each mode, and it remembers its own (docs/adr/034): **Brightness**, and in normal and party also **Darkness**, how much of a
-song the lamps leave to the curtain.
+More settings belong to each mode, and it remembers its own (docs/adr/034): a brightness each for the **curtain**, the LED **strips** and the **lamps**
+in Home Assistant, so that one can be dim while the others are bright. In normal and party also **Darkness**, how much of a song the room is dark, and in
+calm **White**, how much white is in the lamps' colours.
 
 The mode reaches everything that plays: the curtains (`runner.CurtainWorker`, `moods.py`), the lamps (`room_lamps.py`) and every kind of show. A change takes
 effect in the middle of a song.
@@ -31,7 +32,7 @@ from .choreography import LIT, SIGNAL_CHOREOGRAPHY, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .color import frame_light
 from .const import DOMAIN
-from .lamps import IDLE, MIDDLE, paleness
+from .lamps import IDLE, MIDDLE, lift
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
 from .live_light import LiveLight
 from .moods import Setting
@@ -50,20 +51,32 @@ PARTY_WARNING = (
     "In Party mode, lights across the whole room can briefly flash up to 10 times a second. This can trigger seizures in people with photosensitive "
     "epilepsy. Make sure that nobody in the room has this condition."
 )
-LEVELS = {CALM: {"brightness": MIDDLE}, **{mode: {"brightness": MIDDLE, "darkness": dark} for mode, dark in darkness.DEFAULT.items()}}
-CURTAIN_DIMS, CURTAIN_LEAST = 1.5, 0.08  # its light has few steps close to dark, so it does not go as low as the lamps
+LIGHTS = {"curtain": 100, "strips": MIDDLE, "lamps": MIDDLE}  # the kinds of light with a brightness of their own
+LEVELS = {CALM: {**LIGHTS, "white": 0}, **{mode: {**LIGHTS, "darkness": dark} for mode, dark in darkness.DEFAULT.items()}}
+CURTAIN_DIMS, CURTAIN_LEAST = 1.5, 0.03  # its light has few steps close to dark, so it does not go as low as the lamps
+SETTINGS = ("brightness", *LIGHTS, "darkness", "white")  # what `set_levels` takes
 CONFIRM_PARTY = 'The mode stays as it is for now. To confirm, choose Party once in Curtain Studio, or call the action "Set lighting mode" with "I have read the warning" switched on.'
 
 
 def curtain_share(brightness: float) -> float:
-    """The share of its light that a curtain gives at a Brightness."""
-    return max(CURTAIN_LEAST, min(1.0, brightness / MIDDLE) ** CURTAIN_DIMS)
+    """The share of its light that a curtain gives at a brightness from 0 to 100."""
+    return max(CURTAIN_LEAST, min(1.0, brightness / 100) ** CURTAIN_DIMS)
+
+
+def of_all(brightness: float) -> dict[str, int]:
+    """One brightness for the curtain, the strips and the lamps together, as before 2.32. At MIDDLE, everything is as it was designed."""
+    return {"curtain": min(100, 2 * _level(brightness)), "strips": _level(brightness), "lamps": _level(brightness)}
 
 
 def _level(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
-        raise ValueError("Brightness and Darkness are numbers from 0 to 100.")
+        raise ValueError("Brightness, Darkness and White are numbers from 0 to 100.")
     return round(value)
+
+
+def kind_of(lamp: dict[str, Any]) -> str:
+    """Which brightness counts for a lamp."""
+    return "strips" if "wled" in lamp else "lamps"
 
 
 class NeedsConfirmation(ValueError):
@@ -82,7 +95,7 @@ class Lighting:
         self.party_accepted = False
         self.lamps: list[dict[str, Any]] = []
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
-        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, brightness=lambda mode: self.levels[mode]["brightness"], **drivers)
+        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, brightness=lambda lamp, mode: self.levels[mode][kind_of(lamp)], **drivers)
         self.show: ShowRunner | None = None  # the last one that began to follow its song
         self.runner: ShowRunner | None = None  # the same, if the lamps play with it
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
@@ -99,6 +112,11 @@ class Lighting:
         self.mode = mode if mode in MODES and (mode != PARTY or self.party_accepted) else NORMAL
         for name, levels in self.levels.items():
             kept = (stored.get("levels") or {}).get(name) or {}
+            if "brightness" in kept and "strips" not in kept:  # saved before 2.32
+                try:
+                    kept = {**kept, **of_all(kept["brightness"])}
+                except ValueError as err:
+                    _LOGGER.warning("The brightness of the mode %s cannot be read, so it is as at the beginning: %s", name, err)
             for key in levels.keys() & kept.keys():
                 try:
                     levels[key] = _level(kept[key])
@@ -157,27 +175,40 @@ class Lighting:
     def setting(self) -> Setting:
         """The mode of the moment for a curtain."""
         levels = self.levels[self.mode]
-        return Setting(self.mode, levels.get("darkness", 0), curtain_share(levels["brightness"]))
+        return Setting(self.mode, levels.get("darkness", 0), curtain_share(levels["curtain"]))
 
-    async def set_levels(self, mode: str | None = None, *, brightness: float | None = None, darkness: float | None = None) -> None:
-        """Make a mode brighter or darker, or change how much of a song its room is dark. Without a mode, the one that is on. Raises ValueError."""
+    async def set_levels(self, mode: str | None = None, *, brightness: float | None = None, **levels: float | None) -> None:
+        """Change settings of a mode (LEVELS). `brightness` stands for all three kinds of light. Without a mode, the one that is on. Raises ValueError."""
         mode = mode or self.mode
         if mode not in MODES:
             raise ValueError(f"There is no lighting mode {mode}. Choose {', '.join(MODES)}.")
-        if darkness is not None and "darkness" not in self.levels[mode]:
-            raise ValueError("Calm has no Darkness setting. To make the room darker, use Brightness.")
-        wanted = {key: _level(value) for key, value in (("brightness", brightness), ("darkness", darkness)) if value is not None}
+        given = {key: value for key, value in levels.items() if value is not None}
+        for key in given.keys() - self.levels[mode].keys():
+            if key == "darkness":
+                raise ValueError("Calm has no Darkness setting. To make the room darker, use the brightness of the strips and lamps.")
+            raise ValueError("Only Calm has the setting White." if key == "white" else f"There is no setting {key}.")
+        wanted = {**(of_all(brightness) if brightness is not None else {}), **{key: _level(value) for key, value in given.items()}}
         before = dict(self.levels[mode])
         self.levels[mode].update(wanted)
         if self.levels[mode] == before:
             return
         if mode == self.mode and self.runner is not None:
-            if mode == CALM and any(paleness(mode, levels["brightness"]) for levels in (before, self.levels[mode])) or before.get("darkness") != self.levels[mode].get("darkness"):
+            now = self.levels[mode]
+            if before.get("darkness") != now.get("darkness") or self._made_for(mode, before) != self._made_for(mode, now):
                 self.begin(self.runner)  # its light has to be made again
-            else:
+            elif any(before[kind] != now[kind] for kind in ("strips", "lamps")):
                 self.room.brightness_changed()
         self._told()
         await self._save()
+
+    @staticmethod
+    def _made_for(mode: str, levels: dict[str, int]) -> tuple[float, ...]:
+        """What the light of calm is made of besides the design (`lamps.fuller`)."""
+        return (lift(levels["strips"]), lift(levels["lamps"]), levels["white"] / 100) if mode == CALM else ()
+
+    def has(self, kind: str) -> bool:
+        """Whether there is a light of this kind: "strips" or "lamps". The curtain is always there."""
+        return kind not in ("strips", "lamps") or any(kind_of(lamp) == kind for lamp in self.lamps)
 
     async def save_lamps(self, lamps: Any, curtain: str | None = None) -> None:
         """Other lamps or other settings for them, also during a song: a new strip joins in at once. Raises ValueError with the first mistake."""
@@ -225,7 +256,7 @@ class Lighting:
         if look.get("type") == "choreography" and self.choreographies is not None:
             try:
                 levels = self.levels[self.mode]
-                file = await self.choreographies.lights.shaped(look["id"], self.mode, levels.get("darkness", 0), levels["brightness"])
+                file = await self.choreographies.lights.shaped(look["id"], self.mode, levels.get("darkness", 0), self._made_for(self.mode, levels))
                 found = await self.choreographies.beats(look["id"]) if file is not None else {}
             except ChoreographyError as err:
                 _LOGGER.warning("The lamps cannot follow the choreography %s: %s", look["id"], err)
@@ -240,7 +271,7 @@ class Lighting:
             # A lamp's place in the song and the curtain's picture come from the same clock, so this light needs no speed of its own.
             file = LiveLight(
                 lambda: self._picture(curtain), self.lamps, beats=lambda: self._beats(runner), time=self.time,
-                dark=lambda mode: self.levels[mode].get("darkness", 0), pale=lambda: paleness(CALM, self.levels[CALM]["brightness"]),
+                dark=lambda mode: self.levels[mode].get("darkness", 0), calm=lambda: self._made_for(CALM, self.levels[CALM]),
             )
             rate, beats, bars = 1.0, [], []
         shown = [{**lamp, "enabled": False} if lamp.get("light") in self._own_lights(runner) else lamp for lamp in self.lamps]

@@ -49,8 +49,10 @@ def test_a_long_strip_takes_several_packets_and_the_last_one_shows_them() -> Non
 
 
 def test_the_white_goes_with_the_colours() -> None:
-    """The light that red, green and blue share comes from the white LEDs, and nothing is added."""
-    assert with_white(bytes((255, 200, 180, 90, 0, 40, 60, 60, 60))) == bytes((75, 20, 0, 180, 90, 0, 40, 0, 0, 0, 0, 60))
+    """White light comes from the white LEDs, and nothing is added. In a clear colour, they only give so much that WLED does not add white itself: on
+    2026-12-30 the owner saw a yellow veil over the colours."""
+    assert with_white(bytes((255, 200, 180, 90, 0, 40, 60, 60, 60))) == bytes((181, 126, 106, 74, 90, 0, 40, 0, 0, 0, 0, 60))
+    assert with_white(bytes((200, 120, 80, 0, 0, 0))) == bytes((199, 119, 79, 1, 0, 0, 0, 0))
     sent = packets(bytes((9, 9, 9)) * 500, 3, first=10, white=True)
     assert [p[:10] for p in sent] == [
         bytes([0x40, 3, 0x1B, 1]) + (40).to_bytes(4, "big") + (1440).to_bytes(2, "big"),

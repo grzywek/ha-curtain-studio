@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
-from .lighting import Lighting, NeedsConfirmation
+from .lighting import SETTINGS, Lighting, NeedsConfirmation
 from .lights_file import SIGNAL_LIGHTING
 from .ws import _guard
 
@@ -61,14 +61,14 @@ async def ws_lighting_mode(hass, connection, msg) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/lighting/levels", vol.Optional("mode"): str,
-        vol.Optional("brightness"): vol.Any(int, float), vol.Optional("darkness"): vol.Any(int, float),
+        **{vol.Optional(name): vol.Any(int, float) for name in SETTINGS},
     }
 )
 @websocket_api.async_response
 @_guard
 async def ws_lighting_levels(hass, connection, msg):
-    """Change the settings Brightness and Darkness, from 0 to 100, of a mode. Without `mode`, of the one that is on (docs/adr/034)."""
-    await lighting(hass).set_levels(msg.get("mode"), brightness=msg.get("brightness"), darkness=msg.get("darkness"))
+    """Change settings of a mode, from 0 to 100 (docs/adr/034). `brightness` stands for all three kinds of light. Without `mode`, of the one that is on."""
+    await lighting(hass).set_levels(msg.get("mode"), **{name: msg[name] for name in SETTINGS if name in msg})
     return lighting(hass).status()
 
 

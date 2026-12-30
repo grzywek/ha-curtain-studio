@@ -17,8 +17,11 @@ const LIGHT_MODES = [
 ];
 // The settings of the mode that is on (docs/adr/034).
 const LIGHT_LEVELS = [
-  ["brightness", "Brightness", "How bright the curtains and lamps are in this mode"],
-  ["darkness", "Darkness", "How much of a song plays on the curtain alone, in a dark room"],
+  ["curtain", "Curtain", "How bright the curtains are in this mode"],
+  ["strips", "LED strips", "How bright the LED strips are in this mode. At 50 %, each has the brightness that is set for it"],
+  ["lamps", "Lamps", "How bright the other lamps are in this mode. At 50 %, each has the brightness that is set for it"],
+  ["darkness", "Darkness", "How much of a song plays in a dark room, with only a small light on the strips"],
+  ["white", "White", "How much white is mixed into the colours of the strips and lamps"],
 ];
 const LIVE_LABEL = "Live beats (first play)";
 
@@ -171,10 +174,10 @@ class CurtainStudioPanel extends HTMLElement {
       b.classList.toggle("on", b.dataset.mode === status.mode);
       b.setAttribute("aria-pressed", String(b.dataset.mode === status.mode));
     });
-    const levels = status.levels?.[status.mode] || {};
+    const levels = status.levels?.[status.mode] || {}, there = { strips: status.lamps?.some((l) => l.wled), lamps: status.lamps?.some((l) => l.light) };
     this.shadowRoot.querySelectorAll("[data-level]").forEach((row) => {
       const value = levels[row.dataset.level], input = row.querySelector("input");
-      row.classList.toggle("hide", value === undefined); // Calm has no Darkness
+      row.classList.toggle("hide", value === undefined || (row.dataset.level in there && !there[row.dataset.level])); // Calm has no Darkness
       if (value === undefined || input.matches(":active")) return; // somebody is moving it
       input.value = value;
       row.querySelector("output").textContent = `${value}%`;
