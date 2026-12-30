@@ -1,8 +1,9 @@
-// Curtain Studio – the tab Room (docs/adr/029): the room in 3D. Preview plays ideas for its lights, Live shows what the curtain and the lamps do now.
+// Curtain Studio – the tab Room (docs/adr/029): the room in 3D. Preview plays songs with the light that was made for them, or ideas for the lights. Live
+// shows what the curtain and the lamps do now.
 const V = new URL(import.meta.url).search;
 const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { Tab, audienceFrame, byteToRgb, debounce, esc, isRgb } = await load("ui.js");
-const { Pictures } = await load("songs.js");
+const { Pictures, previews } = await load("songs.js");
 
 const HEAVY_BYTES = 3 * 2 ** 20; // the same as in room.py: Home Assistant closes the connection at a message above 4 MB
 const toLight = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
@@ -34,27 +35,39 @@ export function curtainLight(snap) {
   return { picture, note: snap.motion && !native ? "The curtain moves this picture by itself. Here it stays still." : "" };
 }
 
-/** The songs with a choreography, as the room's preview wants them. `makeSong`: from room_light.js. */
-export function songsOf(app, status, makeSong) {
-  const names = Object.fromEntries(status.universal.map((u) => [u.id, u.name]));
+/** The file with a choreography's light for the room (docs/lights-format.md), fetched in pieces. */
+async function lightFile(app, which) {
+  const piece = (start) => app.ws({ type: "curtain_studio/choreographies/lights", ...which, start }, { quiet: true });
+  const first = await piece(0), pieces = [first, ...(await Promise.all(Array.from({ length: Math.ceil(first.total / first.piece) - 1 }, (_, n) => piece((n + 1) * first.piece))))];
+  const file = new Uint8Array(first.total);
+  for (const { start, data } of pieces) file.set(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)), start);
+  return file.buffer;
+}
+
+/** The songs with a choreography, as the room's preview wants them: each with all of its choreographies, the one that plays first. `makeSong` and
+ * `readLights`: from room_light.js. */
+export function songsOf(app, status, { makeSong, readLights }) {
   return status.songs.flatMap((s) => {
-    const id = s.made ? "own" : s.drawn.includes(s.plays) ? s.plays : s.drawn[0];
-    if (!id) return [];
-    return [{
-      id: `${s.key}:${id}`, title: id === "own" ? s.title : `${s.title} · ${names[id] || id}`, artist: s.artist,
-      load: async () => {
-        const pictures = new Pictures(app, s.key, id);
-        await pictures.load(0);
-        const beats = app.ws({ type: "curtain_studio/choreographies/beats", song_key: s.key, ...(id === "own" ? {} : { universal_id: id }) }, { quiet: true });
-        const count = Math.ceil(pictures.total / Pictures.PIECE);
-        await Promise.all(Array.from({ length: count }, (_, n) => pictures.load(n)));
-        const all = new Uint8Array(pictures.total * 1200);
-        for (let n = 0; n < count; n++) all.set(pictures.pieces.get(n), n * Pictures.PIECE * 1200);
-        for (let i = 0; i < all.length; i++) all[i] = FROM_SCREEN[all[i]];
-        const { times, bars } = await beats;
-        return { song: makeSong({ title: s.title, artist: s.artist, duration: pictures.seconds, pictures: all, beats: times, bars }), audio: null };
-      },
-    }];
+    const choreographies = previews(s, status.universal).map(({ id, name }) => {
+      const which = { song_key: s.key, ...(id === "own" ? {} : { universal_id: id }) }, designed = id === "own" && s.made?.lights?.designer !== "automatic";
+      return {
+        id, name,
+        lights: s.lit?.includes(id) ? [{ name: designed ? "Designed for this song" : "Made for this choreography", designed, load: async () => readLights(await lightFile(app, which)) }] : [],
+        load: async () => {
+          const pictures = new Pictures(app, s.key, id);
+          await pictures.load(0);
+          const beats = app.ws({ type: "curtain_studio/choreographies/beats", ...which }, { quiet: true });
+          const count = Math.ceil(pictures.total / Pictures.PIECE);
+          await Promise.all(Array.from({ length: count }, (_, n) => pictures.load(n)));
+          const all = new Uint8Array(pictures.total * 1200);
+          for (let n = 0; n < count; n++) all.set(pictures.pieces.get(n), n * Pictures.PIECE * 1200);
+          for (let i = 0; i < all.length; i++) all[i] = FROM_SCREEN[all[i]];
+          const { times, bars } = await beats;
+          return { song: makeSong({ title: s.title, artist: s.artist, duration: pictures.seconds, pictures: all, beats: times, bars }), audio: null };
+        },
+      };
+    });
+    return choreographies.length ? [{ id: s.key, title: s.title, artist: s.artist, choreographies }] : [];
   });
 }
 
@@ -70,13 +83,15 @@ export class RoomTab extends Tab {
   async mount() {
     this.save = debounce((room) => this._save(room), 800);
     try {
-      const [{ room }, { makeSong }, { EXAMPLE_ROOM }, { RoomLamps }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_lamps.js"), load("room_view.js")]);
+      const [{ room }, light, { EXAMPLE_ROOM }, { RoomLamps }] = await Promise.all([this.app.ws({ type: "curtain_studio/room" }, { quiet: true }), load("room_light.js"), load("room_example.js"), load("room_lamps.js"), load("room_view.js")]);
       this.example = !room;
       this.heavy = heavyOf(room || {}).now;
-      const view = (this.view = document.createElement("curtain-room"));
+      const view = document.createElement("curtain-room");
       view.addEventListener("room-changed", (ev) => this._changed(ev.detail));
       view.live = { curtain: (fn) => this._follow(fn), states: () => this.app._hass.states };
       view.room = room || EXAMPLE_ROOM;
+      this.view = view;
+      this.light = light;
       // The preview follows the mode of the home. A click in the preview tries another one here only.
       this.lamps = new RoomLamps(this.$("#roomlamps"), this.app, { room: () => (this.example ? null : view.room), curtain: () => this.curtain, change: (id, changes) => view.changeLight(id, changes) });
       const follow = () => {
@@ -92,14 +107,24 @@ export class RoomTab extends Tab {
       this.$("#roombox").append(view);
       if (this.app.current !== this) view.pause();
       this.lamps.refresh();
-      view.songs = songsOf(this.app, await this.app.ws({ type: "curtain_studio/choreographies" }, { quiet: true }), makeSong);
+      await this._songs();
     } catch (e) {
       console.error(e);
       this.$("#roomnote").textContent = `Could not load the room: ${e.message || e}`;
     }
   }
-  show() {
+  /** `wanted`: the song that somebody looks at under Music, to be seen here: {song_key, id, at, play}. */
+  show(wanted) {
+    if (wanted?.song_key) this.wanted = wanted;
     this.lamps?.refresh();
+    if (this.light) this._songs().catch((e) => console.error(e)); // the list stays as it was
+  }
+  /** The songs as they are now: new ones arrive while the page is open. */
+  async _songs() {
+    const status = await this.app.ws({ type: "curtain_studio/choreographies" }, { quiet: true });
+    const { wanted } = this;
+    this.wanted = null;
+    this.view.setSongs(songsOf(this.app, status, this.light), wanted && { id: wanted.song_key, choreography: wanted.id, at: wanted.at, play: wanted.play });
   }
   hide() {
     this.view?.pause();

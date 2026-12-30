@@ -5,7 +5,7 @@ const from = new URL("../../custom_components/curtain_studio/frontend/", import.
 const { LAYOUT, PATTERNS, buildScene, partsOf, readRoom } = await import(new URL("room_scene.js", from));
 const { EXAMPLE_ROOM } = await import(new URL("room_example.js", from));
 const { IDEAS, demoSong, ideaAt, makeSong, placesOf } = await import(new URL("room_light.js", from));
-const { curtainLight } = await import(new URL("tabs_room.js", from));
+const { curtainLight, songsOf } = await import(new URL("tabs_room.js", from));
 const { mirrorIn, mirrored, widest } = await import(new URL("room_gl.js", from));
 const { room, cases } = JSON.parse(readFileSync(new URL("../fixtures/room_files.json", import.meta.url), "utf8"));
 
@@ -139,6 +139,23 @@ const live = {
   away: lit({ link: { available: false } }), scene: lit({ native: { type: "scene", label: "Scene 4" } }), moving: lit({ motion: { x: 1 } }),
 };
 
+/** The songs of the tab Room with their choreographies and the light that was made for each: names, and what a file sent in pieces becomes. */
+async function songsInTheRoom() {
+  const file = [7, 1, 8, 2, 9], asked = [];
+  const app = { ws: async ({ start, ...which }) => (asked.push(which), { start, piece: 2, total: file.length, data: btoa(String.fromCharCode(...file.slice(start, start + 2))) }) };
+  const universal = [{ id: "tide", name: "Tide" }, { id: "reef", name: "Reef" }], song = { title: "One", artist: "Nobody", drawn: ["tide", "reef"], unavailable: { own: "none" } };
+  const songs = songsOf(app, { universal, songs: [
+    { ...song, key: "a", made: { lights: { designer: "a model" } }, plays: "own", lit: ["own", "reef"], unavailable: {} },
+    { ...song, key: "b", made: null, plays: "reef", lit: [] },
+    { ...song, key: "c", made: null, plays: "scene", drawn: [] },
+  ] }, { makeSong: (s) => s, readLights: (buffer) => [...new Uint8Array(buffer)] });
+  const [own, , reef] = songs[0].choreographies;
+  return {
+    songs: songs.map((s) => [s.id, s.choreographies.map((c) => [c.name, c.lights.map((l) => [l.name, l.designed])])]),
+    file: await own.lights[0].load(), again: await reef.lights[0].load(), asked: [asked[0], asked.at(-1)], pieces: asked.length,
+  };
+}
+
 /** A graphics chip that says it can draw into `says` maps at once, but does it only for `does`. */
 function chip(says, does) {
   let drawn = 0;
@@ -210,7 +227,7 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
-  short,
+  short, songs: await songsInTheRoom(),
   wires: wiresOf(), lost: lostDrawings(), mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));

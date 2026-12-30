@@ -159,7 +159,7 @@ The websocket command `curtain_studio/curtain_rest/save` (`curtain`, `minutes`: 
 | Clock | Eight clock styles, seconds on the border, countdowns, weather; plus live templates |
 | Home | Home Assistant entities as screens: value, graph or icon, with presets |
 | Built-in | The curtain's 106 own scenes and the music mode |
-| Room | Your room in 3D with its lights. Preview ideas for lamps and LED strips with your songs, or see live what the curtain and the lamps show now |
+| Room | Your room in 3D with its lights. Preview your songs with the light designed for them, try other ideas for lamps and LED strips, or see live what the curtain and the lamps show now |
 | Library | Saved items, favourites, playlists |
 | Schedule | Weekly rules, sunrise/sunset, fallback, timeline |
 | Settings | Speed profile, real-speed preview, speed test, brightness test, auto shows from Music Assistant, sync with the music (speaker and light delays), colours from Wokal, automation examples |
@@ -219,8 +219,8 @@ A curtain on Bluetooth shows the same pictures in all modes. The lamps of its ro
 
 The tab **Room** shows a room with its curtain, LED strips and lamps, and the light they cast on walls and furniture. You see an invented room until an administrator opens and saves your own room file under *Files*.
 
-- **Preview** plays one of your songs that has a choreography. The song is silent unless you open its recording under *Files*. The room's normal lights are on until the song starts. Choose what the other lights do:
-  - the curtain's picture flowing out over the lights (the first choice)
+- **Preview** plays one of your songs that has a choreography. The song is silent unless you open its recording under *Files*. The room's normal lights are on until the song starts. If the song has several choreographies, choose one beside its name. The other lights play the light that was made for that choreography. For a song's own choreography, it is called *Designed for this song*. Below the picture, switch between calm, normal and party. You can also try one of these ideas instead:
+  - the curtain's picture flowing out over the lights (the first choice if the choreography has no light for the room)
   - a rhythm that moves round the room
   - quiet colours
   - the beat
@@ -811,7 +811,14 @@ The click track is a WAV file of about 7.9 MB. Curtain Studio saves it in Home A
 2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
 3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
 
-From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list under *Music → Custom* shows the progress of each song you asked for. There you can preview the whole choreography without sound, switch it off, delete it, or have it made again. *Make again* asks what you want changed and uses part of your AI plan's limit again. The old one stays until the new one arrives. You can't undo a deletion.
+From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list under *Music → Custom* shows the progress of each song you asked for. If a recording failed, it says why. There you can also:
+
+- **Preview** the whole choreography without sound. This shows only the curtain. *Show it in the 3D room, with the lights* opens the same place in the song in the tab Room.
+- **Switch it off.**
+- **Delete it.** You can't undo this.
+- **Make it again.** You are asked what you want changed, and it uses part of your AI plan's limit again. The old one stays until the new one arrives.
+
+Good to know:
 
 - The worker starts the AI program you use on your computer, such as Claude Code or Codex. That program sends its provider a description of the song (beats, parts, chords, lyrics) and the album cover. The recording stays with you.
 - Each design uses part of your AI plan's limit. The worker makes only what you ask for, song by song or with a playlist (below), and tries each request once. If a design fails, the list says why, and you decide whether to try again.
@@ -950,6 +957,7 @@ The requests for choreographies and covers are in `docs/choreography-format.md`,
 | `curtain_studio/lighting/lamps` (`lamps`, `curtain`) | Replaces the list of the room's lamps and saves which curtain hangs there (its address, as in `curtain_studio/info`). Admins only. |
 | `curtain_studio/room`, `curtain_studio/room/save` (`room`) | Returns and saves the room file for the tab Room. Only an administrator can save. If the room has no `images` or `models` key, the stored ones are kept. |
 | `curtain_studio/choreographies/beats` (`song_key`, optional `universal_id`) | Returns the beats in the file of a song's own choreography, or of a default one drawn for it (`universal_id`): `times` in seconds, and `bars`, the numbers of the beats that start a bar, counted from 0. |
+| `curtain_studio/choreographies/lights` (`song_key`, optional `universal_id`, `start` (byte number)) | Returns a piece of the lights file (`docs/lights-format.md`) of a song's own choreography, or of a default one drawn for it (`universal_id`): `data` (base64), `piece` (the size of a full piece in bytes) and `total` (the size of the file). In the answer of `curtain_studio/choreographies`, `lit` lists the song's choreographies that have a lights file. |
 | `curtain_studio/sync/state` (`media_player`) | Returns the song on a player, whether it comes from a live source such as Spotify Connect (`live`), whether its beats are known, and the delay in use. |
 | `curtain_studio/sync/taps` (`media_player`, `live`, `taps` in show-clock seconds) | Sets the delay from taps on the strong beats of the song that plays. If it returns `more`, further taps can still help. |
 | `curtain_studio/sync/delay` (`media_player`, `live`, `delay_ms`, optional `save`) | Sets the delay for songs from a live source or for all others. With `save: false`, it only moves the running show. |

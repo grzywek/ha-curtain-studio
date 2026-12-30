@@ -230,6 +230,7 @@ export function defaultCards(app, box, universal, { flip, preview }) {
 // ------------------------------------------------------------------ the preview of a whole song
 const PIECE = 450; // pictures in one answer: 30 seconds
 const BYTES = W * H * 3;
+const PREVIEW = "This preview shows only the curtain, without sound.";
 
 async function unpack(text) {
   const packed = Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
@@ -290,12 +291,14 @@ export function previewSong(app, { song_key, name, versions, position = 0 }) {
     <canvas class="grid"></canvas>
     <div class="bar"><button class="iconbtn" data-a="play" disabled><ha-icon></ha-icon></button>
       <input type="range" min="0" max="1" step="0.1" value="0" aria-label="Position in the song" disabled><output>0:00</output></div>
-    <div class="hint" role="status"></div><button class="sec hide" data-a="again">Try again</button></div>`;
+    <div class="hint" role="status"></div><button class="sec hide" data-a="again">Try again</button>
+    ${app.tabs.room ? '<button class="sec" data-a="room">Show it in the 3D room, with the lights</button>' : ""}</div>`;
   const $ = (sel) => bg.querySelector(sel);
   const [play, slider, time, note, again] = [$('[data-a="play"]'), $("input"), $("output"), $('[role="status"]'), $('[data-a="again"]')];
   const grid = new LedGrid($("canvas"));
   grid.onScreen = true;
   let pictures = null;
+  let choreography = versions[0].id;
   let at = position;
   let playing = !matchMedia("(prefers-reduced-motion: reduce)").matches;
   let last = 0;
@@ -330,6 +333,7 @@ export function previewSong(app, { song_key, name, versions, position = 0 }) {
     }
   };
   const open = (id) => {
+    choreography = id;
     pictures = new Pictures(app, song_key, id);
     shown = null;
     say("Loading pictures…");
@@ -347,7 +351,7 @@ export function previewSong(app, { song_key, name, versions, position = 0 }) {
       }
     } else {
       if (frame !== shown && (!shown || frame.byteOffset !== shown.byteOffset || frame.buffer !== shown.buffer)) grid.set((shown = frame));
-      if (note.textContent !== "The preview has no sound." && !pictures.failed) say("The preview has no sound.");
+      if (note.textContent !== PREVIEW && !pictures.failed) say(PREVIEW);
       if (playing) {
         at += passed;
         if (at >= pictures.seconds) {
@@ -383,6 +387,10 @@ export function previewSong(app, { song_key, name, versions, position = 0 }) {
     if (ev.target === bg) close();
   });
   $('[data-a="close"]').onclick = close;
+  if ($('[data-a="room"]')) $('[data-a="room"]').onclick = () => {
+    close();
+    app.openTab("room", { song_key, id: choreography, at, play: playing });
+  };
   play.onclick = () => {
     if (!playing && at >= pictures.seconds) at = 0;
     playing = !playing;

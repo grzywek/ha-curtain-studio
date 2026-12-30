@@ -94,6 +94,24 @@ class Lights:
             await store._save()  # noqa: SLF001
         async_dispatcher_send(self.hass, SIGNAL_CHOREOGRAPHY, choreography.partition(":")[0], LIT)
 
+    # ---------------------------------------------------------------- for the page
+    def has(self, choreography: str) -> bool:
+        """Whether there is light for this version of a choreography."""
+        facts = self.store._facts(self.store._home(choreography))  # noqa: SLF001
+        return facts is not None and self._fits(facts)
+
+    async def file(self, choreography: str) -> bytes:
+        """The lights file as the worker sent it, for the preview of the room. Raises ChoreographyError."""
+        choreography = self.store._home(choreography)  # noqa: SLF001
+        async with self.store._files:  # noqa: SLF001
+            if not self.has(choreography):
+                raise ChoreographyError("This choreography has no light for the room.")
+            path = self.store._path(choreography).with_suffix(LIGHTS)  # noqa: SLF001
+            try:
+                return await self.hass.async_add_executor_job(path.read_bytes)
+            except OSError as err:
+                raise ChoreographyError(f"The light of this choreography cannot be read: {err.strerror or err}.") from err
+
     # ---------------------------------------------------------------- for a show
     async def of(self, choreography: str) -> LightsFile | None:
         """The light for a choreography. None: there is none, or it cannot be read. Then the worker is asked for it again."""

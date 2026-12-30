@@ -1,7 +1,7 @@
 // Curtain Studio – the room in 3D with its lights (docs/adr/029): <curtain-room>, used by the panel's tab Room and by tools/room-preview.
 //
 // `room`: a room file (room_scene.js reads it). The event "room-changed" carries it with the lights as the user has set them.
-// `songs`: [{id, title, artist, sound, rate, offset, choreographies: [{name, lights, load()}]}]. load() gives {song, audio}: the song as room_light.js wants
+// `songs`: [{id, title, artist, sound, rate, offset, choreographies: [{id, name, lights, load()}]}]. load() gives {song, audio}: the song as room_light.js wants
 //   it and the address of its sound. `lights`: [{name, designed, load()}], the lights files made for it, the best one first; their load() gives what
 //   readLights gives. `rate` and `offset`: room_songs.js. `sound`: whether there is a recording, as far as that is known. A song with one
 //   choreography can have `lights` and `load` itself.
@@ -174,7 +174,12 @@ export class CurtainRoom extends HTMLElement {
     });
   }
   set songs(list) {
+    this.setSongs(list);
+  }
+  /** The same, and one of them is opened: `{id, choreography, at, play}`, with the `id` of one of its choreographies and the second to begin at. */
+  setSongs(list, open = null) {
     this._songs = list || [];
+    this.first = open || this.first;
     if (this.view3d) this._songList();
   }
   set room(raw) {
@@ -547,9 +552,20 @@ export class CurtainRoom extends HTMLElement {
 
   // ------------------------------------------------------------ songs
   _songList() {
+    const first = this.first, song = first && this._songs.find((s) => s.id === first.id);
+    this.first = null;
+    if (song) return void this._openAt(song, first);
     if (this.mode === "live") return;
     this._transport();
     if (!this.song || (this.song.demo && this._songs.length && !this.touched)) this._choose(this._songs[0]?.id || "demo");
+  }
+  /** Open what somebody chose outside the room. */
+  async _openAt(song, { choreography, at = 0, play = false }) {
+    this.touched = true;
+    if (this.mode === "live") this._setMode("preview");
+    if (!(await this._choose(song.id, false, false, choreographiesOf(song).find((v) => v.id === choreography)?.name))) return;
+    if (at) this.seek(at);
+    if (play && !this.running) this.toggle();
   }
   _transport() {
     const bar = this.$(".bar");
@@ -733,8 +749,8 @@ export class CurtainRoom extends HTMLElement {
   _rest(now) {
     this.toggleAttribute("idle", this._isFull() && this.running && !this.held?.size && this.$(".songs").hidden && now - (this.usedAt || 0) > 4000);
   }
-  /** Open a song. `stay`: it is the same one with another choreography, so it goes on where it is. */
-  async _choose(id, play = false, stay = false) {
+  /** Open a song. `stay`: it is the same one with another choreography, so it goes on where it is. True: it is open now. */
+  async _choose(id, play = false, stay = false, name = this.wish.version) {
     const wanted = (this.wanted = {}), entry = this._songs.find((s) => s.id === id);
     this.songId = id;
     const say = (text) => {
@@ -743,11 +759,12 @@ export class CurtainRoom extends HTMLElement {
     };
     const slow = setTimeout(say, 400, "Loading the song…");
     try {
-      const versions = entry ? choreographiesOf(entry) : [], version = versions.find((v) => v.name === this.wish.version) || versions[0], sources = version?.lights || [];
+      const versions = entry ? choreographiesOf(entry) : [], version = versions.find((v) => v.name === name) || versions[0], sources = version?.lights || [];
       const source = sources.find((s) => s.name === this.wish.light) || sources[0] || null, timing = timingOf(entry);
       const [{ song, audio }, read] = await Promise.all([version ? version.load() : demoSound().then((audio) => ({ song: demoSong(), audio })), this._read(source)]);
       if (wanted !== this.wanted) return; // another song was chosen meanwhile
       this._use(song, audio, id, { play, stay, versions, version: version?.name, sources, source, read, timing });
+      return true;
     } catch (e) {
       const said = this.$("#fileerror");
       if (said) said.textContent = `Could not open the song: ${e.message}`;

@@ -45,7 +45,7 @@ const only = new URLSearchParams(location.search).get("only");  // ?only=wired: 
 const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
 const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [],
-  levels: { calm: { brightness: 50 }, normal: { brightness: 50, darkness: 60 }, party: { brightness: 50, darkness: 70 } } };
+  levels: { calm: { curtain: 100, strips: 50, lamps: 50, white: 0 }, normal: { curtain: 100, strips: 50, lamps: 50, darkness: 60 }, party: { curtain: 100, strips: 50, lamps: 50, darkness: 70 } } };
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 const made = { made: now(), designer: "a model, medium, brief 8", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
 // What Home Assistant decides for a song (Choreographies.find), in short: the choice if it can play, else the first one there is.
@@ -69,7 +69,8 @@ const choicesOf = (song) => {
   const auto = !unavailable.own ? "own" : drawn.find((u) => !unavailable[u]) || "scene";
   const plays = pick && !unavailable[pick] ? pick : auto;
   const line = song.line === "Plays with the song." && plays !== "own" ? "Its own choreography is ready." : song.line;
-  return { ...song, line, pick, drawn, unavailable, why: (pick && unavailable[pick]) || "", plays };
+  const lit = [...(song.made ? ["own"] : []), ...drawn];
+  return { ...song, line, pick, drawn, lit, unavailable, why: (pick && unavailable[pick]) || "", plays };
 };
 const shows = [{ id: "s1", name: "Evening show", song: { title: "Test Song", artist: "Test Artist", uris: [] } }];
 const started = Date.now() - 20000;
@@ -227,6 +228,11 @@ const answers = {
     const { total, fps, piece, pieces } = data.choreography;
     return { start: msg.start, count: Math.min(piece, total - msg.start), total, fps, strongest: 30, pictures: pieces[msg.start / piece] };
   },
+  // In pieces of 300 bytes, so that there are several. The page joins them.
+  "curtain_studio/choreographies/lights": ({ start }) => {
+    const bytes = atob(data.lights), piece = 300;
+    return { start, piece, total: bytes.length, data: btoa(bytes.slice(start, start + piece)) };
+  },
   "curtain_studio/choreographies/request": (msg) => {
     let song = data.songs.find((s) => s.key === msg.song_key);
     const line = song?.analysed ? "Waiting for the worker." : "Waiting for you to play the song from start to end.";
@@ -259,8 +265,8 @@ const answers = {
     lighting.mode = mode;
     return lighting;
   },
-  "curtain_studio/lighting/levels": ({ mode = lighting.mode, brightness, darkness }) => {
-    Object.assign(lighting.levels[mode], JSON.parse(JSON.stringify({ brightness, darkness })));
+  "curtain_studio/lighting/levels": ({ type, mode = lighting.mode, ...levels }) => {
+    Object.assign(lighting.levels[mode], levels);
     return lighting;
   },
   "curtain_studio/lighting/lamps": ({ lamps, curtain }) => Object.assign(lighting, { lamps: lamps.map((l) => ({ ...l, now: { id: l.id, name: l.name, state: "idle", problem: "", sent: 0 } })), curtain }),

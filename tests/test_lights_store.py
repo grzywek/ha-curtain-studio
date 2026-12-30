@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import base64
+
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from custom_components.curtain_studio.choreography import LIT, PICTURE_BYTES, SIGNAL_CHOREOGRAPHY, Choreographies, song_key
+from custom_components.curtain_studio import ws_choreography
+from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.worker_api import API
 
 from .lamp_fakes import header, mode_bytes, pack
@@ -52,6 +56,28 @@ async def test_the_worker_learns_how_a_drawing_was_made(desk) -> None:  # noqa: 
     assert (await desk.store.universal_next([TIDE], covers=True))["cover"] == 0.67
     await desk.store.universal_store(file(SONG, universal={"id": "tide", "name": "Tide", "version": "1", "cover": 0.67}))
     assert [(one["id"], one["cover"]) for one in desk.store.lights.missing()] == [(f"{KEY}:tide", 0.67)]
+
+
+async def test_the_page_gets_the_light_as_the_worker_sent_it(hass: HomeAssistant, desk, hass_ws_client, monkeypatch) -> None:  # noqa: F811
+    """The room's preview showed an idea of its own in place of the light that was designed for the song (2026-12-30)."""
+    client = await hass_ws_client(hass)
+    monkeypatch.setattr(ws_choreography, "LIGHT_PIECE_BYTES", 100)
+
+    async def ask(**fields) -> dict:
+        await client.send_json_auto_id({"type": f"{DOMAIN}/choreographies/lights", "song_key": KEY, **fields})
+        return await client.receive_json()
+
+    await desk.store.store(file(SONG))
+    assert desk.store.status()[0]["lit"] == []
+    assert (await ask(start=0))["error"]["message"] == "This choreography has no light for the room."
+    sent = light()
+    await desk.store.lights.take(KEY, sent)
+    assert desk.store.status()[0]["lit"] == ["own"]
+    pieces = [(await ask(start=at))["result"] for at in range(0, len(sent), 100)]
+    assert b"".join(base64.b64decode(p["data"]) for p in pieces) == sent and {p["total"] for p in pieces} == {len(sent)} and len(pieces) > 1
+    assert not (await ask(start=0, universal_id="tide"))["success"]
+    await desk.store.store(file(SONG, made="2026-12-29T12:00:00+01:00"))  # that light belongs to the old one
+    assert desk.store.status()[0]["lit"] == [] and not (await ask(start=0))["success"]
 
 
 async def test_light_for_another_version_is_refused(desk) -> None:  # noqa: F811

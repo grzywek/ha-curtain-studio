@@ -1071,6 +1071,7 @@ class Choreographies:
         return {
             "pick": choice.pick, "plays": choice.plays, "why": choice.why, "unavailable": {pick: why for pick, why in reasons.items() if why},
             "drawn": [u for u in self.universal if any(self.has(f"{k}:{u}") for k in keys)],
+            "lit": [pick for pick in (OWN, *self.universal) if any(self.lights.has(k if pick == OWN else f"{k}:{pick}") for k in keys)],
         }
 
     def of_track(self, track: Track) -> dict[str, Any]:

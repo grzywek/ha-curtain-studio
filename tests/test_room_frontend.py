@@ -170,6 +170,18 @@ def test_live_shows_the_curtain_as_the_people_in_the_room_see_it(page: dict[str,
     assert live["moving"]["lit"] == [0] and "stays still" in live["moving"]["note"]
 
 
+def test_the_room_plays_the_light_that_was_made_for_a_song(page: dict[str, Any]) -> None:
+    """2026-12-30: the tab showed the curtain's choreography with an idea of its own for the lamps, although a light was designed for the song."""
+    songs = page["songs"]
+    assert songs["songs"] == [
+        ["a", [["The song's own", [["Designed for this song", True]]], ["Tide", []], ["Reef", [["Made for this choreography", False]]]]],
+        ["b", [["Reef", []], ["Tide", []]]],  # what plays with the song comes first
+    ]
+    assert songs["file"] == songs["again"] == [7, 1, 8, 2, 9] and songs["pieces"] == 6
+    asked = {"type": "curtain_studio/choreographies/lights", "song_key": "a"}
+    assert songs["asked"] == [asked, {**asked, "universal_id": "reef"}]
+
+
 def test_nobody_walks_through_a_wall_or_a_cupboard(walk: dict[str, Any]) -> None:
     assert walk["lost"] == 0 and walk["inside"] == 0
     # A wall takes away only the part of the step that goes into it. Before, the step was refused and one stuck to the wall.

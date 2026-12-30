@@ -19,6 +19,7 @@ from .ma import MusicAssistantMissing, fetch_song
 from .ws import _guard
 
 MAX_PICTURES = 450  # in one answer: half a minute of a song
+LIGHT_PIECE_BYTES = 1_048_576  # of a lights file in one answer: whole ones have up to 12 MB
 PLAYS = ("playing", "paused", "buffering")
 
 
@@ -283,6 +284,21 @@ async def ws_beats(hass, connection, msg):
     return await choreographies(hass).beats(_named(msg))
 
 
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "curtain_studio/choreographies/lights", vol.Required("song_key"): str, vol.Optional("universal_id"): str,
+        vol.Required("start"): vol.All(int, vol.Range(min=0)),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_lights(hass, connection, msg):
+    """A piece of a choreography's lights file (docs/lights-format.md) for the preview of the room, from byte ``start`` on, as base64."""
+    data = await choreographies(hass).lights.file(_named(msg))
+    piece = data[msg["start"] : msg["start"] + LIGHT_PIECE_BYTES]
+    return {"start": msg["start"], "piece": LIGHT_PIECE_BYTES, "total": len(data), "data": base64.b64encode(piece).decode()}
+
+
 CHOREOGRAPHY_WS = (
-    ws_choreographies, ws_playing, ws_request, ws_cancel, ws_switch, ws_delete, ws_pick, ws_universal_switch, ws_pictures, ws_beats,
+    ws_choreographies, ws_playing, ws_request, ws_cancel, ws_switch, ws_delete, ws_pick, ws_universal_switch, ws_pictures, ws_beats, ws_lights,
 )

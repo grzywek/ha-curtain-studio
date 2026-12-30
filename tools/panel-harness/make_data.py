@@ -37,9 +37,25 @@ def choreography(seconds: int = 75) -> dict:
     return {"total": seconds * FPS, "fps": FPS, "piece": MAX_PICTURES, "pieces": pieces}
 
 
+def lights(seconds: int = 75) -> str:
+    """An invented lights file (docs/lights-format.md) for the example room: the shelf is green and the screen pink, so that anybody sees that this light
+    plays and not an idea of the page. In calm, both are blue. In party, they swap with every beat."""
+    room = [{"id": "shelf", "kind": "strip", "cells": 20}, {"id": "screen", "kind": "strip", "cells": 20}]
+    blue, green, pink = bytes((20, 40, 200)), bytes((20, 220, 60)), bytes((230, 20, 140))
+    sides = {"calm": lambda n: (blue, blue), "normal": lambda n: (green, pink), "party": lambda n: (green, pink) if n // 5 % 2 else (pink, green)}
+    head = {
+        "song": {"title": "Test Song", "artist": "Test Artist", "duration": seconds, "uris": []}, "choreography": "", "made": "", "by": "the panel harness",
+        "designer": "a model", "idea": "The shelf is green and the screen pink.", "as_designed": True, "lights": room, "modes": [{"id": mode, "fps": 10} for mode in sides],
+    }
+    text = json.dumps(head).encode()
+    body = b"".join(side * 20 for colours in sides.values() for n in range(seconds * 10) for side in colours(n))
+    return base64.b64encode(b"CSLT\x01" + len(text).to_bytes(4, "big") + text + zlib.compress(body)).decode()
+
+
 def main() -> None:
     data = {
         "choreography": choreography(),
+        "lights": lights(),
         "catalogue": {"effects": effect_list(), "gallery": gallery_list(), "categories": CATEGORIES, "palettes": PALETTES},
         "info_lists": {
             "fonts": list(FONTS),
