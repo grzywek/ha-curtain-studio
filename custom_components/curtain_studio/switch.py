@@ -1,20 +1,58 @@
-"""Switch: the schedule on or off for one curtain."""
+"""Switches: the schedule on or off for one curtain, and for the home the light that follows the television."""
 
 from __future__ import annotations
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .entity import EngineEntity
+from .lights_file import SIGNAL_LIGHTING
 from .scheduler import SIGNAL_SCHEDULE
+from .tv import Television
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
     add([ScheduleSwitch(entry.runtime_data)])
+    lighting = hass.data[DOMAIN].get("lighting")
+    television = lighting.television if lighting is not None else None
+    if television is not None and television.switch_of in (None, entry.entry_id):  # the home has one, however many curtains there are
+        television.switch_of = entry.entry_id
+        add([TelevisionSwitch(television)])
+
+
+class TelevisionSwitch(SwitchEntity):
+    """Whether the lights of the home follow the picture of the projector (docs/adr/044)."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "television"
+    _attr_unique_id = "television"
+    _attr_icon = "mdi:television-ambient-light"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, "home")}, name="Curtain Studio", entry_type=DeviceEntryType.SERVICE)
+
+    def __init__(self, television: Television) -> None:
+        self.television = television
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_LIGHTING, self.async_write_ha_state))
+
+    async def async_will_remove_from_hass(self) -> None:
+        self.television.switch_of = None
+
+    @property
+    def is_on(self) -> bool:
+        return self.television.on
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.television.set(on=True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.television.set(on=False)
 
 
 class ScheduleSwitch(EngineEntity, SwitchEntity):

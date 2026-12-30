@@ -147,6 +147,9 @@
     "switch": {
       "schedule": {
         "name": "Schedule"
+      },
+      "television": {
+        "name": "Light with television"
       }
     }
   }

@@ -380,3 +380,22 @@ async def test_opening_preserves_the_lights_and_gets_the_fitted_beats(hass: Home
     (cue,) = lane["cues"]
     assert cue["look"]["style"] == "cascade" and len(cue["look"]["times"]) > 300
     assert not lane["brightness"] and not lane["accents"]
+
+
+@pytest.mark.parametrize("television", [True, False])
+async def test_a_song_gets_the_lights_back_that_the_television_took_while_it_was_paused(hass: HomeAssistant, stage, television: bool) -> None:
+    """A show that somebody stopped stays stopped until the next song. One that gave way to the television (tv.py) starts again with the music."""
+    t = song()
+    await start_song(hass, stage, t)
+    await settle(hass, stage)
+    await stage.time.advance(5)
+    set_ma_player(hass, stage.time, t, state="paused", position=5)
+    await run_out(stage.time, next(iter(stage.manager.runners.values())).stop("the television has the lights now"))
+    if television:
+        stage.hass_auto.lost_lights(MA_PLAYER)
+    await stage.time.advance(60)
+    assert stage.manager.runners == {}  # not while the music is paused
+    set_ma_player(hass, stage.time, t, position=5)
+    await asyncio.sleep(0.05)
+    await settle(hass, stage)
+    assert bool(stage.manager.runners) is television

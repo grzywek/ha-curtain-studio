@@ -27,12 +27,13 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
 
 from .bulbs import JOIN_S, MESSAGES_PER_S, Airtime, Bulb
 from .clock import REAL_TIME, TimeSource, Track
 from .lamp_plan import MOST_FLASHES
-from .lamps import FAILED, MIDDLE, TAKEN, Spread, brightest
+from .lamps import FAILED, MIDDLE, PLAYING, TAKEN, Spread, brightest
 from .lights_file import Light, LightsFile, ModeLight
 from .live_light import LiveLight, LiveMode
 from .wire import Connect
@@ -181,7 +182,20 @@ class RoomLamps:
 
     def brightest(self, lamp: dict[str, Any]) -> float:
         """The share of its full light that a lamp gives at most now."""
-        return brightest(lamp, self.mode.id, self._brightness(lamp, self.mode.id))
+        mode = self.file.bright_as if isinstance(self.file, LiveLight) else None
+        return brightest(lamp, mode or self.mode.id, self._brightness(lamp, self.mode.id))
+
+    async def everyday(self, lamps: list[dict[str, Any]]) -> set[str]:
+        """The ids of those of these lamps that somebody has switched on, and that do not play. A strip that does not answer is not one of them."""
+        out = {
+            lamp["id"] for lamp in lamps
+            if "light" in lamp and (state := self.hass.states.get(lamp["light"])) is not None and state.state == STATE_ON
+            and not ((bulb := self._bulbs.get(lamp["light"])) is not None and bulb.state == PLAYING)
+        }
+        places = {(lamp["wled"]["host"], lamp["wled"]["port"]) for lamp in lamps if "wled" in lamp}
+        places -= {place for place, each in self._controllers.items() if each.stream.running}
+        lit = {place for place, on in zip(places, await asyncio.gather(*(self._stream(*place).lit() for place in places)), strict=True) if on}
+        return out | {lamp["id"] for lamp in lamps if "wled" in lamp and (lamp["wled"]["host"], lamp["wled"]["port"]) in lit}
 
     def light(self, lamp: dict[str, Any]) -> Light | None:
         """Where a lamp's light is in the file.

@@ -11,6 +11,7 @@ from .const import DOMAIN
 from .light_test import LightTest
 from .lighting import SETTINGS, Lighting, NeedsConfirmation
 from .lights_file import SIGNAL_LIGHTING
+from .tv import LEVELS, Television
 from .ws import _guard
 
 
@@ -138,6 +139,35 @@ async def ws_light_test_stop(hass, connection, msg):
     return light_test(hass).status()
 
 
+def television(hass: HomeAssistant) -> Television:
+    found = lighting(hass).television
+    if found is None:
+        raise ValueError("The television is not loaded.")
+    return found
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/television/set", vol.Optional("on"): bool, **{vol.Optional(kind): vol.Any(int, float) for kind in LEVELS}}
+)
+@websocket_api.async_response
+@_guard
+async def ws_television_set(hass, connection, msg):
+    """Switch the light with the television on or off, or change how bright a kind of light gets with it, from 0 to 100 (tv.py)."""
+    await television(hass).set(**{name: msg[name] for name in ("on", *LEVELS) if name in msg})
+    return lighting(hass).status()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/television/allow", vol.Required("address"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_television_allow(hass, connection, msg):
+    """Let the projector at this address send its picture, in place of the one before."""
+    await television(hass).allow(msg["address"])
+    return lighting(hass).status()
+
+
 LIGHTING_WS = (
+    ws_television_set, ws_television_allow,
     ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_lighting_hue_connect, ws_lighting_hue_forget, ws_light_test, ws_light_test_start, ws_light_test_stop,
 )

@@ -203,6 +203,11 @@ class WledStream:
             self._tell(NOT_REACHED, why)
 
     # ---------------------------------------------------------------- watching
+    async def lit(self) -> bool:
+        """Whether somebody has the strip on as an ordinary light. The stream itself does not count: WLED keeps its own state below it."""
+        state = await self._ask(STATE)
+        return state is not None and bool(state.get("on")) and bool(state.get("bri", 1))
+
     async def _ask(self, path: str) -> dict[str, Any] | None:
         try:
             return await self._fetch(path)

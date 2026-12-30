@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
@@ -44,6 +44,7 @@ from .room_lamps import RoomLamps
 if TYPE_CHECKING:
     from .choreography import Choreographies
     from .runner import CurtainWorker, ShowRunner
+    from .tv import Television, TvShow
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +59,7 @@ LIGHTS = {"curtain": 100, "strips": MIDDLE, "lamps": MIDDLE}  # the kinds of lig
 LEVELS = {CALM: {**LIGHTS, "white": 0}, **{mode: {**LIGHTS, "darkness": dark} for mode, dark in darkness.DEFAULT.items()}}
 CURTAIN_DIMS, CURTAIN_LEAST = 1.5, 0.03  # its light has few steps close to dark, so it does not go as low as the lamps
 SETTINGS = ("brightness", *LIGHTS, "darkness", "white")  # what `set_levels` takes
+TELEVISION = "television"  # the trigger of what tv.py gives the lamps in place of a show
 CONFIRM_PARTY = 'The mode stays as it is for now. To confirm, choose Party once in Curtain Studio, or call the action "Set lighting mode" with "I have read the warning" switched on.'
 
 
@@ -99,11 +101,12 @@ class Lighting:
         self.lamps: list[dict[str, Any]] = []
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
         self.hue = Bridges(hass, time_source, lambda: self.room.stream_changed(), **{key: drivers.pop(f"hue_{key}") for key in ("call", "connect") if f"hue_{key}" in drivers})
-        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, fast=self.hue.stream, brightness=lambda lamp, mode: 100 if self._tests(self.runner) else self.levels[mode][kind_of(lamp)], **drivers)
+        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, fast=self.hue.stream, brightness=self._brightness, **drivers)
         self.show: ShowRunner | None = None  # the last one that began to follow its song
-        self.runner: ShowRunner | None = None  # the same, if the lamps play with it
+        self.runner: ShowRunner | TvShow | None = None  # the same, if the lamps play with it, or the television
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
         self.numbers_of: str | None = None  # and the one that has its settings (number.py)
+        self.television: Television | None = None  # the lights follow the television's picture (tv.py)
         self._begins: asyncio.Task | None = None
         self._unsub = async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
 
@@ -151,10 +154,17 @@ class Lighting:
     def _told(self) -> None:
         async_dispatcher_send(self.hass, SIGNAL_LIGHTING)
 
+    def _brightness(self, lamp: dict[str, Any], mode: str) -> float:
+        """The owner's setting for a lamp, from 0 to 100. The television has its own (tv.py)."""
+        if self._tests(self.runner):
+            return 100
+        return (self.runner.levels if self._television(self.runner) else self.levels[mode])[kind_of(lamp)]
+
     def status(self) -> dict[str, Any]:
         now = {each["id"]: each for each in self.room.status()}  # while the owner saves other lamps, these are still the old ones for a moment
         return {
             "mode": self.mode, "modes": list(MODES), "levels": {mode: dict(levels) for mode, levels in self.levels.items()}, "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain, "hue": self.hue.status(),
+            "television": self.television.status() if self.television is not None else None,
             "lamps": [{**lamp, "now": now.get(lamp["id"], {"id": lamp["id"], "name": lamp["name"], "state": IDLE, "problem": "", "sent": 0})} for lamp in self.lamps],
         }
 
@@ -214,7 +224,7 @@ class Lighting:
         self.levels[mode].update(wanted)
         if self.levels[mode] == before:
             return
-        if mode == self.mode and self.runner is not None and not self._tests(self.runner):
+        if mode == self.mode and self.runner is not None and not self._tests(self.runner) and not self._television(self.runner):
             now = self.levels[mode]
             if before.get("darkness") != now.get("darkness") or self._made_for(mode, before) != self._made_for(mode, now):
                 self.begin(self.runner)  # its light has to be made again
@@ -257,6 +267,23 @@ class Lighting:
         from .runner import LIGHT_TEST  # noqa: PLC0415
 
         return runner is not None and runner.trigger == LIGHT_TEST
+
+    @staticmethod
+    def _television(runner: ShowRunner | TvShow | None) -> TypeGuard[TvShow]:
+        """Whether the lamps follow the television now, which is no show (tv.py)."""
+        return runner is not None and runner.trigger == TELEVISION
+
+    async def follow_television(self, show: TvShow, light: LiveLight, left_out: set[str]) -> None:
+        """The lamps play the light of the television until `end`, or until a show begins. `left_out`: the ids of lamps that stay as they are."""
+        if self._begins is not None:
+            self._begins.cancel()
+            self._begins = None
+        self.runner = show
+        lamps = [{**lamp, "enabled": False} if lamp["id"] in left_out else lamp for lamp in self.lamps]
+        if lamps != self.room.lamps:
+            await self.room.change_lamps(lamps)
+        if self.runner is show:  # else a show has begun meanwhile
+            await self.room.play(show, light, self.mode)
 
     def _curtain_of(self, runner: ShowRunner) -> CurtainWorker | None:
         """The curtain in the lamps' room, if the show plays on it."""
@@ -343,14 +370,14 @@ class Lighting:
         if runner is self.runner:
             self.room.poke(kind)
 
-    async def end(self, runner: ShowRunner, *, between_songs: bool = False) -> None:
+    async def end(self, runner: ShowRunner | TvShow, *, between_songs: bool = False) -> None:
         """The show is over. Between two songs, the lamps keep their light for a moment."""
         if runner is self.show:
             self.show = None
         if runner is self.runner:
             await self._let_go(runner, between_songs=between_songs)
 
-    async def _let_go(self, runner: ShowRunner, *, between_songs: bool = False) -> None:
+    async def _let_go(self, runner: ShowRunner | TvShow, *, between_songs: bool = False) -> None:
         self.runner = None
         if self._begins is not None:
             self._begins.cancel()
@@ -362,7 +389,7 @@ class Lighting:
 
     @callback
     def _choreography_changed(self, _key: str | None, change: str) -> None:
-        if change == LIT and self.runner is not None and not self.runner.done:
+        if change == LIT and self.runner is not None and not self.runner.done and not self._television(self.runner):
             self.begin(self.runner)  # the light for the song that plays has come
 
     async def shutdown(self) -> None:

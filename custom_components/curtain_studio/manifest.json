@@ -3,7 +3,8 @@
   "name": "Curtain Studio for Hello Fairy",
   "after_dependencies": [
     "music_assistant",
-    "recorder"
+    "recorder",
+    "zeroconf"
   ],
   "bluetooth": [
     {
@@ -22,6 +23,7 @@
     "bluetooth_adapters",
     "frontend",
     "http",
+    "network",
     "panel_custom",
     "websocket_api"
   ],

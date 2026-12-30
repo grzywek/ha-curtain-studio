@@ -150,6 +150,7 @@ class AutoShows:
         self.status: dict[str, dict[str, Any]] = {}
         self._players: tuple[str, ...] = ()
         self._keys: dict[str, str | None] = {}
+        self._lost: set[str] = set()  # players whose lights went to the television while they were paused (tv.py)
         self._tracks: dict[str, Track] = {}  # the same song with its length, which may be corrected
         self._tasks: dict[str, asyncio.Task] = {}
         # Per player, while its song's scene plays: the task that reads the cover, the colours it found, or why there are none.
@@ -332,6 +333,11 @@ class AutoShows:
             self._consider(player, self.hass.states.get(player))
 
     @callback
+    def lost_lights(self, player: str) -> None:
+        """The television took the lights while this player was paused. Its song gets them back when it plays on."""
+        self._lost.add(player)
+
+    @callback
     def _consider(self, player: str, state: State | None) -> None:
         if self.manager.testing is not None:
             state = None  # nobody else gets the lights while they are tested
@@ -359,7 +365,14 @@ class AutoShows:
             self._heard_length(player, track, key)
             if self.capture is not None:
                 self.capture.goes_on(player, track)
+            if player in self._lost and not self.manager.running_on(player):
+                self._lost.discard(player)
+                self._cancel(player)
+                self._tasks[player] = self.hass.async_create_background_task(
+                    self._run(player, track, key, again=True), name=f"curtain_studio lights back {player}"
+                )
             return
+        self._lost.discard(player)
         self._keys[player], self._tracks[player] = key, track
         self._cancel(player)
         if self.capture is not None:

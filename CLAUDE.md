@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.plays`, `curtain_studio.lighting`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.lighting`, `curtain_studio.television`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -134,6 +134,9 @@ shows commit hashes in place of versions (2026-12-27).
   connection (`tests/test_dtls.py` runs it against OpenSSL). `Bulb._go_fast` joins the stream; without it, `bulbs.py` sends commands as for any other lamp.
 - A strip on a board with ESPHome (docs/adr/042): `firmware/esphome/components/curtain_studio_strip` answers like WLED. `stream.h` and `pages.h` must fit `wled_protocol.py` and `wled.py`;
   `tests/test_strip_firmware.py` runs them against each other.
+- Light with television (docs/adr/044): an app on the projector sends small pictures to `tv_pictures.py` (Hyperion's FlatBuffers protocol, port 19400, open only while the feature
+  is on). `tv_light.py` makes the light from them and from the room file: `TvLight` (a `LiveLight`) for `RoomLamps`, `TvCurtain` for a curtain by wire. `tv.py` `Television` decides
+  who has the lights. It is no show: `TvShow` stands in for a `ShowRunner`, and the lamps go on without the curtain. The page's card is `frontend/room_tv.js`.
 - `wled_protocol.py` imports only the standard library: `tools/try_wled.py` loads it without Home Assistant.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
@@ -225,6 +228,9 @@ shows commit hashes in place of versions (2026-12-27).
 - Pass `eager_start=False` to `hass.async_create_background_task` if the coroutine clears the attribute that stores its task. By default, the coroutine runs
   at once, up to its first pause, so it can finish before the attribute is set. A loop that waits for the finished task then never pauses. This froze the
   owner's Home Assistant (2026-12-29).
+- Music comes before the television. `Television` starts only when no show has these lights, and a show takes them from it without asking (`Television._music`). A lamp that is on as normal
+  light when the television starts stays as it is: the strip under the cupboards is the owner's kitchen light, too.
+- Apps with copy protection send a black picture. Do not add or recommend a way around that.
 - Send light to WLED as linear values. Do not apply gamma at any step.
 - Curtain Studio adds no movement of its own to a design, and nothing changes at a moment that nobody hears in the music (docs/adr/036). Movements that changed every
   16 beats made every refrain look different, and the owner said that it felt random and machine-made (2026-12-30).
