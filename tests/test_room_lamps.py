@@ -586,6 +586,28 @@ async def test_a_show_that_somebody_stops_gives_the_room_its_light_at_once(rig: 
     assert rig.wled.live and set(rig.states().values()) == {PLAYING}, "it has the lamps no more"
 
 
+async def test_a_picture_that_is_due_while_the_show_goes_does_not_break_the_strip(rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+    """On 2026-12-30, the owner stopped a show, and the strip under his cupboards asked for one more picture before its stream had ended. The show was gone,
+    so the strip failed and stayed out of the next show for the same song."""
+    room = await rig.start([strip()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(5)
+    (controller,) = room._controllers.values()
+    stop = controller.stream.stop
+
+    async def later() -> None:
+        controller.stream.stop = stop
+        await rig.time.sleep(0.1)  # three pictures are due until the stream ends
+        await stop()
+
+    controller.stream.stop = later
+    going = asyncio.create_task(room.give_back(rig.runner))
+    await rig.time.advance(0.5)
+    await going
+    assert rig.states() == {"shelf": IDLE} and "the pictures ended" not in caplog.text
+    assert rig.wled.at(rig.time.now() - 0.45)[:3] == b"\xff\x00\x00", "it keeps its last picture until then"
+
+
 async def test_a_song_that_begins_while_the_lamps_go_back_waits_for_them(rig: Rig) -> None:
     """Otherwise the light of the show that was stopped would be saved as the room's."""
     await rig.start([bulb()], red)

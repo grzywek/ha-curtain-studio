@@ -545,7 +545,7 @@ class ShowRunner:
         for worker in self.workers:
             try:
                 await worker.stop()
-                if between_songs and isinstance(worker, CurtainWorker):
+                if between_songs and isinstance(worker, CurtainWorker) and self.trigger != LIGHT_TEST:  # the test's pictures go with it
                     await worker.move_on()
             except Exception as err:  # noqa: BLE001 - every lane must get its turn to stop
                 self.errors.append(f"{worker.fixture.name}: could not stop: {err}")

@@ -269,7 +269,7 @@ async def test_it_goes_on_until_it_is_stopped(hass: HomeAssistant, room) -> None
     await until(room, PLAYING)
 
 
-async def test_songs_get_no_lights_meanwhile_and_get_them_back(hass: HomeAssistant, room) -> None:
+async def test_songs_get_no_lights_meanwhile_and_get_them_back(hass: HomeAssistant, room, caplog: pytest.LogCaptureFixture) -> None:
     await room.test.start()
     await until(room, PLAYING)
     await room.time.advance(10)
@@ -279,6 +279,8 @@ async def test_songs_get_no_lights_meanwhile_and_get_them_back(hass: HomeAssista
     await room.time.advance(3)
     assert room.test.state == OFF and "stop" not in room.calls, "the song plays on"
     assert all(each.trigger != "light_test" for each in room.manager.runners.values()) and room.manager.testing is None
+    await room.time.advance(3)
+    assert "job failed" not in caplog.text, "the curtain does not go on with the test, whose pictures are gone"
 
 
 async def test_without_a_listener_the_delay_of_the_speaker_counts(hass: HomeAssistant, room) -> None:

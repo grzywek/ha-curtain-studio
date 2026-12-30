@@ -99,6 +99,8 @@ class Controller:
             left = (1 - gone) ** 2  # so it gets darker evenly for the eye
             self._shown = bytes([int(value * left + 0.5) for value in self._before.ljust(len(self._pixels), b"\0")])
             return self._shown
+        if self.room.runner is None:  # the show is gone, and its stream ends in a moment
+            return self._shown or bytes(len(self._pixels))
         picture = self._picture()
         if gone < 1:
             before = self._before.ljust(len(picture), b"\0")
