@@ -37,6 +37,7 @@ class Board:
 
     def __init__(self, program: Path, pieces: int = 4, order: str = "0 1 2 3 4", most_ma: int = 0) -> None:
         self._process = subprocess.Popen([str(program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        self._last = 0  # when the last packet came
         assert self.ask(f"strip {pieces} {order} {most_ma}") == "ok"
 
     def ask(self, command: str) -> str:
@@ -46,6 +47,7 @@ class Board:
         return self._process.stdout.readline().strip()
 
     def ddp(self, packet: bytes, ms: int = 1000) -> bool:
+        self._last = ms
         return self.ask(f"ddp {ms} {packet.hex()}") == "1"
 
     def wled(self, packet: bytes) -> bool:
@@ -53,8 +55,11 @@ class Board:
 
     @property
     def chips(self) -> list[tuple[int, ...]] | None:
-        """The five bytes of each piece, or None while the strip shows its own light."""
-        answer = self.ask("chips")
+        """The five bytes of each piece when the last picture is reached, or None while the strip shows its own light."""
+        return self.at(self._last + 34)
+
+    def at(self, ms: int) -> list[tuple[int, ...]] | None:
+        answer = self.ask(f"chips {ms}")
         if answer == "own":
             return None
         data = bytes.fromhex(answer)
@@ -160,6 +165,30 @@ def test_nothing_of_the_song_before_is_left_when_a_stream_begins(board: Make) ->
     assert strip.chips == [(255, 0, 0, 0, 0), (0, 0, 0, 0, 0)]
 
 
+def test_the_strip_goes_over_from_one_picture_to_the_next(board: Make) -> None:
+    """The owner on 2026-12-30: "you can see that the changes stutter, they are not as smooth as on the two other controllers, like 15 against 60 pictures a
+    second". On his strip of 5 m, a light that runs along jumps by half a metre from one picture to the next."""
+    strip = board(1)
+    strip.ddp(wled_protocol.packets(bytes((200, 0, 0)), 1)[0], 1000)
+    assert strip.at(1000) == [(200, 0, 0, 0, 0)], "the first one is there at once"
+    strip.ddp(wled_protocol.packets(bytes((0, 100, 0)), 2)[0], 1100)
+    seen = [strip.at(ms)[0][:2] for ms in range(1100, 1141, 8)]  # type: ignore[index]
+    assert seen[0] == (200, 0) and seen[-1] == (0, 100)
+    assert all(a[0] > b[0] and a[1] < b[1] for a, b in zip(seen, seen[1:], strict=False)), "in even steps"
+    assert strip.ask("settled 1120") == "0" and strip.ask("settled 1134") == "1"
+
+
+def test_a_picture_that_comes_early_goes_on_from_what_the_strip_shows(board: Make) -> None:
+    """Over Wi-Fi, pictures come in bunches. The strip must not jump then."""
+    strip = board(1)
+    strip.ddp(wled_protocol.packets(DARK, 1)[0], 1000)
+    strip.ddp(wled_protocol.packets(bytes((200, 0, 0)), 2)[0], 1100)
+    halfway = strip.at(1117)
+    strip.ddp(wled_protocol.packets(DARK, 3)[0], 1117)
+    assert halfway == strip.at(1117) and halfway is not None and 90 < halfway[0][0] < 110
+    assert strip.chips == [(0, 0, 0, 0, 0)]
+
+
 def test_a_picture_that_needs_too_much_current_is_dimmed_as_a_whole(board: Make) -> None:
     picture = bytes((255, 128, 0)) * 60
     free, limited = board(60, most_ma=3000), board(60, most_ma=720)
@@ -172,10 +201,11 @@ def test_a_picture_that_needs_too_much_current_is_dimmed_as_a_whole(board: Make)
 
 def test_curtain_studio_finds_nothing_to_correct_in_the_settings(board: Make) -> None:
     strip = board(64, most_ma=3500)
-    config, info = strip.page("cfg"), strip.page("info 4000000 1")
+    config, info = strip.page("cfg"), strip.page("info 4000000 1 30 120 65535")
     assert wled_protocol.advice(info, config, pixels=64) == []
     assert wled_protocol.takes_white(config)
     assert info["udpport"] == wled_protocol.UDP_PORT and info["uptime"] == 4000000 and info["leds"]["count"] == 64
+    assert info["pictures"] == {"came": 30, "longest_ms": 65535} and info["leds"]["fps"] == 120
     assert "need 65" in wled_protocol.advice(info, config, pixels=65)[0]
 
 
@@ -216,7 +246,7 @@ class Network:
         return Socket()
 
     async def fetch(self, path: str) -> dict[str, Any]:
-        return self.board.page({"/json/state": f"state {self.light}", "/json/info": f"info {int(self.time.now())} 1", "/json/cfg": "cfg"}[path])
+        return self.board.page({"/json/state": f"state {self.light}", "/json/info": f"info {int(self.time.now())} 1 30 120 40", "/json/cfg": "cfg"}[path])
 
 
 async def test_a_song_plays_on_it_like_on_wled(hass: HomeAssistant, board: Make) -> None:

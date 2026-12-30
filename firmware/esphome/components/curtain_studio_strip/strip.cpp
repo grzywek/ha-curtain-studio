@@ -23,6 +23,8 @@ static constexpr uint32_t STEPS_PER_SECOND = 40000000;  // of 25 ns
 static constexpr uint16_t ZERO_HIGH = 12, ZERO_LOW = 39, ONE_HIGH = 32, ONE_LOW = 32;
 static constexpr uint32_t PAUSE_US = 300;
 
+static constexpr uint32_t STEP_US = 8000;  // between two steps of the way from one picture to the next: 125 a second
+
 static constexpr uint32_t STUCK_MS = 200;  // a picture for 1000 pieces takes 64 ms
 static constexpr uint32_t TELL_EVERY_MS = 100;
 static constexpr int PACKETS_AT_ONCE = 8;  // the rest waits for the next loop, so nothing else on the board is late
@@ -31,8 +33,9 @@ void Strip::setup() {
   RAMAllocator<uint8_t> memory(RAMAllocator<uint8_t>::PREFER_INTERNAL);
   this->chip_bytes_ = size_t(this->count_) * CHIP_BYTES;
   this->chips_ = memory.allocate(this->chip_bytes_);
-  uint8_t *pictures = memory.allocate(size_t(this->count_) * Stream::PIXEL_BYTES);
-  if (!this->setup_check(this->chips_ != nullptr && pictures != nullptr, LOG_STR("Not enough memory")))
+  this->picture_ = memory.allocate(size_t(this->count_) * Stream::PIXEL_BYTES);
+  uint8_t *pictures = memory.allocate(size_t(this->count_) * Stream::BYTES);
+  if (!this->setup_check(this->chips_ != nullptr && this->picture_ != nullptr && pictures != nullptr, LOG_STR("Not enough memory")))
     return;
   this->stream_.begin(pictures, this->count_);
 
@@ -135,10 +138,15 @@ bool Strip::ready_() {
 
 void Strip::send_() {
   uint8_t *chip = this->chips_;
+  const uint32_t us = micros();
+  bool more = false;
   if (this->stream_.active()) {
+    this->stream_.picture(this->picture_, us);
+    more = !this->stream_.settled(us);
+    this->counts_.shown++;
     // WLED shares the white between both kinds of white LEDs, with full light from each (its setting "CCT additive blending" at 100 %).
     for (uint16_t i = 0; i < this->count_; i++, chip += CHIP_BYTES) {
-      const uint8_t *from = this->stream_.pixel(i);
+      const uint8_t *from = this->picture_ + size_t(i) * Stream::PIXEL_BYTES;
       put(chip, this->order_, from[0], from[1], from[2], from[3], from[3]);
     }
   } else {
@@ -153,7 +161,8 @@ void Strip::send_() {
     }
   }
   limit(this->chips_, this->chip_bytes_, this->max_current_);
-  this->fresh_ = false;
+  this->fresh_ = more;
+  this->begun_us_ = us;
   this->busy_ = true;
   this->began_at_ = millis();
   const rmt_transmit_config_t config{};
@@ -180,7 +189,7 @@ void Strip::loop() {
     this->told_at_ = now;
     this->tell_();
   }
-  if (this->fresh_ && this->ready_())
+  if (this->fresh_ && this->ready_() && (!this->stream_.active() || micros() - this->begun_us_ >= STEP_US))
     this->send_();
 }
 
@@ -216,8 +225,15 @@ void Strip::receive_(uint32_t now) {
     const ssize_t length = this->pictures_->read(packet, sizeof(packet));
     if (length <= 0)
       break;
-    if (this->stream_.take(packet, length, now))
-      this->fresh_ = true;
+    const uint32_t us = micros();
+    const bool goes_on = this->stream_.active();
+    if (!this->stream_.take(packet, length, now, us))
+      continue;
+    this->fresh_ = true;
+    this->counts_.came++;
+    if (goes_on)
+      this->counts_.longest = std::max<uint32_t>(this->counts_.longest, std::min<uint32_t>((us - this->last_picture_us_) / 1000, UINT16_MAX));
+    this->last_picture_us_ = us;
   }
   for (int n = 0; n < PACKETS_AT_ONCE; n++) {
     const ssize_t length = this->ends_->read(packet, sizeof(packet));
@@ -247,9 +263,16 @@ void Strip::tell_() {
       light.cold = light::to_uint8_scale((1.0f + (white.cold - white.warm) / level) / 2);
   }
   light.effect = this->state_parent_->get_current_effect_index();
+  const uint32_t now = millis();
+  const bool whole = now - this->second_at_ >= 1000;
   LockGuard guard(this->lock_);
   this->told_ = light;
   this->live_ = this->stream_.active();
+  if (whole) {
+    this->second_at_ = now;
+    this->flow_ = this->counts_;
+    this->counts_ = {};
+  }
 }
 
 bool Strip::canHandle(AsyncWebServerRequest *request) const {
@@ -262,17 +285,19 @@ void Strip::handleRequest(AsyncWebServerRequest *request) {
   char url[AsyncWebServerRequest::URL_BUF_SIZE];
   const StringRef path = request->url_to(url);
   Light light;
+  Flow flow;
   bool live;
   {
     LockGuard guard(this->lock_);
     light = this->told_;
+    flow = this->flow_;
     live = this->live_;
   }
   char page[PAGE_BYTES];
   if (path == STATE_PAGE) {
     state_page(page, sizeof(page), light, this->count_);
   } else if (path == INFO_PAGE) {
-    info_page(page, sizeof(page), App.get_name().c_str(), this->count_, esp_timer_get_time() / 1000000, live);
+    info_page(page, sizeof(page), App.get_name().c_str(), this->count_, esp_timer_get_time() / 1000000, live, flow);
   } else {
     config_page(page, sizeof(page), this->count_, this->max_current_);
   }

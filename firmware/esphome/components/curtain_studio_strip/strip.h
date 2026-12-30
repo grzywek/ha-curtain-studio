@@ -68,7 +68,8 @@ class Strip final : public light::AddressableLight, public AsyncWebHandler {
   light::CorrectedBufferColorAccessor pixels_{nullptr, nullptr, {0, 1, 2}, &this->correction_};  // the light's own colours
   White white_;                                                                                  // and its whites, also halfway through a fade
   Stream stream_;
-  uint8_t *chips_{nullptr};  // what goes to the strip
+  uint8_t *picture_{nullptr};  // of the stream, at the moment
+  uint8_t *chips_{nullptr};    // what goes to the strip
   size_t chip_bytes_{0};
   Order order_{0, 1, 2, 3, 4};
 
@@ -77,6 +78,7 @@ class Strip final : public light::AddressableLight, public AsyncWebHandler {
   volatile bool busy_{false};
   volatile uint32_t sent_at_us_{0};
   uint32_t began_at_{0};
+  uint32_t begun_us_{0};
   bool fresh_{true};  // there is something to show that the strip does not have yet
 
   web_server_base::WebServerBase *web_server_{nullptr};
@@ -84,9 +86,11 @@ class Strip final : public light::AddressableLight, public AsyncWebHandler {
   HighFrequencyLoopRequester often_;  // the main loop runs every 16 ms otherwise, and a picture would be up to that late
   bool serving_{false}, failed_{false};
 
-  Mutex lock_;  // for `told_` and `live_`, which the web server's task reads
+  Mutex lock_;  // for `told_`, `live_` and `flow_`, which the web server's task reads
   Light told_;
   bool live_{false};
+  Flow flow_, counts_;  // of the last whole second, and of the one that runs
+  uint32_t second_at_{0}, last_picture_us_{0};
   uint32_t told_at_{0};
 
   float cold_mireds_{154}, warm_mireds_{370};

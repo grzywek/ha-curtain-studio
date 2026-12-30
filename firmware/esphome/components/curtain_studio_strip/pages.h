@@ -28,6 +28,13 @@ struct Light {
   }
 };
 
+/// How the pictures came through in one second, to see from afar why a strip stutters.
+struct Flow {
+  uint16_t came{0};      // whole pictures from the network
+  uint16_t shown{0};     // pictures that went to the strip, with the steps in between
+  uint16_t longest{0};  // milliseconds between two that came
+};
+
 inline int state_page(char *to, size_t size, const Light &light, uint16_t count) {
   const char *on = light.on ? "true" : "false";
   return snprintf(to, size,
@@ -37,11 +44,12 @@ inline int state_page(char *to, size_t size, const Light &light, uint16_t count)
 }
 
 /// `name`: the device's name, which has only letters, digits and hyphens.
-inline int info_page(char *to, size_t size, const char *name, uint16_t count, uint32_t uptime_s, bool live) {
+inline int info_page(char *to, size_t size, const char *name, uint16_t count, uint32_t uptime_s, bool live, const Flow &flow) {
   return snprintf(to, size,
                   "{\"ver\":\"ESPHome\",\"brand\":\"Curtain Studio\",\"product\":\"curtain_studio_strip\",\"name\":\"%s\",\"udpport\":21324,"
-                  "\"live\":%s,\"uptime\":%lu,\"leds\":{\"count\":%u,\"rgbw\":true,\"cct\":true}}",
-                  name, live ? "true" : "false", static_cast<unsigned long>(uptime_s), count);
+                  "\"live\":%s,\"uptime\":%lu,\"leds\":{\"count\":%u,\"fps\":%u,\"rgbw\":true,\"cct\":true},"
+                  "\"pictures\":{\"came\":%u,\"longest_ms\":%u}}",
+                  name, live ? "true" : "false", static_cast<unsigned long>(uptime_s), count, flow.shown, flow.came, flow.longest);
 }
 
 inline int config_page(char *to, size_t size, uint16_t count, uint32_t most_ma) {

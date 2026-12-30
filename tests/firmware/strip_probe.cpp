@@ -3,8 +3,9 @@
 //   ddp <ms> <hex>    a packet on DDP's port; writes 1 if it completes a picture
 //   wled <hex>        a packet on WLED's port; writes 1 if it ends the stream
 //   silent <ms>       writes 1 if the stream is over because nothing came
-//   chips             the bytes that go to the strip, as hex, or "own" while the strip shows its own light
-//   state <on> <bri> <red> <green> <blue> <white> <cold> <effect>, info <uptime> <live>, cfg   the pages
+//   chips <ms>        the bytes that go to the strip then, as hex, or "own" while the strip shows its own light
+//   settled <ms>      writes 1 if the strip shows the last picture and not one on the way to it
+//   state <on> <bri> <red> <green> <blue> <white> <cold> <effect>, info <uptime> <live> <came> <shown> <longest>, cfg   the pages
 
 #include <cstdio>
 #include <iostream>
@@ -39,7 +40,7 @@ int main() {
       unsigned at[5];
       words >> count >> at[0] >> at[1] >> at[2] >> at[3] >> at[4] >> most_ma;
       order = {uint8_t(at[0]), uint8_t(at[1]), uint8_t(at[2]), uint8_t(at[3]), uint8_t(at[4])};
-      pixels.assign(count * Stream::PIXEL_BYTES, 0xAA);  // as memory is before anybody has written to it
+      pixels.assign(count * Stream::BYTES, 0xAA);  // as memory is before anybody has written to it
       stream = Stream();
       stream.begin(pixels.data(), count);
       puts("ok");
@@ -47,7 +48,7 @@ int main() {
       uint32_t now;
       words >> now >> hex;
       const auto packet = from_hex(hex);
-      printf("%d\n", stream.take(packet.data(), packet.size(), now));
+      printf("%d\n", stream.take(packet.data(), packet.size(), now, now * 1000));
     } else if (command == "wled") {
       words >> hex;
       const auto packet = from_hex(hex);
@@ -61,15 +62,22 @@ int main() {
         puts("own");
         continue;
       }
-      std::vector<uint8_t> chips(count * CHIP_BYTES);
+      uint32_t now;
+      words >> now;
+      std::vector<uint8_t> chips(count * CHIP_BYTES), picture(count * Stream::PIXEL_BYTES);
+      stream.picture(picture.data(), now * 1000);
       for (unsigned i = 0; i < count; i++) {
-        const uint8_t *from = stream.pixel(i);
+        const uint8_t *from = &picture[i * Stream::PIXEL_BYTES];
         put(&chips[i * CHIP_BYTES], order, from[0], from[1], from[2], from[3], from[3]);
       }
       limit(chips.data(), chips.size(), most_ma);
       for (const uint8_t byte : chips)
         printf("%02x", byte);
       puts("");
+    } else if (command == "settled") {
+      uint32_t now;
+      words >> now;
+      printf("%d\n", stream.settled(now * 1000));
     } else if (command == "state") {
       unsigned on, bri, red, green, blue, white, cold, effect;
       words >> on >> bri >> red >> green >> blue >> white >> cold >> effect;
@@ -87,8 +95,9 @@ int main() {
     } else if (command == "info") {
       unsigned long uptime;
       unsigned live;
-      words >> uptime >> live;
-      const int length = info_page(page, sizeof(page), "a-device-name-with-31-characters", count, uptime, live);
+      Flow flow;
+      words >> uptime >> live >> flow.came >> flow.shown >> flow.longest;
+      const int length = info_page(page, sizeof(page), "a-device-name-with-31-characters", count, uptime, live, flow);
       puts(length < int(sizeof(page)) ? page : "too long");
     } else if (command == "cfg") {
       const int length = config_page(page, sizeof(page), count, most_ma);

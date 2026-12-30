@@ -16,6 +16,7 @@ A board can run either WLED or ESPHome, and WLED cannot do this board's other wo
 **We have our own ESPHome component that answers like a WLED controller** (`firmware/esphome/components/curtain_studio_strip`). The owner enters the board's address under *LED strip on WLED*, and Curtain Studio needs no change.
 
 - **It accepts the same stream as WLED** (`stream.h`): DDP on port 4048, and the end of a stream on port 21324. Each piece gets its own colour and its own white. After 2.5 seconds without a picture, the strip returns to the light that is set in Home Assistant.
+- **The board fades from each picture to the next.** Curtain Studio sends 30 pictures a second. On this 5 m strip, a moving light can jump by up to half a metre between pictures. The owner saw these jumps on the first evening, but not on his two 2 m strips, which run WLED. So the board takes the 33 ms until the next picture to fade to the newest one, in steps of 8 ms. As a result, changes finish up to 33 ms later than on WLED.
 - **It serves the three pages that Curtain Studio reads** (`pages.h`): `/json/info`, `/json/state` and `/json/cfg`. They tell Curtain Studio whether the board is there and whether somebody has changed the light.
 - **A song does not change the light.** During a song, the strip shows the stream, even if the light in Home Assistant is off. The light keeps its state.
 - **The YAML must name a current limit** (`max_current`). ESPHome refuses it otherwise. A whole strip in one bright colour draws more than a small power supply can give.
@@ -25,7 +26,7 @@ Tests run the component's code against Curtain Studio's code for WLED (`tests/te
 ## Consequences
 
 - When Curtain Studio changes what it sends to WLED or reads from it, this component must change too. The tests fail if the two no longer fit.
-- The board keeps doing its other work during a song. We have not yet measured whether this ever delays a picture.
+- The board keeps doing its other work during a song. To help check a stuttering strip remotely, `/json/info` shows how many pictures arrived in the last second, the longest gap between two pictures, and how many the strip showed, with the steps of the fades.
 - The strip gets each picture at the moment it is due, like the strips on WLED. The curtain's board stores pictures ahead of time (docs/adr/032); this one does not.
 
 ## Rejected
