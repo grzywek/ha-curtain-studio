@@ -14,7 +14,7 @@ export class TelevisionCard {
   update(status) {
     const tv = status.television;
     if (!tv) return;
-    const there = { curtain: true, strips: status.lamps.some((l) => l.wled), lamps: status.lamps.some((l) => l.light) };
+    const follow = status.lamps.filter((l) => l.enabled && l.television), there = { curtain: true, strips: follow.some((l) => l.wled), lamps: follow.some((l) => l.light) };
     const shape = JSON.stringify([tv.on, tv.address, tv.asks, tv.server, tv.port, there]);
     if (shape !== this.shape) {
       this.shape = shape;

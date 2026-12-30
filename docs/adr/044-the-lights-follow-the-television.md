@@ -29,6 +29,8 @@ An app on the projector can capture the screen instead. The owner tried Universa
 - **The television has its own brightness** for the curtain, the strips and the lamps, because light in the room washes out the black in a projected picture. The curtain and the lamps start low.
 - **The lighting mode decides only how fast the light follows.** It is slow in calm, where nothing goes dark suddenly, and faster in normal and party.
 
+**The owner chooses which lamps follow the television.** Each lamp has a check box for it in the tab Room, and it is on at first. The owner asked for it on the first evening, because the ceiling lamps lit up the projection screen. During music, such a lamp plays as before.
+
 **Music comes first.** A show takes the lights at once. The television gets them back ten seconds after the last show, or when the music has been paused for 15 seconds. When the music plays again, the show restarts.
 
 **A lamp that is on as normal light stays as it is.** For example, the strip under the cupboards is also the owner's kitchen light. When somebody switches such a lamp off, it joins in. If somebody uses a lamp during a film, it is left alone until the television is switched off and on.

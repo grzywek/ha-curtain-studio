@@ -66,6 +66,7 @@ def test_curtain_studio_takes_what_the_page_sends(page: dict[str, Any]) -> None:
     assert (strip["cells"], strip["strength"], strip["party"], strip["offset_ms"], strip["enabled"]) == (73, 0.2, 0.9, 40, True)
     assert (spot["light"], spot["strength"], spot["party"], spot["enabled"]) == ("light.new", lamps.STRENGTH, None, False)
     assert strip["way"] == page["where"]["across"]["way"] and spot["side"] == [0.2, 0.2]
+    assert strip["television"] and not spot["television"]
 
 
 def test_the_room_learns_the_lamp_that_was_chosen(page: dict[str, Any]) -> None:

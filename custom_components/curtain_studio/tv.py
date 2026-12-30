@@ -5,7 +5,7 @@ it: two senders on one strip make it flicker.
 
 - **Music comes first.** A show takes the curtain and the lamps at once, as from anything else. The television gets them back QUIET_S after the last show. A show whose
   music is paused for PAUSED_S gives way, and starts again when the music plays on.
-- **Whose lamp.** A lamp that is on as an ordinary light when the television starts stays as it is, and joins in when somebody switches it off. A lamp that somebody uses
+- **Whose lamp.** The owner chooses for each lamp whether it follows the television: one that lights the screen takes its black away. A lamp that is on as an ordinary light when the television starts stays as it is, and joins in when somebody switches it off. A lamp that somebody uses
   during a film is his until the television is switched off and on, like during a song (docs/adr/033).
 - **The end.** Without pictures, or after BLACK_S of black, the lamps get back what they showed before. The curtain goes dark softly and switches off. If it was on before and
   follows the schedule, the schedule gets it back.
@@ -329,7 +329,8 @@ class Television:
         self._asked_at, self._taken, self._tried_at = self.time.now(), False, -1e9
 
     def _lamps(self) -> list[dict[str, Any]]:
-        return [lamp for lamp in self.lighting.lamps if lamp["enabled"]]
+        """Those that the owner lets follow the television."""
+        return [lamp for lamp in self.lighting.lamps if lamp["enabled"] and lamp["television"]]
 
     async def _keep(self, now: float) -> None:
         """Have every light that belongs to it, also after a change of the settings."""
@@ -339,7 +340,8 @@ class Television:
             still = await self.lighting.room.everyday([lamp for lamp in self._lamps() if lamp["id"] in self.left_out])
             joined, self.left_out = still != self.left_out, still
         if self._lamps() and (joined or self.lighting.runner is not self.show):
-            await self.lighting.follow_television(self.show, self._light, self.left_out)
+            others = {lamp["id"] for lamp in self.lighting.lamps if not lamp["television"]}
+            await self.lighting.follow_television(self.show, self._light, self.left_out | others)
         await self._keep_curtain(now)
 
     async def _give_way(self) -> None:

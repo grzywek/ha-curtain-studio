@@ -25,7 +25,7 @@ const fresh = rowsOf(room, []);
 out.fresh = fresh.map(({ id, name, how, light, pixels }) => [id, name, how, light, pixels]);
 const rows = structuredClone(fresh);
 Object.assign(rows[0], { how: "wled", address: " wled-room.local:8080 ", first: 10, reversed: true, offset_ms: 40, edited: true });
-Object.assign(rows[1], { light: "light.new", enabled: false, edited: true });
+Object.assign(rows[1], { light: "light.new", enabled: false, television: false, edited: true });
 out.lamps = lampsOf(room, rows);
 out.entities = entitiesOf(room, rows);
 out.missing = [fresh.map((r) => ({ ...r, how: "light", light: "" })), fresh.map((r) => ({ ...r, how: "wled", address: " " })), rows].map(missingIn);

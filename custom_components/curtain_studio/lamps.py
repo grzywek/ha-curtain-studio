@@ -97,6 +97,7 @@ LAMP = vol.All(
             vol.Optional("offset_ms", default=0): _whole(-MAX_OFFSET_MS, MAX_OFFSET_MS),
             vol.Optional("budget", default=DEFAULT_BUDGET): vol.All(_number, vol.Range(min=0.1, max=50)),  # commands a second for a `light`
             vol.Optional("enabled", default=True): bool,
+            vol.Optional("television", default=True): bool,  # whether it follows the television's picture (tv.py). A ceiling lamp can light the screen
         }
     ),
     _reach,

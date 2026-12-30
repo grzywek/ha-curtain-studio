@@ -56,7 +56,7 @@ export function rowsOf(room, saved, edited = []) {
     return {
       id, name, kind: light.kind, how: wled ? "wled" : entity ? "light" : "none", light: lamp?.light || light.entity || "",
       address: wled ? addressOf(wled) : "", pixels: wled?.pixels ?? (light.kind === "strip" ? pixelsOf(light) : 1), first: wled?.first ?? 0, reversed: wled?.reversed ?? false,
-      offset_ms: lamp?.offset_ms ?? 0, enabled: lamp?.enabled ?? true, budget: lamp?.budget, edited: false,
+      offset_ms: lamp?.offset_ms ?? 0, enabled: lamp?.enabled ?? true, television: lamp?.television ?? true, budget: lamp?.budget, edited: false,
     };
   });
 }
@@ -68,7 +68,7 @@ export function lampsOf(room, rows) {
     return {
       id: r.id, name: r.name, ...(r.how === "light" ? { light: r.light } : { wled: { host, port: port ? Number(port) : 80, first: r.first, pixels: r.pixels, reversed: r.reversed } }),
       cells: cellsOf(light), ...whereIs(light, curtainOf(room)), strength: light.strength ?? STRENGTH[light.kind], party: light.party ?? null,
-      offset_ms: r.offset_ms, enabled: r.enabled, ...(r.budget === undefined ? {} : { budget: r.budget }),
+      offset_ms: r.offset_ms, enabled: r.enabled, television: r.television, ...(r.budget === undefined ? {} : { budget: r.budget }),
     };
   });
 }
@@ -81,7 +81,7 @@ export function entitiesOf(room, rows) {
   });
 }
 
-const plain = (l) => JSON.stringify([l.id, l.name, l.light ?? null, l.wled ? [l.wled.host, l.wled.port ?? 80, l.wled.first ?? 0, l.wled.pixels, l.wled.reversed ?? false] : null, l.cells, l.way, l.side, l.strength, l.party ?? null, l.offset_ms, l.enabled]);
+const plain = (l) => JSON.stringify([l.id, l.name, l.light ?? null, l.wled ? [l.wled.host, l.wled.port ?? 80, l.wled.first ?? 0, l.wled.pixels, l.wled.reversed ?? false] : null, l.cells, l.way, l.side, l.strength, l.party ?? null, l.offset_ms, l.enabled, l.television ?? true]);
 export const same = (lamps, saved) => lamps.length === saved.length && lamps.every((l, i) => plain(l) === plain(saved[i]));
 
 // ---------------------------------------------------------------- words
@@ -208,7 +208,7 @@ export class RoomLamps {
         ${number("pixels", "Pixel count", r.pixels, 'min="1"')}${number("first", "First pixel (from 0)", r.first, 'min="0"')}${tick("reversed", "Reversed")}`;
     return `<div class="rlamp" data-lamp="${esc(r.id)}"><div class="who"><b>${esc(r.name)}</b><span class="hint" data-now="${esc(r.id)}"></span></div>
       <select id="${id("how")}" data-set="how" aria-label="Connection of ${esc(r.name)}">${kinds.map((k) => `<option value="${k}" ${k === r.how ? "selected" : ""}>${HOW[k]}</option>`).join("")}</select>
-      ${r.how === "none" ? "" : `<div class="set">${reach}</div>
+      ${r.how === "none" ? "" : `<div class="set">${reach}${tick("television", "Follows the television")}</div>
         <details data-more="${esc(r.id)}" ${this.open.has(r.id) ? "open" : ""}><summary id="${id("more")}">More</summary><div class="set">
           ${range("strength", "Brightness in Normal", share("normal"), `${share("normal")} %`)}${range("party", "Brightness in Party", share("party"), `${share("party")} %`)}
           ${number("offset_ms", "Delay, ms", r.offset_ms)}${tick("enabled", "Plays in shows")}</div></details>`}</div>`;

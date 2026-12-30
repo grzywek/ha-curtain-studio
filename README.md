@@ -232,6 +232,7 @@ To make each light match the part of the picture nearest to it, add the screen t
 
 - **Brightness:** the sliders below the switch set the curtain, the strips and the lamps. They apply only while you watch. If the picture looks pale, turn down the curtain and the lamps. At 0 %, the curtain stays off.
 - **Music:** songs come first. The lights return to the picture about ten seconds after the music ends, or after a 15-second pause.
+- **Which lamps:** if a lamp shines on the screen, clear its *Follows the television* box under *Connect your lamps* and save. The lamp still plays along with music.
 - **Normal light:** a strip or lamp that is already on stays as it is. Switch it off, and it joins in.
 - **Black picture:** apps with copy protection, such as Netflix, hide their picture from other apps. The lights go dark, and after a minute they return to what they were before.
 - **Picture without colours:** Curtain Studio leaves white out of the light, so the lights stay dark during a black-and-white film. This can also happen with HDR videos, because some devices hide their colours. If it does, choose a lower quality in the video app, for example 1080p.

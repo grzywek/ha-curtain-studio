@@ -216,6 +216,28 @@ async def test_a_lamp_that_is_on_stays_as_it_is_until_somebody_switches_it_off(h
     assert home.bulbs.calls and home.tv.left_out == set() and strip(home)[0] > 90
 
 
+async def test_the_owner_chooses_which_lamps_follow_the_television(hass: HomeAssistant, home) -> None:
+    """The ceiling lamps light the projection screen (the owner, 2026-12-30). During music, they play as before."""
+    async def save(television: bool) -> None:
+        saving = asyncio.get_running_loop().create_task(home.lighting.save_lamps([SHELF, {**SOFA, "television": television}]))
+        await home.time.advance(10)
+        assert saving.done()
+
+    assert home.lighting.lamps[1]["television"]  # also for lamps that were saved before there was a choice
+    await save(False)
+    home.projector.show(RED)
+    await home.time.advance(10)
+    assert strip(home)[0] > 90 and home.bulbs.calls == [] and hass.states.get("light.sofa").state == "off"
+    assert home.tv.status()["text"] == "The lights follow the picture."  # it is no lamp that somebody has switched on
+    await save(True)  # in the middle of a film
+    assert strip(home)[0] > 90 and hass.states.get("light.sofa").state == "on"
+    await save(False)
+    assert strip(home)[0] > 90 and hass.states.get("light.sofa").state == "off"
+    start = await play_show(hass, home, lane((0, home.look)))
+    await home.time.run_until(start + 5)
+    assert next(each for each in home.lighting.room.status() if each["id"] == "sofa")["state"] == "playing"
+
+
 async def test_somebody_who_uses_the_curtain_during_a_film_keeps_it(hass: HomeAssistant, home) -> None:
     home.projector.show(RED)
     await home.time.advance(5)
