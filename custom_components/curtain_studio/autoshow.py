@@ -70,6 +70,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STARTED = ("playing",)
 ACTIVE = ("playing", "paused", "buffering")
+NO_LIGHT = "Light with music is off, so songs get no lights. To change this, switch on “Light with music” in Home Assistant."
 LIVE_NAME_S = 1.5  # how long a live source may take to name its song (0.3 s for Spotify Connect, seen on 2026-12-27)
 LIVE_WAIT_S = 45.0  # how long a first play waits for the relay's beats
 
@@ -149,6 +150,7 @@ class AutoShows:
         self.relay = relay
         self.status: dict[str, dict[str, Any]] = {}
         self._players: tuple[str, ...] = ()
+        self._on = True  # light with music (docs/adr/045). While it is off, songs are followed and recorded as before, but get no lights
         self._keys: dict[str, str | None] = {}
         self._lost: set[str] = set()  # players whose lights went to the television while they were paused (tv.py)
         self._tracks: dict[str, Track] = {}  # the same song with its length, which may be corrected
@@ -177,6 +179,10 @@ class AutoShows:
     def refresh(self) -> None:
         """Follow the players whose auto shows are on (after every settings save)."""
         self._beat_light_changed()
+        if self.store.light_with_music != self._on:
+            self._on = self.store.light_with_music
+            for player in self._players:
+                self._switched(player)
         players = tuple(sorted(p for p, cfg in self.store.auto_settings().items() if cfg["enabled"]))
         if players == self._players:
             self._let_go()
@@ -201,6 +207,26 @@ class AutoShows:
             # A song that already plays gets its show now (Home Assistant restarted, or auto shows just turned on).
             self._consider(player, self.hass.states.get(player))
         self._let_go()
+
+    @callback
+    def _switched(self, player: str) -> None:
+        """Light with music was switched on or off while this player may play a song."""
+        begun = self._tasks.get(player)
+        key, state = self._keys.get(player), self.hass.states.get(player)
+        self._cancel(player)
+        if key is not None and state is not None and (track := Track.from_state(state)) is not None and song_key(track) == key:
+            self._tasks[player] = self.hass.async_create_background_task(
+                self._run(player, track, key, again=True), name=f"curtain_studio light with music {player}"
+            )
+        if not self._on:
+            self.hass.async_create_background_task(self._without_lights(player, begun), name=f"curtain_studio no lights {player}")
+
+    async def _without_lights(self, player: str, begun: asyncio.Task | None) -> None:
+        if begun is not None and not begun.done():
+            await asyncio.wait({begun})  # it was cancelled, but a show that was just starting still starts
+        for runner in self.manager.running_on(player):
+            if runner.trigger == "auto" and not self._on:
+                await runner.stop("light with music is off")
 
     async def shutdown(self) -> None:
         for unsub in (self._unsub_state, self._unsub_signal, self._unsub_arrived):
@@ -484,6 +510,9 @@ class AutoShows:
         if not cfg or not cfg["enabled"]:
             return
         song = track.describe()
+        if not self._on:
+            self._set(player, "off", song, line=NO_LIGHT)
+            return
         self._set(player, "preparing", song)
         if track.source and not track.artist:  # it gives its own name first and the song's a moment later
             await self.manager.time.sleep(LIVE_NAME_S)

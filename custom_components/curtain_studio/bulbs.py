@@ -42,11 +42,13 @@ from homeassistant.util import color as color_util
 from .clock import TimeSource
 from .const import DOMAIN
 from .fixtures import LightSnapshot
+from .hue import show
 from .lamp_plan import APART_S, Level, Step, joined, level, levels, light, plan
 from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, mean
 from .lights_file import CALM, PARTY, Light
 from .live_light import LiveLight
 from .wire import curtain_lights
+from .wled import TOGETHER_S
 
 if TYPE_CHECKING:
     from .hue import HueStream
@@ -179,6 +181,7 @@ class Bulb:
         self._switched_by = -1e9  # when the lamp is on or off as a command last asked: at once, or at the end of its glide
         self._failed = 0
         self._snapshot: LightSnapshot | None = None
+        self._before: State | None = None  # the same as a state, for after a stream
         self._task: asyncio.Task | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
         self._others: deque[str] = deque(maxlen=50)  # contexts of other people's light actions
@@ -187,6 +190,8 @@ class Bulb:
         self._from: tuple[Level, float, float] | None = None  # a level to come from, since when, and in how many seconds
         self._strike: Level | None = None  # how bright the flash on this bar is
         self._fast: HueStream | None = None  # the one that it played through
+        self.ordinary = False  # somebody has it on as normal light, and until it is switched off it takes part in nothing
+        self._unsub_off: CALLBACK_TYPE | None = None
 
     # ---------------------------------------------------------------- begin and give back
     def begin(self) -> None:
@@ -204,7 +209,7 @@ class Bulb:
             await asyncio.gather(task, return_exceptions=True)
         self._unwatch()
         fast, self._fast = self._fast, None
-        if fast is not None:
+        if fast is not None and self.state != TAKEN:
             await fast.quiet()
         snapshot, self._snapshot = self._snapshot, None
         if snapshot is None:
@@ -214,6 +219,8 @@ class Bulb:
                 await snapshot.forget()
             else:
                 await snapshot.restore()
+                if fast is not None and self._before is not None:
+                    await show(self.hass, self._before, self.context)
                 self._given_back()[self.entity_id] = self.time.now()
                 if self.state != FAILED:
                     self._tell(IDLE)
@@ -221,10 +228,19 @@ class Bulb:
             self._tell(NOT_REACHED, f"This lamp did not return to its earlier state after the song: {err}")
 
     async def free(self) -> None:
-        """A new song: whoever had the lamp in the one before, it may play again. What he made of it is the state that it returns to."""
-        if self.state in (TAKEN, FAILED):
+        """A new song: a lamp that somebody switched off in the one before may play again. What he made of it is the state that it returns to. One that
+        he uses as normal light stays his until he switches it off."""
+        if self.state in (TAKEN, FAILED) and not self.ordinary:
+            self.forget()
             await self.give_back()
             self._tell(IDLE)
+
+    def forget(self) -> None:
+        """This lamp plays here no more."""
+        self.ordinary = False
+        if self._unsub_off is not None:
+            self._unsub_off()
+            self._unsub_off = None
 
     def _given_back(self) -> dict[str, float]:
         """When each lamp was given back the last time, also by the song before."""
@@ -261,7 +277,7 @@ class Bulb:
             while stream.works and self.state != TAKEN:
                 await self._sleep(None)
         finally:
-            await stream.leave(lamp)
+            await stream.leave(lamp, taken=self.state == TAKEN)
         self._slow, self.again = True, JOIN_S
 
     def _draw(self) -> Level | None:
@@ -304,6 +320,7 @@ class Bulb:
             self._tell(FAILED, why)
             return False
         await self.time.sleep(self._given_back().get(self.entity_id, -1e9) + SETTLE_S - self.time.now())
+        self._before = self.hass.states.get(self.entity_id)
         self._snapshot = LightSnapshot(self.hass, f"curtain_studio_lamp_{self.context.id.lower()}", [self.entity_id], context=self.context)
         try:
             await self._snapshot.take()
@@ -568,7 +585,9 @@ class Bulb:
         named = (event.data.get("service_data") or {}).get("entity_id") or []
         named = [name.strip() for name in named.split(",")] if isinstance(named, str) else named
         if "all" in named or self.entity_id in named or any(self._is_in(group) for group in named):
-            self._take()
+            now = self.hass.states.get(self.entity_id)
+            service = event.data["service"]
+            self.take(ordinary=service == "turn_on" or (service == "toggle" and (now is None or now.state != STATE_ON)))
 
     def _is_in(self, group: str) -> bool:
         state = self.hass.states.get(group)
@@ -584,17 +603,46 @@ class Bulb:
         if old is not None and old.state not in (STATE_ON, STATE_OFF):
             self.wake.set()  # it is back, and how it comes back is nobody's choice
             return
-        if event.context.id in self._others or (event.context.id != self.context.id and (event.context.user_id or event.context.parent_id)):
-            self._take()
+        lit = state.state == STATE_ON
+        if event.context.id in self._others:
+            self.take(ordinary=lit)
             return
-        if self._asked is None or (state.state == STATE_ON) == (self._asked[0] == "turn_on"):
+        if self._fast is not None and self._fast.works:
+            return  # the bridge reports what the stream does, and Home Assistant takes that for the result of somebody's last action before it
+        if event.context.id != self.context.id and (event.context.user_id or event.context.parent_id):
+            self.take(ordinary=lit)
+            return
+        if self._asked is None or lit == (self._asked[0] == "turn_on"):
             return
         if self.time.now() - self._switched_by > ECHO_S:
-            self._take()
+            self.take(ordinary=lit)
 
     @callback
-    def _take(self) -> None:
-        """Somebody uses the lamp. It gets no more commands in this song and is not put back afterwards."""
+    def take(self, *, ordinary: bool) -> None:
+        """Somebody uses the lamp: it gets no more commands and is not put back afterwards. `ordinary`: he wants it on as normal light, so it stays his
+        until he switches it off. If he switched it off, it plays again with the next song."""
         self._unwatch()
+        self.ordinary = ordinary
+        if self._unsub_off is None:
+            self._unsub_off = async_track_state_change_event(self.hass, [self.entity_id], self._used)
         self._tell(TAKEN)
         self.wake.set()
+
+    @callback
+    def _used(self, event: Event[EventStateChangedData]) -> None:
+        """What somebody does with a lamp that is his."""
+        old, new = event.data["old_state"], event.data["new_state"]
+        if self.state != TAKEN or old is None or new is None or {old.state, new.state} != {STATE_ON, STATE_OFF}:
+            return
+        if new.state == STATE_ON:
+            self.ordinary = True
+        elif self.ordinary:
+            self.ordinary = False
+            self.hass.async_create_background_task(self._come_back(), name=f"curtain_studio lamp {self.entity_id} back", eager_start=False)
+
+    async def _come_back(self) -> None:
+        """Play along again, unless he has switched off the whole room."""
+        await self.time.sleep(TOGETHER_S)
+        if self.state == TAKEN and not self.ordinary and self.room.others_play(self):
+            await self.free()
+            self.room.wake.set()

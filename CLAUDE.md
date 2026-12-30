@@ -223,7 +223,8 @@ shows commit hashes in place of versions (2026-12-27).
 - The compiler drops and reports a plan anchor it cannot place: `line`, `word` and `hit` need a dossier, and nothing is
   tied to a line under 0.2 confidence or with a first word under 0.05. Only `t` anchors snap (to a downbeat within half a beat).
 - A budget is a minimum gap between the starts of commands, for curtain packets as for lights (docs/adr/006).
-- What somebody changes on a lamp during a song is his until the next song (`TAKEN` in `lamps.py`): no command, no restore. A second show for the same song
+- A lamp that somebody switches on during a show is normal light until he switches it off, also in the next songs; one that he switches off is his until the next song (`TAKEN` in `lamps.py`,
+  docs/adr/045): no command, no restore. While a Hue bridge streams, it ignores commands for all lamps of the area, so `HueStream` shows for the others what Home Assistant says. A second show for the same song
   is not a new song (`RoomLamps._goes_on`). After a song, the lamps wait a few seconds for the next show before they return to their everyday light.
 - Pass `eager_start=False` to `hass.async_create_background_task` if the coroutine clears the attribute that stores its task. By default, the coroutine runs
   at once, up to its first pause, so it can finish before the attribute is set. A loop that waits for the finished task then never pauses. This froze the

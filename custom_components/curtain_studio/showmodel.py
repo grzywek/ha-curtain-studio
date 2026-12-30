@@ -732,6 +732,7 @@ class ShowStore:
                 "wokal_scene": scene if (scene := settings.get("wokal_scene")) in CHOICES else "auto" if scene in RETIRED else "ground",
                 "scene_colours": settings.get("scene_colours") if settings.get("scene_colours") in STRENGTHS else OWN,
                 "beat_light": settings.get("beat_light") is True,
+                "light_with_music": settings.get("light_with_music") is not False,
             }
 
     async def _save(self) -> None:
@@ -885,12 +886,20 @@ class ShowStore:
         beat_light = raw.get("beat_light", self.data["settings"].get("beat_light", False))
         if not isinstance(beat_light, bool):
             raise ValueError("the beat light is on or off")
+        with_music = raw.get("light_with_music", self.light_with_music)
+        if not isinstance(with_music, bool):
+            raise ValueError("light with music is on or off")
         self.data["settings"] = {
             "music_list": selection, "players": new_players, "fixtures": new_fixtures, "auto": new_auto, "wokal_scene": scene,
-            "scene_colours": colours, "beat_light": beat_light,
+            "scene_colours": colours, "beat_light": beat_light, "light_with_music": with_music,
         }
         await self._save()
         return self.settings()
+
+    @property
+    def light_with_music(self) -> bool:
+        """Whether songs get their lights by themselves (docs/adr/045)."""
+        return self.data["settings"].get("light_with_music", True)
 
     def brightness_packet(self, address: str) -> bool:
         """Whether the owner confirmed that one D0 packet dims a shown picture (hardware check 3)."""

@@ -88,7 +88,7 @@ export const same = (lamps, saved) => lamps.length === saved.length && lamps.eve
 const HOW = { none: "Not connected", light: "Light in Home Assistant", wled: "LED strip on WLED" };
 const STATES = {
   off: "Switched off", idle: "Ready", playing: "Playing", not_reached: "Can't be reached", failed: "Not taking part",
-  taken: "In use elsewhere. Rejoins with the next song.",
+  taken: "Used as normal light. Rejoins after you switch it off.",
 };
 /** What a lamp does now, from its `now` in the status. */
 export function stateOf(now) {

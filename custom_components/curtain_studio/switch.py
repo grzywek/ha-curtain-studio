@@ -1,4 +1,4 @@
-"""Switches: the schedule on or off for one curtain, and for the home the light that follows the television."""
+"""Switches: the schedule on or off for one curtain, and for the home the light that follows the music and the light that follows the television."""
 
 from __future__ import annotations
 
@@ -11,8 +11,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .entity import EngineEntity
+from .lamps import PLAYING
+from .lighting import Lighting
 from .lights_file import SIGNAL_LIGHTING
 from .scheduler import SIGNAL_SCHEDULE
+from .showmodel import SIGNAL_SHOWS, ShowStore
 from .tv import Television
 
 
@@ -22,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     television = lighting.television if lighting is not None else None
     if television is not None and television.switch_of in (None, entry.entry_id):  # the home has one, however many curtains there are
         television.switch_of = entry.entry_id
-        add([TelevisionSwitch(television)])
+        add([TelevisionSwitch(television), MusicSwitch(hass.data[DOMAIN]["shows"], lighting)])
 
 
 class TelevisionSwitch(SwitchEntity):
@@ -53,6 +56,39 @@ class TelevisionSwitch(SwitchEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         await self.television.set(on=False)
+
+
+class MusicSwitch(SwitchEntity):
+    """Whether songs get their lights by themselves (docs/adr/045). For buttons, it also tells which lamps play along right now."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "light_with_music"
+    _attr_unique_id = "light_with_music"
+    _attr_icon = "mdi:music-circle"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, "home")}, name="Curtain Studio", entry_type=DeviceEntryType.SERVICE)
+
+    def __init__(self, store: ShowStore, lighting: Lighting) -> None:
+        self.store, self.lighting = store, lighting
+
+    async def async_added_to_hass(self) -> None:
+        for signal in (SIGNAL_LIGHTING, SIGNAL_SHOWS):
+            self.async_on_remove(async_dispatcher_connect(self.hass, signal, self.async_write_ha_state))
+
+    @property
+    def is_on(self) -> bool:
+        return self.store.light_with_music
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        room = self.lighting.room
+        return {"playing": [each["id"] for each in room.status() if each["state"] == PLAYING], "normal_light": room.normal_light()}
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.store.save_settings({"light_with_music": True})
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.store.save_settings({"light_with_music": False})
 
 
 class ScheduleSwitch(EngineEntity, SwitchEntity):

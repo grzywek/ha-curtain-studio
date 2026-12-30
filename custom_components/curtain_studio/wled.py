@@ -7,7 +7,8 @@ alive and makes good what got lost.
 WLED keeps its own state untouched below the stream and goes back to it when the stream ends. So nothing has to be stored or restored here.
 
 Once a second, the stream reads that state over HTTP. It tells whether the controller is there. And if it changes, somebody has done something with the
-strip, so the stream ends at once and leaves the strip alone. Sending does not wait for any of this.
+strip, so the stream ends at once and leaves the strip alone. Sending does not wait for any of this. A strip that somebody has switched on this way is
+normal light: it plays again only after he has switched it off.
 """
 
 from __future__ import annotations
@@ -35,6 +36,9 @@ WATCH_S = 1.0
 ANSWER_S = 2.0
 MISSES = 3  # so many questions without an answer, and the controller counts as not reached
 TRY_AGAIN_S = 5.0
+SWITCHED_S = 6.0  # who took the strip to switch it on gets so much time for it
+DARK_WATCH_S = 3.0  # how often a strip is asked that somebody has switched off
+TOGETHER_S = 1.5  # when somebody switches off all lights, everybody knows after this time
 
 Fetch = Callable[[str], Awaitable[dict[str, Any]]]  # path → the answer
 Draw = Callable[[], bytes]
@@ -55,6 +59,11 @@ def web(hass: HomeAssistant, host: str, port: int = WEB_PORT) -> Fetch:
     return fetch
 
 
+def shines(state: dict[str, Any]) -> bool:
+    """Whether a controller is switched on, by its own state."""
+    return bool(state.get("on")) and bool(state.get("bri", 1))
+
+
 class WledStream:
     """Pictures for one controller, from `start` until `stop`. It can start again. Once somebody has taken the strip, it does so only after `free`."""
 
@@ -68,14 +77,18 @@ class WledStream:
         connect: Connect | None = None,
         fetch: Fetch | None = None,
         changed: Callable[[], None] | None = None,
+        returned: Callable[[], None] | None = None,
     ) -> None:
+        """`returned`: a strip that was normal light was switched off, and could play again (`free`)."""
         self.hass, self.host, self.time = hass, host, time
         self.state = IDLE
         self.problem = ""  # what is wrong, for the page
         self.pictures = 0
         self._connect = connect or open_port
         self._fetch = fetch or web(hass, host, port)
-        self._changed = changed
+        self._changed, self._returned = changed, returned
+        self.ordinary = False  # somebody has it on as normal light
+        self._used: asyncio.Task | None = None  # waits until he switches it off
         self._udp_port = UDP_PORT
         self._sender: Sender | None = None
         self._tasks: list[asyncio.Task] = []
@@ -104,9 +117,43 @@ class WledStream:
         return bool(self._tasks)
 
     def free(self) -> None:
-        """A new song: whoever had the strip in the one before, it may play again."""
-        if self.state in (TAKEN, FAILED):
+        """A new song: a strip that somebody switched off in the one before may play again. One that he uses as normal light stays his."""
+        if self.state in (TAKEN, FAILED) and not self.ordinary:
+            self.forget()
             self._tell(IDLE)
+
+    async def take(self) -> None:
+        """Somebody is about to switch the strip on as normal light."""
+        self._leave_to_him(ordinary=True, waits=True)
+        await self._end()
+
+    def _leave_to_him(self, *, ordinary: bool, waits: bool = False) -> None:
+        self.forget()
+        self.ordinary = ordinary
+        self._tell(TAKEN)
+        self._used = self.hass.async_create_background_task(self._follow(waits), name=f"curtain_studio strip {self.host} normal light", eager_start=False)
+
+    async def _follow(self, waits: bool) -> None:
+        """What he does with the strip while it is his. `waits`: he has not switched it on yet."""
+        until = self.time.now() + SWITCHED_S
+        while True:
+            state = await self._ask(STATE)
+            if state is not None:
+                lit = shines(state)
+                waits = waits and not lit and self.time.now() < until
+                before, self.ordinary = self.ordinary, lit or waits
+                if before and not self.ordinary:
+                    await self.time.sleep(TOGETHER_S)
+                    if self._returned is not None:
+                        self._returned()
+            await self.time.sleep(WATCH_S if self.ordinary else DARK_WATCH_S)
+
+    def forget(self) -> None:
+        """This strip plays here no more, or it plays again."""
+        self.ordinary = False
+        task, self._used = self._used, None
+        if task is not None:
+            task.cancel()
 
     async def stop(self) -> None:
         """Give the strip back: WLED shows its own light again at once. Safe to call more than once."""
@@ -206,7 +253,7 @@ class WledStream:
     async def lit(self) -> bool:
         """Whether somebody has the strip on as an ordinary light. The stream itself does not count: WLED keeps its own state below it."""
         state = await self._ask(STATE)
-        return state is not None and bool(state.get("on")) and bool(state.get("bri", 1))
+        return state is not None and shines(state)
 
     async def _ask(self, path: str) -> dict[str, Any] | None:
         try:
@@ -237,7 +284,7 @@ class WledStream:
                 missed, answered_at = 0, self.time.now()
                 before = before or look(state)
                 if refuses(state) or look(state) != before:
-                    self._tell(TAKEN, "")
+                    self._leave_to_him(ordinary=shines(state))
                     await self._end()
                     return
                 if self.time.now() - self._refused_at > 2 * WATCH_S:

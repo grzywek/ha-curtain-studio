@@ -11,8 +11,9 @@ somebody stopped it, `give_back`. The room has one `WledStream` for each control
   it takes BETWEEN_S, and the strips get darker meanwhile: the room's own light does not come up for each gap.
 - **The end.** Strips are given back by the end of their stream, the others from their snapshot, which is from before the first of the songs. A lamp
   that somebody took stays as he left it.
-- **Whose lamp.** What somebody took is his until the next song. The same song often gets a second show, a draft after a scene for example, and that
-  does not free his lamp.
+- **Whose lamp.** A lamp that somebody switches on during a show is normal light: it stays his, also in the next songs, until he switches it off. Then it
+  plays again at once, if others still play. One that he switches off during a song stays dark until the next one. The same song often gets a second show, a draft after a scene for example,
+  and that does not free his lamp. `hand_over` is for buttons: it takes lamps out of the show before they are switched on.
 
 **The light** comes from a lights file, or from `LiveLight` as long as a song has none. Both can take the place of the other during a song.
 
@@ -151,6 +152,7 @@ class RoomLamps:
         self._changed, self._connect, self._fetch, self._brightness = changed, connect, fetch, brightness
         self._bulbs: dict[str, Bulb] = {}  # by entity
         self._controllers: dict[tuple[str, int], Controller] = {}
+        self._aside: dict[Any, Bulb | Controller] = {}  # normal light that left the list for a while: whose it is stays known
         self._task: asyncio.Task | None = None
         self._returning: asyncio.Task | None = None
         self._arranging = asyncio.Lock()
@@ -196,6 +198,30 @@ class RoomLamps:
         places -= {place for place, each in self._controllers.items() if each.stream.running}
         lit = {place for place, on in zip(places, await asyncio.gather(*(self._stream(*place).lit() for place in places)), strict=True) if on}
         return out | {lamp["id"] for lamp in lamps if "wled" in lamp and (lamp["wled"]["host"], lamp["wled"]["port"]) in lit}
+
+    def normal_light(self) -> list[str]:
+        """The ids of the lamps that somebody uses as normal light during the shows."""
+        return [lamp["id"] for lamp in self.lamps if (each := self._player(lamp)) is not None and each.ordinary]
+
+    def others_play(self, but: Bulb | WledStream) -> bool:
+        """Whether any lamp plays now besides this one. If not, somebody has switched off the whole room, and it stays dark."""
+        return any(each is not but and each.state == PLAYING for each in (*self._bulbs.values(), *(c.stream for c in self._controllers.values())))
+
+    def _player(self, lamp: dict[str, Any]) -> Bulb | WledStream | None:
+        key = lamp["light"] if "light" in lamp else (lamp["wled"]["host"], lamp["wled"]["port"])
+        each = self._bulbs.get(key) or self._controllers.get(key) or self._aside.get(key)
+        return each.stream if isinstance(each, Controller) else each
+
+    async def hand_over(self, ids: set[str]) -> None:
+        """Take these lamps out of the show: somebody is about to switch them on as normal light. Those that do not play are left alone."""
+        for lamp in self.lamps:
+            if lamp["id"] not in ids or not lamp["enabled"]:
+                continue
+            each = self._player(lamp)
+            if isinstance(each, Bulb) and each.state == PLAYING:
+                each.take(ordinary=True)
+            elif isinstance(each, WledStream) and each.running:
+                await each.take()
 
     def light(self, lamp: dict[str, Any]) -> Light | None:
         """Where a lamp's light is in the file.
@@ -309,6 +335,8 @@ class RoomLamps:
             await asyncio.gather(task, return_exceptions=True)
         await self._return()
         await asyncio.gather(*self._gone, return_exceptions=True)
+        for each in [*self._bulbs.values(), *self._controllers.values(), *self._aside.values()]:
+            (each if isinstance(each, Bulb) else each.stream).forget()
 
     # ---------------------------------------------------------------- the settings
     async def change_lamps(self, lamps: list[dict[str, Any]]) -> None:
@@ -318,6 +346,9 @@ class RoomLamps:
                 return
             bulbs, controllers = self._bulbs, self._controllers
             self._arrange(lamps)
+            for key, each in [*bulbs.items(), *controllers.items()]:
+                if key not in self._bulbs and key not in self._controllers and (each if isinstance(each, Bulb) else each.stream).ordinary:
+                    self._aside[key] = each
             self._pass_over(CHANGE_S)
             self._look(jumped=True)
             self.wake.set()
@@ -340,18 +371,27 @@ class RoomLamps:
         bulbs, together = {}, {}
         for lamp in (lamp for lamp in lamps if lamp["enabled"]):
             if "light" in lamp:
-                bulbs[lamp["light"]] = bulb = self._bulbs.get(lamp["light"]) or Bulb(self, lamp)
+                bulbs[lamp["light"]] = bulb = self._bulbs.get(lamp["light"]) or self._aside.pop(lamp["light"], None) or Bulb(self, lamp)
                 bulb.lamp = lamp
             else:
                 together.setdefault((lamp["wled"]["host"], lamp["wled"]["port"]), []).append(lamp)
         self._bulbs = bulbs
-        self._controllers = {place: self._controllers.get(place) or Controller(self, self._stream(*place)) for place in together}
+        self._controllers = {
+            place: self._controllers.get(place) or self._aside.pop(place, None) or Controller(self, self._stream(*place)) for place in together
+        }
         for place, strips in together.items():
             self._controllers[place].arrange(strips)
 
     def _stream(self, host: str, port: int) -> WledStream:
         fetch = None if self._fetch is None else self._fetch(host, port)
-        return WledStream(self.hass, host, port=port, time=self.time, connect=self._connect, fetch=fetch, changed=self.changed)
+
+        def returned() -> None:
+            if self.others_play(stream):
+                stream.free()
+                self.wake.set()
+
+        stream = WledStream(self.hass, host, port=port, time=self.time, connect=self._connect, fetch=fetch, changed=self.changed, returned=returned)
+        return stream
 
     def status(self) -> list[dict[str, Any]]:
         """What each lamp does, in the order of the settings."""

@@ -64,7 +64,7 @@ The tool checks the settings above and tells you which ones do not fit. Then a d
 
 ## During a song
 
-You can still control the strip yourself. If someone switches it off, or changes its colour, effect or brightness in WLED or Home Assistant, Curtain Studio leaves it alone until the next song. It checks WLED once a second, so it reacts within about a second.
+You can still control the strip yourself. If someone switches it on or changes its colour, effect or brightness in WLED or Home Assistant, it is normal light until it is switched off again. If someone switches it off, it stays dark until the next song. Curtain Studio checks WLED once a second, so it reacts within about a second.
 
 There is one exception: if the strip was already off before the song, WLED does not notice when you switch it off again. To end the show on that strip, switch it on.
 
@@ -116,4 +116,4 @@ Then connect the strip:
 
 The settings in steps 1 and 2 of this guide are only for WLED. This component already behaves as they ask.
 
-In Home Assistant, the strip is a light with colours, warm and cold white and ESPHome's effects. During a song, it behaves as described above: if somebody changes the light, the show on this strip ends until the next song.
+In Home Assistant, the strip is a light with colours, warm and cold white and ESPHome's effects. During a song, it behaves as described above: if somebody switches it on or changes the light, it is normal light until it is switched off.

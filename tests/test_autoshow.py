@@ -199,6 +199,25 @@ async def test_a_show_started_by_hand_stays(hass: HomeAssistant, stage) -> None:
     assert [r.trigger for r in stage.manager.runners.values()] == ["service"]
 
 
+async def test_light_with_music_can_be_switched_off_for_the_home(hass: HomeAssistant, stage) -> None:
+    """For an evening with normal light: the song keeps playing, and the next one gets no lights either."""
+    await start_song(hass, stage, song())
+    assert (await settle(hass, stage))["state"] == "draft" and stage.manager.running_on(MA_PLAYER)
+    await stage.store.save_settings({"light_with_music": False})
+    await run_out(stage.time, asyncio.sleep(0.1))
+    await stage.time.advance(3)
+    assert not stage.manager.running_on(MA_PLAYER) and stage.hass_auto.status[MA_PLAYER]["state"] == "off"
+    await start_song(hass, stage, song(**OTHER))
+    status = await settle(hass, stage)
+    assert status["state"] == "off" and "Light with music is off" in status["line"] and not stage.manager.running_on(MA_PLAYER)
+    await stage.store.save_settings({"light_with_music": True})
+    status = await settle(hass, stage)
+    assert status["state"] == "draft" and "Paper Satellites" in status["show"], "the song that plays gets its lights at once"
+    assert stage.store.settings()["light_with_music"] is True
+    with pytest.raises(ValueError, match="on or off"):
+        await stage.store.save_settings({"light_with_music": "maybe"})
+
+
 async def test_auto_shows_off_does_nothing(hass: HomeAssistant, stage) -> None:
     await stage.store.save_settings({"auto": {MA_PLAYER: {"enabled": False}}})
     await start_song(hass, stage, song())

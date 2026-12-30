@@ -795,12 +795,11 @@ async def call(rig: Rig, service: str, target: dict[str, Any]) -> Context:
     return who
 
 
-@pytest.mark.parametrize("service", ["turn_off", "turn_on"])
-async def test_a_lamp_that_somebody_uses_is_his_until_the_next_song(rig: Rig, service: str) -> None:
+async def test_a_lamp_that_somebody_switches_off_is_his_until_the_next_song(rig: Rig) -> None:
     await rig.start([bulb(), bulb("desk")], beats=BEATS)
     rig.runner.play(0.0)
     await rig.time.advance(4.1)
-    await call(rig, service, {"entity_id": "light.sofa", **({"brightness": 50} if service == "turn_on" else {})})
+    await call(rig, "turn_off", {"entity_id": "light.sofa"})
     taken_at = rig.time.now()
     await rig.time.advance(4)
     rig.runner.pause()
@@ -812,7 +811,7 @@ async def test_a_lamp_that_somebody_uses_is_his_until_the_next_song(rig: Rig, se
 
     def as_he_left_it() -> bool:
         state = rig.hass.states.get("light.sofa")
-        return (state.state, state.attributes["brightness"]) == (("off", None) if service == "turn_off" else ("on", 50))
+        return (state.state, state.attributes["brightness"]) == ("off", None)
 
     rig.runner.end()
     await rig.time.advance(3)
@@ -878,6 +877,80 @@ async def test_a_lamp_switched_off_at_the_wall_is_left_alone(rig: Rig) -> None:
     assert rig.states() == {"sofa": TAKEN} and len(rig.bulbs.calls) == sent
     await rig.room.stop()
     assert rig.hass.states.get("light.sofa").state == "off"
+
+
+async def test_a_lamp_that_somebody_switches_on_is_normal_light_until_he_switches_it_off(rig: Rig) -> None:
+    """The owner on 2026-12-30, before a party: "so that I don't end up unable to switch a normal light on or off"."""
+    await rig.start([strip(), bulb(), bulb("desk")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(4)
+    await call(rig, "turn_on", {"entity_id": "light.sofa", "brightness": 200, "color_temp_kelvin": 4000})
+    rig.wled.bri = 200
+    his = rig.time.now()
+    await rig.time.advance(3)
+    assert rig.states() == {"shelf": TAKEN, "sofa": TAKEN, "desk": PLAYING} and rig.room.normal_light() == ["shelf", "sofa"]
+    rig.runner.end()
+    (await rig.next_show(beats=BEATS)).play(0.0)
+    await rig.time.advance(5)
+    assert rig.states() == {"shelf": TAKEN, "sofa": TAKEN, "desk": PLAYING}, "also in the next song"
+    assert len(rig.bulbs.of("light.sofa", his)) == 1 and not rig.wled.live and rig.hass.states.get("light.sofa").attributes["brightness"] == 200
+    await call(rig, "turn_off", {"entity_id": "light.sofa"})
+    rig.wled.on = False
+    await rig.time.advance(5)
+    assert rig.states() == {"shelf": PLAYING, "sofa": PLAYING, "desk": PLAYING} and rig.wled.live and rig.room.normal_light() == [], "and it plays along again"
+    await rig.room.stop()
+    assert rig.hass.states.get("light.sofa").state == "off", "that is what it returns to"
+
+
+async def test_normal_light_goes_out_with_the_whole_room(rig: Rig) -> None:
+    await rig.start([strip(), bulb(), bulb("desk")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(4)
+    await call(rig, "turn_on", {"entity_id": "light.sofa", "brightness": 200})
+    await rig.time.advance(3)
+    await call(rig, "turn_off", {"entity_id": "all"})
+    rig.wled.on = False
+    await rig.time.advance(8)
+    assert set(rig.states().values()) == {TAKEN} and not rig.wled.live and rig.hass.states.get("light.sofa").state == "off"
+    rig.runner.end()
+    (await rig.next_show(beats=BEATS)).play(0.0)
+    await rig.time.advance(3)
+    assert set(rig.states().values()) == {PLAYING}
+
+
+async def test_a_button_takes_lamps_out_before_it_switches_them_on(rig: Rig) -> None:
+    """A strip that was on as white light before the song looks the same to its controller when somebody switches it on again."""
+    await rig.start([strip(), bulb(), bulb("desk")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(4)
+    await rig.room.hand_over({"shelf", "sofa"})
+    assert rig.states() == {"shelf": TAKEN, "sofa": TAKEN, "desk": PLAYING} and not rig.wled.live
+    await rig.time.advance(20)
+    assert rig.states() == {"shelf": TAKEN, "sofa": TAKEN, "desk": PLAYING}, "both are on"
+    rig.wled.on = False
+    await rig.time.advance(5)
+    assert rig.states()["shelf"] == PLAYING
+    await rig.room.hand_over({"shelf"})
+    await rig.time.advance(3)
+    assert rig.states()["shelf"] == TAKEN, "it gets a moment to be switched on"
+    rig.wled.on = True
+    await rig.time.advance(20)
+    assert rig.states()["shelf"] == TAKEN
+
+
+async def test_normal_light_stays_his_while_the_lamp_is_not_in_the_list(rig: Rig) -> None:
+    """The television leaves lamps out that are on, and a song after it must not take them."""
+    await rig.start([strip(), bulb(), bulb("desk")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(4)
+    await rig.room.hand_over({"shelf", "sofa"})
+    lamps = rig.room.lamps
+    await rig.room.change_lamps([{**lamp, "enabled": lamp["id"] == "desk"} for lamp in lamps])
+    await rig.time.advance(10)
+    assert rig.room.normal_light() == ["shelf", "sofa"]
+    await rig.room.change_lamps(lamps)
+    await rig.time.advance(5)
+    assert rig.states() == {"shelf": TAKEN, "sofa": TAKEN, "desk": PLAYING}
 
 
 async def test_a_group_and_all_lights_count_for_their_lamps(rig: Rig) -> None:

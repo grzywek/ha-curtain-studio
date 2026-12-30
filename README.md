@@ -243,6 +243,18 @@ If the app also controls the same strips and lamps directly, they flicker. Remov
 
 For a button on the wall, use the entity *Light with television*.
 
+### Normal light
+
+You can use the strips and lamps as normal light at any time, even in the middle of a song:
+
+- **To use a lamp or strip as normal light,** switch it on in Home Assistant. It leaves the show and stays normal light, also during the next songs and films, until you switch it off. Then it rejoins the show at once.
+- **To keep a lamp or strip dark for the rest of a song,** switch it off while it is in the show. It rejoins with the next song.
+- **To have only normal light,** switch off *Light with music* and *Light with television* in Home Assistant. Songs get no lights until you switch *Light with music* on again.
+
+If you set up a button for normal light, have it call *Use lamps as normal light* (`curtain_studio.release_lamps`) right before it switches the lamps on. Without this, a strip that was already on before the song may stay in the show.
+
+To see which lamps are in the show right now, check the `playing` attribute of *Light with music*.
+
 ### The room in 3D
 
 The tab **Room** shows a room with its curtain, LED strips and lamps, and the light they cast on walls and furniture. You see an invented room until an administrator opens and saves your own room file under *Files*.

@@ -6,7 +6,7 @@ import struct
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -189,9 +189,60 @@ async def test_a_lamp_that_somebody_takes_leaves_the_stream(rig: Rig) -> None:
     taken = rig.time.now()
     await rig.time.advance(3)
     assert rig.states() == {"sofa": PLAYING, "desk": TAKEN, "door": PLAYING}
-    assert rig.bridge.levels("desk")[-1][0] < taken + 0.1 and rig.bridge.levels("sofa")[-1][0] > taken + 2.5
+    assert {brightness for at, brightness in rig.bridge.levels("desk") if at > taken + 0.2} == {0.0} and rig.bridge.levels("sofa")[-1][1] > 0.5
     await rig.room.stop()
     assert rig.hass.states.get("light.desk").state == "off", "it stays as he left it"
+
+
+async def test_normal_light_shines_although_the_bridge_ignores_commands(rig: Rig) -> None:
+    """On 2026-12-31, the owner's lamp was white in Home Assistant and stayed coloured on his ceiling: while the bridge streams, it only pretends to
+    carry out commands for the lamps of the area."""
+    await rig.hue.pair(BRIDGE)
+    await rig.start(THREE, still, fast=rig.hue.stream)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    await rig.hass.services.async_call("light", "turn_on", {"entity_id": "light.desk", "brightness": 204, "xy_color": (0.38, 0.377)}, blocking=True)
+    his = rig.time.now()
+    await rig.time.advance(3)
+    channel = next(c["channel_id"] for c in rig.bridge.areas[0]["channels"] if c["members"][0]["service"]["rid"] == ENTERTAINS[LAMPS["desk"]])
+    shown = {tuple(round(value, 3) for value in channels[channel]) for at, channels in rig.bridge.sent if at > his + 0.2}
+    assert shown == {(0.38, 0.377, 0.8)} and rig.states() == {"sofa": PLAYING, "desk": TAKEN, "door": PLAYING}
+    before = len(rig.bulbs.of("light.desk"))
+    await rig.room.stop()
+    await rig.time.advance(1)
+    again = rig.bulbs.of("light.desk")[before:]
+    assert [(service, data["brightness"]) for _, service, data in again] == [("turn_on", 204)], "the bridge is told again once it listens"
+    assert rig.hass.states.get("light.sofa").attributes["brightness"] == 90, "the others are as before the song"
+
+
+async def test_lamps_that_were_off_do_not_stay_lit_after_the_stream(rig: Rig) -> None:
+    """On 2026-12-31, the owner's three lamps stayed in the last colour of the television. For Home Assistant they had been off all the time, so its
+    scene had nothing to do. And the next show left them out, because they were on."""
+    await rig.hue.pair(BRIDGE)
+    await rig.start(THREE, still, fast=rig.hue.stream)
+    rig.bulbs.add("light.sofa", on=False)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    ends = rig.time.now()
+    await rig.room.stop()
+    assert [service for _, service, _ in rig.bulbs.of("light.sofa", ends)][-1] == "turn_off"
+    assert [(service, data["brightness"]) for _, service, data in rig.bulbs.of("light.desk", ends)][-1] == ("turn_on", 90)
+    assert not rig.bridge.active and rig.hass.states.get("light.sofa").state == "off"
+
+
+async def test_what_the_bridge_reports_of_its_stream_is_nobodys_hand(rig: Rig) -> None:
+    """On 2026-12-31, three lamps left the light of the television as soon as they had joined it: Home Assistant put the name of the person who had
+    just switched them off on what the bridge said about its own stream."""
+    await rig.hue.pair(BRIDGE)
+    who = Context(user_id="somebody")
+    await rig.hass.services.async_call("light", "turn_off", {"entity_id": "light.desk"}, blocking=True, context=who)
+    await rig.time.advance(0.5)
+    await rig.start(THREE, still, fast=rig.hue.stream)
+    rig.runner.play(0.0)
+    await rig.time.advance(2)
+    rig.bulbs.report("light.desk", True, brightness=60)
+    await rig.time.advance(2)
+    assert set(rig.states().values()) == {PLAYING}
 
 
 async def test_a_pause_keeps_the_light_and_the_end_gives_the_lamps_back(rig: Rig) -> None:

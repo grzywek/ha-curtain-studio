@@ -782,3 +782,17 @@ stop_show:
       description: Only this show (name or id).
       selector:
         text:
+
+release_lamps:
+  name: Use lamps as normal light
+  description: >-
+    Takes lamps out of the show, so that a button or an automation can switch them on as normal light. Call this right before you switch them on.
+    They play along again as soon as somebody switches them off. Lamps that are not playing are left as they are.
+  fields:
+    lamps:
+      name: Lamps
+      description: The lamps' ids in Curtain Studio, or their lights in Home Assistant.
+      required: true
+      example: '["sofa-2", "light.spot"]'
+      selector:
+        object:

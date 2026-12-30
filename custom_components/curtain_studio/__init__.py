@@ -378,6 +378,7 @@ LIGHTING_MODE_SCHEMA = vol.Schema(
         vol.Optional("accept_warning", default=False): cv.boolean,
     }
 )
+RELEASE_SCHEMA = vol.Schema({vol.Required("lamps"): vol.All(cv.ensure_list, [cv.string])})
 STOP_SHOW_SCHEMA = vol.Schema(
     {
         vol.Optional("media_player"): cv.entity_domain("media_player"),
@@ -583,6 +584,12 @@ async def _register_services(hass: HomeAssistant) -> None:
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
+    async def release_lamps(call: ServiceCall) -> None:
+        try:
+            await hass.data[DOMAIN]["lighting"].release(call.data["lamps"])
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
     hass.services.async_register(DOMAIN, "show_effect", show_effect, schema=EFFECT_SCHEMA)
     hass.services.async_register(DOMAIN, "show_picture", show_picture, schema=PICTURE_SCHEMA)
     hass.services.async_register(DOMAIN, "play", play, schema=PLAY_SCHEMA)
@@ -608,6 +615,7 @@ async def _register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(DOMAIN, "stop_show", stop_show, schema=STOP_SHOW_SCHEMA)
     hass.services.async_register(DOMAIN, "set_lighting_mode", set_lighting_mode, schema=LIGHTING_MODE_SCHEMA)
+    hass.services.async_register(DOMAIN, "release_lamps", release_lamps, schema=RELEASE_SCHEMA)
 
 
 # -------------------------------------------------------------------------- websocket

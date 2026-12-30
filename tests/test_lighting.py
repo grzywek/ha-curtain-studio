@@ -288,6 +288,26 @@ async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_cl
     await lighting.shutdown()
 
 
+async def test_light_with_music_is_a_switch_that_tells_buttons_who_plays(hass: HomeAssistant, board) -> None:  # noqa: F811
+    await add_by_wire(hass, board)
+    entity = er.async_get(hass).async_get_entity_id("switch", DOMAIN, "light_with_music")
+    lighting = hass.data[DOMAIN]["lighting"]
+    await lighting.save_lamps([SHELF])
+    await hass.async_block_till_done()
+    state = hass.states.get(entity)
+    assert state.state == "on" and (state.attributes["playing"], state.attributes["normal_light"]) == ([], [])
+    await hass.services.async_call("switch", "turn_off", {"entity_id": entity}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).state == "off" and hass.data[DOMAIN]["shows"].light_with_music is False
+    await hass.services.async_call("switch", "turn_on", {"entity_id": entity}, blocking=True)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).state == "on"
+    await hass.services.async_call(DOMAIN, "release_lamps", {"lamps": ["shelf"]}, blocking=True)
+    assert lighting.room.normal_light() == [], "it does not play, so there is nothing to take"
+    with pytest.raises(ServiceValidationError, match="There is no lamp attic. These lamps play along: shelf"):
+        await hass.services.async_call(DOMAIN, "release_lamps", {"lamps": ["shelf", "attic"]}, blocking=True)
+
+
 async def test_the_mode_is_an_entity_and_an_action(hass: HomeAssistant, board) -> None:  # noqa: F811
     """For dashboards, automations and a button on the wall. Two curtains have one mode."""
     await add_by_wire(hass, board)

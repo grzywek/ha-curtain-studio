@@ -148,6 +148,9 @@
       "schedule": {
         "name": "Schedule"
       },
+      "light_with_music": {
+        "name": "Light with music"
+      },
       "television": {
         "name": "Light with television"
       }

@@ -8,6 +8,8 @@ passes it on to all of them at the same moment.
   API and one for the encrypted connection (dtls.py). Home Assistant's own integration has only the first one, so we need a key of our own.
 - **The area.** The bridge streams to an "entertainment area" with up to ten lamps. We make one of our own, called NAME, with the lamps that play here.
 - **The stream.** `HueStream` has the lamps that take part at the moment (`join`, `leave`). It starts the area with the first one and ends it after the last.
+- **Lamps that take no part.** While the bridge streams, it ignores every other command for all lamps of the area, but reports them to Home Assistant as done. On
+  2026-12-31, the owner's lamp was white in Home Assistant and stayed coloured on his ceiling. So the stream shows for these lamps what Home Assistant says.
 
 If anything fails, the lamps play through Home Assistant as before (bulbs.py), and the stream tries again with the next song.
 """
@@ -22,7 +24,10 @@ from collections.abc import Awaitable, Callable
 from typing import Any, NamedTuple
 
 import aiohttp
-from homeassistant.core import HomeAssistant
+import voluptuous as vol
+from homeassistant.const import STATE_OFF, STATE_ON
+from homeassistant.core import Context, HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -170,13 +175,47 @@ def _place(share: Level) -> tuple[float, float]:
     return (0.3127, 0.3290) if total < 1e-9 else (x / total, y / total)
 
 
-def packet(area_id: str, number: int, levels: dict[int, Level]) -> bytes:
+class Spot(NamedTuple):
+    """A lamp's light as Home Assistant knows it: a place in the CIE diagram, and brightness from 0 to 1."""
+
+    x: float
+    y: float
+    brightness: float
+
+
+def ordinary(state: State | None) -> Spot | None:
+    """What a lamp shows by its state in Home Assistant. None: nobody knows."""
+    if state is None or state.state not in (STATE_ON, STATE_OFF):
+        return None
+    x, y = state.attributes.get("xy_color") or (0.3127, 0.3290)
+    brightness = state.attributes.get("brightness")
+    return Spot(x, y, 0.0 if state.state == STATE_OFF else 1.0 if brightness is None else brightness / 255)
+
+
+async def show(hass: HomeAssistant, state: State, context: Context | None = None) -> None:
+    """Have a lamp show this state, whatever Home Assistant believes that it shows. After a stream, it stays in the last colour, but Home Assistant has
+    heard nothing of the stream: a scene does nothing then, because the lamp seems to be as it should be."""
+    data: dict[str, Any] = {"entity_id": state.entity_id}
+    if state.state == STATE_ON:
+        if state.attributes.get("brightness") is not None:
+            data["brightness"] = state.attributes["brightness"]
+        if state.attributes.get("color_mode") == "color_temp" and state.attributes.get("color_temp_kelvin"):
+            data["color_temp_kelvin"] = state.attributes["color_temp_kelvin"]
+        elif state.attributes.get("xy_color"):
+            data["xy_color"] = state.attributes["xy_color"]
+    try:
+        await hass.services.async_call("light", "turn_on" if state.state == STATE_ON else "turn_off", data, blocking=True, context=context)
+    except (HomeAssistantError, vol.Invalid) as err:
+        _LOGGER.warning("%s may not show what it should after the song: %s", state.entity_id, err)
+
+
+def packet(area_id: str, number: int, levels: dict[int, Level | Spot]) -> bytes:
     """The light of all channels, as places in the CIE diagram and brightness (Hue Entertainment, version 2 of its messages). A level is what a lamp is
     set to, as for Home Assistant (lamp_plan.level)."""
     out = [b"HueStream\x02\x00", bytes((number & 0xFF, 0, 0, 1, 0)), area_id.encode("ascii")]
-    for channel, level in sorted(levels.items()):
-        x, y = _place((light(level[0]), light(level[1]), light(level[2])))
-        out.append(struct.pack(">BHHH", channel, *(min(0xFFFF, max(0, round(0xFFFF * value))) for value in (x, y, max(level)))))
+    for channel, level in sorted(levels.items(), key=lambda each: each[0]):
+        x, y, most = level if isinstance(level, Spot) else (*_place((light(level[0]), light(level[1]), light(level[2]))), max(level))
+        out.append(struct.pack(">BHHH", channel, *(min(0xFFFF, max(0, round(0xFFFF * value))) for value in (x, y, most))))
     return b"".join(out)
 
 
@@ -190,10 +229,12 @@ class HueStream:
     ) -> None:
         self.hass, self.bridge, self.host, self.keys, self.time = hass, bridge, host, keys, time
         self.wanted: list[str] = []  # the lamps of the settings: the area has all of them from the beginning
+        self.entities: dict[str, str] = {}  # and what they are called in Home Assistant
         self.works, self.problem, self.packets = False, "", 0
         self.settled = asyncio.Event()  # it works, or it has given up for this song
         self._call, self._connect, self._changed = call or web(hass, host, keys["key"]), connect, changed
         self._lamps: dict[str, Draw] = {}
+        self._played: set[str] = set()  # lamps that took part, and that their players put back afterwards
         self._task: asyncio.Task | None = None
         self._ending: asyncio.Task | None = None  # the last one, on its way to its end
         self._over = asyncio.Event()  # no stream runs
@@ -202,14 +243,17 @@ class HueStream:
     def join(self, lamp: str, draw: Draw) -> None:
         """A lamp takes part. `draw` gives its level whenever a packet is due, or None while it should be left alone."""
         self._lamps[lamp] = draw
+        self._played.add(lamp)
         if self._task is None:
             self.settled.clear()
             self._over.clear()
             self._task = self.hass.async_create_background_task(self._run(), name=f"curtain_studio hue {self.host}", eager_start=False)
 
-    async def leave(self, lamp: str) -> None:
-        """A lamp takes part no more. After the last one, the bridge gets its lamps back. Safe to call more than once."""
+    async def leave(self, lamp: str, *, taken: bool = False) -> None:
+        """A lamp takes part no more. After the last one, the bridge gets its lamps back. Safe to call more than once. `taken`: somebody uses it."""
         self._lamps.pop(lamp, None)
+        if taken:
+            self._played.discard(lamp)
         if self._lamps:
             return
         if (task := self._task) is not None:
@@ -257,6 +301,16 @@ class HueStream:
                     await self._end(f"/clip/v2/resource/entertainment_configuration/{found.id}")
             finally:  # the last lamp may leave while the end is on its way
                 self._over.set()
+                if found is not None:
+                    self._settle([lamp for lamp in found.channels if lamp not in self._played])
+                self._played = set(self._lamps)
+
+    def _settle(self, lamps: list[str]) -> None:
+        """The bridge did not carry out what somebody wanted from these lamps while it streamed, although Home Assistant shows it. So they are told again."""
+
+        for lamp in lamps:
+            if (entity := self.entities.get(lamp)) and (state := self.hass.states.get(entity)) is not None and state.state in (STATE_ON, STATE_OFF):
+                self.hass.async_create_background_task(show(self.hass, state), name=f"curtain_studio hue {entity}", eager_start=False)
 
     async def _end(self, path: str) -> None:
         """Without it, the bridge keeps the lamps for ten more seconds."""
@@ -272,11 +326,14 @@ class HueStream:
     async def _stream(self, found: Area, connection: Any) -> None:
         slot = self.time.now()
         while not connection.lost:
-            levels = {}
-            for lamp, draw in list(self._lamps.items()):
-                level = draw() if lamp in found.channels else None
+            levels: dict[int, Level | Spot] = {}
+            for lamp, channels in found.channels.items():
+                draw = self._lamps.get(lamp)
+                level = draw() if draw is not None else None
+                if level is None:  # it does not take part. The bridge ignores all commands while it streams, so the stream has to carry them out
+                    level = ordinary(self.hass.states.get(self.entities.get(lamp, "")))
                 if level is not None:
-                    levels.update(dict.fromkeys(found.channels[lamp], level))
+                    levels.update(dict.fromkeys(channels, level))
             connection.send(packet(found.id, self.packets, levels))
             self.packets += 1
             now = self.time.now()
@@ -323,6 +380,7 @@ class Bridges:
                 self.hass, lamp.bridge, lamp.host, keys, time=self.time, call=self._web(lamp.host, keys["key"]), connect=self._connect, changed=self._changed,
             )
         found.wanted = wanted
+        found.entities = {one.light: entity for entity in self._entities if (one := lamp_of(self.hass, entity)) is not None}
         return found, lamp.light
 
     def status(self) -> list[dict[str, Any]]:

@@ -67,7 +67,7 @@ async def test_each_curtain_gets_its_own_device_and_switch(hass: HomeAssistant) 
 
     entities = er.async_get(hass)
     switches = sorted(
-        e.entity_id for e in entities.entities.values() if e.platform == DOMAIN and e.domain == "switch" and e.unique_id != "television"  # the home has one of those
+        e.entity_id for e in entities.entities.values() if e.platform == DOMAIN and e.domain == "switch" and e.unique_id not in ("television", "light_with_music")  # the home has one of each
     )
     assert len(switches) == 2
 
