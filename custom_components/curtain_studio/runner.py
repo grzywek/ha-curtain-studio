@@ -87,6 +87,7 @@ LATE_CURTAIN_S = 0.05
 LATE_LIGHT_S = 0.10
 STALE_ACCENT_S = 0.08  # an accent this late is skipped: a late flash is worse than none
 END_TAIL_S = 2.0
+LIGHT_TEST = "light_test"  # the trigger of a show that tests the lights (light_test.py)
 LIVE_ASKED_S = 1.0  # a drawing for a new song is asked for within this time
 WAIT_FOR_TRACK_S = 30.0
 MAX_REPORTS = 100
@@ -172,7 +173,7 @@ class ShowRunner:
         self.show = show
         self.player = player
         self.time = time_source
-        self.trigger = trigger  # "service" (play_show), "auto" (auto shows), "calibration" or "backdrop"
+        self.trigger = trigger  # "service" (play_show), "auto" (auto shows), "calibration", "backdrop" or LIGHT_TEST
         self.id = uuid4().hex[:10]
         self.pushed = clock is not None
         self.clock: SongClock = clock or MediaClock(hass, player, time_source)
@@ -242,6 +243,8 @@ class ShowRunner:
     def player_offset(self) -> float:
         """How much later than the reported position the song is heard."""
         track = self.clock.track
+        if self.trigger == LIGHT_TEST:
+            return self.speaker_delay if self.sound_began is None else self.sound_began - self.clock.zero
         if track is None or not track.source:
             return self.speaker_delay
         if self.began is not None:  # what the owner has set stays the same distance from what is usual
@@ -330,6 +333,8 @@ class ShowRunner:
     def light_setting(self) -> moods.Setting:
         """The lighting mode of the home with its settings (docs/adr/033, 034). The calibration always looks the same."""
         lighting = self.manager.lighting
+        if self.trigger == LIGHT_TEST:
+            return moods.Setting(moods.PARTY, 50)  # as it was made, at full brightness, whatever is set
         return moods.Setting() if lighting is None or self.trigger == "calibration" else lighting.setting
 
     @property
@@ -1701,6 +1706,7 @@ class ShowManager:
         self.time = time_source
         self.runners: dict[str, ShowRunner] = {}
         self.clicks: dict[str, Any] = {}  # media player → calibrate.ClickSession
+        self.testing: str | None = None  # the media player that plays the light test (light_test.py). No other show starts meanwhile
         # media player → when the first second of its song was heard, if the sound says it, and the analysis that it was compared with
         self.began: dict[str, tuple[float, Measured | None]] = {}
         self.unlike: set[str] = set()  # media players whose song sounds unlike its analysis

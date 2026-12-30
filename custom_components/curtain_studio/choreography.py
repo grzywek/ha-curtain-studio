@@ -253,6 +253,15 @@ def what(choreography: str) -> str:
     return Choice(choreography).plays
 
 
+class BuiltIn(NamedTuple):
+    """A choreography that Curtain Studio makes itself and that belongs to no song: the light test (light_test.py)."""
+
+    pictures: bytes
+    beats: dict[str, list[Any]]
+    lights: Any  # lights_file.LightsFile, or None
+    made: str
+
+
 # ------------------------------------------------------------------ the store
 class Choreographies:
     """The choreographies that are here, and the owner's requests for new ones.
@@ -290,6 +299,7 @@ class Choreographies:
         self._files = asyncio.Lock()
         self.recordings: Any = None  # worker_api.WorkerQueue: what became of a song's recording
         self.records_live: Callable[[], bool] = lambda: False  # whether a player has a listener, which records songs from the Spotify app
+        self.builtin: dict[str, BuiltIn] = {}  # by id. They are in no list and on no disk
         self.captures: Any = None  # capture.CaptureManager: which song is recorded now, and why a recording failed
 
     async def async_load(self) -> None:
@@ -346,6 +356,8 @@ class Choreographies:
 
     # ---------------------------------------------------------------- playing
     def _facts(self, choreography: str) -> dict[str, Any] | None:
+        if (own := self.builtin.get(choreography)) is not None:
+            return {"made": own.made, "stored": own.made, "lights": {"choreography": own.made} if own.lights is not None else None}
         key, _, universal = self._home(choreography).partition(":")
         entry = self.songs.get(key)
         if entry is None:
@@ -523,6 +535,8 @@ class Choreographies:
         """A choreography's pictures, beats and diary. The last ones stay in memory.
 
         One that cannot be read does not play. A drawing of a universal one is forgotten, so the worker draws it again."""
+        if (own := self.builtin.get(choreography)) is not None:
+            return own.pictures, own.beats, None
         choreography = self._home(choreography)
         async with self._files:
             if choreography in self._pictures:

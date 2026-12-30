@@ -37,6 +37,7 @@ from .autoshow import ACTIVE, song_key
 from .choreography import PLAYLIST, SIGNAL_REMOVED, Choreographies, on_this_day, plain, same_recording
 from .clock import PLAYING, REAL_TIME, TimeSource, Track
 from .collect import Collector
+from .light_test_sound import is_test
 from .const import DOMAIN
 from .ma import MusicAssistantMissing, parse_uri
 from .showmodel import ShowStore
@@ -341,6 +342,8 @@ class Plays:
         """A player reported something: keep the listening time of its song."""
         now, before = self.time.now(), self._now.get(player)
         track = Track.from_state(state) if state is not None and state.state in ACTIVE else None
+        if is_test(track):
+            track = None  # the light test is no song
         key = song_key(track)
         self._disarm(player)
         if state is None or track is None or not key:

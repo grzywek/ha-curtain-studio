@@ -34,6 +34,7 @@ from .color import frame_light
 from .const import DOMAIN
 from .lamps import IDLE, MIDDLE, lift
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
+from .struck import FROM as AS_DESIGNED
 from .live_light import LiveLight
 from .moods import Setting
 from .party import Run, run_of
@@ -96,7 +97,7 @@ class Lighting:
         self.party_accepted = False
         self.lamps: list[dict[str, Any]] = []
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
-        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, brightness=lambda lamp, mode: self.levels[mode][kind_of(lamp)], **drivers)
+        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, brightness=lambda lamp, mode: 100 if self._tests(self.runner) else self.levels[mode][kind_of(lamp)], **drivers)
         self.show: ShowRunner | None = None  # the last one that began to follow its song
         self.runner: ShowRunner | None = None  # the same, if the lamps play with it
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
@@ -164,7 +165,7 @@ class Lighting:
             self.party_accepted = True
         if mode != self.mode:
             self.mode = mode
-            if self.runner is not None:
+            if self.runner is not None and not self._tests(self.runner):
                 if self.room.file is not None and mode in self.room.file.modes:
                     self.room.set_mode(mode)
                 else:
@@ -193,7 +194,7 @@ class Lighting:
         self.levels[mode].update(wanted)
         if self.levels[mode] == before:
             return
-        if mode == self.mode and self.runner is not None:
+        if mode == self.mode and self.runner is not None and not self._tests(self.runner):
             now = self.levels[mode]
             if before.get("darkness") != now.get("darkness") or self._made_for(mode, before) != self._made_for(mode, now):
                 self.begin(self.runner)  # its light has to be made again
@@ -229,6 +230,13 @@ class Lighting:
         self._told()
 
     # ---------------------------------------------------------------- shows
+    @staticmethod
+    def _tests(runner: ShowRunner | None) -> bool:
+        """The light test looks the same whatever is set: it shows what the lights can do."""
+        from .runner import LIGHT_TEST  # noqa: PLC0415
+
+        return runner is not None and runner.trigger == LIGHT_TEST
+
     def _curtain_of(self, runner: ShowRunner) -> CurtainWorker | None:
         """The curtain in the lamps' room, if the show plays on it."""
         from .runner import CurtainWorker  # noqa: PLC0415
@@ -258,12 +266,12 @@ class Lighting:
             return
         look = curtain.cues[-1]["look"] if curtain.cues else {}
         file, rate, beats, bars = None, 1.0, [], []
+        mode, levels = (PARTY, {"darkness": AS_DESIGNED}) if self._tests(runner) else (self.mode, self.levels[self.mode])
         if look.get("type") == "choreography" and self.choreographies is not None:
             try:
-                levels = self.levels[self.mode]
                 there = tuple(lamp["id"] for lamp in self.lamps if lamp["enabled"])
                 file = await self.choreographies.lights.shaped(
-                    look["id"], self.mode, levels.get("darkness", 0), self._made_for(self.mode, levels), self.runs(), there
+                    look["id"], mode, levels.get("darkness", 0), self._made_for(mode, levels), self.runs(), there
                 )
                 found = await self.choreographies.beats(look["id"]) if file is not None else {}
             except ChoreographyError as err:
@@ -275,7 +283,9 @@ class Lighting:
                 bars = [beats[n] for n in found.get("bars", [])]
         if runner.done or self.runner is not runner:
             return
-        if file is None or self.mode not in file.modes:
+        if self._tests(runner) and file is None:
+            return
+        if file is None or mode not in file.modes:
             # A lamp's place in the song and the curtain's picture come from the same clock, so this light needs no speed of its own.
             file = LiveLight(
                 lambda: self._picture(curtain), self.lamps, beats=lambda: self._beats(runner), time=self.time,
@@ -285,7 +295,7 @@ class Lighting:
         shown = [{**lamp, "enabled": False} if lamp.get("light") in self._own_lights(runner) else lamp for lamp in self.lamps]
         if shown != self.room.lamps:
             await self.room.change_lamps(shown)
-        await self.room.play(runner, file, self.mode, rate=rate, beats=beats, bars=bars)
+        await self.room.play(runner, file, mode, rate=rate, beats=beats, bars=bars)
 
     @staticmethod
     def _own_lights(runner: ShowRunner) -> set[str]:

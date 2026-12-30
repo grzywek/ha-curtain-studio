@@ -326,7 +326,15 @@ class AutoShows:
             self._consider(leader, self.hass.states.get(leader))
 
     @callback
+    def look_again(self) -> None:
+        """The light test is over: songs get their lights again."""
+        for player in self._players:
+            self._consider(player, self.hass.states.get(player))
+
+    @callback
     def _consider(self, player: str, state: State | None) -> None:
+        if self.manager.testing is not None:
+            state = None  # nobody else gets the lights while they are tested
         if state is None or not self._plays_here(state):
             if self.capture is not None:
                 self.capture.player_idle(player)

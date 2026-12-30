@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
+from .light_test import LightTest
 from .lighting import SETTINGS, Lighting, NeedsConfirmation
 from .lights_file import SIGNAL_LIGHTING
 from .ws import _guard
@@ -84,4 +85,37 @@ async def ws_lighting_lamps(hass, connection, msg):
     return lighting(hass).status()
 
 
-LIGHTING_WS = (ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps)
+def light_test(hass: HomeAssistant) -> LightTest:
+    found = hass.data.get(DOMAIN, {}).get("light_test")
+    if found is None:
+        raise ValueError("The light test is not loaded.")
+    return found
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/light_test"})
+@websocket_api.async_response
+@_guard
+async def ws_light_test(hass, connection, msg):
+    """Whether the light test plays, which lamp has its turn, and which speakers can play it (light_test.py)."""
+    return light_test(hass).status()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/light_test/start", vol.Optional("media_player"): str})
+@websocket_api.async_response
+@_guard
+async def ws_light_test_start(hass, connection, msg):
+    """Play the light test on a speaker, over and over, until it is stopped."""
+    await light_test(hass).start(msg.get("media_player"))
+    return light_test(hass).status()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/light_test/stop"})
+@websocket_api.async_response
+@_guard
+async def ws_light_test_stop(hass, connection, msg):
+    """End the light test and its music. The lamps go back to what they were before."""
+    await light_test(hass).stop()
+    return light_test(hass).status()
+
+
+LIGHTING_WS = (ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_light_test, ws_light_test_start, ws_light_test_stop)

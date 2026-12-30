@@ -187,7 +187,7 @@ async def test_speakers_that_play_together_count_once(hass: HomeAssistant, desk)
 async def test_only_players_with_auto_shows_count(hass: HomeAssistant, desk) -> None:
     await desk.plays.save_settings({"add": True})
     desk.plays.follow(())
-    auto = AutoShows(hass, desk.shows, SimpleNamespace(time=desk.time, running_on=lambda p: []), plays=desk.plays)
+    auto = AutoShows(hass, desk.shows, SimpleNamespace(time=desk.time, running_on=lambda p: [], testing=None), plays=desk.plays)
     kitchen = "media_player.kitchen"
     await desk.shows.save_settings({"auto": {kitchen: {"enabled": True, "draft": False}, MA_PLAYER: {"enabled": False}}})
     auto.start()

@@ -29,6 +29,8 @@ from .ble import CurtainLink
 from .capture import CaptureManager
 from .choreography import Choreographies
 from .clicktrack import ClickTrackView
+from .light_test import LightTest
+from .light_test_sound import LightTestView
 from .color import NAMED, RAINBOW, parse_color
 from .dossier import DossierStore
 from .const import (
@@ -861,6 +863,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # One lighting mode for the home, and the lamps that play beside the curtain (docs/adr/033).
     data["lighting"] = show_manager.lighting = lighting = Lighting(hass, choreographies)
     await lighting.async_load()
+    # Every lamp one after another, then all in time with music (docs/adr/041).
+    data["light_test"] = light_test = LightTest(hass, shows, show_manager, lighting, choreographies, live_beats, auto_shows)
     # The room in 3D that the panel's tab Room shows (docs/adr/029).
     data["room"] = room = Room(hass)
     await room.async_load()
@@ -890,6 +894,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
+        await light_test.shutdown()
         await backdrop.shutdown()
         await sync_watch.shutdown()
         await live_beats.shutdown()
@@ -905,6 +910,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     # The sync click track: Music Assistant fetches it like any stream URL, without a login.
     hass.http.register_view(ClickTrackView())
+    hass.http.register_view(LightTestView())
     # The analysis worker's API and the singing app's: their own keys, not Home Assistant's login (api_token.py).
     for view in (*WORKER_VIEWS, *BACKDROP_VIEWS):
         hass.http.register_view(view())

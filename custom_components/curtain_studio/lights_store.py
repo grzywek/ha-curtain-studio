@@ -116,6 +116,8 @@ class Lights:
     async def of(self, choreography: str) -> LightsFile | None:
         """The light for a choreography. None: there is none, or it cannot be read. Then the worker is asked for it again."""
         store = self.store
+        if (own := store.builtin.get(choreography)) is not None:
+            return own.lights
         choreography = store._home(choreography)  # noqa: SLF001
         async with store._files:  # noqa: SLF001
             if (there := self._files.get(choreography)) is not None:

@@ -44,6 +44,12 @@ const curtains = [curtain(HOME, "Home"), curtain(GARAGE, "Garage"), wired];
 const only = new URLSearchParams(location.search).get("only");  // ?only=wired: one curtain, by wire
 const info = { version: "harness", curtains: only === "wired" ? [wired] : curtains, ...data.info_lists };
 const now = () => new Date().toISOString();
+let test = null; // the light test, while it is on
+const testing = () => {
+  const gone = test ? (Date.now() - test.at) / 1000 : 0, names = ["Curtain", "Strip under the shelf", "All lights, with the music"];
+  const state = !test ? "off" : gone < 2 ? "starting" : gone < 4 ? "finding" : "playing";
+  return { state, problem: "", player: test?.player || null, players: [{ id: "media_player.living_room", name: "Living room" }, { id: "media_player.kitchen", name: "Kitchen" }], now: state === "playing" ? names[Math.floor(gone / 4) % 3] : "", timing: state === "playing" ? "The lights follow the sound itself." : "", ready: true, why: "" };
+};
 const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [],
   levels: { calm: { curtain: 100, strips: 50, lamps: 50, white: 0 }, normal: { curtain: 100, strips: 50, lamps: 50, darkness: 60 }, party: { curtain: 100, strips: 50, lamps: 50, darkness: 70 } } };
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
@@ -259,6 +265,9 @@ const answers = {
   "curtain_studio/worker/token": () => ({ token: fakeToken }),
   "curtain_studio/worker/renew_token": () => ({ token: (fakeToken = crypto.randomUUID()) }),
   "curtain_studio/lighting": () => lighting,
+  "curtain_studio/light_test": () => testing(),
+  "curtain_studio/light_test/start": ({ media_player }) => ((test = { at: Date.now(), player: media_player }), testing()),
+  "curtain_studio/light_test/stop": () => ((test = null), testing()),
   "curtain_studio/lighting/mode": ({ mode, accept_warning }) => {
     if (mode === "party" && !lighting.party_accepted && !accept_warning) throw Object.assign(new Error(lighting.warning), { code: "warning" });
     lighting.party_accepted ||= mode === "party";

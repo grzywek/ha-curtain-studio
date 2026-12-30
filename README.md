@@ -236,6 +236,16 @@ The tab **Room** shows a room with its curtain, LED strips and lamps, and the li
   - **Plan in the corner**: shows where you are. Click a place on it to go there.
 - **List of lights**: switch each light on or off, move it, turn it or change its brightness. An administrator's changes are saved. Other people's last until they leave the page.
 
+**Light test**, at the top of the tab, shows whether every light works and keeps time with the music:
+
+1. If you have more than one speaker, choose one. Press *Start the test*, and Curtain Studio plays a short piano piece on it.
+2. The lights take turns while the rest of the room stays dark. Each one shows red, green, blue, white, a slow wave and four fast flashes. The page names the current light.
+3. Then all lights play in time with the piece. The curtain shows the notes like piano keys, and the ceiling lamps flash with the drum.
+
+The test repeats until you press *Stop the test*. Every light then goes back to what it was before. The test looks the same in every mode and at every brightness. A lamp that Home Assistant switches shows only every other fast flash, because it can't keep up.
+
+You need a curtain connected by wire and a Music Assistant player with auto shows. Because of the flashes, confirm the warning for Party first.
+
 **Connect your lamps**, below the room, makes your real lamps play along with the music. An administrator chooses how each lamp or strip is connected:
 
 - *Light in Home Assistant*: works with any light that can be dimmed.

@@ -208,7 +208,7 @@ class LiveBeats:
 
     def _expects(self, player: str, track: Track) -> bool:
         one = self.players.get(player)
-        return one is not None and bool(one.clocks) and not one.error and self.drawings.expects(one, track)
+        return self.manager.testing is None and one is not None and bool(one.clocks) and not one.error and self.drawings.expects(one, track)
 
     @callback
     def begin(self, player: str) -> None:
@@ -284,7 +284,7 @@ class LiveBeats:
                     runner.listening = one.line
                     runner.hear(one.beats)
             self.heard(player, one.beats, one.error)
-            if not one.error:
+            if not one.error and self.manager.testing is None:
                 self.drawings.follow(player, one)
             await self.time.sleep(AGAIN_S if one.error else EVERY_S)
 

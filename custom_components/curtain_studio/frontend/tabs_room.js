@@ -78,7 +78,7 @@ export class RoomTab extends Tab {
   static dock = false;
 
   html() {
-    return `<div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div><div id="roomlamps"></div>`;
+    return `<div id="roomtest"></div><div class="hint" id="roomnote">Loading the room…</div><div id="roomwhich"></div><div id="roombox"></div><div id="roomlamps"></div>`;
   }
   async mount() {
     this.save = debounce((room) => this._save(room), 800);
@@ -107,6 +107,7 @@ export class RoomTab extends Tab {
       this.$("#roombox").append(view);
       if (this.app.current !== this) view.pause();
       this.lamps.refresh();
+      this._test();
       await this._songs();
     } catch (e) {
       console.error(e);
@@ -117,6 +118,7 @@ export class RoomTab extends Tab {
   show(wanted) {
     if (wanted?.song_key) this.wanted = wanted;
     this.lamps?.refresh();
+    if (this.light) this._test();
     if (this.light) this._songs().catch((e) => console.error(e)); // the list stays as it was
   }
   /** The songs as they are now: new ones arrive while the page is open. */
@@ -128,6 +130,39 @@ export class RoomTab extends Tab {
   }
   hide() {
     this.view?.pause();
+    clearTimeout(this.testTimer);
+  }
+  // ------------------------------------------------------------ the light test (light_test.py)
+  /** Ask how the test goes, once a second while it is on and somebody looks. `does`: "start" or "stop". */
+  async _test(does) {
+    clearTimeout(this.testTimer);
+    const box = this.$("#roomtest"), before = this.test, go = box.querySelector("#rt_go");
+    if (does && go) go.disabled = true;
+    try {
+      this.test = await this.app.ws({ type: `curtain_studio/light_test${does ? `/${does}` : ""}`, ...(does === "start" && this.player ? { media_player: this.player } : {}) }, { quiet: true });
+    } catch (e) {
+      this.test = { state: "off", players: [], ready: true, now: "", timing: "", why: "", ...before, problem: e.message || String(e) };
+    }
+    const { state, player, players, problem, why, ready, now, timing } = this.test, on = state !== "off";
+    this.player ||= players[0]?.id;
+    const speaker = players.find((p) => p.id === player)?.name || player;
+    const says = { starting: `Starting the music on ${speaker}…`, finding: "Listening for the music…", paused: "Paused.", playing: now && `Now: ${now}` }[state] || "";
+    const shape = JSON.stringify([on, ready, why, problem, timing, players]);
+    if (does || shape !== this.testShape) {
+      this.testShape = shape;
+      box.innerHTML = `<h3>Light test</h3>
+        <p class="hint">Each light takes a turn: red, green, blue, white, a slow wave and fast flashes. Then they all play in time with a piano piece. The test repeats until you stop it and looks the same in every mode.</p>
+        ${players.length > 1 && !on ? `<label class="field">Play the music on <select id="rt_player" style="font-size:16px">${players.map((p) => `<option value="${esc(p.id)}" ${p.id === this.player ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>` : ""}
+        <div class="row"><button class="act" id="rt_go" ${ready || on ? "" : "disabled"}>${on ? "Stop the test" : "Start the test"}</button><span class="hint" id="rt_now" role="status"></span></div>
+        ${on && timing ? `<p class="hint">${esc(timing)}</p>` : ""}${!ready && !on && why ? `<p class="hint">${esc(why)}</p>` : ""}${problem ? `<p class="hint bad" role="alert">${esc(problem)}</p>` : ""}`;
+      const button = box.querySelector("#rt_go"), pick = box.querySelector("#rt_player");
+      button.onclick = () => this._test(on ? "stop" : "start");
+      if (pick) pick.onchange = () => (this.player = pick.value);
+      if (does) button.focus();
+    }
+    const line = box.querySelector("#rt_now");
+    if (line.textContent !== says) line.textContent = says;
+    if (on && this.app.current === this) this.testTimer = setTimeout(() => this._test(), 1000);
   }
   _note() {
     this.$("#roomnote").innerHTML = this.example
