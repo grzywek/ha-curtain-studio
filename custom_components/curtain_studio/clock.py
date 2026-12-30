@@ -97,6 +97,14 @@ def plain(text: str) -> str:
     return "".join(c for c in text.casefold() if c.isalnum())
 
 
+_NEXT_ARTIST = re.compile(r"\s+[/&]\s+|[,;]\s+")  # not the bare / of a band's name
+
+
+def artists(text: str) -> set[str]:
+    """Each artist that a source names, as `plain` writes them."""
+    return {name for part in _NEXT_ARTIST.split(text) if (name := plain(part))}
+
+
 _ONLY_A_WORD = {"version", "edit", "mix", "recording", "the", "a", "of", "from"}
 
 
@@ -153,7 +161,8 @@ class Track:
         return (self.title.casefold(), self.artist.casefold()) == (other.title.casefold(), other.artist.casefold())
 
     def called(self, title: str, artist: str) -> bool:
-        """Whether a song goes by this title and artist, however its source writes them. A live source adds the version to the title."""
+        """Whether a song goes by this title and artist, however its source writes them. A live source adds the version to the title. One artist in common
+        is enough: releases of a song name its guests in another order, or not all of them (2026-12-30)."""
         if not plain(title):
             return False
         if plain(self.title) != plain(title):
@@ -163,7 +172,7 @@ class Track:
             if mine and theirs and not mine & theirs:
                 return False  # "Song - Piano Version" and "Song - Summer Rework" are two songs, also when they are equally long (2026-12-29)
         mine, theirs = plain(self.artist), plain(artist)
-        return not mine or not theirs or theirs in mine or mine in theirs
+        return not mine or not theirs or theirs in mine or mine in theirs or bool(artists(self.artist) & artists(artist))
 
     def lasts(self, seconds: float | None) -> bool:
         """Whether a recording of this length may be the one that plays."""

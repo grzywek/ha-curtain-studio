@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant, State
 
 from custom_components.curtain_studio.autoshow import ACTION_PLAY_FROM_MA, LIVE_NAME_S, song_key
 from custom_components.curtain_studio.capture import LIVE_NOT_RECORDED, PlayerCapture
-from custom_components.curtain_studio.choreography import Choreographies, same_recording
+from custom_components.curtain_studio.choreography import PLAYLIST, Choreographies, same_recording
 from custom_components.curtain_studio.clock import Track, short_title
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.dossier import DossierStore
@@ -69,6 +69,16 @@ def test_the_same_recording_under_spotifys_title() -> None:
     assert not same_recording(known, live(REMASTER, duration=260.0))  # another recording of the song
     assert not same_recording(known, live("Neon Harbours")) and not same_recording(known, live("Neon Harbour", "Nobody Real"))
     assert not same_recording(known, Track("library://track/9", REMASTER, "The Fake Lanterns", "", 200.0))  # Music Assistant's own titles are exact
+
+
+@pytest.mark.parametrize(("one", "other", "same"), [
+    ("Lantern / Harbour", "Harbour / Lantern", True), ("Lantern / Harbour", "Lantern / 灯", True), ("Lantern", "Harbour / Lantern", True),
+    ("Lantern, Harbour", "Harbour / Lantern", True), ("Harbour & Lantern", "Lantern / Harbour", True), ("", "Lantern", True),
+    ("Lantern / Harbour", "Pier / 灯", False), ("Lantern", "Harbour", False), ("Old Lantern / Pier", "Lantern Two / Harbour", False),
+])
+def test_one_artist_in_common_is_enough(one: str, other: str, same: bool) -> None:
+    """2026-12-30: two releases of a song named its guests in another order, or other guests."""
+    assert live("Song", one).called("Song", other) is same and live("Song", other).called("Song", one) is same
 
 
 @pytest.mark.parametrize(("one", "other", "same"), [
@@ -229,6 +239,22 @@ async def test_a_song_that_the_search_misses_is_known_from_the_list(hass: HomeAs
     known.songs["one"]["song"]["duration"] = 260  # another recording
     with pytest.raises(MusicAssistantMissing):
         await fetch_song(hass, MA_PLAYER)
+
+
+async def test_the_release_that_waits_for_a_play_comes_first(hass: HomeAssistant, mass, rig) -> None:  # noqa: F811
+    """On 2026-12-30, Spotify faded a song and reported 179 s. The playlist's release had 184 s, another one 180.5 s. The other one was recorded, and the
+    playlist's went on waiting for a play."""
+    for item, artist, seconds in (("other", "The Fake Lanterns / 灯", 201), ("his", "The Fake Lanterns / Guest", 206)):
+        mass.add(provider_track(item, "Neon Harbour", artist, duration=seconds), None)
+    songs = Choreographies(hass, DossierStore(hass))
+    hass.data.setdefault(DOMAIN, {})["choreographies"] = songs
+    set_live_player(hass, rig.time, SONG)
+    uri = f"{SPOTIFY_INSTANCE}://track/his"
+    entry = songs.songs["his"] = {"song": {"title": "Neon Harbour", "artist": "The Fake Lanterns / Guest", "duration": 206, "uris": [uri]},
+                                  "request": {"state": "waiting", "by": PLAYLIST, "record_again": False}}
+    assert (await fetch_playing(hass, MA_PLAYER)).uri == uri
+    entry["request"] = None  # nobody waits for it: the length decides
+    assert (await fetch_playing(hass, MA_PLAYER)).uri == f"{SPOTIFY_INSTANCE}://track/other"
 
 
 # -------------------------------------------------------- recording and counting

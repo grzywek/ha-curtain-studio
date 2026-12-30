@@ -10,9 +10,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.curtain_studio import collect
+from custom_components.curtain_studio.choreography import PLAYLIST
+from custom_components.curtain_studio.clock import Track
 from custom_components.curtain_studio.dossier import dossier_key
 
-from .ma_fakes import MA_PLAYER, provider_track, set_live_player
+from .ma_fakes import LIVE_SOURCE, MA_PLAYER, provider_track, set_live_player
 from .test_plays import block_of, desk  # noqa: F401 - a fixture
 
 READY, NEW, NEXT = (provider_track(f"c{n}", title, duration=200 + 10 * n) for n, title in enumerate(("Old Harbour", "New Lantern", "Second Harbour")))
@@ -105,6 +107,18 @@ async def test_a_song_that_waits_for_the_analysis_needs_no_second_play(hass: Hom
     player = Player(hass, ready, [NEW, provider_track("c8", "Third Lantern", duration=250)])
     await player.play(10)
     assert player.skips == ["New Lantern"]
+
+
+async def test_a_release_that_waits_is_not_taken_for_the_one_that_is_ready(hass: HomeAssistant, ready) -> None:
+    """2026-12-30: two releases of a song were 4 s apart. Spotify fades songs, so either could be the one that plays. The other one was ready, so the
+    playlist's was skipped each time and waited for ever."""
+    his = provider_track("c9", READY["name"], duration=READY["duration"] + 5)
+    key = await ready.choreographies.request(block_of(his), by=PLAYLIST)
+    player = Player(hass, ready, [dict(his, duration=READY["duration"] - 1), NEXT, NEW])  # as Spotify reports it
+    await player.play(30)
+    assert player.skips == []
+    ready.choreographies.recordings = SimpleNamespace(data={"jobs": [{"key": key, "song": block_of(his)}]}, step=lambda key: None)
+    assert ready.plays.collector.is_ready(Track("", READY["name"], his["artists"][0]["name"], "", READY["duration"] - 1, LIVE_SOURCE))
 
 
 async def test_a_player_that_cannot_skip_is_named(hass: HomeAssistant, ready) -> None:

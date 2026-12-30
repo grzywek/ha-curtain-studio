@@ -211,6 +211,16 @@ async def test_a_request_for_the_playlist_finds_the_analysis_of_another_release(
     assert await desk.store.next(WORKER) is None and again not in desk.store.songs
 
 
+@pytest.mark.parametrize("artist", ["Guest / {}", "{} / Another Guest", "{}, Another Guest", "Another Guest & {}"])
+async def test_the_analysis_is_found_when_another_release_lists_other_artists(desk, artist: str) -> None:
+    """2026-12-30: the playlist named the guests of two songs in another order, or other guests. The songs were recorded and analysed, and still waited
+    for a play."""
+    await analysed(desk, {**SONG, "artist": f"{SONG['artist']} / Guest"})
+    desk.store.playlist_limit = lambda: 10
+    waiting = await desk.store.request({**SONG, "artist": artist.format(SONG["artist"]), "uris": ["tidal://track/album"]}, by=PLAYLIST)
+    assert (await desk.store.next(WORKER))["key"] == KEY and waiting not in desk.store.songs
+
+
 async def test_a_request_does_not_take_the_analysis_of_another_song(desk) -> None:
     await analysed(desk)
     desk.store.playlist_limit = lambda: 10

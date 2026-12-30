@@ -572,6 +572,39 @@ class Choreographies:
             await self.tidy()
 
     # ------------------------------------------------------ a song's real URIs
+    def _heard_as(self, song: dict[str, Any]) -> str | None:
+        """The key of the analysis of the same recording, under whatever address it was heard."""
+        asked = Track("", song["title"], song["artist"], "", song["duration"])
+        same = [(abs(e["song"]["duration"] - song["duration"]), k) for k, e in self.dossiers.index.items() if same_recording(e["song"], asked)]
+        return min(same)[1] if same else None
+
+    def awaits_play(self, key: str) -> bool:
+        """Whether a choreography was asked for that cannot be designed before the song has played: nobody has measured this recording."""
+        entry = self.songs.get(key) or {}
+        request = entry.get("request")
+        if not request or request["state"] != "waiting":
+            return False
+        if request.get("record_again"):
+            return True
+        return not self.dossiers.has(key) and (request.get("by") != PLAYLIST or self._heard_as(entry["song"]) is None)  # see _meet_analyses
+
+    def is_recorded(self, key: str) -> bool:
+        """Whether a song's recording waits for its analysis, or is analysed now."""
+        song = self.songs[key]["song"]
+        asked = Track("", song["title"], song["artist"], "", song["duration"])
+        return self.recordings is not None and any(job["key"] == key or same_recording(job["song"], asked) for job in self.recordings.data["jobs"])
+
+    def awaited(self, track: Track) -> list[str]:
+        """The keys of the songs that a track may be and that wait for a play.
+
+        A live source that fades a song reports it as shorter than it is, so two releases can fit. The one that the playlist names is the one that he
+        plays. On 2026-12-30, the other one was recorded and analysed instead, and the playlist's went on waiting."""
+        by_uri, same = self._matches(track)
+        return [key for key in by_uri + same if self.awaits_play(key)]
+
+    def awaited_uris(self, track: Track) -> list[str]:
+        return [uri for key in self.awaited(track) for uri in self.songs[key]["song"].get("uris") or []]
+
     def uris_of(self, track: Track) -> list[str]:
         """The URIs of the song in the list that a track is: from his playlist, or from an analysis."""
         by_uri, same = self._matches(track)
@@ -790,13 +823,10 @@ class Choreographies:
             if not request or request["state"] != "waiting" or request.get("by") != PLAYLIST or request["record_again"] or self.dossiers.has(key):
                 continue
             song = entry["song"]
-            asked = Track("", song["title"], song["artist"], "", song["duration"])
-            same = [(abs(e["song"]["duration"] - song["duration"]), k) for k, e in self.dossiers.index.items() if same_recording(e["song"], asked)]
-            if not same:
+            if (twin := self._heard_as(song)) is None:
                 continue
-            there = self.songs.get(min(same)[1]) or {}
+            there = self.songs.get(twin) or {}
             if not there.get("made") and not there.get("request"):
-                twin = min(same)[1]
                 self.songs.setdefault(twin, _new_entry(self.dossiers.index[twin]["song"]))["request"] = request
             elif not there.get("made") and there["request"]["state"] not in ("waiting", "working"):
                 continue  # that attempt failed: only he can ask for another one

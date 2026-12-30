@@ -379,22 +379,23 @@ SEARCH_LIMIT = 25
 MOST_SPEAKERS = 8
 
 
-def _known_uri(hass: HomeAssistant, track: Track) -> str | None:
-    """The URI of a song that Curtain Studio has in its list already."""
-    store = hass.data.get(DOMAIN, {}).get("choreographies")
-    return next(iter(store.uris_of(track)), None) if store is not None else None
+def _list(hass: HomeAssistant) -> Any:
+    """Curtain Studio's own list of songs (choreography.Choreographies), or None."""
+    return hass.data.get(DOMAIN, {}).get("choreographies")
 
 
-async def _find(mass: Any, wanted: Track, raw: dict[str, Any] | None = None, known: str | None = None) -> str:
+async def _find(mass: Any, wanted: Track, songs: Any = None, raw: dict[str, Any] | None = None) -> str:
     """The URI of the track that a live source plays. Music Assistant's API tells only its title, artist, album and length (docs/adr/021).
 
-    A search can miss a song that is there: on 2026-12-30, it had only "Song / Its English Title" for one that the playlist and Spotify call "Song (from
-    the film)", so nothing recorded it. Then `known` holds, the URI that the song has in Curtain Studio's own list. Raises MusicAssistantMissing when no
-    track fits all of them: another recording would have other beats."""
+    `songs` is Curtain Studio's own list, which helps twice. When several tracks fit, the one that waits there for a play comes first
+    (`Choreographies.awaited`). And a search can miss a song that is there: on 2026-12-30, it had only "Song / Its English Title" for one that the playlist
+    and Spotify call "Song (from the film)", so nothing recorded it. Then the URI from the list holds. Raises MusicAssistantMissing when no track fits
+    all of them: another recording would have other beats."""
     result = await _send(mass, "music/search", search_query=f"{wanted.artist} {short_title(wanted.title)}".strip(), media_types=["track"], limit=SEARCH_LIMIT)
     if raw is not None:
         raw["search"] = result
     found = []
+    awaited = {uri.casefold() for uri in songs.awaited_uris(wanted)} if songs is not None else set()
     for item in (result.get("tracks") if isinstance(result, dict) else None) or []:
         if not isinstance(item, dict) or not item.get("duration") or not (uri := _playlist_song(item)["uris"]):
             continue
@@ -403,19 +404,20 @@ async def _find(mass: Any, wanted: Track, raw: dict[str, Any] | None = None, kno
             continue
         same_title = plain(f"{name}{version}") == plain(wanted.title)
         same_album = isinstance(album, dict) and plain(str(album.get("name") or "")) == plain(wanted.album)
-        found.append((same_title, same_album, -abs(item["duration"] - (wanted.duration or 0)), uri[0]))
-    if not found and known is not None:
-        return known
+        waits = not awaited.isdisjoint(u.casefold() for u in uri)
+        found.append((same_title, same_album, waits, -abs(item["duration"] - (wanted.duration or 0)), uri[0]))
+    if not found and songs is not None and (listed := songs.uris_of(wanted)):
+        return listed[0]
     if not found:
         raise MusicAssistantMissing("not_found", f"Music Assistant couldn't find {wanted.describe()} with this length.")
-    return max(found, key=lambda f: f[:3])[3]
+    return max(found, key=lambda f: f[:4])[4]
 
 
 async def _playing_uri(hass: HomeAssistant, mass: Any, player: str, state: State, raw: dict[str, Any] | None = None) -> str:
     """The URI of the track that a player plays, or MusicAssistantMissing if it plays something else."""
     playing = Track.from_state(state)
     if playing is not None and playing.source and playing.artist:
-        return await _find(mass, playing, raw, _known_uri(hass, playing))
+        return await _find(mass, playing, _list(hass), raw)
     uri = str(state.attributes.get("media_content_id") or "")
     parsed = parse_uri(uri)
     if parsed is None or parsed[1] != "track":
@@ -428,7 +430,7 @@ async def known_track(hass: HomeAssistant, player: str, track: Track) -> Track:
     if not track.source:
         return track
     mass = find_client(hass, player)
-    song = await fetch_track(hass, player, await _find(mass, track, known=_known_uri(hass, track)))
+    song = await fetch_track(hass, player, await _find(mass, track, _list(hass)))
     return Track(song["uris"][0], song["title"], song["artist"], track.album, song["duration"] or track.duration)
 
 

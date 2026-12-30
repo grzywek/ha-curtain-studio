@@ -14,6 +14,8 @@ Before a song can be analysed, it has to play once from start to end in real tim
 - is recorded and waiting for analysis
 - is longer than 15 minutes, so it cannot get a choreography
 
+If two releases of a song fit what the player reports and one of them has not been recorded yet, the song counts as new and plays to its end. At first, the release that was ready decided. The other one was then skipped every time and never recorded.
+
 The check happens 2.5 seconds after a song begins, because Spotify Connect briefly reports the length of the previous song. Grouped players count as one.
 
 **The setting switches itself off** when a ready song that it has skipped comes round again with no new song in between, and 12 hours after it was switched on. Otherwise it would skip songs on a day when the owner only wants to listen.

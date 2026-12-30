@@ -51,9 +51,9 @@ class Collector:
         store = self.choreographies
         if track.duration is not None and track.duration > MAX_SONG_S:
             return True
+        if awaited := store.awaited(track):  # also when another release of it is ready: which of the two this is, its length does not say
+            return all(store.is_recorded(key) for key in awaited)
         keys = [key for keys in store._matches(track) for key in keys]  # noqa: SLF001
-        if any(store.needs_recording(key) for key in keys):
-            return False
         if any(store.dossiers.has(key) or (store.songs.get(key) or {}).get("made") for key in keys):
             return True
         jobs = store.recordings.data["jobs"] if store.recordings is not None else []
