@@ -68,7 +68,17 @@ owner counted two wires between the controller and the curtain, as on those curt
   | 16 to 20 | all LEDs lit at 500 mA; at 600 mA, one LED blinked; at 800 or 850 mA, three were dark |
 
   Weighting each strand by the cube of its distance fits these results, too, so the same rule applies with the shorter distances. From
-  900 mA, the whole curtain flickers, so we suspect the 5 V supply rather than the wires. Nobody has measured it.
+  900 mA, the whole curtain flickered, so we suspected the 5 V supply rather than the wires. The next point confirms it.
+- **A stronger 5 V supply stops the whole curtain from flickering, but does not make it much brighter.** On 2026-12-30, the owner replaced the
+  5 V supply. The curtain had the second pair of wires, breaks of 0.8 µs and no diodes:
+
+  | White strands | Result |
+  |---|---|
+  | all 20 | all LEDs lit at 900 mA; at 950 mA, the first one blinked; at 1000 mA, one was dark and one blinked |
+  | 16 to 20 | steady at 800 mA, but blinked slightly in two demanding animations; flickered at 850 and 900 mA |
+
+  He then added four 1N4148 diodes. Strands 16 to 20 were steady at 800 mA and blinked slightly at 850 mA. With all 20 strands white at 1000 mA, two LEDs
+  were dark. He was not sure he had connected the diodes correctly, so this says little about them. The limit stays at 800 mA.
 - **The times with power can be set** (`curtain_zero_power`, `curtain_one_power`). With the defaults, the LEDs are lit only
   about half of the time. The owner's curtain now uses breaks of 0.8 µs, 3.5 µs of power in a 0 and 6.5 µs in a 1. By calculation, this gives
   about 36 % more light at the same level. The rate depends less on the picture: 16 to 24 pictures a second instead of 13 to 30.
@@ -140,6 +150,8 @@ owner counted two wires between the controller and the curtain, as on those curt
 
 ## Open
 
-- How much current can the curtain's controller supply? At least 850 mA for a few minutes; from 900 mA, the curtain flickers. Nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
+- Why did the board restart once on 2026-12-30, with the reason "interrupt watchdog"? It happened with the diodes connected, a few seconds after the limit went
+  up to 1000 mA. This reason had not appeared in the nine days before.
+- How much current can the curtain's controller supply? At least 850 mA for a few minutes; from 900 mA, the curtain flickered. A stronger 5 V supply in its place stopped that. Nobody has measured the 5 V. The adapter (12 V, 9 W) is enough for about 1.2 A at 5 V, after losses and with a fifth in reserve. The chip that
   makes the 5 V (marked CACBE, unknown) looks like a 2 to 3 A type.
 - Do the sound and the pictures stay together over Wi-Fi during a whole song?

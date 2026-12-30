@@ -269,7 +269,7 @@ If a check fails, go back one step. Only one curtain has been tried so far (adap
 curtain. Bright strands far from the cable make the
 first LEDs go dark sooner, so the board gives a picture less current when most of its light is there ([ADR 013](../../docs/adr/013-a-curtain-by-wire.md)).
 
-With a [second pair of wires](#second-pair-of-wires), the same curtain worked correctly up to 850 mA; from 900 mA, all of it flickered. The
+With a [second pair of wires](#second-pair-of-wires), the same curtain worked correctly up to 850 mA; from 900 mA, all of it flickered. A stronger 5 V supply stopped this, but when only the far strands were lit, they still flickered from 850 mA. The
 settings below leave some margin. They are clearly brighter than the defaults and ran demanding animations without faults. They have not
 been tried with one pair of wires:
 
