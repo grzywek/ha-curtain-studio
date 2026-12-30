@@ -116,8 +116,8 @@ shows commit hashes in place of versions (2026-12-27).
   `tools/room-preview`; `room_scene.js` reads the room file; `room_gl.js` calculates the light and draws; `room_light.js` the ideas for the lights; `room_walk.js` where a step or a click leads;
   `room_lamps.js` the section *Connect your lamps*, which makes the lamps' settings from the room file. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
-- The settings of each mode (docs/adr/034, 035): `darkness.py` keeps the room dark in the weaker parts of a song, makes the curtain's pulse in party and is applied in `lights_store.py`. `party.py`
-  makes the flashes, slides and blinks of party, and the small light on the strips while the room is dark. `live_light.py` does the
+- The settings of each mode (docs/adr/034-036): `darkness.py` keeps the room dark in the weaker parts of a song, makes the curtain's pulse in party and is applied in `lights_store.py`. `party.py`
+  has the two rules for the lamps: standing light pulses with the beat, and light leaves the curtain along the strips. `live_light.py` does the
   same for songs without a file, and `frontend/room_dark.js` does it in the preview. Change them together, then run `python -m tests.test_darkness` to write
   `tests/fixtures/darkness.json` again.
 - The room's lamps (docs/adr/033): `lights_file.py` reads a lights file (docs/lights-format.md), `lamps.py` checks the lamps' settings and puts a file's
@@ -215,6 +215,8 @@ shows commit hashes in place of versions (2026-12-27).
   at once, up to its first pause, so it can finish before the attribute is set. A loop that waits for the finished task then never pauses. This froze the
   owner's Home Assistant (2026-12-29).
 - Send light to WLED as linear values. Do not apply gamma at any step.
+- Curtain Studio adds no movement of its own to a design, and nothing changes at a moment that nobody hears in the music (docs/adr/036). Movements that changed every
+  16 beats made every refrain look different, and the owner said that it felt random and machine-made (2026-12-30).
 - A strip must not stay dark for more than a few seconds while a song plays, and in party the curtain must show the beat (docs/adr/035). On 2026-12-30, the owner
   thought that his strips had stopped, and that the curtain was a still picture.
 - Send white as a separate value (`wled_protocol.with_white`). If WLED calculates the white itself (its setting *Accurate* in place of *Dual*), the white

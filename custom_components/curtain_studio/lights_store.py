@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -16,6 +18,7 @@ from . import darkness, moods
 from .choreography import KEPT, LIGHTS, LIT, PICTURE_BYTES, SIGNAL_CHOREOGRAPHY, ChoreographyError, _write
 from .lamps import fuller
 from .lights_file import LightsError, LightsFile, ModeLight, read, with_modes
+from .party import Run
 
 if TYPE_CHECKING:
     from .choreography import Choreographies
@@ -32,7 +35,7 @@ class Lights:
         self._files: OrderedDict[str, LightsFile] = OrderedDict()
         self._pictures: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # by the choreography's id and the mode
         self._dark: OrderedDict[tuple[str, str, int], bytes] = OrderedDict()  # and by the darkness
-        self._lamps: OrderedDict[tuple[str, str, int], ModeLight] = OrderedDict()  # the same for the light of the lamps
+        self._lamps: OrderedDict[tuple[Any, ...], ModeLight] = OrderedDict()  # the same for the light of the lamps
 
     def forget(self, choreography: str) -> None:
         """What is in memory belongs to a choreography that was replaced or deleted."""
@@ -114,25 +117,28 @@ class Lights:
             self._keep(self._files, choreography, file)
             return file
 
-    async def shaped(self, choreography: str, mode: str, dark: int, calm: tuple[float, ...] = ()) -> LightsFile | None:
+    async def shaped(
+        self, choreography: str, mode: str, dark: int, calm: tuple[float, ...] = (), runs: Mapping[str, Run] = MappingProxyType({})
+    ) -> LightsFile | None:
         """The light for a choreography in one mode, as the owner has set that mode (docs/adr/034). The other modes are not in it, because each takes
-        time to make. `calm`: for calm, what `lamps.fuller` takes. None: there is no light. Raises ChoreographyError."""
+        time to make. `calm`: for calm, what `lamps.fuller` takes. `runs`: how the strips lie to the curtain. None: there is no light. Raises
+        ChoreographyError."""
         file = await self.of(choreography)
         if file is None or (plays := file.modes.get(mode)) is None:
             return file and with_modes(file, {})
         if any(calm):
             plays = await self.hass.async_add_executor_job(fuller, plays, *calm)
         elif dark:
-            key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
+            key = (self.store._home(choreography), mode, dark, tuple(sorted(runs.items())))  # noqa: SLF001
             if (there := self._lamps.get(key)) is None:
-                there = await self.hass.async_add_executor_job(darkness.shaped_lamps, plays, *await self._song(choreography, file, mode), dark)
+                there = await self.hass.async_add_executor_job(darkness.shaped_lamps, plays, await self._song(choreography, file, mode, runs), dark)
             self._keep(self._lamps, key, there)
             plays = there
         return with_modes(file, {mode: plays})
 
-    async def _song(self, choreography: str, file: LightsFile, mode: str) -> tuple[bytes, list[float], list[float], float]:
-        """What the darkness depends on: the curtain's pictures as they were designed, the beats, the first beats of the bars, and the length."""
-        return *await self._timed(choreography, mode), file.duration
+    async def _song(self, choreography: str, file: LightsFile, mode: str, runs: Mapping[str, Run] = MappingProxyType({})) -> darkness.Song:
+        """What the darkness depends on besides the light."""
+        return darkness.Song(*await self._timed(choreography, mode), file.duration, file.parts, runs)
 
     async def _timed(self, choreography: str, mode: str) -> tuple[bytes, list[float], list[float]]:
         """The curtain's pictures as they were designed, the beats, and the first beats of the bars."""
@@ -142,14 +148,15 @@ class Lights:
 
     async def pictures(self, choreography: str, mode: str, dark: int = 0) -> bytes:
         """The curtain's pictures in a lighting mode, as many as the choreography has. In party, they pulse with the beats. `dark`: the owner's setting
-        Darkness. Only a choreography with light for the room goes dark before its phrases. Raises ChoreographyError."""
+        Darkness. Only a choreography with light for the room goes dark before the room opens. Raises
+        ChoreographyError."""
         if mode != moods.PARTY:
             return await self._designed(choreography, mode)
         file = await self.of(choreography)
         key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
         if (there := self._dark.get(key)) is None:
             if file is not None and mode in file.modes:
-                there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], *await self._song(choreography, file, mode), dark)
+                there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], await self._song(choreography, file, mode), dark)
             else:
                 pictures, times, bars = await self._timed(choreography, mode)
                 there = await self.hass.async_add_executor_job(darkness.pulsed, pictures, times, bars, dark)

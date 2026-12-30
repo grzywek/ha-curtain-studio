@@ -36,6 +36,7 @@ from .lamps import IDLE, MIDDLE, lift
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
 from .live_light import LiveLight
 from .moods import Setting
+from .party import Run, run_of
 from .room_lamps import RoomLamps
 
 if TYPE_CHECKING:
@@ -206,6 +207,10 @@ class Lighting:
         """What the light of calm is made of besides the design (`lamps.fuller`)."""
         return (lift(levels["strips"]), lift(levels["lamps"]), levels["white"] / 100) if mode == CALM else ()
 
+    def _runs(self) -> dict[str, Run]:
+        """How the strips lie to the curtain."""
+        return {lamp["id"]: run_of(lamp["way"], lamp["side"]) for lamp in self.lamps if "wled" in lamp}
+
     def has(self, kind: str) -> bool:
         """Whether there is a light of this kind: "strips" or "lamps". The curtain is always there."""
         return kind not in ("strips", "lamps") or any(kind_of(lamp) == kind for lamp in self.lamps)
@@ -256,7 +261,7 @@ class Lighting:
         if look.get("type") == "choreography" and self.choreographies is not None:
             try:
                 levels = self.levels[self.mode]
-                file = await self.choreographies.lights.shaped(look["id"], self.mode, levels.get("darkness", 0), self._made_for(self.mode, levels))
+                file = await self.choreographies.lights.shaped(look["id"], self.mode, levels.get("darkness", 0), self._made_for(self.mode, levels), self._runs())
                 found = await self.choreographies.beats(look["id"]) if file is not None else {}
             except ChoreographyError as err:
                 _LOGGER.warning("The lamps cannot follow the choreography %s: %s", look["id"], err)

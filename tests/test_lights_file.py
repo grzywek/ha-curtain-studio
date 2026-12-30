@@ -104,6 +104,8 @@ def broken(**changes) -> bytes:
         (broken(modes=[{"id": "normal", "fps": 0}]), "header"),
         (broken(modes=[{"id": "normal", "fps": 2}]), "length"),
         (broken(modes=[{"id": "normal", "fps": 1, "curtain": 1}]), "length"),
+        (broken(parts=[[0, "A"], [8, "B"], [8, "A"]]), "not in order"),
+        (broken(parts=[["0", "A"]]), "a part begins at a second"),
         (broken(made="yesterday"), "made is not a time"),
         (broken(choreography="?"), "choreography is not a time"),
         (broken(song={"title": "x"}), "header"),
@@ -114,6 +116,11 @@ def broken(**changes) -> bytes:
 def test_a_wrong_file_is_refused_with_the_reason(data: bytes, says: str) -> None:
     with pytest.raises(LightsError, match=says):
         read(data)
+
+
+def test_a_file_may_name_the_parts_of_its_song() -> None:
+    assert read(broken(parts=[[0, "A"], [8.5, "B"]])).parts == ((0.0, "A"), (8.5, "B"))
+    assert read(broken()).parts == ()  # one from before 2.32
 
 
 def test_a_file_that_would_fill_the_memory_is_refused_before_it_is_unpacked() -> None:

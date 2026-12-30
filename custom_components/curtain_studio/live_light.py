@@ -30,7 +30,7 @@ from .clock import REAL_TIME, TimeSource
 from .darkness import BLACK as DARK_FROM, GLOW, LEAST_S as LEAST_STRETCH_S, LONGEST_DARK_S, MOST_DARK
 from .lamp_plan import MOST_FLASHES
 from .lamps import WHITE
-from .party import small, small_share
+from .party import SMALL_TAIL, Run, run_of, small_share, wave
 from .lights_file import CALM, NORMAL, PARTY, SPOT, STRIP, Light
 
 SIDE = 20
@@ -198,7 +198,7 @@ class LiveLight:
         (`lamps.fuller`)."""
         self.time = time
         self._look, self._beats, self._dark, self._for_calm = look, beats, dark, calm
-        self._turn: dict[str, int] = {}  # which turn each lamp takes among those of its kind
+        self._runs: dict[str, Run] = {}  # how each strip lies to the curtain
         self._room, self._gate, self._gate_for = _Room(), 1.0, (-1e9, "")
         self.modes = {mode: LiveMode(self, mode) for mode in (CALM, NORMAL, PARTY)}
         self.by_id: dict[str, Light] = {}
@@ -243,8 +243,7 @@ class LiveLight:
             )
             limit = before.get(lamp["id"])
             self._limits[lamp["id"]] = limit if limit is not None and limit.cells == cells else _Limit(cells)
-        for kind in (STRIP, SPOT):
-            self._turn.update({name: n for n, name in enumerate(light.id for light in self.by_id.values() if light.kind == kind)})
+        self._runs = {lamp["id"]: run_of(lamp["way"], lamp["side"]) for lamp in lamps if "wled" in lamp}
         ways = [way for cells in self._cells.values() for way in cells.far]
         self._farthest = max(ways, default=0.0) + TAIL_M
         self._keep_s = max(KEEP_S, self._farthest / BEAT_WAY * BEAT_S[1] + 0.5)
@@ -381,7 +380,7 @@ class LiveLight:
         gate = self._gate
         out[:] = [(value * value if value < 1 else 1.0) * gate for value in out]
         if gate < 1:
-            self._quiet(mode, t, now, out, self.by_id[lamp], beat, 1 - gate)
+            self._quiet(mode, now, out, self.by_id[lamp], beat, 1 - gate)
         self._limits[lamp].put(out, now, evenly=mode != PARTY)
 
     def _flow(self, now: float, out: list[float], late: list[float], each: float, places: list[int]) -> None:
@@ -417,8 +416,7 @@ class LiveLight:
     def _run(self, out: list[float], far: list[float], beat: _Beat) -> None:
         """Party: over the picture, which gets dim, a light that starts at the curtain on each beat, and a hit on the first beat of a bar."""
         force = 0.25 + 0.75 * self._force
-        one, two = self._one or BLACK, self._two
-        colour = one if beat.number % 2 == 0 else two
+        colour = self._one or BLACK  # the picture's main colour, in every beat: colours that took turns looked like chance (2026-12-30)
         dim = 0.12 + 0.1 * force
         head = beat.way * self._farthest
         run, hit = 0.35 + 0.65 * force, beat.hit * (0.6 + 0.4 * force)
@@ -430,27 +428,18 @@ class LiveLight:
             k = 3 * n
             out[k], out[k + 1], out[k + 2] = out[k] * dim + r * light, out[k + 1] * dim + g * light, out[k + 2] * dim + b * light
 
-    def _quiet(self, mode: str, t: float, now: float, out: list[float], light: Light, beat: _Beat | None, share: float) -> None:
-        """While the room is dark, one small light at a time runs along the strips, as in `party.quiet`: a dark strip looks as if it had died."""
-        colour = self._one
-        if colour is None:
+    def _quiet(self, mode: str, now: float, out: list[float], light: Light, beat: _Beat | None, share: float) -> None:
+        """While the room is dark, a short wave leaves the curtain along each strip, as in `party.quiet`: a dark strip looks as if it had stopped."""
+        if self._one is None or (run := self._runs.get(light.id)) is None:
             return
-        spot, bars = light.kind == SPOT, self._beats()[1]
-        k = bisect.bisect_right(bars, t) - 1
-        if mode == PARTY and not spot:
-            number, way = (beat.number, beat.way) if beat is not None else (int(now * 2), now * 2 % 1)
-        elif 0 <= k < len(bars) - 1:
-            number, way = k, (t - bars[k]) / (bars[k + 1] - bars[k])
-        else:
-            number, way = int(now / 2), now / 2 % 1
-        turns = sum(each.kind == SPOT for each in self.by_id.values()) if spot else 2
-        if number % turns != self._turn[light.id] % turns:
-            return
-        most, tone, back = share * small_share(self._dark(mode) / 100), colour if number % 4 < 2 else self._two, number // 2 % 2 == 1
+        every = 1 if mode == PARTY else 2
+        way = (beat.number % every + beat.way) / every if beat is not None else now / every % 1
+        most = share * small_share(self._dark(mode) / 100)
         for cell in range(light.cells):
-            gain = 1 - way if spot else small((cell + 0.5) / light.cells, way, back, light.cells)
-            for c in range(3):
-                out[3 * cell + c] = max(out[3 * cell + c], tone[c] * tone[c] * gain * gain * most)
+            x = (cell + 0.5) / light.cells
+            if gain := wave(1 - x if run.back else x, way, SMALL_TAIL):
+                for c in range(3):
+                    out[3 * cell + c] = max(out[3 * cell + c], (self._one[c] * gain) ** 2 * most)
 
     def _calm(self, now: float, out: list[float], cells: _Cells, lift: float = 0.0) -> None:
         """Two colours that pass into each other from place to place, always equally bright: a mix of red and blue would be darker than both."""

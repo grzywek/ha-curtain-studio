@@ -1,6 +1,6 @@
 # 035: Rhythm on the curtain, and a brightness for each kind of light
 
-Date: 2026-12-30. Status: accepted. Changes docs/adr/034.
+Date: 2026-12-30. Status: accepted. Changes docs/adr/034. How the small light runs is in docs/adr/036.
 
 ## Context
 

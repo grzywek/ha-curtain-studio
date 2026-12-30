@@ -9,11 +9,9 @@ export const LEVELS = { calm: { ...LIGHTS, white: 0 }, normal: { ...LIGHTS, dark
 export const LEVEL_NAMES = { curtain: "Curtain", strips: "LED strips", lamps: "Lamps", darkness: "Darkness", white: "White" };
 const MOST_DARK = 0.85, GLOW = 0.3, BLACK = { normal: 0.9, party: 0.7 };
 const LEAST = 6, LONGEST_DARK = 45, LEAVES = 12, AROUND = 40, WINDOW = 2, LONGEST_BAR = 6; // seconds
-const PHRASE = 8, BEFORE_BEATS = 2, BEFORE = 1.2, BEFORE_LEFT = 0.1, FADE = 0.15;
-const FADES = 1, KEEPS = [6, 30], MOVES = 0.29, STRONGER = 1.2, TAIL = 0.5, PATCHES = 3, LIT = 0.4, BLOCKS = [0, 2, 1, 3], SPARKS = 4, FLASH = 0.6, BLINK = 0.5, SOFT = 0.8, STEPS = 16;
-const CHANGES = 16, HURRIES = 4, SLIDES = ["run", "jump", "burst", "chase", "fill", "sparks"]; // beats, and the movements
-const SMALL = 0.16, FAINT = 24, QUIET_BEAT = 0.5, QUIET_BAR = 2; // the small light of the dark stretches
-const LOW = 0.5, LOWEST = 0.15, FALL = 0.35, LEAST_GAP = 0.34, WEAKER = 0.7, SLOW_BEAT = 1.2, PULSE_STEPS = 64; // the curtain's pulse in party
+const WAKES = 4, BEFORE_BEATS = 2, BEFORE = 1.2, BEFORE_LEFT = 0.1, FADE = 0.15;
+const KEEPS = [6, 30], STANDS = 0.29, FALL = 0.35, WEAKER = 0.7, SLOW_BEAT = 1.2, LEAST_GAP = 0.34, LEAD = 0.1, TAIL = 0.8, SMALL_TAIL = 0.35, STEPS = 16; // party.py
+const WIDE = 7, FAINT = 24, UNKNOWN_BEAT = 1, LOOKS = 24, SECOND = 0.15, LOW = 0.5, LOWEST = 0.15, PULSE_STEPS = 64;
 const LIFT = 0.7, WHITE = [1, 0.9, 0.78];
 
 const whole = (x) => Math.floor(x + 0.5), clamp = (x) => Math.max(0, Math.min(1, x));
@@ -57,15 +55,41 @@ function wake(opens, strength, edges) {
     for (let n = start; n < end; n++) if (edges[n] >= edges[start] + LEAVES && edges[n + 1] <= edges[end] - LEAVES) inside.push(n);
     if (edges[end] - edges[start] <= LONGEST_DARK || !inside.length) continue;
     let first = inside.reduce((best, n) => (strength[n] > strength[best] ? n : best)), last = first + 1;
-    while (first > start && last < end && (edges[last] - edges[first] < LEAST || last - first < PHRASE / 2)) strength[first - 1] > strength[last] ? first-- : last++;
+    while (first > start && last < end && (edges[last] - edges[first] < LEAST || last - first < WAKES)) strength[first - 1] > strength[last] ? first-- : last++;
     opens.fill(true, first, last);
     todo.push([start, first], [last, end]);
   }
 }
-/** The song in stretches, with the lamps (`open`) and without them: [{start, end, open}]. `mode`: of a lights file. `cells`: how many it has. */
-export function stretches(mode, cells, pictures, bars, duration, darkness) {
-  const edges = edgesOf(bars, duration), lamps = perBar(mode.data, cells * 3, mode.fps, edges, (v) => Math.floor((v * v + 127) / 255)), curtain = perBar(pictures, PICTURE, FPS, edges, (v) => v);
-  const mixed = middle(lamps.map((v, n) => 0.6 * placeOf(v, lamps) + 0.4 * placeOf(curtain[n], curtain)));
+const joined = (edges, opens) => runs(opens).map(([a, b]) => ({ start: edges[a], end: edges[b], open: opens[a] }));
+/** How much light there is in each piece of the song, from 0 to 1. */
+function lightIn(mode, cells, song, edges) {
+  const lamps = perBar(mode.data, cells * 3, mode.fps, edges, (v) => Math.floor((v * v + 127) / 255)), curtain = perBar(song.pictures, PICTURE, FPS, edges, (v) => v);
+  return lamps.map((v, n) => 0.6 * placeOf(v, lamps) + 0.4 * placeOf(curtain[n], curtain));
+}
+/**
+ * The song in stretches, with the lamps (`open`) and without them: [{start, end, open}]. `mode`: of a lights file. `cells`: how many it has.
+ * `song`: { pictures, beats, bars, duration, parts: [[start, letter]], runs }.
+ */
+export function stretches(mode, cells, song, darkness) {
+  return (song.parts?.length > 1 ? byParts : byBars)(mode, cells, song, darkness);
+}
+function byParts(mode, cells, song, darkness) {
+  const edges = [0, ...song.parts.slice(1).map(([start]) => start), song.duration], letters = song.parts.map(([, letter]) => letter), light = lightIn(mode, cells, song, edges), of = new Map();
+  letters.forEach((letter, n) => {
+    const long = edges[n + 1] - edges[n], was = of.get(letter) || { seconds: 0, light: 0 };
+    of.set(letter, { seconds: was.seconds + long, light: was.light + light[n] * long });
+  });
+  const closed = new Set(), strength = ([, { seconds, light: sum }]) => sum / Math.max(seconds, 1e-6);
+  let dark = ((MOST_DARK * darkness) / 100) * song.duration;
+  for (const [letter, { seconds }] of [...of].sort((a, b) => strength(a) - strength(b))) {
+    if (dark < seconds / 2 || closed.size === of.size - 1) break;
+    dark -= seconds;
+    closed.add(letter);
+  }
+  return joined(edges, letters.map((letter) => !closed.has(letter)));
+}
+function byBars(mode, cells, song, darkness) {
+  const { bars, duration } = song, edges = edgesOf(bars, duration), mixed = middle(lightIn(mode, cells, song, edges));
   const strength = mixed.map((v, n) => {
     const from = edges.findIndex((e) => e >= edges[n] - AROUND), to = edges.filter((e) => e <= edges[n] + AROUND).length;
     return placeOf(v, mixed) + placeOf(v, mixed.slice(from, to));
@@ -79,153 +103,146 @@ export function stretches(mode, cells, pictures, bars, duration, darkness) {
   const opens = strength.map((v) => v > limit);
   settle(opens, edges);
   if (darkness < 100) wake(opens, strength, edges);
-  return runs(opens).map(([a, b]) => ({ start: edges[a], end: edges[b], open: opens[a] }));
-}
-/** The same with the open stretches cut into phrases of about PHRASE bars, for party. */
-export function phrases(parts, bars) {
-  return parts.flatMap((part) => {
-    const inside = part.open ? bars.filter((b) => b > part.start + 0.05 && b < part.end - 0.05) : [], count = Math.max(1, whole((inside.length + 1) / PHRASE));
-    const cuts = [part.start, ...Array.from({ length: count - 1 }, (_, n) => inside[(n + 1) * PHRASE - 1]), part.end];
-    return cuts.slice(1).map((end, k) => ({ start: cuts[k], end, open: part.open }));
-  });
+  return joined(edges, opens);
 }
 
 // ------------------------------------------------------------------ party
 const DIMMED = Array.from({ length: STEPS + 1 }, (_, step) => Uint8Array.from({ length: 256 }, (_, v) => whole((v * step) / STEPS)));
-/** What lights up fades within a beat, although the design leaves it on. A cell gets darker as a whole, so its colour stays. */
-function faded(data, size, beat, share) {
-  const cells = size / 3, count = data.length / size, part = Math.floor((256 * share) / beat), out = new Uint8Array(data.length), sum = new Uint32Array(cells), tops = new Uint8Array(cells * count);
-  for (let n = 0; n < count; n++)
+const mod = (a, b) => ((a % b) + b) % b;
+/** The beats that pulse: in a fast song, every second one. */
+const pulseBeats = (beats) => beats.filter((b, n) => !(n % 2 && b - beats[n - 1] < LEAST_GAP));
+/** How much of its light standing light has `since` seconds after a beat. `gap`: until the next beat. `low`: how far it falls. */
+function levelAt(since, gap, strong, low) {
+  const share = low + ((strong ? 1 : WEAKER) - low) * Math.max(0, 1 - since / FALL);
+  return gap > SLOW_BEAT ? Math.max(share, low + (1 - low) * Math.min(1, Math.max(0, since - FALL))) : share;
+}
+/** Where the moments of a song are between its beats. */
+function beatsOf(beats, bars) {
+  const marks = pulseBeats(beats), strong = new Set(bars.map((b) => whole(b * 1000)));
+  const last = (t) => {
+    let from = 0, to = marks.length;
+    while (from < to) {
+      const at = (from + to) >> 1;
+      marks[at] <= t ? (from = at + 1) : (to = at);
+    }
+    return from - 1;
+  };
+  return {
+    marks,
+    /** The number of the last beat, the seconds since then, and those until the next one from there. */
+    at(t) {
+      const k = last(t);
+      if (k < 0) return [marks.length ? -1 - Math.floor((marks[0] - t) / UNKNOWN_BEAT) : Math.floor(t / UNKNOWN_BEAT), t % UNKNOWN_BEAT, UNKNOWN_BEAT];
+      const since = t - marks[k], gap = k + 1 < marks.length ? marks[k + 1] - marks[k] : UNKNOWN_BEAT;
+      if (since >= gap || (gap > SLOW_BEAT && since >= UNKNOWN_BEAT)) return [k + 100000 + Math.floor(since / UNKNOWN_BEAT), since % UNKNOWN_BEAT, UNKNOWN_BEAT];
+      return [k, since, gap > SLOW_BEAT ? Math.min(gap, UNKNOWN_BEAT) : gap];
+    },
+    startsBar: (k) => !strong.size || k < 0 || k >= marks.length || strong.has(whole(marks[k] * 1000)),
+    /** How long a beat is around a second. */
+    usual(t) {
+      const k = Math.min(Math.max(last(t) + 1, 1), marks.length - 1);
+      return marks.length > 1 ? Math.min(1, Math.max(0.25, marks[k] - marks[k - 1])) : 0.5;
+    },
+  };
+}
+/** Each moment without a share of the mean light of the `beat` moments up to it: light that stands gets darker, light that has just come does not. */
+function less(data, size, beat, shares) {
+  const cells = size / 3, count = data.length / size, out = data.slice(), sum = new Uint32Array(cells), tops = new Uint8Array(cells * count);
+  for (let n = 0; n < count; n++) {
+    const part = Math.floor((256 * shares[n]) / beat);
     for (let c = 0; c < cells; c++) {
       const at = n * size + c * 3, top = Math.max(data[at], data[at + 1], data[at + 2]);
       tops[n * cells + c] = top;
       sum[c] += top - (n >= beat ? tops[(n - beat) * cells + c] : 0);
-      const left = Math.max(0, top - ((sum[c] * part) >> 8)), gain = left ? Math.min(STEPS, whole((STEPS * STRONGER * left) / top)) : 0;
+      if (!part) continue;
+      const left = Math.max(0, top - Math.min(255, (sum[c] * part) >> 8)), gain = left ? whole((STEPS * left) / top) : 0;
       for (let k = 0; k < 3; k++) out[at + k] = DIMMED[gain][data[at + k]];
     }
+  }
   return out;
 }
-/** How much of its light a cell of a strip gives, 0 to 1. */
-function gainOf(slide, cell, cells, way, beat, back) {
-  let x = (cell + 0.5) / cells;
-  const step = beat * 2 + Math.floor(way * 2);
-  if (slide === "sparks") return (cell * 7 + step * 5 + cell * step) % SPARKS === 0 ? 1 - ((way * 2) % 1) : 0;
-  if (slide === "jump") return Math.floor(x * 4) === BLOCKS[(step + (back ? 2 : 0)) % 4] ? 1 - ((way * 2) % 1) : 0;
-  if (slide === "chase") {
-    const behind = ((back ? x : 1 - x) * PATCHES + beat + way) % 1;
-    return behind < LIT ? 1 - behind / LIT : 0;
+const lengthOf = (mode, seconds) => Math.min(KEEPS[1], Math.max(KEEPS[0], whole(seconds * mode.fps)));
+/** The strips that the design lets stand while the room is open: through the whole song. */
+function standing(mode, lights, size, open, beats) {
+  const before = {}, left = {};
+  for (const [first, last] of open) {
+    const data = mode.data.subarray(first * size, last * size), new_ = less(data, size, lengthOf(mode, beats.usual(first / mode.fps)), new Array(last - first).fill(1));
+    for (const { id, from, cells } of lights)
+      for (let n = 0; n < last - first; n++)
+        for (let i = n * size + from * 3; i < n * size + (from + cells) * 3; i++) {
+          before[id] = (before[id] || 0) + data[i];
+          left[id] = (left[id] || 0) + new_[i];
+        }
   }
-  if (slide === "burst") x = Math.abs(2 * x - 1);
-  if ((beat % 2 === 1) !== back) x = 1 - x;
-  if (slide === "fill") return x < way * 2 ? Math.min(1, 2 - 2 * way) : 0;
-  const behind = way * (1 + TAIL) - x;
-  return behind >= 0 && behind < TAIL ? 1 - behind / TAIL : 0;
+  return new Set(lights.filter((l) => l.kind !== "spot" && (left[l.id] || 0) < STANDS * (before[l.id] || 0)).map((l) => l.id));
 }
-/** A strip's own colours, seen through a movement. */
-function slid(data, out, size, light, times, strong, number, back) {
-  const begin = times[0][0], end = times.at(-1)[0];
-  times.forEach(([beat, way], n) => {
-    const slide = SLIDES[(number * 2 + Math.floor((beat - begin) / CHANGES)) % SLIDES.length], flash = strong.has(beat) ? Math.max(0, 1 - way / FLASH) : 0;
-    if (beat > end - HURRIES) [beat, way] = [beat * 2 + Math.floor(way * 2), (way * 2) % 1];
-    for (let cell = 0; cell < light.cells; cell++) {
-      const step = whole(STEPS * Math.max(flash, gainOf(slide, cell, light.cells, way, beat, back))), at = n * size + (light.from + cell) * 3;
-      for (let k = 0; k < 3; k++) out[at + k] = DIMMED[step][data[at + k]];
+/** How bright a wave is at place `x` of a strip, 0 to 1. 0 is its end at the curtain. It shoots out with the beat, gets slower and leaves with its end. */
+function wave(x, way, tail) {
+  const behind = (1 - (1 - LEAD - (1 - LEAD) * way) ** 3) * (1 + tail) - x;
+  return behind >= 0 && behind < tail ? 1 - behind / tail : 0;
+}
+const waveAt = (light, run, cell, way, tail) => {
+  const x = (cell + 0.5) / light.cells;
+  return wave(run?.back ? 1 - x : x, way, tail);
+};
+/** The colour that one side of the curtain has most of in a part of the song, and the one that stands against it. In light. */
+function partColours(pictures, start, end, side) {
+  const count = Math.floor(pictures.length / PICTURE), first = whole(side * (20 - WIDE));
+  for (const [from, to] of [[first, first + WIDE], [0, 20]]) {
+    const weights = new Array(12).fill(0), sums = weights.map(() => [0, 0, 0]);
+    for (let look = 0; look < LOOKS; look++) {
+      const base = Math.min(count - 1, Math.max(0, whole((start + ((end - start) * (look + 0.5)) / LOOKS) * FPS))) * PICTURE;
+      for (let row = base; row < base + PICTURE; row += 60)
+        for (let column = from; column < to; column++) {
+          const at = row + 3 * column, r = pictures[at], g = pictures[at + 1], b = pictures[at + 2], top = Math.max(r, g, b), clear = top - Math.min(r, g, b);
+          if (top < FAINT) continue;
+          const turn = !clear ? 0 : top === r ? mod((g - b) / clear, 6) : top === g ? (b - r) / clear + 2 : (r - g) / clear + 4, hue = whole(turn * 2) % 12, weight = 5 * clear + top;
+          weights[hue] += weight;
+          [r, g, b].forEach((v, c) => (sums[hue][c] += weight * v));
+        }
     }
-  });
+    const all = weights.reduce((a, b) => a + b, 0), most = (values) => values.reduce((best, v, n) => (v > values[best] ? n : best), 0);
+    if (!all) continue;
+    const main = most(weights), away = weights.map((v, hue) => (v > SECOND * all ? Math.min(mod(hue - main, 12), mod(main - hue, 12)) : 0)), other = most(weights.map((v, hue) => v * away[hue]));
+    return [main, away[other] > 1 ? other : main].map((hue) => sums[hue].map((v) => v / Math.max(...sums[hue])));
+  }
+  return null;
 }
-/** A spot that takes its turn with the others, in the brightest colour that the design has for it in that beat. */
-function blinks(data, out, size, light, times, strong, turn, spots) {
-  const best = new Map();
-  times.forEach(([beat], n) => {
-    const colour = data.subarray(n * size + light.from * 3, n * size + light.from * 3 + 3);
-    if (!best.has(beat) || Math.max(...colour) > Math.max(...best.get(beat))) best.set(beat, colour);
-  });
-  times.forEach(([beat, way], n) => {
-    const colour = best.get(beat), top = Math.max(...colour), first = strong.has(beat), full = top >= 24 && (first || beat % spots === turn) ? (first ? 255 : whole(255 * SOFT)) : 0, left = Math.max(0, 1 - way / BLINK);
-    for (let k = 0; k < 3; k++) out[n * size + light.from * 3 + k] = full ? whole(whole((colour[k] * full) / top) * left) : 0;
-  });
-}
-/** One phrase of a song: the moments `first` to `last` as they are in party. */
-function played(mode, lights, size, first, last, beats, bars, share, number) {
+/** The moments `first` to `last` while the room is open. */
+function played(mode, lights, size, first, last, beats, share, runs_, stands) {
   if (last <= first) return new Uint8Array(0);
-  const data = mode.data.subarray(first * size, last * size), strong = new Set(), starts = new Set(bars.map((b) => b.toFixed(3))), times = [];
-  for (let n = first; n < last; n++) {
-    const t = n / mode.fps + 1e-6, after = beats.findIndex((b) => b > t), k = after < 0 ? beats.length - 1 : after - 1;
-    const gap = k >= 0 && k < beats.length - 1 ? beats[k + 1] - beats[k] : 0.5, since = k >= 0 ? t - beats[k] : t;
-    times.push(since < gap ? [k, since / gap] : [k + 1000 + Math.floor(since / gap), (since / gap) % 1]);
-    if (k >= 0 && since < gap && starts.has(beats[k].toFixed(3))) strong.add(k);
-  }
-  const next = Math.min(beats.length - 1, Math.max(1, times[0][0] + 1)), gap = beats.length > 1 ? beats[next] - beats[next - 1] : 0.5;
-  const out = faded(data, size, Math.min(KEEPS[1], Math.max(KEEPS[0], whole(FADES * gap * mode.fps))), Math.min(1, 1.3 * share)), spots = lights.filter((l) => l.kind === "spot"), strips = lights.filter((l) => l.kind !== "spot");
-  for (const light of lights) {
-    if (light.kind === "spot") {
-      if (beats.length > 1) blinks(data, out, size, light, times, strong, spots.indexOf(light), spots.length);
-      continue;
-    }
-    let before = 0, left = 0;
-    for (let n = 0; n < times.length; n++)
-      for (let i = n * size + light.from * 3; i < n * size + (light.from + light.cells) * 3; i++) {
-        before += data[i];
-        left += out[i];
-      }
-    if (left < MOVES * before) slid(data, out, size, light, times, strong, number, strips.indexOf(light) % 2 === 1);
-  }
+  const data = mode.data.subarray(first * size, last * size), low = 0.5 * (1 - share), places = Array.from({ length: last - first }, (_, n) => beats.at((first + n) / mode.fps + 1e-6));
+  const shares = places.map(([k, since, gap]) => (beats.marks.length ? 1 - Math.sqrt(levelAt(since, gap, beats.startsBar(k), low)) : 0));
+  const out = less(data, size, lengthOf(mode, beats.usual(first / mode.fps)), shares);
+  if (beats.marks.length)
+    for (const light of lights.filter((l) => stands.has(l.id)))
+      places.forEach(([k, since, gap], n) => {
+        const strong = beats.startsBar(k) ? 1 : Math.sqrt(WEAKER);
+        for (let cell = 0; cell < light.cells; cell++) {
+          const table = DIMMED[whole(STEPS * waveAt(light, runs_[light.id], cell, since / gap, TAIL) * strong)], at = n * size + (light.from + cell) * 3;
+          for (let c = 0; c < 3; c++) out[at + c] = table[data[at + c]];
+        }
+      });
   return out;
 }
-
-// ------------------------------------------------------------------ between the phrases
-function small(x, way, back, cells) {
-  const wide = Math.max(SMALL, 1 / cells);
-  return Math.max(0, 1 - Math.abs((back ? 1 - x : x) - way * (1 + 2 * wide) + wide) / wide);
-}
-/** The moments `first` to `last` cut at the marks: for each, the number of its step and how far that has gone. */
-function stepsOf(marks, usual, first, last, fps) {
-  const out = [];
-  let k = -1;
-  for (let n = first; n < last; n++) {
-    const t = n / fps + 1e-6;
-    while (k + 1 < marks.length && marks[k + 1] <= t) k++;
-    const gap = k >= 0 && k < marks.length - 1 ? marks[k + 1] - marks[k] : usual, since = k >= 0 ? t - marks[k] : t;
-    out.push(since < gap ? [k, since / gap] : [k + 1000 + Math.floor(since / gap), (since / gap) % 1]);
-  }
-  return out;
-}
-/** One small light at a time runs along the strips while the room is dark, and one spot glows in each bar. `out`: what is left of the designed light. */
-function quiet(mode, lights, size, first, last, beats, bars, share, pictures, out, party) {
-  const long = stepsOf(bars, QUIET_BAR, first, last, mode.fps), short = stepsOf(beats, QUIET_BEAT, first, last, mode.fps), full = 255 * Math.sqrt(0.5 - 0.3 * share);
-  const spots = lights.filter((l) => l.kind === "spot"), strips = lights.filter((l) => l.kind !== "spot"), count = Math.floor(pictures.length / PICTURE), mod = (a, b) => ((a % b) + b) % b;
-  const clearest = (at) => {
-    let best = [0, 0, 0], most = [-1, -1];
-    for (let i = at * PICTURE; i < (at + 1) * PICTURE; i += 3) {
-      const led = pictures.subarray(i, i + 3), top = Math.max(...led), clear = top - Math.min(...led);
-      if (clear > most[0] || (clear === most[0] && top > most[1])) [best, most] = [led, [clear, top]];
-    }
-    return best;
+/** The moments `first` to `last` while the room is dark: a short wave runs along the strips. `out`: what is left of the designed light. */
+function quiet(mode, lights, size, first, last, beats, share, song, out, every, borders) {
+  const full = 255 * Math.sqrt(0.5 - 0.3 * share), seen = new Map();
+  const tones = (t, side) => {
+    const n = Math.min(Math.max(0, borders.filter((b) => b <= t).length - 1), borders.length - 2), key = `${n} ${side}`;
+    if (!seen.has(key)) seen.set(key, partColours(song.pictures, borders[n], borders[n + 1], side)?.map((one) => one.map((v) => full * Math.sqrt(v))) ?? null);
+    return seen.get(key);
   };
-  const toneOf = (light, start, end) => {
-    let best = [0, 0, 0], top = -1;
-    for (const n of [first + start, first + Math.floor((start + end) / 2)])
+  for (let n = first; n < last; n++) {
+    const t = n / mode.fps + 1e-6, [k, since, gap] = beats.at(t), way = (mod(k, every) + since / gap) / every;
+    for (const light of lights) {
+      const run = song.runs?.[light.id], pair = light.kind === "spot" ? null : tones(t, run?.side ?? 0.5);
+      if (!pair) continue;
+      const tone = pair[beats.marks.length && beats.startsBar(k - mod(k, every)) ? 1 : 0];
       for (let cell = 0; cell < light.cells; cell++) {
-        const at = n * size + (light.from + cell) * 3, colour = mode.data.subarray(at, at + 3), most = Math.max(...colour);
-        if (most > top) [best, top] = [colour, most];
+        const gain = waveAt(light, run, cell, way, SMALL_TAIL), at = (n - first) * size + (light.from + cell) * 3;
+        if (gain > 0) for (let c = 0; c < 3; c++) out[at + c] = Math.max(out[at + c], whole(tone[c] * gain));
       }
-    if (top >= FAINT) return [...best].map((v) => (v * full) / top);
-    const led = clearest(Math.min(count - 1, whole(((first + start) / mode.fps) * FPS))), light_ = Math.max(...led);
-    return light_ >= FAINT ? [...led].map((v) => full * Math.sqrt(v / light_)) : null;
-  };
-  for (const light of lights) {
-    const spot = light.kind === "spot", turn = (spot ? spots : strips).indexOf(light), steps = spot || !party ? long : short;
-    for (let start = 0; start < steps.length; ) {
-      let end = start + 1;
-      while (end < steps.length && steps[end][0] === steps[start][0]) end++;
-      const number = steps[start][0], mine = spot ? mod(number, spots.length) === turn : mod(number, 2) === turn % 2, tone = mine && toneOf(light, start, end);
-      if (tone)
-        for (let n = start; n < end; n++)
-          for (let cell = 0; cell < light.cells; cell++) {
-            const gain = spot ? 1 - steps[n][1] : small((cell + 0.5) / light.cells, steps[n][1], mod(Math.floor(number / 2), 2) === 1, light.cells), at = n * size + (light.from + cell) * 3;
-            if (gain > 0) for (let c = 0; c < 3; c++) out[at + c] = Math.max(out[at + c], whole(tone[c] * gain));
-          }
-      start = end;
     }
   }
 }
@@ -236,10 +253,9 @@ function beatBefore(beats, t) {
   return n > 0 ? Math.min(1, Math.max(0.25, beats[n] - beats[n - 1])) : 0.5;
 }
 const darkBefore = (parts, n, beats) => Math.min(BEFORE, BEFORE_BEATS * beatBefore(beats, parts[n].start), (parts[n - 1].end - parts[n - 1].start) / 2);
-function lampsOf(id, mode, lights, parts, pictures, beats, bars, darkness) {
-  const share = darkness / 100, party = id === "party", size = lights.reduce((sum, l) => sum + l.cells, 0) * 3, left = GLOW * Math.max(0, 1 - share / BLACK[id]) ** 2;
+function lampsOf(id, mode, lights, parts, song, darkness) {
+  const share = darkness / 100, party = id === "party", size = lights.reduce((sum, l) => sum + l.cells, 0) * 3, left = GLOW * Math.max(0, 1 - share / BLACK[id]) ** 2, beats = beatsOf(song.beats, song.bars);
   const out = new Uint8Array(mode.data.length), at = (t) => Math.min(mode.moments, Math.max(0, whole(t * mode.fps)));
-  let phrase = 0;
   const put = (first, last, gate) => {
     for (let i = first * size; i < last * size; i++) out[i] = gate >= 1 ? mode.data[i] : Math.floor(mode.data[i] * Math.sqrt(gate) + 0.5);
   };
@@ -250,20 +266,20 @@ function lampsOf(id, mode, lights, parts, pictures, beats, bars, darkness) {
     }
     return first + steps;
   };
+  const borders = [...(song.parts?.length > 1 ? [0, ...song.parts.slice(1).map(([start]) => start)] : parts.map((p) => p.start)), song.duration];
+  const stands = party ? standing(mode, lights, size, parts.filter((p) => p.open).map((p) => [at(p.start), at(p.end)]), beats) : new Set();
   parts.forEach((part, n) => {
     let first = at(part.start);
     const last = at(part.end);
     if (!part.open) {
-      if (n && !party) first = passOver(first, Math.min(last - first, whole(Math.min(2.5, 4 * beatBefore(beats, part.start)) * mode.fps)), false);
-      const black = party && parts[n + 1]?.open ? Math.max(first, last - whole(darkBefore(parts, n + 1, beats) * mode.fps)) : last;
-      put(first, last, left);
-      quiet(mode, lights, size, first, black, beats, bars, share, pictures, out.subarray(first * size, black * size), party);
-    } else if (party) {
-      const dark = parts[n + 1]?.open ? Math.max(first, last - whole(darkBefore(parts, n + 1, beats) * mode.fps)) : last;
-      out.set(played(mode, lights, size, first, dark, beats, bars, share, phrase++), first * size);
-      put(dark, last, left);
-    } else {
-      if (n) first = passOver(first, Math.min(last - first, whole(beatBefore(beats, part.start) * mode.fps)), true);
+      if (n && !party) first = passOver(first, Math.min(last - first, whole(Math.min(2.5, 4 * beatBefore(song.beats, part.start)) * mode.fps)), false);
+      const black = party && n + 1 < parts.length ? Math.max(first, last - whole(darkBefore(parts, n + 1, song.beats) * mode.fps)) : last;
+      put(first, black, left);
+      quiet(mode, lights, size, first, black, beats, share, song, out.subarray(first * size, black * size), party ? 1 : 2, borders);
+      put(black, last, party ? 0 : left);
+    } else if (party) out.set(played(mode, lights, size, first, last, beats, share, song.runs || {}, stands), first * size);
+    else {
+      if (n) first = passOver(first, Math.min(last - first, whole(beatBefore(song.beats, part.start) * mode.fps)), true);
       put(first, last, 1);
     }
   });
@@ -285,19 +301,16 @@ function curtainOf(pictures, parts, beats, darkness) {
 }
 /** The curtain's pictures for party: at their brightest on each beat, most of all on the first one of a bar, and darker right after it. */
 export function pulsed(pictures, beats, bars, darkness) {
-  const count = Math.floor(pictures.length / PICTURE), low = LOW + ((LOWEST - LOW) * darkness) / 100, out = pictures.slice(), strong = new Set(bars.map((b) => whole(b * 1000)));
-  const marks = beats.filter((b, n) => !(n % 2 && b - beats[n - 1] < LEAST_GAP));
+  const count = Math.floor(pictures.length / PICTURE), low = LOW + ((LOWEST - LOW) * darkness) / 100, out = pictures.slice(), strong = new Set(bars.map((b) => whole(b * 1000))), marks = pulseBeats(beats);
   let done = 0;
   marks.forEach((beat, n) => {
     const gap = n + 1 < marks.length ? marks[n + 1] - beat : SLOW_BEAT + 1, first = Math.max(done, Math.min(count, whole(beat * FPS))), last = Math.min(count, whole((beat + gap) * FPS));
     if (last <= first) return;
-    const top = !strong.size || strong.has(whole(beat * 1000)) ? 1 : WEAKER, light = [];
+    const light = [];
     for (let k = first; k < last; k++) light.push(pictures.subarray(k * PICTURE, (k + 1) * PICTURE).reduce((sum, v) => sum + v, 0));
     const most = Math.max(...light);
     for (let k = first; k < last; k++) {
-      const since = Math.max(0, k / FPS - beat);
-      let share = low + (top - low) * Math.max(0, 1 - since / FALL);
-      if (gap > SLOW_BEAT) share = Math.max(share, low + (1 - low) * Math.min(1, Math.max(0, since - FALL)));
+      const share = levelAt(Math.max(0, k / FPS - beat), gap, !strong.size || strong.has(whole(beat * 1000)), low);
       const step = light[k - first] ? whole(PULSE_STEPS * Math.min(1, (share * most) / light[k - first])) : PULSE_STEPS;
       if (step < PULSE_STEPS) for (let i = k * PICTURE; i < (k + 1) * PICTURE; i++) out[i] = Math.floor((pictures[i] * step + PULSE_STEPS / 2) / PULSE_STEPS);
     }
@@ -314,13 +327,12 @@ function ownPictures({ fps, count, pictures }, wanted) {
   }
   return out;
 }
-/** A mode of a lights file with a Darkness, like the mode itself. `lights`: those of the file. `beats`, `bars`: seconds. */
-export function darkened(id, mode, lights, pictures, beats, bars, duration, darkness) {
-  const cells = lights.reduce((sum, l) => sum + l.cells, 0), shown = mode.curtain ? ownPictures(mode.curtain, Math.floor(pictures.length / PICTURE)) : pictures;
-  const cut = darkness ? stretches(mode, cells, shown, bars, duration, darkness) : [], parts = id === "party" ? phrases(cut, bars) : cut;
-  const data = darkness ? lampsOf(id, mode, lights, parts, shown, beats, bars, darkness) : mode.data;
+/** A mode of a lights file with a Darkness, like the mode itself. `lights`: those of the file. `song`: as for `stretches`. */
+export function darkened(id, mode, lights, song, darkness) {
+  const cells = lights.reduce((sum, l) => sum + l.cells, 0), shown = mode.curtain ? ownPictures(mode.curtain, Math.floor(song.pictures.length / PICTURE)) : song.pictures, own = { ...song, pictures: shown };
+  const parts = darkness ? stretches(mode, cells, own, darkness) : [], data = darkness ? lampsOf(id, mode, lights, parts, own, darkness) : mode.data;
   if (id !== "party") return { ...mode, data };
-  const dark = pulsed(darkness ? curtainOf(shown, parts, beats, darkness) : shown, beats, bars, darkness);
+  const dark = pulsed(darkness ? curtainOf(shown, parts, song.beats, darkness) : shown, song.beats, song.bars, darkness);
   return { ...mode, data, curtain: { fps: FPS, count: Math.floor(dark.length / PICTURE), pictures: dark } };
 }
 
@@ -341,18 +353,21 @@ export function fuller(mode, lights, strips, spots, white) {
   }
   return { ...mode, data: white ? out.map((v, i) => Math.floor(255 * Math.sqrt((1 - white) * (v / 255) ** 2 + white * WHITE[i % 3]) + 0.5)) : out };
 }
+/** How a strip lies to the curtain, from where its ends are (`whereIs`): party.run_of. */
+export const runOf = ({ way, side }) => ({ back: way[1] < way[0] - 0.1, side: side[way[1] < way[0] - 0.1 ? 1 : 0] });
 /** The most that a lamp gives at a Brightness. `most`: the same at 50. */
 export const dimmed = (most, brightness) => (brightness <= 50 || !most ? most * (Math.max(0, brightness) / 50) ** 2.2 : most ** (1 - clamp(brightness / 50 - 1)));
 /** The share of its light that a curtain gives at a Brightness. */
 export const curtainShare = (brightness) => Math.max(0.03, Math.min(1, brightness / 100) ** 1.5);
 
-/** A lights file as it plays with the owner's settings. `song`: from makeSong. What the settings leave alone stays the file's own. */
-export function settled(file, song, levels = LEVELS) {
+/** A lights file as it plays with the owner's settings. `song`: from makeSong. `runs`: how the strips lie to the curtain, by id: { back, side }.
+ *  What the settings leave alone stays the file's own. */
+export function settled(file, song, levels = LEVELS, runs = {}) {
   if (!file) return file;
-  const beats = song.beats || [], bars = (song.bars || []).map((n) => beats[n]), modes = { ...file.modes };
+  const beats = song.beats || [], bars = (song.bars || []).map((n) => beats[n]), modes = { ...file.modes }, own = { pictures: song.pictures, beats, bars, duration: file.song.duration, parts: file.parts || [], runs };
   for (const [id, mode] of Object.entries(file.modes)) {
     const { strips, lamps, darkness, white } = levels[id];
-    if (darkness || id === "party") modes[id] = darkened(id, mode, file.lights, song.pictures, beats, bars, file.song.duration, darkness);
+    if (darkness || id === "party") modes[id] = darkened(id, mode, file.lights, own, darkness);
     else if (id === "calm" && (lift(strips) || lift(lamps) || white)) modes[id] = fuller(mode, file.lights, lift(strips), lift(lamps), white / 100);
   }
   return { ...file, modes, commands: {} };

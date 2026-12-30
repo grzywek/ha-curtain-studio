@@ -13,7 +13,7 @@ const load = (f) => import(new URL(`./${f}${V}`, import.meta.url).href);
 const { readRoom, buildScene, pixelAt, normalize, sub, add, mul, length } = await load("room_scene.js");
 const { RoomView3D } = await load("room_gl.js");
 const { EYES, Fingers, between, clickTo, fits, lookOf, planOf, standNear, stepOf, stepTo, wayOf } = await load("room_walk.js");
-const { LEVELS, LEVEL_NAMES, curtainShare, dimmed, settled } = await load("room_dark.js");
+const { LEVELS, LEVEL_NAMES, curtainShare, dimmed, runOf, settled } = await load("room_dark.js");
 const { CALM, FPS, Follower, IDEAS, LINKS, MODES, PARTY, SLOW, STRENGTH, beatAt, brightest, commandAt, commandsOf, demoSong, ideaAt, ideaFile, lightsAt, makeSong, passOver, pictureAt, placesOf, readChoreography, readLights, speaksFor } = await load("room_light.js");
 const { choreographiesOf, findSongs, timingOf } = await load("room_songs.js");
 
@@ -690,7 +690,8 @@ export class CurtainRoom extends HTMLElement {
   }
   /** The song's light with the settings of the modes. */
   _settle() {
-    this.file = this.song && settled(this.designed, this.song, this._levels);
+    const runs = Object.fromEntries((this.places || []).filter((p) => p.light.kind === "strip").map(({ light, pixels }) => [light.id, runOf({ way: [pixels[0].far, pixels.at(-1).far], side: [pixels[0].side, pixels.at(-1).side].map((s) => Math.max(0, Math.min(1, s))) })]));
+    this.file = this.song && settled(this.designed, this.song, this._levels, runs);
     this._anew();
   }
   /** The mode has changed: its button, the note and the slider of the open light. */

@@ -28,6 +28,7 @@ SIGNAL_LIGHTING = f"{DOMAIN}_lighting"  # the lighting mode or a lamp's state ha
 MAX_LIGHTS = 20
 MAX_CELLS = 600
 MAX_FPS = 60
+MAX_PARTS, MAX_SONG_S = 200, 900
 MAX_LIGHT_BYTES = 200_000_000  # unpacked: more than any file of 30 moments a second can need, and little enough for a small computer
 
 SHARES = tuple((value / 255) ** 2 for value in range(256))  # the light that a byte of the file stands for
@@ -66,6 +67,18 @@ def _modes(modes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return modes
 
 
+def _second(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MAX_SONG_S:
+        raise vol.Invalid(f"a part begins at a second from 0 to {MAX_SONG_S}")
+    return float(value)
+
+
+def _parts(parts: list[list[Any]]) -> list[list[Any]]:
+    if any(b[0] <= a[0] for a, b in zip(parts, parts[1:], strict=False)):
+        raise vol.Invalid("the parts of the song are not in order")
+    return parts
+
+
 HEADER = vol.Schema(
     {
         vol.Required("song"): CHOREOGRAPHY_HEADER.schema["song"],
@@ -83,6 +96,7 @@ HEADER = vol.Schema(
             [vol.Schema({vol.Required("id"): vol.In(MODES), vol.Required("fps"): _rate, vol.Optional("curtain"): _rate}, extra=vol.REMOVE_EXTRA)],
             vol.Length(min=1, max=len(MODES)), _modes,
         ),
+        vol.Optional("parts"): vol.All([vol.ExactSequence([_second, vol.All(str, vol.Length(min=1, max=8))])], vol.Length(max=MAX_PARTS), _parts),
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -173,6 +187,7 @@ class LightsFile:
     def __init__(self, header: dict[str, Any], light: bytes) -> None:
         self.header = header
         self.duration: float = header["song"]["duration"]
+        self.parts: tuple[tuple[float, str], ...] = tuple((float(start), letter) for start, letter in header.get("parts", []))
         lights, at = [], 0
         for entry in header["lights"]:
             lights.append(Light(entry["id"], entry["kind"], entry["cells"], at))
