@@ -32,7 +32,7 @@ PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html  
 python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a curtain by wire; --songs for a song
 python3 tools/try_wled.py --host <address> --pixels <length>   # a new LED strip on WLED: its settings, length, colour order and timing
 PYTHONPATH=. .venv/bin/python tools/light_meter.py room.json songs/*/lights.cslt   # how much light songs give a room, and how often it is dark
-uv run --no-project --with numpy tools/light_test/render.py   # the sound of the light test, after a change of its score (light_test_score.py)
+uv run --no-project --with numpy tools/light_test/render.py   # the sound of the light test, after a change of its score (light_test_score.py); needs Logic Pro and ffmpeg
 .venv/bin/python tools/sync_from_film.py film.mov        # how much later the light comes than the sound, from a phone's film
 ```
 

@@ -146,12 +146,12 @@ export class RoomTab extends Tab {
     const { state, player, players, problem, why, ready, now, timing } = this.test, on = state !== "off";
     this.player ||= players[0]?.id;
     const speaker = players.find((p) => p.id === player)?.name || player;
-    const says = { starting: `Starting the music on ${speaker}…`, finding: "Listening for the music…", paused: "Paused.", playing: now && `Now: ${now}` }[state] || "";
+    const says = { starting: `Starting the music on ${speaker}…`, paused: "Paused.", playing: now && `Now: ${now}` }[state] || "";
     const shape = JSON.stringify([on, ready, why, problem, timing, players]);
     if (does || shape !== this.testShape) {
       this.testShape = shape;
       box.innerHTML = `<h3>Light test</h3>
-        <p class="hint">Each light takes a turn: red, green, blue, white, a slow wave and fast flashes. Then they all play in time with a piano piece. The test repeats until you stop it and looks the same in every mode.</p>
+        <p class="hint">First, all lights go off. Then, one at a time, each light shows red, green, blue, white, a slow wave and fast flashes. Next, all lights play in time with a piano piece. The test repeats until you stop it. It looks the same in every mode.</p>
         ${players.length > 1 && !on ? `<label class="field">Play the music on <select id="rt_player" style="font-size:16px">${players.map((p) => `<option value="${esc(p.id)}" ${p.id === this.player ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>` : ""}
         <div class="row"><button class="act" id="rt_go" ${ready || on ? "" : "disabled"}>${on ? "Stop the test" : "Start the test"}</button><span class="hint" id="rt_now" role="status"></span></div>
         ${on && timing ? `<p class="hint">${esc(timing)}</p>` : ""}${!ready && !on && why ? `<p class="hint">${esc(why)}</p>` : ""}${problem ? `<p class="hint bad" role="alert">${esc(problem)}</p>` : ""}`;

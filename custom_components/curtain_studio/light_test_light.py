@@ -1,13 +1,13 @@
 """What the lights do in the light test (docs/adr/041): made from the notes of `light_test_score.py`, for the lamps that a room has.
 
-In the first half, one lamp after another has its turn of two bars while the rest of the room is dark:
+First, everything is dark. Then one lamp after another has its turn of two bars while the rest of the room is dark:
 
 - **four notes:** red, green, blue, white (first warm, then cold). On a strip and on the curtain, each colour runs in from one end to the other, so that
   the direction and every pixel can be checked;
 - **a wave:** all steps of brightness, up and down again;
 - **four short chords:** as fast as the lamp can.
 
-In the second half, the whole room plays the song: the curtain shows the notes like the keys of a piano, the melody jumps along the strips, and the
+After that, the whole room plays the song: the curtain shows the notes like the keys of a piano, the melody jumps along the strips, and the
 ceiling lamps take the drum. So whoever listens can tell for each lamp whether it is in time.
 
 Light here is linear, 0 to 1 for red, green and blue. Pure Python, for an executor: about a second for a room.
@@ -69,8 +69,13 @@ def turns(lamps: Sequence[dict[str, Any]]) -> list[Turn]:
 
 def says(lamps: Sequence[dict[str, Any]], at: float) -> str:
     """What the page says is on, at second `at` of the loop."""
-    number = int(at / BEAT_S / (2 * BEATS_PER_BAR))
-    return turns(lamps)[number].name if number < LAMPS else "All lights, with the music"
+    number = _turn(at / BEAT_S)
+    return "All lights off" if number < 0 else turns(lamps)[number].name if number < LAMPS else "All lights, with the music"
+
+
+def _turn(beat: float) -> int:
+    """The number of the turn at this beat of the loop: -1 in the dark before the first one, LAMPS and more when all play."""
+    return math.floor((beat - song.bar(song.INTRO)) / (2 * BEATS_PER_BAR)) if beat >= song.bar(song.INTRO) else -1
 
 
 def _dim(colour: Colour, share: float) -> Colour:
@@ -193,14 +198,14 @@ def pictures(lamps: Sequence[dict[str, Any]]) -> bytes:
     score, who, out = _Score(), turns(lamps), []
     for n in range(round(LOOP_S * FPS)):
         beat = n / FPS / BEAT_S + 1e-9
-        turn = int(beat / (2 * BEATS_PER_BAR))
+        turn = _turn(beat)
         if turn >= LAMPS:
             out.append(bytes(_keys(score, beat)))
             continue
-        if CURTAIN not in who[turn].who:
+        if turn < 0 or CURTAIN not in who[turn].who:
             out.append(bytes(PICTURE_BYTES))
             continue
-        u, row = beat % (2 * BEATS_PER_BAR), bytearray()
+        u, row = (beat - song.bar(song.INTRO)) % (2 * BEATS_PER_BAR), bytearray()
         for column in range(SIDE):
             colour = _solo(u, column / (SIDE - 1), True)
             most = min(255.0, CURTAIN_WHOLE / max(1.0, sum(colour) / max(1e-9, max(colour))))
@@ -219,10 +224,10 @@ def lights(lamps: Sequence[dict[str, Any]], loops: int) -> LightsFile:
     out = bytearray()
     for n in range(round(LOOP_S * RATE)):
         beat = n / RATE / BEAT_S + 1e-9
-        turn = int(beat / (2 * BEATS_PER_BAR))
+        turn = _turn(beat)
         for each in known:
             if turn < LAMPS:
-                on, u = each["id"] in who[turn].who, beat % (2 * BEATS_PER_BAR)
+                on, u = turn >= 0 and each["id"] in who[turn].who, (beat - song.bar(song.INTRO)) % (2 * BEATS_PER_BAR)
                 cells = [_solo(u, x, each["kind"] == STRIP) if on else BLACK for x in places[each["id"]]]
             elif each["kind"] == STRIP:
                 cells = _strip(score, beat, places[each["id"]])

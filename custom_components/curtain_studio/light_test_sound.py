@@ -1,16 +1,14 @@
-"""The sound of the light test: one long file for Music Assistant, made of a loop of 64 seconds (docs/adr/041).
+"""The sound of the light test: one long file for Music Assistant, made of a loop of 70 seconds (docs/adr/041).
 
-`tools/light_test/render.py` calculated the loop from the score in `light_test_score.py`. It is packed with LZMA, which Python can unpack without help. The file
-that is served repeats it LOOPS times. Nothing of that is written to disk: the answer is put together while it is sent.
+`tools/light_test/render.py` made the loop from the score in `light_test_score.py`. It is an MP3 without any head, whose frames can follow themselves: the
+file that is served is the loop, LOOPS times, without a gap. Nothing of that is written to disk: the answer is put together while it is sent.
 
 Like the click track (clicktrack.py), it is served without a login, because Music Assistant has no Home Assistant token.
 """
 
 from __future__ import annotations
 
-import lzma
 import re
-import struct
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -21,36 +19,25 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 
 from .clock import Track
 
-RATE = 32000
-LOOPS = 10  # almost 11 minutes. When it is over, the test starts it again
+LOOPS = 10  # almost 12 minutes. When it is over, the test starts it again
 SOUNDS = Path(__file__).parent / "sounds"
-PATH, BANDS_PATH = SOUNDS / "light-test.pcm.xz", SOUNDS / "light-test.bands.npy"  # the second one is for place.py
-FILTERS = [{"id": lzma.FILTER_DELTA, "dist": 2}, {"id": lzma.FILTER_LZMA2, "preset": 9 | lzma.PRESET_EXTREME}]
+PATH, BANDS_PATH = SOUNDS / "light-test.mp3", SOUNDS / "light-test.bands.npy"  # the second one is for place.py
+SCORE_PATH = SOUNDS / "light-test.score"  # light_test_score.fingerprint of the score that the sound was made from
 NAME = "curtain-studio-light-test"
-URL = f"/{NAME}.wav"
+URL = f"/{NAME}.mp3"
 PIECE = 65536
-HEAD = 44
 
 
 def load() -> bytes:
-    """The loop as 16-bit mono samples. For an executor."""
-    return lzma.decompress(PATH.read_bytes())
-
-
-def head(size: int) -> bytes:
-    """The header of a WAV file with so many bytes of sound."""
-    return struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + size, b"WAVE", b"fmt ", 16, 1, 1, RATE, 2 * RATE, 2, 16, b"data", size)
+    """The loop. For an executor."""
+    return PATH.read_bytes()
 
 
 def pieces(loop: bytes, first: int, last: int) -> Iterator[bytes]:
     """The bytes `first` to `last` (not with it) of the file."""
-    start = head(len(loop) * LOOPS)
     while first < last:
-        if first < HEAD:
-            piece = start[first:last]
-        else:
-            at = (first - HEAD) % len(loop)
-            piece = loop[at : at + min(PIECE, last - first)]
+        at = first % len(loop)
+        piece = loop[at : at + min(PIECE, last - first)]
         yield piece
         first += len(piece)
 
@@ -77,9 +64,9 @@ class LightTestView(HomeAssistantView):
 
     async def get(self, request: web.Request) -> web.StreamResponse:
         loop = await request.app[KEY_HASS].async_add_executor_job(load)
-        size = HEAD + len(loop) * LOOPS
+        size = len(loop) * LOOPS
         first, last, status = 0, size, 200
-        headers = {"Content-Type": "audio/wav", "Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+        headers = {"Content-Type": "audio/mpeg", "Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
         if found := re.fullmatch(r"bytes=(\d+)-(\d*)", request.headers.get("Range", "")):
             first, last, status = int(found[1]), min(size, int(found[2]) + 1 if found[2] else size), 206
             if first >= last:

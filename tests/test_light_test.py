@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.curtain_studio import light_test_light as light, light_test_score as song, light_test_sound as sound
 from custom_components.curtain_studio.const import DOMAIN
-from custom_components.curtain_studio.light_test import FINDS_S, KEY, OFF, PLAYING, LightTest
+from custom_components.curtain_studio.light_test import KEY, OFF, PLAYING, LightTest
 from custom_components.curtain_studio.lighting import Lighting
 from custom_components.curtain_studio.place import Place
 from custom_components.curtain_studio.light_test_score import BEAT_S, LOOP_S
@@ -101,35 +101,35 @@ def heard(stage, second: float) -> float:  # noqa: F811
 
 
 # ------------------------------------------------------------------ the piece
-def test_the_piece_is_a_minute_long_and_fits_the_pictures() -> None:
-    assert LOOP_S == pytest.approx(64) and song.BEAT_S * 15 == pytest.approx(8)
+def test_the_piece_is_about_a_minute_long_and_fits_the_pictures() -> None:
+    assert LOOP_S == pytest.approx(70.4) and song.BEAT_S * 15 == pytest.approx(8)
+    assert all(LOOP_S * rate == pytest.approx(round(LOOP_S * rate)) for rate in (light.FPS, light.RATE))
     notes = song.notes()
     assert all(0 <= note.at < song.BARS * 4 and 28 <= note.pitch <= 96 and 0 < note.force <= 1 for note in notes)
-    assert len(sound.load()) == round(LOOP_S * sound.RATE) * 2
+    assert min(hit.at for hit in (*song.kicks(), *song.claps(), *song.hats())) >= song.bar(song.INTRO)
 
 
-def test_the_sound_has_the_notes_of_the_score() -> None:
-    """The two were made from the same score. A new score needs a new sound: tools/light_test/render.py."""
-    loop = memoryview(sound.load()).cast("h")
+def test_the_sound_was_made_from_this_score() -> None:
+    """A new score needs a new sound: tools/light_test/render.py. It also checks that the file is the piece, at the right time."""
+    assert sound.SCORE_PATH.read_text().strip() == song.fingerprint()
 
-    def loud(at: float, long: float = 0.03) -> float:
-        piece = loop[int(at * sound.RATE) : int((at + long) * sound.RATE)]
-        return sum(abs(value) for value in piece) / len(piece)
 
-    for hit in song.kicks():
-        at = hit.at * BEAT_S
-        assert loud(at + 0.005) > 1.3 * loud(at - 0.04), f"no drum at {at:.2f} s"
-    for number in range(song.LAMPS):  # the four short chords in each lamp's turn
-        for n in range(4):
-            at = (song.bar(2 * number) + 6 + n / 2) * BEAT_S
-            assert loud(at + 0.005) > loud(at - 0.04), f"no chord at {at:.2f} s"
+def test_the_loop_is_a_whole_number_of_frames_that_need_none_before_them() -> None:
+    """So it can follow itself without a gap."""
+    loop, at, count = sound.load(), 0, 0
+    while at < len(loop):
+        assert loop[at : at + 2] == b"\xff\xfb" and loop[at + 2] & 0xFC == 0xD0, "MPEG 1 layer 3 without checksum, 256 kbit/s, 44.1 kHz"
+        assert loop[at + 4] == 0 and loop[at + 5] < 0x80, "this frame needs data of the one before"
+        at += 144 * 256_000 // 44_100 + (loop[at + 2] >> 1 & 1)
+        count += 1
+    assert at == len(loop) and count * 1152 / 44_100 == pytest.approx(LOOP_S)
 
 
 def test_the_file_repeats_the_loop_and_can_be_read_from_anywhere() -> None:
     loop = bytes(range(200)) * 700
-    whole = b"".join(sound.pieces(loop, 0, sound.HEAD + len(loop) * sound.LOOPS))
-    assert whole == sound.head(len(loop) * sound.LOOPS) + loop * sound.LOOPS
-    assert all(b"".join(sound.pieces(loop, a, b)) == whole[a:b] for a, b in ((0, 10), (30, 100), (44, 45), (len(loop) - 5, len(loop) + 300), (200_000, 420_000)))
+    whole = b"".join(sound.pieces(loop, 0, len(loop) * sound.LOOPS))
+    assert whole == loop * sound.LOOPS
+    assert all(b"".join(sound.pieces(loop, a, b)) == whole[a:b] for a, b in ((0, 10), (30, 100), (len(loop) - 5, len(loop) + 300), (200_000, 420_000)))
 
 
 async def test_music_assistant_can_fetch_it(hass: HomeAssistant, hass_client_no_auth) -> None:
@@ -138,14 +138,26 @@ async def test_music_assistant_can_fetch_it(hass: HomeAssistant, hass_client_no_
     await async_setup_component(hass, "http", {})
     hass.http.register_view(sound.LightTestView())
     client = await hass_client_no_auth()
-    size = sound.HEAD + len(sound.load()) * sound.LOOPS
+    size = len(sound.load()) * sound.LOOPS
     answer = await client.get(sound.URL, headers={"Range": "bytes=0-99"})
-    assert answer.status == 206 and answer.headers["Content-Range"] == f"bytes 0-99/{size}" and (await answer.read())[:4] == b"RIFF"
+    assert answer.status == 206 and answer.headers["Content-Range"] == f"bytes 0-99/{size}" and (await answer.read())[:2] == b"\xff\xfb"
     answer = await client.get(sound.URL, headers={"Range": f"bytes={size}-"})
     assert answer.status == 416
 
 
 # ------------------------------------------------------------------ the light
+TURNS_AT = song.bar(song.INTRO)  # the beat with which the first turn begins
+
+
+def test_everything_is_dark_before_the_first_turn() -> None:
+    file = light.lights(LAMPS, 1)
+    party = file.modes["party"]
+    last = round(TURNS_AT * BEAT_S * light.RATE)
+    assert last / light.RATE > 6 and not any(max(party.moment(n, file.by_id[lamp["id"]])) for n in range(last) for lamp in LAMPS)
+    assert not light.pictures(LAMPS)[: round(TURNS_AT * BEAT_S * light.FPS) * 1200].strip(b"\0")
+    assert light.says(LAMPS, 0) == light.says(LAMPS, 6.3) == "All lights off" and light.says(LAMPS, 6.5) == "Curtain"
+
+
 def test_each_lamp_has_its_turn_alone_and_shows_all_it_can() -> None:
     file = light.lights(LAMPS, 1)
     party = file.modes["party"]
@@ -153,7 +165,7 @@ def test_each_lamp_has_its_turn_alone_and_shows_all_it_can() -> None:
     names = [turn.name for turn in light.turns(LAMPS)]
     assert names == ["Curtain", "Shelf", "Spot 1", "Spot 2", "All lights", "All lights", "All lights"]
     for number, lamp in enumerate(LAMPS, 1):
-        first, last = round(2 * number * 4 * BEAT_S * light.RATE), round(2 * (number + 1) * 4 * BEAT_S * light.RATE)
+        first, last = (round((TURNS_AT + 8 * n) * BEAT_S * light.RATE) for n in (number, number + 1))
         for other in LAMPS:
             lit = max(max(party.moment(n, file.by_id[other["id"]])) for n in range(first, last))
             assert (lit > 200) == (other is lamp), (lamp["id"], other["id"])
@@ -177,31 +189,49 @@ def test_more_lamps_than_turns_share_the_last_ones() -> None:
     many = [{"id": f"l{n}", "name": f"L{n}", "light": f"light.l{n}"} for n in range(9)]
     turns = light.turns(many)
     assert len(turns) == song.LAMPS and frozenset().union(*(turn.who for turn in turns)) == {light.CURTAIN, *(lamp["id"] for lamp in many)}
-    assert light.says(many, 0.5) == "Curtain" and light.says(many, 40) == "All lights, with the music"
+    assert light.says(many, 7) == "Curtain" and light.says(many, 40) == "All lights, with the music"
 
 
 # ------------------------------------------------------------------ the test
+async def test_everything_goes_off_before_the_first_sound(hass: HomeAssistant, room) -> None:
+    """The owner on 2026-12-30: "it does not switch off all lights and the curtain first" and "it should switch everything off before the first sounds". The
+    lights had waited for the listener, and the curtain missed its turn in the first round."""
+    for spot in SPOTS:
+        assert hass.states.get(spot["light"]).state == "on"
+    await room.test.start()
+    await room.time.run_until(heard(room, -0.5))
+    assert room.test.state == PLAYING and room.test.status()["now"] == "All lights off"
+    assert "Listening" in room.test.status()["timing"]
+    assert [room.bulbs.of(spot["light"])[-1][1] for spot in SPOTS] == ["turn_off", "turn_off"]
+    assert room.wled.live and not any(room.wled.at(room.time.now()))
+    assert not any(room.board.rows(len(room.board.times) - 1))
+    await room.time.run_until(heard(room, TURNS_AT * BEAT_S - 0.1))
+    assert room.test.status()["timing"] == "The lights follow the sound itself.", "the place is known before the first turn"
+    dark = len(room.board.times)
+    await room.time.run_until(heard(room, (TURNS_AT + 4) * BEAT_S))
+    lit = [room.board.times[n] for n in range(dark, len(room.board.times)) if any(room.board.rows(n))]
+    assert lit and lit[0] == pytest.approx(heard(room, TURNS_AT * BEAT_S), abs=0.15), "the curtain has the first turn"
+
+
 async def test_every_light_comes_when_its_note_is_heard(hass: HomeAssistant, room) -> None:
     """The player says that the piece plays 2.3 s before anybody hears it. The listener knows better."""
     await room.test.start()
-    assert room.calls == ["http://192.0.2.5:8123/curtain-studio-light-test.wav"]
+    assert room.calls == ["http://192.0.2.5:8123/curtain-studio-light-test.mp3"]
     await until(room, PLAYING)
-    assert room.time.now() < heard(room, 6), "it begins as soon as the place is known"
-    await room.time.run_until(heard(room, 40))
+    assert room.time.now() < heard(room, 0), "the lights do not wait for the listener"
+    await room.time.run_until(heard(room, 50))
     assert room.test.status()["timing"] == "The lights follow the sound itself."
     assert room.test.status()["now"] == "All lights, with the music"
-    # the strip: its turn begins with bar 2
-    begins = 2 * 4 * BEAT_S
+    # the strip: its turn is the second one
     lit = [at for at, pixels in room.wled.shown if max(pixels) > 100]
-    second = [at for at in lit if at > heard(room, begins + LOOP_S - 1)] or lit
-    assert min(abs(at - heard(room, begins)) for at in second) < 0.05
+    assert lit[0] == pytest.approx(heard(room, (TURNS_AT + 8) * BEAT_S), abs=0.05)
     # a lamp in Home Assistant: on with the drum, off soon after
     kicks = [heard(room, hit.at * BEAT_S) for hit in song.kicks()]
     on = [at for spot in SPOTS for at, service, data in room.bulbs.of(spot["light"], heard(room, song.bar(song.A) * BEAT_S - 0.1)) if service == "turn_on"]
     assert len(on) >= 8 and all(min(abs(at - kick) for kick in kicks) < 0.03 for at in on)
     # and the curtain: the first picture of the white line under the keys
     rows = [(at, room.board.rows(k)) for k, at in enumerate(room.board.times)]
-    hits = [at + PICTURE_S for (a, before), (at, now) in zip(rows, rows[1:], strict=False) if min(now[-60:]) > 20 and min(before[-60:]) == 0 and at > heard(room, 31)]
+    hits = [at + PICTURE_S for (a, before), (at, now) in zip(rows, rows[1:], strict=False) if min(now[-60:]) > 20 and min(before[-60:]) == 0 and at > heard(room, song.bar(song.A) * BEAT_S)]
     assert len(hits) > 5 and all(min(abs(at - kick) for kick in kicks) < 0.09 for at in hits)
 
 
@@ -209,10 +239,10 @@ async def test_it_looks_the_same_in_every_mode_and_leaves_no_trace(hass: HomeAss
     await room.lighting.set_levels("calm", brightness=5)
     await room.test.start()
     await until(room, PLAYING)
-    await room.time.run_until(heard(room, 9))
+    await room.time.run_until(heard(room, 14))
     assert max(max(pixels) for _at, pixels in room.wled.shown) == 255
     await room.lighting.set_mode("normal")
-    await room.time.run_until(heard(room, 10))
+    await room.time.run_until(heard(room, 15))
     assert room.lighting.mode == "normal" and room.test.state == PLAYING
     await room.test.stop()
     assert room.calls[-1] == "stop" and room.test.state == OFF and KEY not in room.choreographies.builtin and room.manager.testing is None
@@ -258,9 +288,9 @@ async def test_without_a_listener_the_delay_of_the_speaker_counts(hass: HomeAssi
     await until(room, PLAYING)
     assert room.time.now() < heard(room, 1)
     assert room.test.status()["timing"] == f"The lights use the delay set for this speaker: {LATE:.2f} s."
-    await room.time.run_until(heard(room, 7))
+    await room.time.run_until(heard(room, 13))
     lit = [at for at, pixels in room.wled.shown if max(pixels) > 100]
-    assert lit[0] == pytest.approx(heard(room, 8 * BEAT_S), abs=0.08)
+    assert lit[0] == pytest.approx(heard(room, (TURNS_AT + 8) * BEAT_S), abs=0.08)
 
 
 async def test_a_listener_that_hears_nothing_does_not_hold_it_up(hass: HomeAssistant, room, monkeypatch) -> None:
@@ -270,7 +300,9 @@ async def test_a_listener_that_hears_nothing_does_not_hold_it_up(hass: HomeAssis
     monkeypatch.setattr(room.ears, "place", nothing)
     await room.test.start()
     await until(room, PLAYING)
-    assert room.time.now() < room.ears.zero + FINDS_S + 2
+    assert room.time.now() < room.ears.zero
+    await room.time.advance(15)
+    assert room.test.status()["timing"].startswith("The lights use the delay set for this speaker")
 
 
 async def test_it_says_what_is_missing(hass: HomeAssistant, room, monkeypatch) -> None:

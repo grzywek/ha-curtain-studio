@@ -6,8 +6,11 @@ songs. So what is late in the test is late in a song too.
 
 While the test is on, no other show starts (`ShowManager.testing`). When it ends, every lamp goes back to what it was before.
 
-**In time:** if the speaker has a listener, it says where in the piece the sound is, as for songs (place.py), and the light begins only when that is known.
-Without one, the delay that the owner has set for the speaker counts.
+**Dark first:** the show begins as soon as the player says that it plays, which is before anybody hears it, and its first bars are dark. The owner on
+2026-12-30, when the lights waited for the listener instead: "it does not switch off all lights and the curtain first", and the curtain missed its turn.
+
+**In time:** the delay that the owner has set for the speaker counts at first. If the speaker has a listener, it says during the dark bars where in the piece
+the sound is, as for songs (place.py), and the show moves there.
 """
 
 from __future__ import annotations
@@ -38,11 +41,11 @@ _LOGGER = logging.getLogger(__name__)
 
 KEY = "00000000114e57e5"  # stands where a choreography has the key of its song
 STARTS_S = 25.0  # so long the player may take until it plays
-FINDS_S = 10.0  # and the listener until it knows the place
+FINDS_S = 12.0  # so long the page says that the listener looks for the place
 SHORT_S = 3.0
 AT_THE_END_S = 8.0  # a player that stops so close to the end of the file has played it to the end
 
-OFF, STARTING, FINDING, PLAYING, PAUSED = "off", "starting", "finding", "playing", "paused"
+OFF, STARTING, PLAYING, PAUSED = "off", "starting", "playing", "paused"
 
 
 class LightTest:
@@ -85,6 +88,8 @@ class LightTest:
             return ""
         if self.keeper is not None and self.keeper.zero is not None:
             return "The lights follow the sound itself."
+        if self.keeper is not None and self.ears.has(self.player) and self.time.now() - self.keeper.changed < FINDS_S:
+            return "Listening for the music, so that the lights are in time with it."
         return f"The lights use the delay set for this speaker: {self.store.player_offset(self.player):.2f} s."
 
     def _runner(self) -> Any:
@@ -201,13 +206,8 @@ class LightTest:
             if (left := until - self.time.now()) <= 0:
                 raise ValueError("The speaker didn't start playing the music. Check that it is on, then start the test again.")
             await self._wait(left)
-        self.state, self.keeper = FINDING, Keeper(self.time.now())
-        until = self.time.now() + FINDS_S
-        while self.ears.has(self.player) and self.keeper.zero is None and self._plays(clock) and self.time.now() < until:
-            await self._wait(0.5)
-            await self._look(clock)
-        if not self._plays(clock):
-            return False
+        self.manager.song_began(self.player, None)  # what was heard before belongs to another sound
+        self.keeper = Keeper(self.time.now())
         await self._begin(clock)
         self.state = PLAYING
         last = clock.position()
