@@ -1,14 +1,14 @@
-"""How the lamps follow the beat in party, and what is left of them while the room is dark (docs/adr/036).
+"""Who shows the beat in party, and what the strips do while the room is dark (docs/adr/038).
 
-The owner on 2026-12-30: "at times it feels as if the movements and colours of the strips changed at random, like a machine". The rules before this did:
-they replaced standing light with movements that changed every 16 beats, whatever the song did. In six songs, the same refrain then looked different each
-time, and up to 40 % of the flashes missed the beat. So nothing is invented here any more. There are two rules:
+The owner on 2026-12-30, after the version in which light shot along the strips on every beat: "these swings in time with the beat make me sick, they are
+boring by half of the song. The beat can be shown in other ways, with brightness for example, and one light can mark it while the others complement it."
+On 78 to 91 % of the beats of a song in party, a light had run along his strips; the designs did that on 15 to 30 %. So:
 
-- **One pulse for everything** (`beaten`). What the design moves stays as it is. What it lets stand is brightest on each beat and falls until the next
-  one, exactly as the curtain does (`darkness.pulsed`).
-- **One gesture from the curtain** (`wave`). On each beat, light leaves the curtain and runs along every strip, away from it, until the next beat. A strip
-  that the design lets stand for the whole song shows its own colours that way. While the room is dark, a short and weak wave is all that the strips do,
-  in the colours that their side of the curtain has in this part of the song.
+- **The beat is brightness** (`beaten`). Light that stands is brightest on the beat. Nothing moves because of a beat that the design does not move.
+- **One part of the room marks it, the other breathes** (`roles`). If the curtain's or the lamps' design carries the beat already, the other side only
+  breathes. If neither does, they take turns with the parts of the song. In the strongest part, both mark it.
+- **A dark room is the end of the picture** (`Glow`). The strips have the colours that the curtain's nearer edge had a moment ago, weak and slow, and
+  are dark when nothing is there. A strip that continues the picture itself (the file's `wings`) plays on, only weaker.
 
 Everything is a function of the song's time. The values are the bytes of a lights file: the root of the light. `frontend/room_dark.js` does the same.
 """
@@ -21,21 +21,21 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 from .choreography import FPS, PICTURE_BYTES
-from .lights_file import SPOT, Light, ModeLight
+from .lights_file import PARTY, SPOT, ModeLight
 
 KEEPS = (6, 30)  # moments that a beat takes at least and at most
-STANDS = 0.29  # a strip that keeps less of its light than this when standing light is taken away stands still
 FALL_S = 0.35  # how fast the light falls after a beat
-WEAKER = 0.7  # of its light is there on the beats that do not begin a bar
+WEAKER = 0.8  # of its light is there on the beats that do not begin a bar
 SLOW_BEAT_S = 1.2  # longer than any beat: here the beats stop for a while
 LEAST_GAP_S = 0.34  # at most three pulses a second (WCAG 2.3.1)
-LEAD = 0.1  # of its way a wave has behind it on the beat
-TAIL, SMALL_TAIL = 0.8, 0.35  # of a strip is lit by a wave, and by one while the room is dark
+BREATHES = 0.85  # how far light falls that only breathes with the beat
+MARKS, DEEPER = 0.6, 0.35  # and light that marks it, at Darkness 0 and how much more at 100
+ALONE = 0.4  # of that way the curtain falls less while the room is dark: there, it is the only light
+CARRIES = 0.4  # a design whose light changes this much within a beat shows the beat already
 WIDE = 7  # columns of the curtain that a strip continues
-FAINT = 24  # a colour with less light than this is dark
+DRIFTS_S, EASES = 1.2, 0.12  # the glow takes this long to the end of a strip, and follows the picture by this share with each of its pictures
+IN_PARTY = 0.4  # of the glow in normal: in party, the same share is much more light
 UNKNOWN_BEAT_S = 1.0  # where nobody knows the beats
-LOOKS = 24  # pictures of a part of the song that say which colours it has
-SECOND = 0.15  # of a part's colour has its second one at least
 STEPS = 16  # of brightness
 
 
@@ -138,130 +138,121 @@ def _length(mode: ModeLight, seconds: float) -> int:
     return min(KEEPS[1], max(KEEPS[0], _whole(seconds * mode.fps)))
 
 
-def standing(mode: ModeLight, open_: Sequence[tuple[int, int]], beats: Beats) -> frozenset[str]:
-    """The strips that the design lets stand while the room is open: through the whole song, so that a strip never changes from one kind to the other."""
-    before, left = {light.id: 0 for light in mode.lights}, {light.id: 0 for light in mode.lights}
-    for first, last in open_:
-        moments = _moments(mode, first, last)
-        if not moments:
+def swing(light: Sequence[float], rate: float, beats: Beats, start: float, end: float) -> float:
+    """How much light changes within a beat between two seconds of the song, 0 to 1: the median of all beats there."""
+    found = []
+    for beat, following in zip(beats.marks, beats.marks[1:], strict=False):
+        if beat < start - 0.01 or following > end + 0.01:
             continue
-        for old, new in zip(moments, _less(moments, _length(mode, beats.usual(first / mode.fps)), [1.0] * len(moments)), strict=True):
-            for light in mode.lights:
-                before[light.id] += sum(old[light.at : light.at + light.size])
-                left[light.id] += sum(new[light.at : light.at + light.size])
-    return frozenset(light.id for light in mode.lights if light.kind != SPOT and left[light.id] < STANDS * before[light.id])
+        inside = light[_whole(beat * rate) : _whole(following * rate)]
+        if len(inside) > 2 and (most := max(inside)) > 0:
+            found.append(1 - min(inside) / most)
+    return sorted(found)[len(found) // 2] if found else 0.0
 
 
-# ------------------------------------------------------------------ the wave from the curtain
-def wave(x: float, way: float, tail: float) -> float:
-    """How bright a wave is at place `x` of a strip, 0 to 1. 0 is its end at the curtain. `way`: how far the beat has gone. It shoots out with the beat,
-    gets slower and leaves the strip with the end of the beat: a wave of even speed is brightest between two beats, and looks out of time. On the beat
-    itself, a part of it is there already."""
-    behind = (1 - (1 - LEAD - (1 - LEAD) * way) ** 3) * (1 + tail) - x
-    return 1 - behind / tail if 0 <= behind < tail else 0.0
+class Role(NamedTuple):
+    """How far light that stands falls after each beat in a part of the song."""
+
+    start: float
+    end: float
+    curtain: float
+    lamps: float
 
 
+def roles(
+    parts: Sequence[tuple[float, float, str, bool]], curtain: Sequence[float], curtain_rate: float, lamps: Sequence[float], rate: float, beats: Beats,
+    share: float, strongest: str,
+) -> list[Role]:
+    """Who marks the beat in each part: (start, end, letter, whether the room is open). The same letter always gets the same role. `curtain`, `lamps`:
+    how much light the design gives them at each moment. `share`: the setting Darkness, 0 to 1. `strongest`: the letter of the strongest part.
+
+    In a dark room, the curtain marks the beat in every second of the parts that sound different. In the others nobody does: a beat that is shown
+    from the first second to the last is no longer seen."""
+    low, turns, decided, quiet, out = MARKS - DEEPER * share, 0, {}, {}, []
+    for start, end, letter, is_open in parts:
+        if not is_open:
+            marked = quiet.setdefault(letter, len(quiet) % 2 == 1)
+            out.append(Role(start, end, low + ALONE * (1 - low) if marked else BREATHES, BREATHES))
+            continue
+        if letter not in decided:
+            ours, theirs = swing(curtain, curtain_rate, beats, start, end), swing(lamps, rate, beats, start, end)
+            if letter == strongest:
+                decided[letter] = low, low
+            elif max(ours, theirs) > CARRIES:
+                decided[letter] = (1.0, BREATHES) if ours > theirs else (BREATHES, 1.0)
+            else:
+                decided[letter] = (low, BREATHES) if turns % 2 == 0 else (BREATHES, low)
+                turns += 1
+        out.append(Role(start, end, *decided[letter]))
+    return out
+
+
+def beaten(mode: ModeLight, first: int, last: int, beats: Beats, low: float) -> bytes:
+    """The moments `first` to `last` of a mode, whose standing light falls to `low` after each beat. What moves stays as it is."""
+    moments = _moments(mode, first, last)
+    if not moments or low >= 1 or not beats.marks:
+        return b"".join(moments)
+    shares = []
+    for n in range(first, last):
+        k, since, gap = beats.at(n / mode.fps + 1e-6)
+        shares.append(1 - math.sqrt(level(since, gap, beats.starts_bar(k), low)))
+    return b"".join(_less(moments, _length(mode, beats.usual(first / mode.fps)), shares))
+
+
+# ------------------------------------------------------------------ the end of the picture
 def small_share(dark: float) -> float:
-    """The most light of a wave while the room is dark, as a share of the lamp's in this mode. `dark`: the setting Darkness, 0 to 1."""
+    """The most light of a strip while the room is dark, as a share of the lamp's in this mode. `dark`: the setting Darkness, 0 to 1."""
     return 0.5 - 0.3 * dark
 
 
-def _gains(light: Light, run: Run, way: float, tail: float) -> list[float]:
-    places = [(cell + 0.5) / light.cells for cell in range(light.cells)]
-    return [wave(1 - x if run.back else x, way, tail) for x in places]
+class Glow:
+    """The colours that one side of the curtain had, as light that comes slowly and goes slowly."""
+
+    def __init__(self, pictures: bytes, side: float) -> None:
+        first, self.values = 3 * _whole(side * (20 - WIDE)), []
+        sums = []
+        for at in range(0, len(pictures) - PICTURE_BYTES + 1, PICTURE_BYTES):
+            rows = [pictures[row + first : row + first + 3 * WIDE] for row in range(at, at + PICTURE_BYTES, 60)]
+            joined = b"".join(rows)
+            sums.append((sum(joined[0::3]), sum(joined[1::3]), sum(joined[2::3])))
+        most = sorted(max(one) for one in sums)[int(0.95 * (len(sums) - 1))] if sums else 0
+        now = (0.0, 0.0, 0.0)
+        for one in sums:
+            aim = tuple(min(1.0, value / most) if most else 0.0 for value in one)
+            now = tuple(a + (b - a) * EASES for a, b in zip(now, aim, strict=True))
+            self.values.append(now)
+
+    def at(self, t: float) -> tuple[float, float, float]:
+        """In light, 0 to 1."""
+        return self.values[min(len(self.values) - 1, max(0, _whole(t * FPS)))] if self.values else (0.0, 0.0, 0.0)
 
 
-Colour = tuple[float, float, float]
-
-
-def part_colours(pictures: bytes, start: float, end: float, side: float) -> tuple[Colour, Colour] | None:
-    """The colour that one side of the curtain has most of in a part of the song, and the one that stands against it. In light, with 1 as the brightest
-    value. None: the curtain is dark there."""
-    count, first = len(pictures) // PICTURE_BYTES, _whole(side * (20 - WIDE))
-    for columns in (range(first, first + WIDE), range(20)):
-        weights, sums = [0] * 12, [[0, 0, 0] for _ in range(12)]
-        for look in range(LOOKS):
-            base = min(count - 1, max(0, _whole((start + (end - start) * (look + 0.5) / LOOKS) * FPS))) * PICTURE_BYTES
-            for row in range(base, base + PICTURE_BYTES, 60):
-                for column in columns:
-                    led = pictures[row + 3 * column : row + 3 * column + 3]
-                    top = max(led)
-                    if top < FAINT:
-                        continue
-                    r, g, b = led
-                    clear = top - min(led)
-                    turn = 0.0 if not clear else ((g - b) / clear % 6 if top == r else (b - r) / clear + 2 if top == g else (r - g) / clear + 4)
-                    hue, weight = _whole(turn * 2) % 12, 5 * clear + top
-                    weights[hue] += weight
-                    for c in range(3):
-                        sums[hue][c] += weight * led[c]
-        whole = sum(weights)
-        if not whole:
-            continue
-        main = max(range(12), key=weights.__getitem__)
-        away = [min((hue - main) % 12, (main - hue) % 12) if weights[hue] > SECOND * whole else 0 for hue in range(12)]
-        other = max(range(12), key=lambda hue: weights[hue] * away[hue])
-        one, two = (tuple(value / max(sums[hue]) for value in sums[hue]) for hue in (main, other if away[other] > 1 else main))
-        return one, two
-    return None
-
-
-# ------------------------------------------------------------------ the two kinds of stretches
-def play(mode: ModeLight, first: int, last: int, beats: Beats, share: float, runs: Mapping[str, Run], stands: frozenset[str]) -> bytes:
-    """The moments `first` to `last` of a mode while the room is open. `share`: the setting Darkness, 0 to 1."""
-    moments = _moments(mode, first, last)
-    if not moments:
-        return b""
-    low, places = 0.5 * (1 - share), [beats.at(n / mode.fps + 1e-6) for n in range(first, last)]
-    levels = [level(since, gap, beats.starts_bar(k), low) if beats.marks else 1.0 for k, since, gap in places]
-    done = [bytearray(moment) for moment in _less(moments, _length(mode, beats.usual(first / mode.fps)), [1 - math.sqrt(value) for value in levels])]
+def glowing(mode: ModeLight, first: int, last: int, share: float, runs: Mapping[str, Run], wings: Sequence[str], glows: dict[float, Glow], pictures: bytes, left: bytes) -> bytes:
+    """The moments `first` to `last` while the room is dark. `left`: what remains of the designed light, which counts for the lamps in `wings` and for
+    spots. The other strips get the end of the picture, from the curtain's edge outwards."""
+    out, size, most = bytearray(left), mode.everything.size, small_share(share) * (IN_PARTY if mode.id == PARTY else 1.0)
     for light in mode.lights:
-        if light.id not in stands or not beats.marks:
+        if light.kind == SPOT or light.id in wings:
             continue
         run = runs.get(light.id, Run())
-        for n, (k, since, gap) in enumerate(places):
-            strong = 1.0 if beats.starts_bar(k) else math.sqrt(WEAKER)
-            for cell, gain in enumerate(_gains(light, run, since / gap, TAIL)):
-                at = light.at + 3 * cell
-                done[n][at : at + 3] = moments[n][at : at + 3].translate(_DIMMED[_whole(STEPS * gain * strong)])
-    return b"".join(done)
-
-
-def quiet(
-    mode: ModeLight, first: int, last: int, beats: Beats, share: float, runs: Mapping[str, Run], pictures: bytes, left: bytes, every: int,
-    parts: Sequence[float],
-) -> bytes:
-    """The moments `first` to `last` while the room is dark: `left` is what remains of the designed light, and over it a short wave runs along the strips
-    on every `every`th beat. It has the main colour of its side of the curtain in this part of the song, and on the first beat of a bar the second one.
-    `parts`: where the parts begin, and the end of the song. A strip that stays dark looks as if it had stopped (2026-12-30: 43 seconds)."""
-    out, size = bytearray(left), mode.everything.size
-    full, seen = 255 * math.sqrt(small_share(share)), {}
-
-    def tones(t: float, side: float) -> tuple[Colour, Colour] | None:
-        """The two colours of the part that is on at second `t`, as bytes of a lights file."""
-        n = min(max(0, bisect.bisect_right(parts, t) - 1), len(parts) - 2)
-        if (n, side) not in seen:
-            found = part_colours(pictures, parts[n], parts[n + 1], side)
-            seen[n, side] = found and tuple(tuple(full * math.sqrt(value) for value in one) for one in found)
-        return seen[n, side]
-
-    for n in range(first, last):
-        t = n / mode.fps + 1e-6
-        k, since, gap = beats.at(t)
-        way = (k % every + since / gap) / every
-        for light in mode.lights:
-            if light.kind == SPOT:
-                continue
-            run = runs.get(light.id, Run())
-            if (pair := tones(t, run.side)) is None:
-                continue
-            tone = pair[1 if beats.marks and beats.starts_bar(k - k % every) else 0]
-            for cell, gain in enumerate(_gains(light, run, way, SMALL_TAIL)):
-                if gain > 0:
-                    at = (n - first) * size + light.at + 3 * cell
-                    for c in range(3):
-                        out[at + c] = max(out[at + c], _whole(tone[c] * gain))
+        if run.side not in glows:
+            glows[run.side] = Glow(pictures, run.side)
+        glow = glows[run.side]
+        places = [(cell + 0.5) / light.cells for cell in range(light.cells)]
+        late = [DRIFTS_S * (1 - x if run.back else x) for x in places]
+        for n in range(first, last):
+            t, at = n / mode.fps, (n - first) * size + light.at
+            for cell in range(light.cells):
+                for c, value in enumerate(glow.at(t - late[cell])):
+                    place = at + 3 * cell + c
+                    out[place] = max(out[place], _whole(255 * math.sqrt(value * most)))
     return bytes(out)
 
 
-__all__ = ["Beats", "Run", "level", "play", "pulse_beats", "quiet", "run_of", "small_share", "standing", "wave"]
+def spread(x: float, way: float, back: bool) -> float:
+    """How much of its light a place of a strip has while the room opens: the light fills it from the curtain. `way`: from 0 to 1."""
+    x = 1 - x if back else x
+    return min(1.0, max(0.0, (1 - (1 - way) ** 2) * 1.3 - x) / 0.3)
+
+
+__all__ = ["Beats", "Glow", "Role", "Run", "beaten", "glowing", "level", "pulse_beats", "roles", "run_of", "small_share", "spread", "swing"]

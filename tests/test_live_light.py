@@ -210,23 +210,14 @@ def rises(values: list[float], least: float = 0.1) -> list[float]:
     return out
 
 
-def test_party_runs_through_the_room_on_each_beat() -> None:
-    stage = Stage(lamp("near", way=(0.5, 0.5)), lamp("far", way=(8, 8)), shows=lambda t: picture(RED), beats=BEATS, bars=[])
+def test_in_party_the_beat_is_brightness_in_the_whole_room_at_once() -> None:
+    """2026-12-30: light that ran through the room on every beat made the owner sick."""
+    stage = Stage(lamp("near", way=(0.5, 0.5)), lamp("far", way=(8, 8)), shows=lambda t: picture(RED), beats=BEATS, bars=BARS)
     moments = stage.play("party", 10)
-    near, far = (rises([max(moment[name][0]) for moment in moments[60:]]) for name in ("near", "far"))
-    assert len(near) == len(far) == 16
-    later = [b - a for a, b in zip(near, far, strict=True)]
-    assert all(0.3 < each < 0.5 for each in later), "the light needs most of a beat for the 7.5 m between them"
-
-
-def test_the_first_beat_of_a_bar_hits_every_lamp_at_once() -> None:
-    lamps = [lamp(name, way=(way, way)) for name, way in (("near", 0), ("middle", 4), ("far", 9))]
-    moments = Stage(*lamps, shows=lambda t: picture(RED), beats=BEATS, bars=BARS).play("party", 10)
-    for bar in (2, 4, 6, 8):
-        n = round(bar / MOMENT)
-        assert all(max(moments[n + 1][name][0]) > 0.4 for name in ("near", "middle", "far"))
-    between = moments[round(4.75 / MOMENT)]
-    assert max(between["far"][0]) < 0.1
+    near, far = ([max(moment[name][0]) for moment in moments[90:]] for name in ("near", "far"))
+    assert len(rises(near)) == len(rises(far)) == 13
+    assert max(abs(a - b) for a, b in zip(near, far, strict=True)) < 0.05
+    assert 0.3 < min(near) < 0.75 < max(near), "it falls, but never goes out"
 
 
 def test_party_without_beats_has_more_contrast_than_normal() -> None:
@@ -267,10 +258,8 @@ def test_the_room_is_dark_while_the_picture_is_weak(mode: str) -> None:
         return max(seen[round(start / MOMENT) : round(end / MOMENT)])
 
     for start in (80, 120):  # by now it knows the song
-        quiet = moments[round((start + 6) / MOMENT) : round((start + 26) / MOMENT)]
-        assert most(start + 6, start + 26) < 0.35 and max(sum(max(cell) > 0.03 for cell in moment["shelf"]) for moment in quiet) <= 2, "one small light"
-        gaps = [n for n, moment in enumerate(quiet) if max(map(max, moment["shelf"])) > 0.03]
-        assert max(b - a for a, b in pairwise(gaps)) * MOMENT < 3, "the strip does not look dead (2026-12-30)"
+        assert most(start + 6, start + 26) < 0.15
+        assert min(seen[round((start + 6) / MOMENT) : round((start + 26) / MOMENT)]) > 0.001, "the strip does not look dead (2026-12-30)"
         assert most(start + 32, start + 38) > 0.5
     opened = next(n * MOMENT for n in range(round(108 / MOMENT), len(seen)) if seen[n] > 0.1)
     assert opened % 2 < 0.4  # on the first beat of a bar
@@ -298,7 +287,7 @@ def test_beats_that_are_heard_only_so_far_carry_no_further() -> None:
     """The listener knows the next beats only (docs/adr/023). When it falls silent, the picture flows again."""
     stage = Stage(lamp(way=(9, 9)), shows=lambda t: picture(RED), beats=[n * 0.5 for n in range(9)], bars=[])
     values = [max(moment["shelf"][0]) for moment in stage.play("party", 10)]
-    assert min(values[60:130]) < 0.1
+    assert min(values[60:130]) < 0.75
     assert min(values[170:]) == pytest.approx(1)
 
 
@@ -306,7 +295,7 @@ def test_beats_may_come_during_the_song() -> None:
     stage = Stage(lamp(way=(9, 9)), shows=lambda t: picture(RED))
     assert min(max(moment["shelf"][0]) for moment in stage.play("party", 3)[40:]) == pytest.approx(1)
     stage.beats, stage.bars = BEATS, BARS
-    assert min(max(moment["shelf"][0]) for moment in stage.play("party", 3)[40:]) < 0.1
+    assert min(max(moment["shelf"][0]) for moment in stage.play("party", 3)[40:]) < 0.75
 
 
 # ------------------------------------------------------------------ settings and cost

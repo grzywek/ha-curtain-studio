@@ -100,31 +100,32 @@ def test_the_room_opens_with_the_parts_of_the_song_and_equal_parts_alike() -> No
 
 # ------------------------------------------------------------------ the light
 def shaped(mode, pictures, dark: int, parts=()):
-    return darkness.shaped_lamps(mode, of(pictures, parts=parts), dark), darkness.shaped_curtain(mode, of(pictures, parts=parts), dark)
+    runs = {name: party.Run() for name in {light.id for light in mode.lights if light.kind == "strip"}}
+    return darkness.shaped_lamps(mode, of(pictures, parts=parts, runs=runs), dark), darkness.shaped_curtain(mode, of(pictures, parts=parts, runs=runs), dark)
 
 
-def test_in_party_the_room_is_black_and_then_there_at_once() -> None:
+def test_in_party_the_room_is_black_and_then_the_light_comes_from_the_curtain() -> None:
     mode, pictures = song()
-    lit, curtain = shaped(mode, pictures, 70)
+    lit, curtain = shaped(mode, pictures, 70, PARTS)
     assert all(light(lit, t, cell) == (0, 0, 0) for t in (39.1, 39.5, 39.9) for cell in range(5))
-    assert min(light(lit, 40)) > 100  # the first beat of the refrain
+    first = [[light(lit, 40 + n / 30, cell)[0] for cell in range(4)] for n in (4, 9, 16)]
+    assert first[0][0] > first[0][3] and first[0][0] > 100 and first[2][3] > 100, "the end at the curtain is there first"
 
     def at(t: float) -> int:
         return curtain[round(t * FPS) * PICTURE_BYTES]
 
-    assert at(38) == 60 and at(39.5) <= 7 and at(40) == 120  # the curtain, too, is almost dark for two beats before
+    assert at(38) >= 50 and at(39.5) <= 7 and at(40) == 120  # the curtain, too, is almost dark for two beats before
     assert len(curtain) == len(pictures) and lit.count == mode.count
 
 
-def test_normal_plays_with_the_dark_more_slowly_and_leaves_the_curtain_alone() -> None:
+def test_normal_opens_and_closes_the_room_slowly_and_leaves_the_curtain_alone() -> None:
     mode, pictures = song("normal")
-    lit, curtain = shaped(mode, pictures, 75)
+    lit, curtain = shaped(mode, pictures, 75, PARTS)
     assert curtain is pictures
-    assert sum(light(lit, 20 + n / 10, cell)[0] > 60 for n in range(40) for cell in range(4)) < 60  # a glow, and a short wave
-    rise = [light(lit, 40 + n / 30)[0] for n in range(20)]
+    rise = [light(lit, 40 + n / 30, 3)[0] for n in range(31)]
     assert rise == sorted(rise) and rise[2] < 100 and rise[-1] == 200
-    out = [light(lit, 64 + n / 30)[0] for n in range(58)]
-    assert out == sorted(out, reverse=True) and out[15] > 50
+    out = [light(lit, 64 + n / 30, 3)[0] for n in range(58)]
+    assert out == sorted(out, reverse=True) and out[5] > 50
 
 
 def test_without_darkness_and_in_calm_everything_stays_as_designed() -> None:
@@ -136,100 +137,125 @@ def test_without_darkness_and_in_calm_everything_stays_as_designed() -> None:
     assert shaped(calm, pictures, 100) == (calm, pictures)
 
 
-@pytest.mark.parametrize(("name", "longest"), [("party", 1.6), ("normal", 1.3)])
+@pytest.mark.parametrize("name", ["party", "normal"])
 @pytest.mark.parametrize("dark", [80, 100])
-def test_the_strips_never_look_dead(name: str, longest: float, dark: int) -> None:
+def test_the_strips_never_look_dead(name: str, dark: int) -> None:
     """2026-12-30: at a Darkness of 79 % the strips were dark for 43 seconds, and the owner thought that they had stopped until he moved the slider."""
-    lights = [{"id": "left", "kind": "strip", "cells": 20}, {"id": "right", "kind": "strip", "cells": 20}, {"id": "spot", "kind": "spot", "cells": 1}]
+    lights = [{"id": "left", "kind": "strip", "cells": 20}, {"id": "spot", "kind": "spot", "cells": 1}]
     mode, pictures = song(name, lights=lights)
-    lit, _curtain = shaped(mode, pictures, dark)
-    for first in (0, 20):
-        since = most = 0
-        for n in range(lit.count):
-            strip = lit.moment(n, lit.everything)[3 * first : 3 * first + 60]
-            since = 0 if max(strip) > 60 else since + 1
-            most = max(most, since)
-        assert most / lit.fps <= longest, "with the two dark beats before a phrase"
-    quiet = [lit.moment(n, lit.everything)[:60] for n in range(10 * 30, 30 * 30)]
-    assert sum(sum(value > 60 for value in strip[::3]) for strip in quiet) / len(quiet) < 6, "and the room is still dark"
+    lit, _curtain = shaped(mode, pictures, dark, PARTS)
+    inside = [max(max(light(lit, t / 2, cell)) for cell in range(20)) for t in range(12, 74)]
+    assert min(inside) > 40 and max(inside) < 200, "weak light, but always some while the curtain has some"
+    assert max(light(lit, 20, 20)) < 10
 
 
-def test_a_strip_that_the_design_leaves_dark_gets_its_small_light_from_the_curtain() -> None:
-    mode, _pictures = song(colour=lambda t, light, cell: (200, 200, 200) if loud(t) else (0, 0, 0))
-    pictures = bytes([10, 90, 0]) * (400 * SONG_S * FPS)
-    lit, _curtain = shaped(mode, pictures, 70)
-    seen = [light(lit, 10 + n / 30, cell) for n in range(90) for cell in range(4)]
-    assert max(g for _r, g, _b in seen) > 100 and all(b == 0 and r <= g for r, g, b in seen)
+def moved(lit, first: int, cells: int, start: float, end: float) -> float:
+    """How far the middle of the light wanders along a strip in each half second, as a share of its length: the mean."""
+    ways = []
+    for beat in range(int(start * 2), int(end * 2)):
+        middles = []
+        for n in range(15):
+            strip = [max(light(lit, beat / 2 + n / 30, first + cell)) for cell in range(cells)]
+            if sum(strip) > 10 * cells:
+                middles.append(sum(cell * value for cell, value in enumerate(strip)) / sum(strip) / cells)
+        ways.append(sum(abs(b - a) for a, b in zip(middles, middles[1:], strict=False)))
+    return sum(ways) / len(ways)
 
 
-def test_the_wave_leaves_the_curtain_with_the_beat_and_keeps_its_colours() -> None:
-    """Its first cell may be the far one. The colours change only with the parts of the song."""
+@pytest.mark.parametrize("name", ["party", "normal"])
+def test_nothing_runs_along_a_strip_because_of_the_beat(name: str) -> None:
+    """2026-12-30: "these swings in time with the beat make me sick". In party, a light ran along his strips on 78 to 91 % of the beats."""
+    mode, _pictures = song(name, lights=[{"id": "wash", "kind": "strip", "cells": 20}])
+    pictures = b"".join(bytes([90 if n % 8 < 3 else 60, 0, 0] * 20) * 20 for n in range(SONG_S * FPS))
+    lit, _curtain = shaped(mode, pictures, 70, PARTS)
+    assert moved(lit, 0, 20, 5, 35) < 0.05 and moved(lit, 0, 20, 45, 60) < 0.05
+
+
+def test_the_end_of_the_picture_has_the_colours_of_its_side() -> None:
     lights = [{"id": "near", "kind": "strip", "cells": 10}, {"id": "turned", "kind": "strip", "cells": 10}]
     mode, _pictures = song(colour=lambda t, light, cell: (200,) * 3 if loud(t) else (0,) * 3, lights=lights)
-    pictures = b"".join(bytes([90, 0, 0] * 12 + [0, 0, 90] * 8) * 20 for _ in range(SONG_S * FPS))
+    # red on the left, blue on the right, and the red goes at second 20
+    pictures = b"".join(bytes([90 if n < 20 * FPS else 0, 0, 0] * 12 + [0, 0, 90] * 8) * 20 for n in range(SONG_S * FPS))
     runs = {"near": party.Run(False, 0.0), "turned": party.Run(True, 1.0)}
     lit = darkness.shaped_lamps(mode, of(pictures, parts=PARTS, runs=runs), 70)
-
-    def brightest(t: float, first: int) -> int:
-        return max(range(10), key=lambda cell: max(light(lit, t, first + cell)))
-
-    way = [(brightest(20.5 + n / 30, 0), brightest(20.5 + n / 30, 10)) for n in range(1, 8)]
-    assert [a for a, _b in way] == sorted(a for a, _b in way) and way[0][0] < 6 and way[-1][0] >= 8
-    assert all(a + b == 9 for a, b in way), "both run away from the curtain"
-    seen = [light(lit, 10 + n / 30, cell) for n in range(240) for cell in range(20)]
-    assert all(b == 0 for _r, _g, b in seen[0::20]) and all(r == 0 for r, _g, _b in seen[19::20])
+    red, blue = light(lit, 15, 2), light(lit, 15, 12)
+    assert red[0] > 60 and red[1:] == (0, 0) and blue[2] > 60 and blue[:2] == (0, 0)
+    left = [light(lit, 20.6, cell)[0] for cell in range(10)]
+    assert left[0] < left[9], "what happens at the curtain gets to the far end later"
 
 
-def test_standing_light_pulses_and_moving_light_stays() -> None:
+def test_a_strip_that_continues_the_picture_plays_on_in_the_dark() -> None:
+    lights = [{"id": "wing", "kind": "strip", "cells": 4}, {"id": "other", "kind": "strip", "cells": 4}]
+    mode, _pictures = song("normal", colour=lambda t, light, cell: (0, 200, 0) if cell == int(t) % 4 else (0, 0, 0), lights=lights)
+    pictures = bytes([90, 0, 0]) * (400 * SONG_S * FPS)
+    lit = darkness.shaped_lamps(mode, darkness.Song(pictures, BEATS, BARS, SONG_S, PARTS, {}, ("wing",)), 100)
+    wing, other = [light(lit, 21.5, cell) for cell in range(4)], [light(lit, 21.5, cell) for cell in range(4, 8)]
+    assert wing[1][1] > 100 and wing[0] == (0, 0, 0) and all(r > 40 and g == 0 for r, g, _b in other)
+
+
+# ------------------------------------------------------------------ the beat
+def test_the_beat_moves_between_the_curtain_and_the_strips() -> None:
+    """2026-12-30: "one light can mark the beat while the others complement it"."""
+    parts = [(0.0, "A"), (40.0, "B"), (64.0, "C"), (96.0, "D"), (128.0, "E")]
+    mode, pictures = song(colour=lambda t, light, cell: (100 + int(t),) * 3 if t < 128 else (60,) * 3)
+    lit, curtain = shaped(mode, pictures, 20, parts)
+
+    def falls(at: float) -> tuple[bool, bool]:
+        picture = [curtain[round((at + n / FPS) * FPS) * PICTURE_BYTES] for n in range(7)]
+        strip = [light(lit, at + n / 30)[0] for n in range(14)]
+        return min(picture) < 0.7 * max(picture), min(strip) < 0.8 * max(strip)
+
+    who = [falls(at) for at in (50, 80, 110)]
+    assert set(who) >= {(True, False), (False, True)} and (True, True) in who, "in the strongest part, both"
+
+
+def test_a_dark_part_has_a_rest_from_the_beat() -> None:
+    parts = [(0.0, "A"), (20.0, "C"), (40.0, "B"), (64.0, "A"), (96.0, "B"), (128.0, "C")]
+    mode, pictures = song()
+    _lit, curtain = shaped(mode, pictures, 70, parts)
+    depth = lambda at: 1 - min(curtain[round(at * FPS + n) * PICTURE_BYTES] for n in range(7)) / curtain[round(at * FPS) * PICTURE_BYTES]  # noqa: E731
+    assert depth(10) < 0.25 and depth(70) < 0.25 and depth(30) > 0.3
+
+
+def test_light_that_moves_keeps_its_path_and_light_that_stands_shows_the_beat() -> None:
     lights = [{"id": "stands", "kind": "spot", "cells": 1}, {"id": "moves", "kind": "strip", "cells": 20}]
     runs_on = lambda t, light, cell: (200, 0, 0) if light == "stands" or int(t % 0.5 * 40) == cell else (0, 0, 0)  # noqa: E731
     mode, pictures = song(colour=runs_on, lights=lights)
     lit, _curtain = shaped(mode, pictures, 70, PARTS)
     spot = [light(lit, 44.0 + n / 30, 0)[0] for n in range(15)]
-    assert spot[0] == 200 and max(spot[11:]) < 100, "dark between the beats"
+    assert spot[0] == 200 and max(spot[11:]) < 190
     assert all(max(light(lit, 44.0 + n / 30, 1 + cell)[0] for cell in range(20)) >= 180 for n in range(15)), "a light that runs keeps its path"
 
 
-def test_a_strip_that_stands_through_the_song_gets_one_gesture() -> None:
-    mode, pictures = song(lights=[{"id": "wash", "kind": "strip", "cells": 20}])
-    lit, _curtain = shaped(mode, pictures, 70, PARTS)
-    beat = lambda t: [[light(lit, t + n / 30, cell)[0] for cell in range(20)] for n in range(15)]  # noqa: E731
-    assert beat(44.0) == beat(52.0) == beat(100.0), "the same in every bar and in every refrain"
-    assert sum(beat(44.0)[3]) > 3 * sum(beat(44.0)[12])
-
-
-# ------------------------------------------------------------------ the pulse of the curtain
-def test_the_curtain_pulses_on_every_beat_in_party() -> None:
+def test_without_strips_in_the_room_the_curtain_shows_every_beat() -> None:
     """2026-12-30, about a choreography in party: "no rhythm is visible on the curtain at all, it looks like a still picture"."""
     pictures = bytes([100]) * (PICTURE_BYTES * SONG_S * FPS)
-    out = darkness.pulsed(pictures, BEATS, BARS, 70)
+    out = darkness.pulsed(pictures, BEATS, BARS, darkness.evenly(70))
 
     def at(t: float) -> int:
         return out[round(t * FPS) * PICTURE_BYTES]
 
-    assert at(20) == 100 and at(20.4) <= 30  # the first beat of a bar
-    assert at(20.5) == pytest.approx(70, abs=4) and at(20.9) <= 30
-    assert darkness.pulsed(pictures, [], [], 70) == pictures
-    softer = darkness.pulsed(pictures, BEATS, BARS, 0)
-    assert softer[round(20.4 * FPS) * PICTURE_BYTES] >= 48
+    assert at(20) == 100 and at(20.4) <= 45  # the first beat of a bar
+    assert at(20.5) == pytest.approx(77, abs=5) and at(20.9) <= 45
+    assert darkness.pulsed(pictures, [], [], darkness.evenly(70)) == pictures
 
 
 def test_a_picture_that_already_pulses_is_not_made_darker() -> None:
     values = [max(20, int(100 - 160 * (n / FPS % 0.5))) for n in range(SONG_S * FPS)]
     pictures = b"".join(bytes([value]) * PICTURE_BYTES for value in values)
-    out = darkness.pulsed(pictures, BEATS, BEATS, 70)
+    out = darkness.pulsed(pictures, BEATS, BEATS, darkness.evenly(70))
     assert all(abs(out[n * PICTURE_BYTES] - values[n]) <= 20 for n in range(len(values)))
 
 
 def test_the_light_comes_back_where_the_beats_stop() -> None:
     pictures = bytes([100]) * (PICTURE_BYTES * SONG_S * FPS)
-    out = darkness.pulsed(pictures, [1.0, 1.5, 2.0, 10.0, 10.5], [1.0, 10.0], 70)
-    assert out[round(5 * FPS) * PICTURE_BYTES] == 100 and out[round(2.4 * FPS) * PICTURE_BYTES] < 40
+    out = darkness.pulsed(pictures, [1.0, 1.5, 2.0, 10.0, 10.5], [1.0, 10.0], darkness.evenly(70))
+    assert out[round(5 * FPS) * PICTURE_BYTES] == 100 and out[round(2.4 * FPS) * PICTURE_BYTES] < 45
 
 
 def test_a_fast_song_pulses_at_most_three_times_a_second() -> None:
     pictures, beats = bytes([100]) * (PICTURE_BYTES * SONG_S * FPS), [n * 0.3 for n in range(500)]
-    out = darkness.pulsed(pictures, beats, beats[::4], 100)
+    out = darkness.pulsed(pictures, beats, beats[::4], darkness.evenly(100))
     values = [out[n * PICTURE_BYTES] for n in range(10 * FPS, 20 * FPS)]
     assert sum(b > a + 10 for a, b in zip(values, values[1:], strict=False)) <= 18
 
@@ -246,6 +272,7 @@ def first_cell(name: str) -> int:
     return sum(each["cells"] for each in CASE_LIGHTS[: names.index(name)])
 
 
+CASE_WINGS = ["stripes"]
 CASE_RUNS = {"wash": {"back": False, "side": 0.0}, "stripes": {"back": True, "side": 1.0}}
 
 
@@ -262,9 +289,11 @@ def make_case(name: str, dark: int, named: bool = False) -> dict[str, Any]:
     red, blue = ([[120 if loud(n / FPS) else 60, 30, 0] for n in range(SONG_S * FPS)], [[0, 50, 120 if loud(n / FPS) else 60] for n in range(SONG_S * FPS)])
     pictures = b"".join(bytes(one * 12 + two * 8) * 20 for one, two in zip(red, blue, strict=True))
     whole = of(pictures, parts=PARTS if named else (), runs={key: party.Run(**run) for key, run in CASE_RUNS.items()})
+    if named:
+        whole = whole._replace(wings=CASE_WINGS)
     lit, curtain = darkness.shaped_lamps(mode, whole, dark), darkness.shaped_curtain(mode, whole, dark)
     return {
-        "mode": name, "dark": dark, "named": named, "parts": [[p.start, p.end, p.open] for p in darkness.stretches(mode, whole, dark)] if dark else [],
+        "mode": name, "dark": dark, "named": named, "parts": [[p.start, p.end, p.open] for p in darkness.stretches(mode, whole, dark)],
         "lamps": [list(lit.moment(n, lit.everything)) for n in range(0, lit.count, 23)],
         "curtain": [curtain[n * PICTURE_BYTES] for n in range(0, SONG_S * FPS, 7)],
     }
@@ -272,7 +301,7 @@ def make_case(name: str, dark: int, named: bool = False) -> dict[str, Any]:
 
 def all_cases() -> dict[str, Any]:
     return {
-        "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "lights": CASE_LIGHTS, "refrains": [list(r) for r in REFRAINS], "parts": [list(p) for p in PARTS], "runs": CASE_RUNS},
+        "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "lights": CASE_LIGHTS, "refrains": [list(r) for r in REFRAINS], "parts": [list(p) for p in PARTS], "runs": CASE_RUNS, "wings": CASE_WINGS},
         "songs": [make_case(mode, dark) for mode, dark in (("normal", 60), ("normal", 25), ("party", 70), ("party", 40), ("party", 100), ("party", 0))]
         + [make_case(mode, dark, True) for mode, dark in (("normal", 60), ("party", 70))],
     }

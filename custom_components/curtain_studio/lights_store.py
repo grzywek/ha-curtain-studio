@@ -34,7 +34,7 @@ class Lights:
         self.hass = store.hass
         self._files: OrderedDict[str, LightsFile] = OrderedDict()
         self._pictures: OrderedDict[tuple[str, str], bytes] = OrderedDict()  # by the choreography's id and the mode
-        self._dark: OrderedDict[tuple[str, str, int], bytes] = OrderedDict()  # and by the darkness
+        self._dark: OrderedDict[tuple[Any, ...], bytes] = OrderedDict()  # and by the darkness
         self._lamps: OrderedDict[tuple[Any, ...], ModeLight] = OrderedDict()  # the same for the light of the lamps
 
     def forget(self, choreography: str) -> None:
@@ -138,7 +138,7 @@ class Lights:
 
     async def _song(self, choreography: str, file: LightsFile, mode: str, runs: Mapping[str, Run] = MappingProxyType({})) -> darkness.Song:
         """What the darkness depends on besides the light."""
-        return darkness.Song(*await self._timed(choreography, mode), file.duration, file.parts, runs)
+        return darkness.Song(*await self._timed(choreography, mode), file.duration, file.parts, runs, file.wings)
 
     async def _timed(self, choreography: str, mode: str) -> tuple[bytes, list[float], list[float]]:
         """The curtain's pictures as they were designed, the beats, and the first beats of the bars."""
@@ -146,20 +146,20 @@ class Lights:
         times = [float(beat) for beat in beats.get("times", ())]
         return pictures, times, [times[n] for n in beats.get("bars", ())]
 
-    async def pictures(self, choreography: str, mode: str, dark: int = 0) -> bytes:
+    async def pictures(self, choreography: str, mode: str, dark: int = 0, runs: Mapping[str, Run] = MappingProxyType({})) -> bytes:
         """The curtain's pictures in a lighting mode, as many as the choreography has. In party, they pulse with the beats. `dark`: the owner's setting
         Darkness. Only a choreography with light for the room goes dark before the room opens. Raises
         ChoreographyError."""
         if mode != moods.PARTY:
             return await self._designed(choreography, mode)
         file = await self.of(choreography)
-        key = (self.store._home(choreography), mode, dark)  # noqa: SLF001
+        key = (self.store._home(choreography), mode, dark, tuple(sorted(runs.items())))  # noqa: SLF001
         if (there := self._dark.get(key)) is None:
             if file is not None and mode in file.modes:
-                there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], await self._song(choreography, file, mode), dark)
+                there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], await self._song(choreography, file, mode, runs), dark)
             else:
                 pictures, times, bars = await self._timed(choreography, mode)
-                there = await self.hass.async_add_executor_job(darkness.pulsed, pictures, times, bars, dark)
+                there = await self.hass.async_add_executor_job(darkness.pulsed, pictures, times, bars, darkness.evenly(dark))
         self._keep(self._dark, key, there)
         return there
 

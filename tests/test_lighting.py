@@ -83,7 +83,7 @@ async def test_the_weaker_part_of_a_song_belongs_to_the_curtain(hass: HomeAssist
     await room.lighting.set_levels(darkness=60)
     start = await play_show(hass, room, lane((0, room.look)))
     await room.time.run_until(start + SONG["duration"] / 4)
-    assert shown(room)[1] < 8 and max(room.board.rows(-1)) > 20  # the curtain plays on
+    assert 0 < shown(room)[1] < 40 and max(room.board.rows(-1)) > 20  # the curtain plays on, and the strip is the weak end of its picture
     before = len(room.wled.shown)
     await room.time.run_until(start + SONG["duration"] / 2 + 5)
     assert max(max(pixels) for _at, pixels in room.wled.shown[before:]) > 100  # in party, it only flashes

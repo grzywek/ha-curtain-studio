@@ -1,4 +1,4 @@
-"""The two rules for the lamps in party: standing light pulses with the beat, and light leaves the curtain along the strips (docs/adr/036).
+"""Who shows the beat in party, and how (docs/adr/038).
 
 What they do in a whole song is in tests/test_darkness.py."""
 
@@ -6,8 +6,7 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.curtain_studio.choreography import FPS, PICTURE_BYTES
-from custom_components.curtain_studio.party import Beats, Run, level, part_colours, pulse_beats, run_of, wave
+from custom_components.curtain_studio.party import BREATHES, Beats, Role, Run, level, pulse_beats, roles, run_of, spread
 
 BEATS = [n * 0.5 for n in range(40)]
 
@@ -15,7 +14,7 @@ BEATS = [n * 0.5 for n in range(40)]
 def test_light_is_brightest_on_the_beat_and_falls_until_the_next_one() -> None:
     values = [level(n / 30, 0.5, True, 0.15) for n in range(15)]
     assert values[0] == 1 and values == sorted(values, reverse=True) and values[-1] == pytest.approx(0.15)
-    assert level(0, 0.5, False, 0.15) == pytest.approx(0.7), "a beat that begins no bar is weaker"
+    assert level(0, 0.5, False, 0.15) == pytest.approx(0.8), "a beat that begins no bar is weaker"
     assert level(1.35, 8.0, True, 0.15) == 1, "where the beats stop, the light comes back"
 
 
@@ -34,32 +33,31 @@ def test_the_place_between_two_beats() -> None:
     assert (k, since, gap) == (7, pytest.approx(0.25), 1.0)
 
 
-@pytest.mark.parametrize("tail", [0.8, 0.35])
-def test_a_wave_shoots_out_on_the_beat_and_is_gone_at_its_end(tail: float) -> None:
-    def light(way: float) -> float:
-        return sum(wave((cell + 0.5) / 20, way, tail) for cell in range(20))
-
-    assert light(0) > 1 and light(0.999) < 0.1
-    assert max(light(n / 20) for n in range(20)) == max(light(n / 20) for n in range(6)), "brightest in the first quarter of the beat"
-    heads = [max(range(20), key=lambda cell, way=n / 20: wave((cell + 0.5) / 20, way, tail)) for n in range(12)]
-    assert heads == sorted(heads)
-
-
 def test_how_a_strip_lies_to_the_curtain() -> None:
     assert run_of((0, 2.1), (0, 0)) == Run(False, 0)
     assert run_of((3.1, 1.0), (0.4, 1)) == Run(True, 1), "its last cell is the nearer one"
     assert run_of((3.2, 3.2), (0, 1)) == Run(False, 0)
 
 
-def test_the_colours_of_a_side_of_the_curtain() -> None:
-    picture = bytes([200, 0, 0] * 6 + [200, 160, 0] * 4 + [0, 0, 200] * 10) * 20
-    pictures = picture * (4 * FPS)
-    assert len(picture) == PICTURE_BYTES
-    main, other = part_colours(pictures, 0, 4, 0.0)
-    assert main == (1, 0, 0) and other == pytest.approx((1, 0, 0), abs=0.01), "a yellow of one column of seven is too little"
-    assert part_colours(pictures, 0, 4, 1.0) == ((0, 0, 1), (0, 0, 1))
-    main, other = part_colours(pictures, 0, 4, 0.4)
-    assert main == pytest.approx((1, 0.8, 0), abs=0.05) and other == (0, 0, 1), "the one that stands against it"
-    assert part_colours(bytes(len(pictures)), 0, 4, 0.0) is None
-    dark_left = (bytes(30) + bytes([0, 90, 0] * 10)) * 20 * (4 * FPS)
-    assert part_colours(dark_left, 0, 4, 0.0)[0] == (0, 1, 0), "a dark side takes the colour of the whole curtain"
+def test_the_room_opens_from_the_curtain() -> None:
+    assert spread(0.1, 0.2, False) > 0.9 and spread(0.9, 0.2, False) == 0 and spread(0.9, 0.2, True) > 0.9
+    assert spread(0.95, 1.0, False) == 1
+
+
+def pulse(depth: float, rate: float) -> list[float]:
+    """20 seconds of light that falls by `depth` within each beat."""
+    return [100 * (1 - depth * (n / rate % 0.5) / 0.5) for n in range(int(20 * rate))]
+
+
+def test_who_shows_the_beat_already_goes_on_and_the_other_breathes() -> None:
+    beats, still, beating = Beats(BEATS, BEATS[::4]), pulse(0, 30), pulse(0.9, 30)
+    parts = [(0, 4, "A", True), (4, 8, "B", True), (8, 12, "A", True), (12, 16, "C", True), (16, 20, "D", False)]
+    by_lamps = roles(parts, still, 30, beating, 30, beats, 0.5, "C")
+    assert [(r.curtain, r.lamps) for r in by_lamps[:3]] == [(BREATHES, 1.0)] * 3
+    assert by_lamps[3].curtain == by_lamps[3].lamps < 0.5, "both in the strongest part"
+    assert by_lamps[4] == Role(16, 20, BREATHES, BREATHES)
+    by_curtain = roles(parts, beating, 30, still, 30, beats, 0.5, "C")
+    assert [(r.curtain, r.lamps) for r in by_curtain[:3]] == [(1.0, BREATHES)] * 3
+    in_turn = roles(parts, still, 30, still, 30, beats, 0.5, "C")
+    assert in_turn[0].curtain < 0.5 < in_turn[0].lamps and in_turn[1].lamps < 0.5 < in_turn[1].curtain
+    assert (in_turn[2].curtain, in_turn[2].lamps) == (in_turn[0].curtain, in_turn[0].lamps), "the same part, the same role"

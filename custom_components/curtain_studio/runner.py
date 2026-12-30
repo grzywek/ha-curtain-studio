@@ -898,7 +898,9 @@ class CurtainWorker(LaneWorker):
             self.next_due = self.now()
 
     async def _mode_pictures(self, look: dict[str, Any]) -> bytes:
-        return await self.hass.data[DOMAIN]["choreographies"].lights.pictures(look["id"], self.light.mode, self.light.darkness)
+        lighting = self.hass.data[DOMAIN].get("lighting")
+        runs = lighting.runs() if lighting is not None else {}  # with strips in the room, the curtain does not mark the beat alone
+        return await self.hass.data[DOMAIN]["choreographies"].lights.pictures(look["id"], self.light.mode, self.light.darkness, runs)
 
     def _in_mode(self, step: Show) -> Any:
         """The step's picture in the lighting mode. A choreography has pictures of its own for each."""
