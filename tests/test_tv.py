@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+from zeroconf import service_type_name
 
 from custom_components.curtain_studio.clock import REAL_TIME
 from custom_components.curtain_studio.const import DOMAIN
@@ -327,7 +328,9 @@ async def test_from_the_apps_first_message_to_the_strip(hass: HomeAssistant, soc
     known: list = []
 
     class Zeroconf:
-        async def async_register_service(self, service, allow_name_change: bool = False) -> None:
+        async def async_register_service(self, service, allow_name_change: bool = False, strict: bool = True) -> None:
+            """As the real one: strictly, a name has 15 letters at most. Hyperion's has 17, so no app found 2.37.0 (the owner, 2026-12-30)."""
+            service_type_name(service.name, strict=strict)
             known.append(service)
 
         async def async_unregister_service(self, service) -> None:

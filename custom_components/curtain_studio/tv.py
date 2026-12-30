@@ -47,7 +47,7 @@ _LOGGER = logging.getLogger(__name__)
 STORE_KEY = f"{DOMAIN}.television"
 STORE_VERSION = 1
 LEVELS = {"curtain": 40, "strips": MIDDLE, "lamps": 30}  # the curtain and the ceiling light the screen, so they begin low
-SERVICE = "_hyperiond-flatbuf._tcp.local."  # the name by which apps look for a server like this one
+SERVICE = "_hyperiond-flatbuf._tcp.local."  # the name by which apps look for a server like this one. It is longer than the standard allows, so it is registered with strict=False
 
 SILENT_S = 4.0  # an app sends at least one picture a second
 QUIET_S = 10.0  # after a show: the next song may follow, and its lamps are still on their way back
@@ -190,7 +190,7 @@ class Television:
 
         service = AsyncServiceInfo(SERVICE, f"Curtain Studio.{SERVICE}", port=self.port, parsed_addresses=[self.own_address], server="curtain-studio.local.")
         try:
-            await (await zeroconf.async_get_async_instance(self.hass)).async_register_service(service, allow_name_change=True)
+            await (await zeroconf.async_get_async_instance(self.hass)).async_register_service(service, allow_name_change=True, strict=False)
             self._service = service
         except Exception as err:  # noqa: BLE001 - it works without
             _LOGGER.warning("Television: apps cannot find Curtain Studio by themselves, so its address has to be entered there: %s", err)
