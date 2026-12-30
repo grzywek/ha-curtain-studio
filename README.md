@@ -188,8 +188,8 @@ Under the stage (the picture of your curtain), choose how the lights follow the 
 | Mode | What it does |
 | --- | --- |
 | Calm | Stays in the background while people sit and talk. Pictures move slowly and softly, and nothing goes dark suddenly |
-| Normal | Shows songs as they were designed. In the weaker parts of a song, the lamps go down: the curtain plays, and a small light runs along the strips |
-| Party | The curtain and the lamps pulse with every beat. The room is dark for more than half of a song: light only shoots out of the curtain along the strips. In the strong parts, such as the refrain, all lamps play. The room can flash |
+| Normal | Shows songs as they were designed. In the weaker parts of a song, the lamps go down: the curtain plays, and the strips show only the end of its picture |
+| Party | The beat shows as brightness: in some parts on the curtain, in others on the lamps, and in the strongest part on both. The room is dark for more than half of a song. In the strong parts, such as the refrain, light spreads from the curtain through the room. The room can flash |
 
 The mode applies to all curtains and lamps in the room. If you change it during a song, the lights switch over within about a second.
 

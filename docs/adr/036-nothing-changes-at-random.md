@@ -1,6 +1,6 @@
 # 036: The room grows out of the curtain, and nothing changes at random
 
-Date: 2026-12-30. Status: accepted. Replaces the rules for the lamps in Party from docs/adr/034.
+Date: 2026-12-30. Status: accepted. Replaces the rules for the lamps in Party from docs/adr/034. **Its second rule, light that shoots out of the curtain on every beat, was replaced by docs/adr/038 on the same day.**
 
 ## Context
 
