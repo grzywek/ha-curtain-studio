@@ -8,7 +8,7 @@ On 78 to 91 % of the beats of a song in party, a light had run along his strips;
 - **One part of the room marks it, the other breathes** (`roles`). If the curtain's or the lamps' design carries the beat already, the other side only
   breathes. If neither does, they take turns with the parts of the song. In the strongest part, both mark it.
 - **A dark room is the end of the picture** (`Glow`). The strips have the colours that the curtain's nearer edge had a moment ago, weak and slow, and
-  are dark when nothing is there. A strip that continues the picture itself (the file's `wings`) plays on, only weaker.
+  are dark when nothing is there.
 
 Everything is a function of the song's time. The values are the bytes of a lights file: the root of the light. `frontend/room_dark.js` does the same.
 """
@@ -227,12 +227,12 @@ class Glow:
         return self.values[min(len(self.values) - 1, max(0, _whole(t * FPS)))] if self.values else (0.0, 0.0, 0.0)
 
 
-def glowing(mode: ModeLight, first: int, last: int, share: float, runs: Mapping[str, Run], wings: Sequence[str], glows: dict[float, Glow], pictures: bytes, left: bytes) -> bytes:
-    """The moments `first` to `last` while the room is dark. `left`: what remains of the designed light, which counts for the lamps in `wings` and for
-    spots. The other strips get the end of the picture, from the curtain's edge outwards."""
+def glowing(mode: ModeLight, first: int, last: int, share: float, runs: Mapping[str, Run], glows: dict[float, Glow], pictures: bytes, left: bytes) -> bytes:
+    """The moments `first` to `last` while the room is dark. `left`: what remains of the designed light, which is all that spots
+    have. The strips get the end of the picture, from the curtain's edge outwards."""
     out, size, most = bytearray(left), mode.everything.size, small_share(share) * (IN_PARTY if mode.id == PARTY else 1.0)
     for light in mode.lights:
-        if light.kind == SPOT or light.id in wings:
+        if light.kind == SPOT:
             continue
         run = runs.get(light.id, Run())
         if run.side not in glows:

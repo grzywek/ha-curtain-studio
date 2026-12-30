@@ -212,7 +212,7 @@ export async function readLights(buffer) {
   right(new Set(modes.map((m) => m.id)).size === modes.length, "one of its modes is there twice");
   const cells = lights.reduce((sum, l) => sum + l.cells, 0);
   right(lights.length <= MOST.lights && cells <= MOST.cells, `it has more than ${MOST.lights} lights or ${MOST.cells} cells`);
-  const data = await unpack(bytes.slice(9 + size)).catch(() => right(false, "its light is damaged")), file = { song, choreography: head.choreography, designer: head.designer || "", idea: head.idea || "", parts: Array.isArray(head.parts) ? head.parts : [], wings: Array.isArray(head.wings) ? head.wings : [], lights: [], cells, modes: {}, commands: {} };
+  const data = await unpack(bytes.slice(9 + size)).catch(() => right(false, "its light is damaged")), file = { song, choreography: head.choreography, designer: head.designer || "", idea: head.idea || "", parts: Array.isArray(head.parts) ? head.parts : [], as_designed: head.as_designed === true, lights: [], cells, modes: {}, commands: {} };
   let at = 0;
   const take = (length) => data.subarray(at, (at += length));
   for (const { id, kind, cells: own } of lights) file.lights.push({ id, kind, cells: own, from: file.lights.reduce((sum, l) => sum + l.cells, 0) });

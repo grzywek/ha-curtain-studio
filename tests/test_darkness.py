@@ -184,13 +184,15 @@ def test_the_end_of_the_picture_has_the_colours_of_its_side() -> None:
     assert left[0] < left[9], "what happens at the curtain gets to the far end later"
 
 
-def test_a_strip_that_continues_the_picture_plays_on_in_the_dark() -> None:
-    lights = [{"id": "wing", "kind": "strip", "cells": 4}, {"id": "other", "kind": "strip", "cells": 4}]
-    mode, _pictures = song("normal", colour=lambda t, light, cell: (0, 200, 0) if cell == int(t) % 4 else (0, 0, 0), lights=lights)
-    pictures = bytes([90, 0, 0]) * (400 * SONG_S * FPS)
-    lit = darkness.shaped_lamps(mode, darkness.Song(pictures, BEATS, BARS, SONG_S, PARTS, {}, ("wing",)), 100)
-    wing, other = [light(lit, 21.5, cell) for cell in range(4)], [light(lit, 21.5, cell) for cell in range(4, 8)]
-    assert wing[1][1] > 100 and wing[0] == (0, 0, 0) and all(r > 40 and g == 0 for r, g, _b in other)
+def test_a_light_that_plays_as_designed_gets_nothing_added() -> None:
+    """2026-12-30: "I hope there are not too many rigid rules that kill the creativity". The designer makes the beat and the darkness."""
+    mode, pictures = song(colour=lambda t, light, cell: (200, 0, 0) if cell == int(t * 4) % 4 else (60, 0, 30))
+    whole = of(pictures, parts=PARTS, runs={"shelf": party.Run()})._replace(as_designed=True)
+    assert darkness.shaped_lamps(mode, whole, 50) is mode and darkness.shaped_curtain(mode, whole, 90) is pictures
+    darker, brighter = darkness.shaped_lamps(mode, whole, 100), darkness.shaped_lamps(mode, whole, 0)
+    dim, bright = [(light(one, 20.1, 2)[0], light(one, 20.1, 0)[0]) for one in (darker, mode, brighter)], light(mode, 20.1, 0)[0]
+    assert dim[0][0] < 30 < dim[1][0] == 60 < dim[2][0] and bright == 200 and dim[0][1] > 160, "more contrast, and the great moments stay"
+    assert light(darker, 20.1, 2)[2] == pytest.approx(light(darker, 20.1, 2)[0] / 2, abs=1), "in the same colours"
 
 
 # ------------------------------------------------------------------ the beat
@@ -272,11 +274,10 @@ def first_cell(name: str) -> int:
     return sum(each["cells"] for each in CASE_LIGHTS[: names.index(name)])
 
 
-CASE_WINGS = ["stripes"]
 CASE_RUNS = {"wash": {"back": False, "side": 0.0}, "stripes": {"back": True, "side": 1.0}}
 
 
-def make_case(name: str, dark: int, named: bool = False) -> dict[str, Any]:
+def make_case(name: str, dark: int, named: bool = False, designed: bool = False) -> dict[str, Any]:
     """What becomes of a song that tests/frontend/room_dark.mjs can make too. After a change of the rules, `python -m tests.test_darkness` writes the
     file again."""
     def colour(t: float, light: str, cell: int) -> tuple[int, int, int]:
@@ -289,11 +290,10 @@ def make_case(name: str, dark: int, named: bool = False) -> dict[str, Any]:
     red, blue = ([[120 if loud(n / FPS) else 60, 30, 0] for n in range(SONG_S * FPS)], [[0, 50, 120 if loud(n / FPS) else 60] for n in range(SONG_S * FPS)])
     pictures = b"".join(bytes(one * 12 + two * 8) * 20 for one, two in zip(red, blue, strict=True))
     whole = of(pictures, parts=PARTS if named else (), runs={key: party.Run(**run) for key, run in CASE_RUNS.items()})
-    if named:
-        whole = whole._replace(wings=CASE_WINGS)
+    whole = whole._replace(as_designed=designed)
     lit, curtain = darkness.shaped_lamps(mode, whole, dark), darkness.shaped_curtain(mode, whole, dark)
     return {
-        "mode": name, "dark": dark, "named": named, "parts": [[p.start, p.end, p.open] for p in darkness.stretches(mode, whole, dark)],
+        "mode": name, "dark": dark, "named": named, "designed": designed, "parts": [[p.start, p.end, p.open] for p in darkness.stretches(mode, whole, dark)],
         "lamps": [list(lit.moment(n, lit.everything)) for n in range(0, lit.count, 23)],
         "curtain": [curtain[n * PICTURE_BYTES] for n in range(0, SONG_S * FPS, 7)],
     }
@@ -301,9 +301,10 @@ def make_case(name: str, dark: int, named: bool = False) -> dict[str, Any]:
 
 def all_cases() -> dict[str, Any]:
     return {
-        "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "lights": CASE_LIGHTS, "refrains": [list(r) for r in REFRAINS], "parts": [list(p) for p in PARTS], "runs": CASE_RUNS, "wings": CASE_WINGS},
+        "song": {"seconds": SONG_S, "bar": BAR_S, "fps": 10, "lights": CASE_LIGHTS, "refrains": [list(r) for r in REFRAINS], "parts": [list(p) for p in PARTS], "runs": CASE_RUNS},
         "songs": [make_case(mode, dark) for mode, dark in (("normal", 60), ("normal", 25), ("party", 70), ("party", 40), ("party", 100), ("party", 0))]
-        + [make_case(mode, dark, True) for mode, dark in (("normal", 60), ("party", 70))],
+        + [make_case(mode, dark, True) for mode, dark in (("normal", 60), ("party", 70))]
+        + [make_case(mode, dark, True, True) for mode, dark in (("normal", 80), ("party", 20))],
     }
 
 

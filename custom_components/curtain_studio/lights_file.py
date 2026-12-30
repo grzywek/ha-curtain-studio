@@ -97,7 +97,7 @@ HEADER = vol.Schema(
             vol.Length(min=1, max=len(MODES)), _modes,
         ),
         vol.Optional("parts"): vol.All([vol.ExactSequence([_second, vol.All(str, vol.Length(min=1, max=8))])], vol.Length(max=MAX_PARTS), _parts),
-        vol.Optional("wings"): vol.All([vol.All(str, vol.Length(min=1, max=100))], vol.Length(max=MAX_LIGHTS)),
+        vol.Optional("as_designed"): bool,
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -189,7 +189,7 @@ class LightsFile:
         self.header = header
         self.duration: float = header["song"]["duration"]
         self.parts: tuple[tuple[float, str], ...] = tuple((float(start), letter) for start, letter in header.get("parts", []))
-        self.wings: tuple[str, ...] = tuple(header.get("wings", []))  # the strips that continue the curtain's picture
+        self.as_designed: bool = header.get("as_designed", False)  # it plays as it is: the designer made the beat and the darkness
         lights, at = [], 0
         for entry in header["lights"]:
             lights.append(Light(entry["id"], entry["kind"], entry["cells"], at))

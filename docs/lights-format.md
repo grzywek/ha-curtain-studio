@@ -22,7 +22,7 @@ The file does not describe the lamps themselves. Their place and length are in t
 | `lights` | the lamps, in the order of the data: `{"id", "kind", "cells"}`. `id` is the lamp's `id` in the room file (docs/room-file.md). `kind` is `strip` or `spot`. `cells` is the number of colours along a strip, and 1 for a spot |
 | `modes` | the lighting modes, in the order of the data: `{"id", "fps", "curtain"}`. `curtain` is optional: the pictures per second when this mode has its own curtain pictures |
 | `parts` | optional: the parts of the song in order, as `[start, letter]`. Parts that sound alike have the same letter. Curtain Studio opens and darkens the room with them (docs/adr/036) |
-| `wings` | optional: the `id`s of the strips that continue the curtain's picture beyond its edges in `normal` and `party`. They play on, with less light, while Curtain Studio keeps the room dark (docs/adr/038) |
+| `as_designed` | optional: `true` if the designer made the beat and the darkness. Curtain Studio then plays the light as it is, and the setting *Darkness* only changes its contrast (docs/adr/039) |
 
 **The light** is stored one mode after another. Each mode contains:
 

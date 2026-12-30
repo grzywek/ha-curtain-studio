@@ -21,8 +21,8 @@ for (let n = 0; n < seconds * fps; n++) {
 for (let n = 0; n < seconds * FPS; n++)
   for (let led = 0; led < 400; led++) pictures.set(led % 20 < 12 ? [loud(n / FPS) ? 120 : 60, 30, 0] : [0, 50, loud(n / FPS) ? 120 : 60], (n * 400 + led) * 3); // red on the left, blue on the right
 const mode = { fps, moments: seconds * fps, data, curtain: null };
-const made = songs.map(({ mode: id, dark, named }) => {
-  const whole = { pictures, beats, bars, duration: seconds, parts: named ? song.parts : [], runs: song.runs, wings: named ? song.wings : [] };
+const made = songs.map(({ mode: id, dark, named, designed }) => {
+  const whole = { pictures, beats, bars, duration: seconds, parts: named ? song.parts : [], runs: song.runs, as_designed: !!designed };
   const parts = stretches(mode, cells, whole, dark), lit = darkened(id, mode, lights, whole, dark), shown = lit.curtain?.pictures || pictures;
   const every = (step, count, value) => Array.from({ length: Math.ceil(count / step) }, (_, k) => value(k * step));
   return {

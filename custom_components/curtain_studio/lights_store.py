@@ -138,7 +138,7 @@ class Lights:
 
     async def _song(self, choreography: str, file: LightsFile, mode: str, runs: Mapping[str, Run] = MappingProxyType({})) -> darkness.Song:
         """What the darkness depends on besides the light."""
-        return darkness.Song(*await self._timed(choreography, mode), file.duration, file.parts, runs, file.wings)
+        return darkness.Song(*await self._timed(choreography, mode), file.duration, file.parts, runs, file.as_designed)
 
     async def _timed(self, choreography: str, mode: str) -> tuple[bytes, list[float], list[float]]:
         """The curtain's pictures as they were designed, the beats, and the first beats of the bars."""

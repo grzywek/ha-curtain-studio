@@ -11,7 +11,7 @@ const MOST_DARK = 0.85, GLOW = 0.3, BLACK = { normal: 0.9, party: 0.7 };
 const LEAST = 6, LONGEST_DARK = 45, LEAVES = 12, AROUND = 40, WINDOW = 2, LONGEST_BAR = 6; // seconds
 const WAKES = 4, BEFORE_BEATS = 2, BEFORE = 1.2, BEFORE_LEFT = 0.1, FADE = 0.15;
 const KEEPS = [6, 30], FALL = 0.35, WEAKER = 0.8, SLOW_BEAT = 1.2, LEAST_GAP = 0.34, STEPS = 16; // party.py
-const BREATHES = 0.85, MARKS = 0.6, DEEPER = 0.35, ALONE = 0.4, CARRIES = 0.4, WIDE = 7, DRIFTS = 1.2, EASES = 0.12, UNKNOWN_BEAT = 1, IN_PARTY = 0.4, WINGS_DIM = 0.6, PULSE_STEPS = 64;
+const BREATHES = 0.85, MARKS = 0.6, DEEPER = 0.35, ALONE = 0.4, CARRIES = 0.4, WIDE = 7, DRIFTS = 1.2, EASES = 0.12, UNKNOWN_BEAT = 1, IN_PARTY = 0.4, CONTRAST = 0.6, PULSE_STEPS = 64;
 const LIFT = 0.7, WHITE = [1, 0.9, 0.78];
 
 const whole = (x) => Math.floor(x + 0.5), clamp = (x) => Math.max(0, Math.min(1, x));
@@ -218,7 +218,7 @@ function glowOf(pictures, side) {
 function glowing(id, mode, lights, size, first, last, share, song, glows, out) {
   const most = (0.5 - 0.3 * share) * (id === "party" ? IN_PARTY : 1);
   for (const light of lights) {
-    if (light.kind === "spot" || song.wings?.includes(light.id)) continue;
+    if (light.kind === "spot") continue;
     const { back = false, side = 0.5 } = song.runs?.[light.id] || {}, glow = glows.get(side) || glowOf(song.pictures, side);
     glows.set(side, glow);
     for (let n = first; n < last; n++)
@@ -254,12 +254,12 @@ function rolesIn(mode, size, parts, song, darkness) {
 function lampsOf(id, mode, lights, parts, song, darkness) {
   const share = darkness / 100, party = id === "party", size = lights.reduce((sum, l) => sum + l.cells, 0) * 3, left = GLOW * Math.max(0, 1 - share / BLACK[id]) ** 2, beats = beatsOf(song.beats, song.bars), glows = new Map();
   const out = new Uint8Array(mode.data.length), at = (t) => Math.min(mode.moments, Math.max(0, whole(t * mode.fps))), roles = party ? rolesIn(mode, size, parts, song, darkness) : [];
-  const dimmedTo = (v, gate) => (gate >= 1 ? v : Math.floor(v * Math.sqrt(gate) + 0.5)), winged = (light) => song.wings?.includes(light.id);
+  const dimmedTo = (v, gate) => (gate >= 1 ? v : Math.floor(v * Math.sqrt(gate) + 0.5));
   const closed = (first, last) => {
     const own = new Uint8Array(Math.max(0, last - first) * size);
     for (const light of lights)
       for (let n = 0; n < last - first; n++)
-        for (let i = light.from * 3; i < (light.from + light.cells) * 3; i++) own[n * size + i] = dimmedTo(mode.data[(first + n) * size + i], winged(light) ? 1 - WINGS_DIM * share : left);
+        for (let i = light.from * 3; i < (light.from + light.cells) * 3; i++) own[n * size + i] = dimmedTo(mode.data[(first + n) * size + i], left);
     return glowing(id, mode, lights, size, first, last, share, song, glows, own);
   };
   const opened = (first, last) => {
@@ -278,7 +278,7 @@ function lampsOf(id, mode, lights, parts, song, darkness) {
       const way = (n + 1) / (steps + 1), to = up ? way : 1 - way;
       for (const light of lights)
         for (let cell = 0; cell < light.cells; cell++) {
-          const root = Math.sqrt(winged(light) || light.kind === "spot" ? to ** 2 : spread((cell + 0.5) / light.cells, to, song.runs?.[light.id]?.back)), i = n * size + (light.from + cell) * 3;
+          const root = Math.sqrt(light.kind === "spot" ? to ** 2 : spread((cell + 0.5) / light.cells, to, song.runs?.[light.id]?.back)), i = n * size + (light.from + cell) * 3;
           for (let c = 0; c < 3; c++) out[first * size + i + c] = Math.max(Math.floor(high[i + c] * root + 0.5), under[i + c]);
         }
     }
@@ -345,6 +345,10 @@ function ownPictures({ fps, count, pictures }, wanted) {
 }
 /** A mode of a lights file with a Darkness, like the mode itself. `lights`: those of the file. `song`: as for `stretches`. */
 export function darkened(id, mode, lights, song, darkness) {
+  if (song.as_designed) {
+    const way = (-CONTRAST * (darkness - 50)) / 50;
+    return way ? { ...mode, data: fuller(mode, lights, way, way, 0).data } : mode;
+  }
   const cells = lights.reduce((sum, l) => sum + l.cells, 0), shown = mode.curtain ? ownPictures(mode.curtain, Math.floor(song.pictures.length / PICTURE)) : song.pictures, own = { ...song, pictures: shown };
   const parts = stretches(mode, cells, own, darkness), data = darkness ? lampsOf(id, mode, lights, parts, own, darkness) : mode.data;
   if (id !== "party") return { ...mode, data };
@@ -381,10 +385,10 @@ export const curtainShare = (brightness) => Math.max(0.03, Math.min(1, brightnes
  *  What the settings leave alone stays the file's own. */
 export function settled(file, song, levels = LEVELS, runs = {}) {
   if (!file) return file;
-  const beats = song.beats || [], bars = (song.bars || []).map((n) => beats[n]), modes = { ...file.modes }, own = { pictures: song.pictures, beats, bars, duration: file.song.duration, parts: file.parts || [], wings: file.wings || [], runs };
+  const beats = song.beats || [], bars = (song.bars || []).map((n) => beats[n]), modes = { ...file.modes }, own = { pictures: song.pictures, beats, bars, duration: file.song.duration, parts: file.parts || [], as_designed: !!file.as_designed, runs };
   for (const [id, mode] of Object.entries(file.modes)) {
     const { strips, lamps, darkness, white } = levels[id];
-    if (darkness || id === "party") modes[id] = darkened(id, mode, file.lights, own, darkness);
+    if (id !== "calm" && (darkness || id === "party" || own.as_designed)) modes[id] = darkened(id, mode, file.lights, own, darkness);
     else if (id === "calm" && (lift(strips) || lift(lamps) || white)) modes[id] = fuller(mode, file.lights, lift(strips), lift(lamps), white / 100);
   }
   return { ...file, modes, commands: {} };

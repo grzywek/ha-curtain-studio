@@ -1,6 +1,6 @@
 # 038: The beat is brightness, and it is shared out
 
-Date: 2026-12-30. Status: accepted. Replaces the second rule of docs/adr/036, and the small light from docs/adr/035.
+Date: 2026-12-30. Status: accepted, for songs designed before docs/adr/039. Replaces the second rule of docs/adr/036, and the small light from docs/adr/035.
 
 ## Context
 
@@ -31,9 +31,7 @@ We counted the share of beats on which a light ran along his two strips, in Part
 
 The pauses are deliberate: people stop noticing a beat that is shown from the first second to the last.
 
-**The strips continue the curtain's picture.** The worker now also draws what lies beyond the curtain's edges, and the lights file names the strips that show it (`wings`). They keep playing when the room is dark, with less light.
-
-**Other strips show the edge of the picture while the room is dark** (`party.Glow`). They take the colours of the curtain's nearer edge, weak, slow and without the beat, so they do not seem to have stopped.
+**The strips show the edge of the picture while the room is dark** (`party.Glow`). They take the colours of the curtain's nearer edge, weak, slow and without the beat, so they do not seem to have stopped.
 
 **The room opens and closes from the curtain.** When a strong part begins, light fills the strips from the curtain's side. When it ends, the light goes back there. This happens a few times in a song.
 
@@ -41,7 +39,7 @@ The pauses are deliberate: people stop noticing a beat that is shown from the fi
 
 ## Consequences
 
-- All finished songs change at once. Those with `wings` need a new lights file, which the worker makes without an AI program.
+- All finished songs change at once.
 - In a room without strips, the curtain marks the beat all the time, because nothing else can.
 - Party is calmer than before. A song that needs more must get it from its design.
 

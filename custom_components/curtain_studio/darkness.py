@@ -11,7 +11,9 @@ So this module goes over the light that was designed for normal and party. The s
 - **Opening and closing:** light leaves the curtain and fills the strips, and goes back to it at the end. In normal it takes two beats, and a bar back.
 - **Party:** right before the room opens, everything goes dark for two beats, also the curtain, and then the light comes within a beat. The beat is
   brightness: one side of the room marks it, the other breathes (`party.roles`).
-- **A dark stretch is not dead** (`party.glowing`): the strips have the colours of the curtain's edge, weak and slow, or go on with its picture.
+- **A dark stretch is not dead** (`party.glowing`): the strips have the colours of the curtain's edge, weak and slow.
+- **A light that plays as designed** (the file's `as_designed`) gets none of this. Darkness is its contrast: at 50 it is as designed, above that dim light
+  gets darker and bright light stays.
 
 At Darkness 0, the lamps' light stays as it was designed. Calm is never changed here.
 
@@ -29,6 +31,7 @@ from typing import NamedTuple
 
 from .choreography import FPS, PICTURE_BYTES
 from . import party as party_light
+from .lamps import fuller
 from .lights_file import CALM, PARTY, SPOT, ModeLight
 
 DEFAULT = {"normal": 60, "party": 70}  # the setting Darkness, from 0 to 100
@@ -42,7 +45,7 @@ WINDOW_S = 2.0  # stands for a bar where nobody knows the beats
 LONGEST_BAR_S = 6.0
 WAKES = 4  # bars that an opening in a long dark stretch has at least
 BEFORE_BEATS, BEFORE_S = 2, 1.2  # everything is dark for so long before the room opens in party
-WINGS_DIM = 0.6  # of its light a strip that continues the picture loses in a dark stretch, at Darkness 100
+CONTRAST = 0.6  # how much the setting changes a light that plays as designed: at 100, dim light gets darker by this, at 0 brighter
 BEFORE_LEFT = 0.1  # of the curtain's light is left then
 FADE_S = 0.15  # how fast it goes there
 
@@ -69,7 +72,7 @@ class Song(NamedTuple):
     duration: float
     parts: Sequence[tuple[float, str]] = ()  # when each part of the song begins, and a letter that parts which sound the same share
     runs: Mapping[str, party_light.Run] = {}  # how the strips lie to the curtain
-    wings: Sequence[str] = ()  # the strips that continue the curtain's picture
+    as_designed: bool = False  # the designer made the beat and the darkness, so nothing is added (docs/adr/039)
 
 
 def _whole(value: float) -> int:
@@ -258,20 +261,11 @@ def lamps(mode: ModeLight, parts: Sequence[Stretch], song: Song, darkness: int) 
         return min(mode.count, max(0, _whole(t * mode.fps)))
 
     def dark(first: int, last: int) -> bytes:
-        """What is left of the design: of strips that continue the picture more than of the others."""
-        glow = _dimmed(data[first * size : last * size], left)
-        if not song.wings:
-            return glow
-        strong, kept = _dimmed(data[first * size : last * size], 1 - WINGS_DIM * share), bytearray(glow)
-        for light in mode.lights:
-            if light.id in song.wings:
-                for n in range(last - first):
-                    place = n * size + light.at
-                    kept[place : place + light.size] = strong[place : place + light.size]
-        return bytes(kept)
+        """What is left of the design."""
+        return _dimmed(data[first * size : last * size], left)
 
     def closed(first: int, last: int) -> bytes:
-        return party_light.glowing(mode, first, last, share, song.runs, song.wings, glows, song.pictures, dark(first, last)) if last > first else b""
+        return party_light.glowing(mode, first, last, share, song.runs, glows, song.pictures, dark(first, last)) if last > first else b""
 
     def opened(first: int, last: int) -> bytes:
         if not party:
@@ -296,7 +290,7 @@ def lamps(mode: ModeLight, parts: Sequence[Stretch], song: Song, darkness: int) 
                 back = song.runs.get(light.id, party_light.Run()).back
                 for cell in range(light.cells):
                     place = light.at + 3 * cell
-                    if light.id in song.wings or light.kind == SPOT:
+                    if light.kind == SPOT:
                         gate = (way if up else 1 - way) ** 2
                     else:
                         gate = party_light.spread((cell + 0.5) / light.cells, way if up else 1 - way, back)
@@ -376,13 +370,18 @@ def evenly(darkness: int) -> list[party_light.Role]:
 
 def shaped_lamps(mode: ModeLight, song: Song, darkness: int) -> ModeLight:
     """A mode's light for the lamps with the setting Darkness. In party, this takes a few tenths of a second for a song. For an executor."""
-    return lamps(mode, stretches(mode, song, darkness), song, darkness) if mode.id != CALM and darkness else mode
+    if mode.id == CALM:
+        return mode
+    if song.as_designed:
+        way = -CONTRAST * (darkness - 50) / 50
+        return fuller(mode, way, way, 0.0) if way else mode
+    return lamps(mode, stretches(mode, song, darkness), song, darkness) if darkness else mode
 
 
 def shaped_curtain(mode: ModeLight, song: Song, darkness: int) -> bytes:
     """A mode's pictures for the curtain with the setting Darkness, and in party with the beat as brightness. Quick, because the curtain must not wait for
     the lamps. For an executor."""
-    if mode.id != PARTY:
+    if mode.id != PARTY or song.as_designed:
         return song.pictures
     parts = stretches(mode, song, darkness)
     pictures = curtain(song.pictures, parts, song.beats, darkness) if darkness else song.pictures
