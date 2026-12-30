@@ -206,7 +206,7 @@ async def test_only_songs_of_music_assistant_count(hass: HomeAssistant, desk) ->
 
 
 async def test_nothing_is_kept_while_the_setting_is_off(hass: HomeAssistant, desk) -> None:
-    assert desk.plays.settings == {"add": False, "plays": 3, "days": 30, "choreographies": False, "per_day": 2}
+    assert desk.plays.settings == {"add": False, "plays": 3, "days": 30, "choreographies": False, "per_day": 2, "skip": False}
     for _ in range(4):
         await play(hass, desk)
     assert desk.plays.songs == {} and on_playlist(desk) == [] and desk.mass.commands(READ) == []
@@ -439,7 +439,7 @@ async def test_without_a_playlist_both_settings_go_off(hass: HomeAssistant, desk
     await desk.plays.save_settings({"add": True, "choreographies": True, "plays": 5})
     await desk.shows.save_settings({"music_list": {}})
     await desk.plays.playlist_changed()
-    assert desk.plays.settings == {"add": False, "plays": 5, "days": 30, "choreographies": False, "per_day": 2}
+    assert desk.plays.settings == {"add": False, "plays": 5, "days": 30, "choreographies": False, "per_day": 2, "skip": False}
 
 
 # --------------------------------------------------------- the button for this song
@@ -770,11 +770,11 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
 
     status = (await ask("plays"))["result"]
     assert status == {
-        "settings": {"add": False, "plays": 3, "days": 30, "choreographies": False, "per_day": 2},
-        "playlist": {"player": MA_PLAYER, "uri": PLAYLIST}, "added": [], "added_count": 0, "close": [], "started_today": 0, "error": None,
+        "settings": {"add": False, "plays": 3, "days": 30, "choreographies": False, "per_day": 2, "skip": False},
+        "playlist": {"player": MA_PLAYER, "uri": PLAYLIST}, "added": [], "added_count": 0, "close": [], "started_today": 0, "skip_note": "", "error": None,
     }
     assert (await ask("plays/settings", add=True, plays=2))["result"]["settings"]["plays"] == 2
-    assert (await ask("plays/settings", days=7))["result"]["settings"] == {"add": True, "plays": 2, "days": 7, "choreographies": False, "per_day": 2}
+    assert (await ask("plays/settings", days=7))["result"]["settings"] == {"add": True, "plays": 2, "days": 7, "choreographies": False, "per_day": 2, "skip": False}
     assert (await ask("plays/settings", per_day=100))["result"]["settings"]["per_day"] == 100  # 2026-12-29: "At most 10 a day" stopped the owner
     for wrong in ({"plays": 1}, {"plays": 21}, {"days": 14}, {"per_day": 0}, {"per_day": 101}):
         assert not (await ask("plays/settings", **wrong))["success"]

@@ -127,6 +127,7 @@ shows commit hashes in place of versions (2026-12-27).
 - `wled_protocol.py` imports only the standard library: `tools/try_wled.py` loads it without Home Assistant.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
+- `collect.py` (docs/adr/037) presses "next" for songs that are ready while the setting `skip` of `plays.py` is on, so that a playlist plays only what is still missing.
 - `cover.py` (docs/adr/011) puts the album cover's colours on the curtains when a song starts, until its show is ready; a
   chosen fallback look replaces them.
 - Colours from a singing app (docs/adr/010): `backdrop.py` its HTTP API v1, `BackdropManager` (one session, one open

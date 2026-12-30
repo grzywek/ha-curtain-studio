@@ -849,7 +849,8 @@ You can make the same choice for other songs. Songs with their own choreography,
 
 1. Choose the player and the playlist, and press *Use this playlist*. The list shows only playlists that Music Assistant can change.
 2. Turn on *Add songs that are played often*. Set the number of plays (2 to 20) and the period (the last 7 or 30 days). The default is 3 plays in 30 days.
-3. If you want choreographies, turn on *Create choreographies for songs on this playlist*. Then set how many the worker may design in a day (1 to 10, 2 by default). Each one uses part of your AI plan's limit.
+3. If you want choreographies, turn on *Create choreographies for songs on this playlist*. Then set how many the worker may design in a day (1 to 100, 2 by default). Each one uses part of your AI plan's limit.
+4. A new song has to play once from start to end before it can be analysed. If some of the playlist is ready, turn on *Skip songs that are ready* and play the playlist: Curtain Studio skips every song it has already heard. This also works from the Spotify app. The setting switches itself off when nothing new is left.
 
 To add a song at once, press *Add the playing song* while it plays. The page also shows which songs were added, which are close to the number of plays, and why a song could not be added.
 
@@ -935,7 +936,7 @@ The requests for choreographies and covers are in `docs/choreography-format.md`,
 | `curtain_studio/choreographies/universal/switch` (`universal_id`, `on`) | Turns a universal choreography on or off for all songs. Admins only. |
 | `curtain_studio/choreographies/pictures` (`song_key`, optional `universal_id`, `start` (picture number), `count` (up to 450)) | Returns pictures for a choreography preview: red, green and blue values as a screen shows them, compressed with zlib and encoded as base64. |
 | `curtain_studio/plays` | Returns the settings for often-played songs, the songs added or close to the required number of plays, how many designs the worker started today for songs on the playlist, and the last error. |
-| `curtain_studio/plays/settings` (`add`, `plays`, `days`, `choreographies`, `per_day`) | Changes only the settings you send. Admins only. |
+| `curtain_studio/plays/settings` (`add`, `plays`, `days`, `choreographies`, `per_day`, `skip`) | Changes only the settings you send. Admins only. |
 | `curtain_studio/plays/add` (`media_player`) | Adds the song now playing on a player to the playlist. Admins only. |
 | `curtain_studio/music/list` (`media_player`, optional `playlist`, `offset`, `remember`) | Lists the library's playlists and whether Music Assistant can change them, or the songs on one playlist. With `remember`, it saves the playlist as the one to add songs to, or clears that choice if `playlist` is empty. Admins only for `remember`. |
 | `curtain_studio/calibration/click/start`, `curtain_studio/calibration/click/stop` (`media_player`) | Plays or stops the click track on a player. If the player is muted, `start` unmutes it first. It returns `unmuted`, and `unmute_error`, which is `null` unless the player refused. |

@@ -36,6 +36,7 @@ from . import ma
 from .autoshow import ACTIVE, song_key
 from .choreography import PLAYLIST, SIGNAL_REMOVED, Choreographies, on_this_day, plain, same_recording
 from .clock import PLAYING, REAL_TIME, TimeSource, Track
+from .collect import Collector
 from .const import DOMAIN
 from .ma import MusicAssistantMissing, parse_uri
 from .showmodel import ShowStore
@@ -60,6 +61,7 @@ SETTINGS = vol.Schema(
         vol.Optional("days", default=30): vol.In((7, 30)),
         vol.Optional("choreographies", default=False): bool,
         vol.Optional("per_day", default=2): vol.All(int, vol.Range(min=1, max=MOST_PER_DAY)),
+        vol.Optional("skip", default=False): bool,  # collect.py: skip the songs that are ready
     }
 )
 
@@ -217,6 +219,12 @@ class Plays:
         self._adding = asyncio.Lock()
         self._asking = asyncio.Lock()
         self._checked: float | None = None
+        self.collector = Collector(hass, choreographies, time_source, self._stop_skipping)
+
+    async def _stop_skipping(self, why: str) -> None:
+        self.settings = {**self.settings, "skip": False}
+        self.collector.note = why
+        await self._save()
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -260,6 +268,8 @@ class Plays:
                 await self._answer(ma.check_editable(self.hass, chosen["player"], chosen["uri"]))
             except MusicAssistantMissing as err:
                 raise ValueError(f"{err} {OTHER_PLAYLIST}" if err.reason == "not_editable" else str(err)) from err
+        if new["skip"] and not self.settings["skip"]:
+            self.collector.begin()
         self.settings = new
         if (self.error or {}).get("about") == "playlist" and not new["choreographies"]:
             self.error = None
@@ -267,6 +277,9 @@ class Plays:
         if "choreographies" in started:
             self._checked = None
             self._spawn(self.ask_for_choreographies())
+        if changes.get("skip"):  # also for the song that plays already
+            for player in self._players:
+                self._collect(player)
 
     async def playlist_changed(self) -> None:
         """The owner chose another playlist, or none. Without one, both settings go off, so a playlist chosen later starts nothing."""
@@ -347,11 +360,24 @@ class Plays:
                 self._song_ended()
             listening = Listening(track, key)
         self._now[player] = listening
+        if listening is not before:
+            self._collect(player)
         listening.report(state, track, pos, now)
         self._count(player, listening, now)
         if listening.since is not None and not listening.counted:
             left = counts_after(track.duration) - listening.heard
             self._timers[player] = self.hass.async_create_background_task(self._wait(player, listening, left), name="curtain_studio play")
+
+    @callback
+    def _collect(self, player: str) -> None:
+        """Let the collector look at the song that a player begins."""
+        track = self._playing(player)
+        if self.settings["skip"] and track is not None:
+            self._spawn(self.collector.song_began(player, track, lambda: self._playing(player)))
+
+    def _playing(self, player: str) -> Track | None:
+        state = self.hass.states.get(player)
+        return Track.from_state(state) if state is not None and state.state == PLAYING else None
 
     @callback
     def _disarm(self, player: str) -> None:
@@ -595,5 +621,6 @@ class Plays:
             "added_count": len(added),
             "close": sorted(close, key=lambda s: s["plays"], reverse=True)[:SHOWN] if self.settings["add"] and chosen else [],
             "started_today": self.choreographies.handed_today(),
+            "skip_note": self.collector.note,
             "error": {k: v for k, v in self.error.items() if k != "about"} if self.error else None,
         }

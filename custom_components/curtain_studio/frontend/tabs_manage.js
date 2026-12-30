@@ -2123,6 +2123,9 @@ class MusicTab extends Tab {
         <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_choreo">Create choreographies for songs on this playlist</label></div>
         <div class="row"><span class="lbl">At most</span><input type="number" id="pl_perday" min="1" max="100" aria-label="Choreographies a day"><span class="lbl">a day</span></div>
         <p class="hint">The worker designs up to this many choreographies a day for songs on this playlist. The rest wait for another day. Each one uses part of your AI plan's limit. Choreographies you ask for yourself don't count towards this number. Curtain Studio requests a choreography only once for each song. To request it again, use the list above.</p>
+        <div class="row"><label style="display:flex;gap:8px"><input type="checkbox" id="pl_skip">Skip songs that are ready</label></div>
+        <p class="hint">A new song has to play once from start to end. While this is on, Curtain Studio skips every song that it has heard already, also when you play it from the Spotify app. It switches itself off when nothing new is left.</p>
+        <p class="hint" id="pl_skipped" role="status"></p>
         <div class="row"><button class="act" id="pl_now"><ha-icon icon="mdi:playlist-plus"></ha-icon>Add the playing song</button></div>
         <div id="pl_state"></div>
         <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
@@ -2160,6 +2163,7 @@ class MusicTab extends Tab {
     set("#pl_days", "days", (box) => Number(box.value));
     set("#pl_choreo", "choreographies", (box) => box.checked);
     set("#pl_perday", "per_day", within);
+    set("#pl_skip", "skip", (box) => box.checked);
     this.$("#pl_now").onclick = () => this.addPlaying();
     this.$("#mu_player").addEventListener("change", () => this.playing());
     this.$("#mu_on").onchange = (ev) => {
@@ -2320,6 +2324,8 @@ class MusicTab extends Tab {
     set("#pl_days", settings?.days);
     set("#pl_choreo", settings?.choreographies, !!playlist);
     set("#pl_perday", settings?.per_day);
+    set("#pl_skip", settings?.skip);
+    this.$("#pl_skipped").textContent = status?.skip_note || "";
     this.$("#pl_now").disabled = !playlist;
     const box = this.$("#pl_state");
     if (!status) {
