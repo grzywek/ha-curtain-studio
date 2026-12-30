@@ -39,7 +39,7 @@ An app on the projector can capture the screen instead. The owner tried Universa
 - The app has to be started on the projector. After the projector restarts, Android may ask for permission again.
 - Apps with copy protection stay black. This decision does not change that, and no way around the protection may be added.
 - The light lags behind the picture by about 0.1 to 0.2 seconds, plus the smoothing. This is an estimate, not yet measured in the room.
-- A lamp switched through Home Assistant gets about one change a second.
+- Lamps controlled through Home Assistant get about one update a second, because Zigbee takes only a few commands. Hue lamps get the picture's colours as a stream if their bridge is connected in the tab Room (docs/adr/043).
 
 ## Rejected
 

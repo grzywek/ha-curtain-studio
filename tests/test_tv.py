@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.curtain_studio.clock import REAL_TIME
 from custom_components.curtain_studio.const import DOMAIN
@@ -19,10 +21,11 @@ from custom_components.curtain_studio.tv import LEAVE_S, PAUSED_S, QUIET_S, SILE
 from custom_components.curtain_studio.tv_pictures import PORT, Picture, Pictures
 from custom_components.curtain_studio.ws_lighting import LIGHTING_WS
 
-from .fakes import FakeScenes, set_player
+from .fakes import FakeScenes, FakeTime, set_player
 from .lamp_fakes import HOST, FakeBulbs, FakeWled
 from .test_choreography_plays import lane, rig, wired  # noqa: F401 - fixtures
 from .test_config_flow import add_by_wire, board  # noqa: F401 - a fixture
+from .test_hue import BRIDGE, HOST as HUE_HOST, LAMPS, FakeBridge
 from .test_tv_pictures import App, until
 from .test_wired_player import play_show
 
@@ -354,3 +357,39 @@ async def test_from_the_apps_first_message_to_the_strip(hass: HomeAssistant, soc
     await tv.shutdown()
     await lighting.shutdown()
     assert known == [] and tv.status()["state"] == "off"
+
+
+async def test_hue_lamps_follow_the_picture_through_the_fast_mode_of_their_bridge_and_without_a_curtain(hass: HomeAssistant) -> None:
+    time = FakeTime()
+    FakeScenes(hass)
+    bulbs, bridge = FakeBulbs(hass, time), FakeBridge(SimpleNamespace(time=time))
+    entry = MockConfigEntry(domain="hue", unique_id=BRIDGE, data={"host": HUE_HOST, "api_key": "of Home Assistant"})
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create("light", "hue", LAMPS["sofa"], suggested_object_id="sofa", config_entry=entry)
+    bulbs.add("light.sofa", on=False)
+    hass.data.setdefault(DOMAIN, {}).setdefault("engines", {})
+    lighting = Lighting(hass, time_source=time, hue_call=bridge.call, hue_connect=bridge.connect)
+    await lighting.save_lamps([SOFA])
+    await lighting.connect_hue(BRIDGE)
+    tv = lighting.television = Television(hass, ShowManager(hass, ShowStore(hass), time), lighting)
+    tv._listen = lambda: _runs(tv, hass)  # noqa: SLF001
+    await tv.set(on=True)
+    projector = Projector(tv)
+    projector.show(RED)
+    await time.advance(8)
+    assert tv.state == "playing" and lighting.room.status()[0]["state"] == "playing"
+    before = [sent for at, sent in bridge.sent if at > time.now() - 1]
+    assert len(before) > 20  # a stream, and not a command a second
+    (x, _y, bright), = before[-1].values()
+    assert x > 0.6 and bright > 0.1  # red
+    projector.show(GREEN)
+    await time.advance(8)
+    (x, y, _bright), = bridge.sent[-1][1].values()
+    assert y > x
+    projector.off()
+    await time.advance(15)
+    assert tv.state == "waiting" and not bridge.active
+    for ends in (tv.shutdown(), lighting.shutdown()):
+        task = asyncio.get_running_loop().create_task(ends)
+        await time.advance(10)
+        assert task.done()
