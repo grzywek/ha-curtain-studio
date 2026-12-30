@@ -34,6 +34,8 @@ Room lights already play in shows through Home Assistant, with a limit on comman
 
 ## Open
 
+The first and the third question were answered in docs/adr/043.
+
 - How can Home Assistant open the encrypted connection (DTLS with a shared key) without a new dependency?
 - How many changes a second do the lamps really show? This has to be measured on the three GU10.
 - How does the bridge treat other apps while the fast mode runs?

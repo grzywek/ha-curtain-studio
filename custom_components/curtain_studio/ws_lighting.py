@@ -85,6 +85,26 @@ async def ws_lighting_lamps(hass, connection, msg):
     return lighting(hass).status()
 
 
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/lighting/hue/connect", vol.Required("bridge"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_lighting_hue_connect(hass, connection, msg):
+    """Get a key from a Hue bridge whose button was just pressed, and play its lamps through its fast mode (hue.py)."""
+    await lighting(hass).connect_hue(msg["bridge"])
+    return lighting(hass).status()
+
+
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/lighting/hue/forget", vol.Required("bridge"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_lighting_hue_forget(hass, connection, msg):
+    """Play a Hue bridge's lamps through Home Assistant again."""
+    await lighting(hass).forget_hue(msg["bridge"])
+    return lighting(hass).status()
+
+
 def light_test(hass: HomeAssistant) -> LightTest:
     found = hass.data.get(DOMAIN, {}).get("light_test")
     if found is None:
@@ -118,4 +138,6 @@ async def ws_light_test_stop(hass, connection, msg):
     return light_test(hass).status()
 
 
-LIGHTING_WS = (ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_light_test, ws_light_test_start, ws_light_test_stop)
+LIGHTING_WS = (
+    ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_lighting_hue_connect, ws_lighting_hue_forget, ws_light_test, ws_light_test_start, ws_light_test_stop,
+)

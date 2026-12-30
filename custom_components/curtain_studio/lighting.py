@@ -32,6 +32,7 @@ from .choreography import LIT, SIGNAL_CHOREOGRAPHY, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .color import frame_light
 from .const import DOMAIN
+from .hue import Bridges
 from .lamps import IDLE, MIDDLE, lift
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
 from .struck import FROM as AS_DESIGNED
@@ -97,7 +98,8 @@ class Lighting:
         self.party_accepted = False
         self.lamps: list[dict[str, Any]] = []
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
-        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, brightness=lambda lamp, mode: 100 if self._tests(self.runner) else self.levels[mode][kind_of(lamp)], **drivers)
+        self.hue = Bridges(hass, time_source, lambda: self.room.stream_changed(), **{key: drivers.pop(f"hue_{key}") for key in ("call", "connect") if f"hue_{key}" in drivers})
+        self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, fast=self.hue.stream, brightness=lambda lamp, mode: 100 if self._tests(self.runner) else self.levels[mode][kind_of(lamp)], **drivers)
         self.show: ShowRunner | None = None  # the last one that began to follow its song
         self.runner: ShowRunner | None = None  # the same, if the lamps play with it
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
@@ -131,6 +133,8 @@ class Lighting:
             # They stay in the store as they are until the owner saves others.
             _LOGGER.error("The lamps of the room cannot be read, so they do not play: %s", err)
             self._unread = stored["lamps"]
+        self.hue.keys = {bridge: keys for bridge, keys in (stored.get("hue") or {}).items() if isinstance(keys, dict) and keys.get("key") and keys.get("client_key")}
+        self._arrange_hue()
         await self.room.change_lamps(self.lamps)
 
     _unread: Any = None
@@ -139,7 +143,7 @@ class Lighting:
         await self._store.async_save(
             {
                 "mode": self.mode, "levels": self.levels, "party_accepted": self.party_accepted, "curtain": self.curtain,
-                "lamps": self.lamps if self._unread is None else self._unread,
+                "lamps": self.lamps if self._unread is None else self._unread, "hue": self.hue.keys,
             }
         )
 
@@ -150,9 +154,25 @@ class Lighting:
     def status(self) -> dict[str, Any]:
         now = {each["id"]: each for each in self.room.status()}  # while the owner saves other lamps, these are still the old ones for a moment
         return {
-            "mode": self.mode, "modes": list(MODES), "levels": {mode: dict(levels) for mode, levels in self.levels.items()}, "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain,
+            "mode": self.mode, "modes": list(MODES), "levels": {mode: dict(levels) for mode, levels in self.levels.items()}, "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain, "hue": self.hue.status(),
             "lamps": [{**lamp, "now": now.get(lamp["id"], {"id": lamp["id"], "name": lamp["name"], "state": IDLE, "problem": "", "sent": 0})} for lamp in self.lamps],
         }
+
+    # ---------------------------------------------------------------- Hue bridges
+    def _arrange_hue(self) -> None:
+        self.hue.arrange([lamp["light"] for lamp in self.lamps if "light" in lamp and lamp["enabled"]])
+
+    async def connect_hue(self, bridge: str) -> None:
+        """Play a Hue bridge's lamps through its fast mode from now on. Somebody has just pressed its button. Raises HueError."""
+        await self.hue.pair(bridge)
+        await self._save()
+        self._told()
+
+    async def forget_hue(self, bridge: str) -> None:
+        """Play them through Home Assistant again. The bridge keeps our key until somebody removes it in the Hue app."""
+        self.hue.forget(bridge)
+        await self._save()
+        self._told()
 
     # ---------------------------------------------------------------- the owner's settings
     async def set_mode(self, mode: str, *, accept_warning: bool = False) -> None:
@@ -220,6 +240,7 @@ class Lighting:
         """Other lamps or other settings for them, also during a song: a new strip joins in at once. Raises ValueError with the first mistake."""
         checked = lamp_settings.check(lamps)
         self.lamps, self.curtain, self._unread = checked, curtain, None
+        self._arrange_hue()
         await self._save()
         await self.room.change_lamps(checked)
         show = self.show

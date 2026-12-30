@@ -253,6 +253,8 @@ You need a curtain connected by wire and a Music Assistant player with auto show
 
 Then press **Save lamps**. The list also shows what each lamp is doing now.
 
+If some of your lamps are on a Hue bridge, *Hue bridge* appears below the list. Press the large round button on the bridge and click *Connect* within 30 seconds. From then on, these lamps react to the music faster and all at the same moment.
+
 Names, places and brightness come from the room, so the real lamps match the preview. If you move a lamp or change its brightness in the room, save the lamps again.
 
 The preview itself does not send anything to your lamps. To describe your own room, with 3D models of your furniture if you have them, see [docs/room-file.md](docs/room-file.md).

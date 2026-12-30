@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -225,6 +227,30 @@ async def test_lamps_that_cannot_be_read_stay_in_the_store(hass: HomeAssistant, 
     assert hass_storage[STORE_KEY]["data"]["lamps"] == broken
 
 
+async def test_a_hue_bridge_is_connected_once_and_its_key_is_told_to_nobody(hass: HomeAssistant, hass_storage) -> None:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry  # noqa: PLC0415
+
+    from .test_hue import BRIDGE, HOST, LAMPS, FakeBridge  # noqa: PLC0415
+
+    entry = MockConfigEntry(domain="hue", unique_id=BRIDGE, data={"host": HOST, "api_key": "of Home Assistant"})
+    entry.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create("light", "hue", LAMPS["sofa"], suggested_object_id="sofa", config_entry=entry)
+    time = FakeTime()
+    bridge = FakeBridge(SimpleNamespace(time=time))
+    lighting = Lighting(hass, time_source=time, hue_call=bridge.call, hue_connect=bridge.connect)
+    await lighting.save_lamps([{"id": "sofa", "light": "light.sofa"}])
+    assert lighting.status()["hue"] == [{"bridge": BRIDGE, "lamps": 1, "connected": False, "works": False, "problem": ""}]
+    await lighting.connect_hue(BRIDGE)
+    assert lighting.status()["hue"][0]["connected"] and "an-app-key" not in str(lighting.status())
+    again = Lighting(hass, time_source=time, hue_call=bridge.call, hue_connect=bridge.connect)
+    await again.async_load()
+    assert again.status()["hue"][0]["connected"] and again.hue.stream("light.sofa") is not None
+    await again.forget_hue(BRIDGE)
+    assert not again.status()["hue"][0]["connected"] and "an-app-key" not in str(hass_storage[STORE_KEY]["data"])
+    await lighting.shutdown()
+    await again.shutdown()
+
+
 async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_client) -> None:
     lighting = Lighting(hass, time_source=FakeTime())
     hass.data.setdefault(DOMAIN, {})["lighting"] = lighting
@@ -251,6 +277,10 @@ async def test_the_panels_commands(hass: HomeAssistant, hass_storage, hass_ws_cl
     assert "from 0 to 100" in (await ask("lighting/levels", brightness=170))["error"]["message"]
     wrong = await ask("lighting/lamps", lamps=[{**SHELF, "wled": {"host": "http://x", "pixels": 10}}])
     assert "without http://" in wrong["error"]["message"] and len(lighting.lamps) == 1
+    assert status["hue"] == []
+    no_lamp = await ask("lighting/hue/connect", bridge="001788fffe000001")
+    assert "Connect a lamp first" in no_lamp["error"]["message"]
+    assert (await ask("lighting/hue/forget", bridge="001788fffe000001"))["result"]["hue"] == []
     await client.send_json_auto_id({"type": "curtain_studio/lighting/subscribe"})
     assert (await client.receive_json())["success"] and (await client.receive_json())["event"]["mode"] == "party"
     await lighting.set_mode("calm")

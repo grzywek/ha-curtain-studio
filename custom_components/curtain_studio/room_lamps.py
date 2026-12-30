@@ -39,6 +39,7 @@ from .wire import Connect
 from .wled import Fetch, WledStream
 
 if TYPE_CHECKING:
+    from .hue import HueStream
     from .runner import ShowRunner
 
 _LOGGER = logging.getLogger(__name__)
@@ -132,10 +133,11 @@ class RoomLamps:
         connect: Connect | None = None,
         fetch: Callable[[str, int], Fetch] | None = None,
         brightness: Callable[[dict[str, Any], str], float] = lambda _lamp, _mode: MIDDLE,
+        fast: Callable[[str], tuple[HueStream, str] | None] = lambda _entity: None,
     ) -> None:
         """`lamps`: from `lamps.check`. `changed` is called when a lamp's state changes. `brightness`: the owner's setting for a
-        lamp in a mode."""
-        self.hass, self.time, self.flashes = hass, time, flashes
+        lamp in a mode. `fast`: the stream of the Hue bridge that a lamp can play through (hue.py)."""
+        self.hass, self.time, self.flashes, self.fast = hass, time, flashes, fast
         self.lamps: list[dict[str, Any]] = []
         self.runner: ShowRunner | None = None
         self.file: LightsFile | LiveLight | None = None
@@ -207,6 +209,13 @@ class RoomLamps:
     def changed(self) -> None:
         if self._changed is not None:
             self._changed()
+
+    @callback
+    def stream_changed(self) -> None:
+        """A Hue bridge's stream works, or it has failed: its lamps look."""
+        for bulb in self._bulbs.values():
+            bulb.wake.set()
+        self.changed()
 
     # ---------------------------------------------------------------- what a show tells
     async def play(

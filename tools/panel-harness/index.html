@@ -50,7 +50,7 @@ const testing = () => {
   const state = !test ? "off" : gone < 2 ? "starting" : "playing";
   return { state, problem: "", player: test?.player || null, players: [{ id: "media_player.living_room", name: "Living room" }, { id: "media_player.kitchen", name: "Kitchen" }], now: state === "playing" ? names[Math.floor(gone / 4) % 4] : "", timing: state === "playing" ? "The lights follow the sound itself." : "", ready: true, why: "" };
 };
-const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [],
+const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [], hue: [{ bridge: "001788fffe000001", lamps: 3, connected: false, works: false, problem: "" }],
   levels: { calm: { curtain: 100, strips: 50, lamps: 50, white: 0 }, normal: { curtain: 100, strips: 50, lamps: 50, darkness: 60 }, party: { curtain: 100, strips: 50, lamps: 50, darkness: 70 } } };
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
 const made = { made: now(), designer: "a model, medium, brief 8", idea: "A single white line walks down the curtain, row by row.", strongest: 60 };
@@ -278,6 +278,12 @@ const answers = {
     Object.assign(lighting.levels[mode], levels);
     return lighting;
   },
+  "curtain_studio/lighting/hue/connect": () => {
+    if (!lighting.pressed) { lighting.pressed = true; throw new Error("The button is not pressed yet. Press the large round button on the bridge, then click Connect within 30 seconds."); }
+    lighting.hue[0].connected = true;
+    return lighting;
+  },
+  "curtain_studio/lighting/hue/forget": () => { lighting.hue[0].connected = false; return lighting; },
   "curtain_studio/lighting/lamps": ({ lamps, curtain }) => Object.assign(lighting, { lamps: lamps.map((l) => ({ ...l, now: { id: l.id, name: l.name, state: "idle", problem: "", sent: 0 } })), curtain }),
   "curtain_studio/plays": () => data.plays,
   "curtain_studio/plays/settings": ({ type, ...changes }) => { Object.assign(data.plays.settings, changes); return data.plays; },

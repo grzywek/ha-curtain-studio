@@ -10,6 +10,9 @@ normal and party it jumps there on the first beat of each bar.
 colour is left out while it stays the same, which makes a beat cost half as much. If the network gets full, a beat goes without its colour, and slow
 glides wait.
 
+**A Hue lamp whose bridge knows us** gets its light through the bridge's fast mode instead (hue.py): `_go_fast` joins the stream, which asks `_draw` for the
+lamp's level 50 times a second. Nothing has to be planned or left out then. If the stream fails, the lamp goes on with commands.
+
 **Whose lamp it is.** If somebody changes or switches off the lamp, it is his until the next song. Home Assistant gives a lamp's state the context of the
 last command for five seconds, whoever caused the change, and in a song there are several commands a second. So the context alone does not tell. A lamp
 counts as taken when
@@ -46,6 +49,7 @@ from .live_light import LiveLight
 from .wire import curtain_lights
 
 if TYPE_CHECKING:
+    from .hue import HueStream
     from .room_lamps import RoomLamps
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,6 +67,8 @@ MESSAGES_PER_S = 18  # Philips names 55 ms for one message and 95 ms for the two
 FAILURES = 4  # so many commands without success in a row, and the lamp counts as not reached
 TRY_AGAIN_S = 10.0
 CAN_GLIDE = 32  # LightEntityFeature.TRANSITION
+AHEAD_S = 0.03  # a Hue lamp shows a packet of the stream so much later
+STRIKE_S = 0.2  # how long a flash of a live light lasts in the stream
 
 COLOURS = {"xy", "hs", "rgb", "rgbw", "rgbww"}
 SAME_COLOUR = 0.012  # as a distance in xy
@@ -176,12 +182,18 @@ class Bulb:
         self._task: asyncio.Task | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
         self._others: deque[str] = deque(maxlen=50)  # contexts of other people's light actions
+        self._slow = False  # the fast stream has failed in this song
+        self._shown: Level | None = None  # what the stream gave last
+        self._from: tuple[Level, float, float] | None = None  # a level to come from, since when, and in how many seconds
+        self._strike: Level | None = None  # how bright the flash on this bar is
+        self._fast: HueStream | None = None  # the one that it played through
 
     # ---------------------------------------------------------------- begin and give back
     def begin(self) -> None:
         """Join the song."""
         if self._task is None and self.state not in (TAKEN, FAILED):
             self.again, self._asked, self._colour = JOIN_S, None, None
+            self._slow, self._shown, self._from = False, None, None
             self._task = self.hass.async_create_background_task(self._live(), name=f"curtain_studio lamp {self.entity_id}")
 
     async def give_back(self) -> None:
@@ -191,6 +203,9 @@ class Bulb:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
         self._unwatch()
+        fast, self._fast = self._fast, None
+        if fast is not None:
+            await fast.quiet()
         snapshot, self._snapshot = self._snapshot, None
         if snapshot is None:
             return
@@ -229,10 +244,57 @@ class Bulb:
             if not await self._get_ready():
                 return
             while self.state != TAKEN:
-                await self._go_on()
+                if not self._slow and (fast := self.room.fast(self.entity_id)) is not None:
+                    await self._go_fast(*fast)
+                else:
+                    await self._go_on()
         except Exception as err:  # noqa: BLE001 - a mistake with one lamp must not stay unseen, and the others go on
             _LOGGER.exception("%s: the lamp stopped playing", self.entity_id)
             self._tell(FAILED, f"This lamp stopped playing along: {err}")
+
+    async def _go_fast(self, stream: HueStream, lamp: str) -> None:
+        """Play through the bridge's stream until the lamp is taken or the stream fails."""
+        self._fast = stream
+        stream.join(lamp, self._draw)
+        try:
+            await self.time.wait([stream.settled], None)
+            while stream.works and self.state != TAKEN:
+                await self._sleep(None)
+        finally:
+            await stream.leave(lamp)
+        self._slow, self.again = True, JOIN_S
+
+    def _draw(self) -> Level | None:
+        """The lamp's level for the next packet. None: leave it alone."""
+        if self.state == TAKEN:
+            return None
+        if not self.room.plays:
+            return self._shown
+        now, at = self.time.now(), self.room.place(self.offset + AHEAD_S)
+        to = self._struck(self.room.file, at) if isinstance(self.room.file, LiveLight) else self._level_at(at)
+        if self.again is not None:
+            self._from, self.again = (self._shown or to, now, self.again), None
+        if self._from is not None:
+            start, since, seconds = self._from
+            share = min(1.0, (now - since) / max(EPS, seconds))
+            to = (start[0] + (to[0] - start[0]) * share, start[1] + (to[1] - start[1]) * share, start[2] + (to[2] - start[2]) * share)
+            self._from = None if share >= 1 else self._from
+        self._shown = to
+        self.commands += 1
+        return to
+
+    def _struck(self, live: LiveLight, at: float) -> Level:
+        """In a dark party, a live light only flashes on the first beat of each bar (`_go_live`)."""
+        if not live.strikes(self.room.mode.id):
+            return self._level_at(at)
+        bar = live.next_bar(at - STRIKE_S)
+        if bar is None or bar > at:
+            return 0.0, 0.0, 0.0
+        if bar != self._bar or self._strike is None:
+            self._bar, self._strike = bar, self._level_at(at)
+        r, g, b = self._strike
+        left = 1 - (at - bar) / STRIKE_S
+        return r * left, g * left, b * left
 
     async def _get_ready(self) -> bool:
         while (state := self.hass.states.get(self.entity_id)) is not None and state.state == STATE_UNAVAILABLE:

@@ -96,6 +96,14 @@ export function stateOf(now) {
   return { text: now.problem || STATES[now.state] || now.state, bad: now.state === "not_reached" || now.state === "failed" };
 }
 
+/** What the page says about a Hue bridge (`Bridges.status` in hue.py). `error`: what the last click brought. */
+export function bridgeText({ lamps, connected, problem }, error = "") {
+  if (error || problem) return { text: error || problem, bad: true };
+  const those = lamps === 1 ? "Your Hue lamp" : `Your ${lamps} Hue lamps`;
+  if (connected) return { text: `Connected. ${those} will react to the music without delay.`, bad: false };
+  return { text: `${those} can react faster${lamps === 1 ? "" : " and in sync"}. Press the large round button on the bridge, then click Connect within 30 seconds.`, bad: false };
+}
+
 /** What is missing before the lamps can be saved at all. */
 export function missingIn(rows) {
   for (const r of rows) {
@@ -129,7 +137,11 @@ export class RoomLamps {
     Object.assign(this, { box, app, room, curtain, change, rows: [], saved: null, now: {}, lights: [], open: new Set(), message: "", bad: false, busy: false });
     box.addEventListener("input", (ev) => this._edit(ev.target, false));
     box.addEventListener("change", (ev) => this._edit(ev.target, true));
-    box.addEventListener("click", (ev) => ev.target.closest("#rl_save") && this._save());
+    box.addEventListener("click", (ev) => {
+      const hue = ev.target.closest("[data-hue]");
+      if (ev.target.closest("#rl_save")) this._save();
+      else if (hue) this._hue(hue.dataset.hue, hue.dataset.does);
+    });
     box.addEventListener("toggle", (ev) => this.open[ev.target.open ? "add" : "delete"](ev.target.dataset.more), true);
   }
   /** Ask which lights there are. New ones may have come since the last time. */
@@ -147,6 +159,7 @@ export class RoomLamps {
   update(status) {
     const saved = status.lamps.map(({ now, ...lamp }) => lamp), other = !this.saved || !same(saved, this.saved) || status.curtain !== this.savedCurtain;
     this.now = Object.fromEntries(status.lamps.map((l) => [l.id, l.now]));
+    this.hue = status.hue || [];
     [this.saved, this.savedCurtain] = [saved, status.curtain];
     if (other) this.changed();
     else this._states();
@@ -173,7 +186,8 @@ export class RoomLamps {
       ${room && !this.rows.length ? `<p class="hint">This room has no lamps.</p>` : ""}
       ${this.lightsError ? `<p class="hint bad">${esc(this.lightsError)}</p>` : ""}
       <div class="rlamps">${this.rows.map((r, i) => (admin ? this._row(r, i, room) : this._line(r))).join("")}${lost}</div>
-      ${admin && room && (this.rows.length || lost) ? `<div class="row"><button class="act" id="rl_save">Save lamps</button><span class="hint" id="rl_note" role="status"></span></div>` : ""}`;
+      ${admin && room && (this.rows.length || lost) ? `<div class="row"><button class="act" id="rl_save">Save lamps</button><span class="hint" id="rl_note" role="status"></span></div>` : ""}
+      <div id="rl_hue"></div>`;
     this._states();
     if (focus?.startsWith("rl_")) this.box.querySelector(`#${CSS.escape(focus)}`)?.focus();
   }
@@ -206,6 +220,7 @@ export class RoomLamps {
   }
   /** What each lamp does, and whether something is not saved. The fields stay as they are, so this never disturbs somebody who types. */
   _states() {
+    this._bridges();
     for (const el of this.box.querySelectorAll("[data-now]")) {
       const now = this.now[el.dataset.now], { text, bad } = now || !this.app.isAdmin ? stateOf(now) : { text: "", bad: false }; // the choice beside it says “Not connected”
       if (el.textContent !== text) el.textContent = text;
@@ -217,6 +232,28 @@ export class RoomLamps {
     const text = this.bad || this.busy || !other ? this.message : "Not saved yet";
     if (note.textContent !== text) note.textContent = text;
     note.classList.toggle("bad", this.bad);
+  }
+  /** The Hue bridges of the saved lamps, and whether they play in the bridge's fast mode. */
+  _bridges() {
+    const box = this.box.querySelector("#rl_hue");
+    if (!box) return;
+    const html = this.hue.map((b) => {
+      const { text, bad } = bridgeText(b, this.hueSays?.[b.bridge]);
+      const button = this.app.isAdmin ? `<button class="act" data-hue="${esc(b.bridge)}" data-does="${b.connected ? "forget" : "connect"}" ${this.hueBusy ? "disabled" : ""}>${b.connected ? "Disconnect" : "Connect"}</button>` : "";
+      return `<div class="rlamp"><div class="who"><b>Hue bridge</b><span class="hint${bad ? " bad" : ""}" role="status">${esc(text)}</span></div>${button}</div>`;
+    }).join("");
+    if (html !== this.hueShown || !box.firstChild) box.innerHTML = this.hueShown = html;
+  }
+  async _hue(bridge, does) {
+    [this.hueBusy, this.hueSays] = [true, {}];
+    this._bridges();
+    try {
+      this.update(await this.app.ws({ type: `curtain_studio/lighting/hue/${does}`, bridge }, { quiet: true }));
+    } catch (e) {
+      this.hueSays = { [bridge]: e.message || String(e) };
+    }
+    this.hueBusy = false;
+    this._bridges();
   }
   _say(message, bad = false) {
     [this.message, this.bad] = [message, bad];
