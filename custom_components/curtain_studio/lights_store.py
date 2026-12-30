@@ -136,22 +136,23 @@ class Lights:
             return file
 
     async def shaped(
-        self, choreography: str, mode: str, dark: int, calm: tuple[float, ...] = (), runs: Mapping[str, Run] = MappingProxyType({})
+        self, choreography: str, mode: str, dark: int, calm: tuple[float, ...] = (), runs: Mapping[str, Run] = MappingProxyType({}), there: tuple[str, ...] = ()
     ) -> LightsFile | None:
         """The light for a choreography in one mode, as the owner has set that mode (docs/adr/034). The other modes are not in it, because each takes
-        time to make. `calm`: for calm, what `lamps.fuller` takes. `runs`: how the strips lie to the curtain. None: there is no light. Raises
-        ChoreographyError."""
+        time to make. `calm`: for calm, what `lamps.fuller` takes. `runs`: how the strips lie to the curtain. `there`: the lamps that the
+        room has. None: there is no light. Raises ChoreographyError."""
         file = await self.of(choreography)
         if file is None or (plays := file.modes.get(mode)) is None:
             return file and with_modes(file, {})
         if any(calm):
             plays = await self.hass.async_add_executor_job(fuller, plays, *calm)
         elif dark:
-            key = (self.store._home(choreography), mode, dark, tuple(sorted(runs.items())))  # noqa: SLF001
-            if (there := self._lamps.get(key)) is None:
-                there = await self.hass.async_add_executor_job(darkness.shaped_lamps, plays, await self._song(choreography, file, mode, runs), dark)
-            self._keep(self._lamps, key, there)
-            plays = there
+            key = (self.store._home(choreography), mode, dark, tuple(sorted(runs.items())), there)  # noqa: SLF001
+            if (made := self._lamps.get(key)) is None:
+                song = (await self._song(choreography, file, mode, runs))._replace(there=there)
+                made = await self.hass.async_add_executor_job(darkness.shaped_lamps, plays, song, dark)
+            self._keep(self._lamps, key, made)
+            plays = made
         return with_modes(file, {mode: plays})
 
     async def _song(self, choreography: str, file: LightsFile, mode: str, runs: Mapping[str, Run] = MappingProxyType({})) -> darkness.Song:
@@ -177,7 +178,7 @@ class Lights:
                 there = await self.hass.async_add_executor_job(darkness.shaped_curtain, file.modes[mode], await self._song(choreography, file, mode, runs), dark)
             else:
                 pictures, times, bars = await self._timed(choreography, mode)
-                there = await self.hass.async_add_executor_job(darkness.pulsed, pictures, times, bars, darkness.evenly(dark))
+                there = await self.hass.async_add_executor_job(darkness.evenly, pictures, times, bars, dark)
         self._keep(self._dark, key, there)
         return there
 

@@ -297,6 +297,19 @@ async def test_a_lamp_that_stays_dark_is_switched_off_and_on_again(rig: Rig) -> 
     assert rig.states() == {"sofa": PLAYING}, "and nobody takes that for a hand on the switch"
 
 
+async def test_in_party_a_lamp_goes_out_between_two_flashes(rig: Rig) -> None:
+    """2026-12-30: "now they glow". Its lowest brightness is light enough to see in a dark room."""
+    def flashes(name: str, cell: int, t: float) -> tuple[int, int, int]:
+        return (255, 0, 0) if t % 1 < 0.1 else (0, 0, 0)
+
+    await rig.start([bulb()], {"party": flashes}, mode="party", beats=[float(n) for n in range(20)])
+    zero = rig.runner.play(0.0)
+    await rig.time.advance(6)
+    calls = [(round(at - zero, 1), service) for at, service, _data in rig.bulbs.of("light.sofa", zero + 1.9)]
+    assert calls[:6] == [(2.0, "turn_on"), (2.2, "turn_off"), (3.0, "turn_on"), (3.2, "turn_off"), (4.0, "turn_on"), (4.2, "turn_off")]
+    assert rig.states() == {"sofa": PLAYING}, "and nobody takes that for a hand on the switch"
+
+
 async def test_the_long_way_into_the_dark_is_nobodys_hand_on_the_switch(rig: Rig) -> None:
     """Some lamps say that they are on until the glide into the dark has ended."""
     await rig.start([bulb()], lambda name, cell, t: (max(0, round(255 - 60 * t)), 0, 0) if t < 5 else (0, 0, 0))

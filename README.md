@@ -197,7 +197,9 @@ The sliders under the modes adjust the mode that is on. Each mode remembers its 
 
 - **Curtain:** how bright the wired curtains are. At 100 %, they have the brightness that you set for each curtain.
 - **LED strips** and **Lamps:** how bright these are. At 50 %, the brightness that you set for each of them in the tab **Room** applies. At 100 %, they give all their light. For an evening that is almost dark, turn them down to about 15 %.
-- **Darkness** (Normal and Party): how much of a song plays in a dark room. At 0 %, the strips and lamps play the whole song. In songs with their own design for all three modes, it sets the contrast: at 50 % the light is as designed, and above that weak light gets darker.
+- **Darkness** (Normal and Party): how dark the room is during a song.
+  - **Party:** at 50 %, the light plays as designed. The further you go above 50 %, the more steady light disappears, until only short, strong flashes are left. At 100 %, the room is as dark as a club, and every song is equally dark. Below 50 %, dim light gets brighter.
+  - **Normal:** the higher the value, the longer the strips and lamps stay dark during a song. If a song has its own design for Calm, Normal and Party, the slider sets the contrast instead: at 50 % the light plays as designed, above that dim light gets darker, and below it dim light gets brighter.
 - **White** (Calm): how much white is mixed into the colours of the strips and lamps. At 0 %, the room stays in clear colours, however bright it is.
 
 You can also use the entities *Lighting mode*, *Curtain brightness*, *LED strip brightness*, *Lamp brightness*, *Lighting darkness* and *White light*. The action `curtain_studio.set_lighting_mode` sets a mode together with these values, for example from a wall button. Its field `brightness` changes the curtains, strips and lamps together:

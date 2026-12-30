@@ -14,6 +14,7 @@ So this module goes over the light that was designed for normal and party. The s
 - **A dark stretch is not dead** (`party.glowing`): the strips have the colours of the curtain's edge, weak and slow.
 - **A light that plays as designed** (the file's `as_designed`) gets none of this. Darkness is its contrast: at 50 it is as designed, above that dim light
   gets darker and bright light stays.
+- **Party above the middle** (docs/adr/040): from Darkness 50 on, all of this stays as it is at 50, and `struck.py` takes away the light that stands.
 
 At Darkness 0, the lamps' light stays as it was designed. Calm is never changed here.
 
@@ -30,7 +31,7 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 from .choreography import FPS, PICTURE_BYTES
-from . import party as party_light
+from . import party as party_light, struck
 from .lamps import fuller
 from .lights_file import CALM, PARTY, SPOT, ModeLight
 
@@ -73,6 +74,7 @@ class Song(NamedTuple):
     parts: Sequence[tuple[float, str]] = ()  # when each part of the song begins, and a letter that parts which sound the same share
     runs: Mapping[str, party_light.Run] = {}  # how the strips lie to the curtain
     as_designed: bool = False  # the designer made the beat and the darkness, so nothing is added (docs/adr/039)
+    there: tuple[str, ...] = ()  # the lamps that the room has: how much light is too much, depends on all of them together. Empty: all of the file
 
 
 def _whole(value: float) -> int:
@@ -362,27 +364,42 @@ def pulsed(pictures: bytes, beats: Sequence[float], bars: Sequence[float], roles
     return b"".join(out)
 
 
-def evenly(darkness: int) -> list[party_light.Role]:
+def alone(darkness: int) -> list[party_light.Role]:
     """For a choreography without light for the room: the curtain marks the beat from beginning to end."""
     low = party_light.MARKS - party_light.DEEPER * darkness / 100
     return [party_light.Role(0.0, math.inf, low, low)]
 
 
+def evenly(pictures: bytes, beats: Sequence[float], bars: Sequence[float], darkness: int) -> bytes:
+    """The curtain's pictures for party where only the curtain marks the beat. For an executor."""
+    return struck.curtain(pulsed(pictures, beats, bars, alone(min(darkness, struck.FROM))), darkness)
+
+
 def shaped_lamps(mode: ModeLight, song: Song, darkness: int) -> ModeLight:
-    """A mode's light for the lamps with the setting Darkness. In party, this takes a few tenths of a second for a song. For an executor."""
+    """A mode's light for the lamps with the setting Darkness. In party, this takes a few tenths of a second for a song. For an executor.
+
+    Above the middle, party gets darker in another way than up to there: `struck`."""
     if mode.id == CALM:
         return mode
+    party = mode.id == PARTY
+    up_to = min(darkness, struck.FROM) if party else darkness
     if song.as_designed:
-        way = -CONTRAST * (darkness - 50) / 50
-        return fuller(mode, way, way, 0.0) if way else mode
-    return lamps(mode, stretches(mode, song, darkness), song, darkness) if darkness else mode
+        way = -CONTRAST * (up_to - 50) / 50
+        lit = fuller(mode, way, way, 0.0) if way else mode
+    else:
+        lit = lamps(mode, stretches(mode, song, up_to), song, up_to) if up_to else mode
+    return struck.lamps(lit, darkness, song.there) if party else lit
 
 
 def shaped_curtain(mode: ModeLight, song: Song, darkness: int) -> bytes:
     """A mode's pictures for the curtain with the setting Darkness, and in party with the beat as brightness. Quick, because the curtain must not wait for
     the lamps. For an executor."""
-    if mode.id != PARTY or song.as_designed:
+    if mode.id != PARTY:
         return song.pictures
-    parts = stretches(mode, song, darkness)
-    pictures = curtain(song.pictures, parts, song.beats, darkness) if darkness else song.pictures
-    return pulsed(pictures, song.beats, song.bars, _roles(mode, parts, song, darkness) if song.runs else evenly(darkness))
+    if song.as_designed:
+        return struck.curtain(song.pictures, darkness)
+    parts = stretches(mode, song, up_to := min(darkness, struck.FROM))
+    pictures = curtain(song.pictures, parts, song.beats, up_to) if up_to else song.pictures
+    if not song.runs:
+        return evenly(pictures, song.beats, song.bars, darkness)
+    return struck.curtain(pulsed(pictures, song.beats, song.bars, _roles(mode, parts, song, up_to)), darkness)

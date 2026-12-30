@@ -1,5 +1,5 @@
 // Curtain Studio – how the owner's settings Brightness and Darkness change the light that was designed for a song (docs/adr/034). The same as darkness.py,
-// party.py and lamps.py do for the real lamps; tests/fixtures/darkness.json holds both to the same result. The numbers are explained there.
+// party.py, struck.py and lamps.py do for the real lamps; tests/fixtures/darkness.json holds both to the same result. The numbers are explained there.
 const FPS = 15, PICTURE = 1200;
 
 /** What each mode begins with, as in lighting.py. Calm has no Darkness, and only Calm has White. */
@@ -12,6 +12,7 @@ const LEAST = 6, LONGEST_DARK = 45, LEAVES = 12, AROUND = 40, WINDOW = 2, LONGES
 const WAKES = 4, BEFORE_BEATS = 2, BEFORE = 1.2, BEFORE_LEFT = 0.1, FADE = 0.15;
 const KEEPS = [6, 30], FALL = 0.35, WEAKER = 0.8, SLOW_BEAT = 1.2, LEAST_GAP = 0.34, STEPS = 16; // party.py
 const BREATHES = 0.85, MARKS = 0.6, DEEPER = 0.35, ALONE = 0.4, CARRIES = 0.4, WIDE = 7, DRIFTS = 1.2, EASES = 0.12, UNKNOWN_BEAT = 1, IN_PARTY = 0.4, CONTRAST = 0.6, PULSE_STEPS = 64;
+const FROM = 50, STANDS = 0.17, LEAST_HIT = 20, STRONGEST = 0.9, SONG_LIGHT = 0.02, BENDS = Array.from({ length: 41 }, (_, n) => 1 + n / 10), EMBER = 0.02, FAINT = 18, GLOWS = 55, NEAR = 0.5; // struck.py
 const LIFT = 0.7, WHITE = [1, 0.9, 0.78];
 
 const whole = (x) => Math.floor(x + 0.5), clamp = (x) => Math.max(0, Math.min(1, x));
@@ -334,6 +335,67 @@ export function pulsed(pictures, beats, bars, roles) {
   });
   return out;
 }
+// ------------------------------------------------------------------ party with Darkness above the middle: struck.py
+const struckShare = (darkness) => Math.max(0, (darkness - FROM) / (100 - FROM));
+/** How often a lamp's cells have each brightness: as designed, and what is left of it when standing light is gone. */
+function hitsOf(tops, left, much) {
+  const designed = new Float64Array(256), kept = new Float64Array(256), least = LEAST_HIT * much;
+  for (const v of tops) designed[v]++;
+  for (const v of left) kept[v]++;
+  let behind = Math.trunc(STRONGEST * (kept.slice(LEAST_HIT + 1).reduce((sum, n) => sum + n, 0) - 1)), most = 255;
+  for (let v = LEAST_HIT + 1; v < 256; v++) {
+    if (kept[v] && behind < kept[v]) {
+      most = v;
+      break;
+    }
+    behind -= kept[v];
+  }
+  const top = 255 ** much * most ** (1 - much), light = (often, curve) => often.reduce((sum, n, v) => sum + n * (curve[v] / 255) ** 2, 0) / Math.max(1, tops.length);
+  const curve = (bend) => Array.from({ length: 256 }, (_, v) => (v > least ? Math.min(255, whole(top * ((v - least) / (most - least)) ** bend)) : 0));
+  return { curve, designed: light(designed, Array.from({ length: 256 }, (_, v) => v)), with: (bend) => light(kept, curve(bend)) };
+}
+/** The light of a mode with only its hits. `there`: the lamps that the room has, or nothing for all of the file. */
+function struckLamps(mode, lights, darkness, there) {
+  const much = struckShare(darkness);
+  if (!much) return mode.data;
+  const size = lights.reduce((sum, l) => sum + l.cells, 0) * 3, count = mode.data.length / size, out = mode.data.slice(), stands = Math.max(2, whole(STANDS * mode.fps));
+  const faint = whole(FAINT + GLOWS * (1 - much)), ember = Array.from({ length: 256 }, (_, v) => (v > LEAST_HIT ? Math.min(v, Math.max(faint, whole(v * Math.sqrt(EMBER)))) : 0));
+  const found = lights.map((light) => {
+    const tops = new Uint8Array(count * light.cells), left = new Uint8Array(count * light.cells);
+    for (let cell = 0; cell < light.cells; cell++) {
+      let before = 0;
+      for (let n = 0; n < count; n++) {
+        const at = n * size + (light.from + cell) * 3, here = cell * count + n, top = Math.max(mode.data[at], mode.data[at + 1], mode.data[at + 2]);
+        tops[here] = top;
+        left[here] = Math.max(0, whole(top - (much * before) / stands));
+        before += top - (n >= stands ? tops[here - stands] : 0);
+      }
+    }
+    return { light, tops, left, hits: hitsOf(tops, left, much) };
+  });
+  const near = found.filter(({ light }) => there?.includes(light.id)), counts = (near.length ? near : found).map(({ hits }) => hits), mean = (value) => counts.reduce((sum, one) => sum + value(one), 0) / counts.length;
+  const designed = mean((one) => one.designed), enough = designed ** (1 - much) * Math.min(designed, SONG_LIGHT) ** much, bend = BENDS.find((b) => mean((one) => one.with(b)) <= enough) ?? BENDS.at(-1);
+  for (const { light, tops, left, hits } of found) {
+    const curve = hits.curve(bend);
+    for (let cell = 0; cell < light.cells; cell++)
+      for (let n = 0; n < count; n++) {
+        const at = n * size + (light.from + cell) * 3, here = cell * count + n, now = light.kind === "spot" ? curve[left[here]] : Math.max(curve[left[here]], ember[tops[here]]);
+        for (let c = 0; c < 3; c++) out[at + c] = tops[here] ? Math.floor((mode.data[at + c] * now) / tops[here]) : 0;
+      }
+  }
+  return out;
+}
+/** The curtain's pictures, darker the further their light is below that of the brightest one around them. */
+function struckCurtain(pictures, darkness) {
+  const much = struckShare(darkness), count = Math.floor(pictures.length / PICTURE), out = pictures.slice(), near = whole(NEAR * FPS);
+  if (!much) return pictures;
+  const light = Array.from({ length: count }, (_, n) => pictures.subarray(n * PICTURE, (n + 1) * PICTURE).reduce((sum, v) => sum + v, 0));
+  for (let n = 0; n < count; n++) {
+    const most = Math.max(...light.slice(Math.max(0, n - near), n + near + 1)), gate = most ? (light[n] / most) ** much : 1;
+    if (gate <= 0.995) for (let i = n * PICTURE; i < (n + 1) * PICTURE; i++) out[i] = Math.floor(pictures[i] * gate + 0.5);
+  }
+  return out;
+}
 /** A mode's own pictures for the curtain, as many as the choreography has. */
 function ownPictures({ fps, count, pictures }, wanted) {
   const out = new Uint8Array(wanted * PICTURE);
@@ -345,16 +407,17 @@ function ownPictures({ fps, count, pictures }, wanted) {
 }
 /** A mode of a lights file with a Darkness, like the mode itself. `lights`: those of the file. `song`: as for `stretches`. */
 export function darkened(id, mode, lights, song, darkness) {
+  const party = id === "party", upTo = party ? Math.min(darkness, FROM) : darkness, shown = mode.curtain ? ownPictures(mode.curtain, Math.floor(song.pictures.length / PICTURE)) : song.pictures;
+  const withCurtain = (data, pictures) => ({ ...mode, data: struckLamps({ ...mode, data }, lights, darkness, song.there), curtain: { fps: FPS, count: Math.floor(pictures.length / PICTURE), pictures: struckCurtain(pictures, darkness) } });
   if (song.as_designed) {
-    const way = (-CONTRAST * (darkness - 50)) / 50;
-    return way ? { ...mode, data: fuller(mode, lights, way, way, 0).data } : mode;
+    const way = (-CONTRAST * (upTo - 50)) / 50, lit = way ? { ...mode, data: fuller(mode, lights, way, way, 0).data } : mode;
+    return party && darkness > FROM ? withCurtain(lit.data, shown) : lit;
   }
-  const cells = lights.reduce((sum, l) => sum + l.cells, 0), shown = mode.curtain ? ownPictures(mode.curtain, Math.floor(song.pictures.length / PICTURE)) : song.pictures, own = { ...song, pictures: shown };
-  const parts = stretches(mode, cells, own, darkness), data = darkness ? lampsOf(id, mode, lights, parts, own, darkness) : mode.data;
-  if (id !== "party") return { ...mode, data };
-  const low = MARKS - (DEEPER * darkness) / 100, roles = Object.keys(song.runs || {}).length ? rolesIn(mode, cells * 3, parts, own, darkness) : [{ start: 0, curtain: low }];
-  const dark = pulsed(darkness ? curtainOf(shown, parts, song.beats, darkness) : shown, song.beats, song.bars, roles);
-  return { ...mode, data, curtain: { fps: FPS, count: Math.floor(dark.length / PICTURE), pictures: dark } };
+  const cells = lights.reduce((sum, l) => sum + l.cells, 0), own = { ...song, pictures: shown };
+  const parts = stretches(mode, cells, own, upTo), data = upTo ? lampsOf(id, mode, lights, parts, own, upTo) : mode.data;
+  if (!party) return { ...mode, data };
+  const low = MARKS - (DEEPER * upTo) / 100, roles = Object.keys(song.runs || {}).length ? rolesIn(mode, cells * 3, parts, own, upTo) : [{ start: 0, curtain: low }];
+  return withCurtain(data, pulsed(upTo ? curtainOf(shown, parts, song.beats, upTo) : shown, song.beats, song.bars, roles));
 }
 
 // ------------------------------------------------------------------ how bright

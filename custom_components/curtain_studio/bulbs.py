@@ -41,7 +41,7 @@ from .const import DOMAIN
 from .fixtures import LightSnapshot
 from .lamp_plan import APART_S, Level, Step, joined, level, levels, light, plan
 from .lamps import FAILED, IDLE, NOT_REACHED, PLAYING, TAKEN, mean
-from .lights_file import CALM, Light
+from .lights_file import CALM, PARTY, Light
 from .live_light import LiveLight
 from .wire import curtain_lights
 
@@ -366,6 +366,16 @@ class Bulb:
                 self._glide_at = now + self.gap
                 await self._send(Step(at, 0.0, self._level_at(at), True), at, self._dark_until(at))
             return
+        if bar is not None and live.strikes(room.mode.id):  # a flash on the first beat of the bar, and nothing until the next one
+            if (wait := max(self._glide_at - now, rested)) <= EPS:
+                if self._asked is not None and self._asked[0] == "turn_off":
+                    await self._sleep(room.due(bar, self.offset) - now)
+                    return
+                if (wait := room.air.wait(1)) <= EPS:
+                    await self._send(Step(at, 0.0, (0.0, 0.0, 0.0), True), at, math.inf)
+                    return
+            await self._sleep(wait)
+            return
         until_bar = math.inf if bar is None else room.due(bar, self.offset) - now
         wait = max(self._glide_at - now, rested)
         if wait <= EPS:
@@ -419,7 +429,7 @@ class Bulb:
         """Tell the lamp to be at the step's light when the step ends. `until`: when the next one comes."""
         top, colour = max(step.to), self._colour_for(step)
         data: dict[str, Any] = {}
-        if top < DARK and until - at >= OFF_S * self.room.rate:
+        if top < DARK and (self.room.mode.id == PARTY or until - at >= OFF_S * self.room.rate):  # in party, its lowest brightness is a glow (docs/adr/040)
             asked = ("turn_off", 0)
         else:
             asked = ("turn_on", max(1, round(255 * min(1.0, top))))

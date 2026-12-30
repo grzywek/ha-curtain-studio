@@ -26,6 +26,7 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any, NamedTuple
 
+from . import struck
 from .clock import REAL_TIME, TimeSource
 from .darkness import BLACK as DARK_FROM, GLOW, LEAST_S as LEAST_STRETCH_S, LONGEST_DARK_S, MOST_DARK
 from .lamp_plan import MOST_FLASHES
@@ -344,6 +345,14 @@ class LiveLight:
         k = bisect.bisect_right(bars, t) - 1
         return _Beat(i + int(way), way % 1, gap, max(0.0, 1 - (t - bars[k]) / HIT_S) if k >= 0 else 0.0)
 
+    def _closes(self, mode: str) -> float:
+        """How much the setting Darkness closes the room, 0 to 1. In party, what is above the middle takes away standing light instead."""
+        return (min(self._dark(mode), struck.FROM) if mode == PARTY else self._dark(mode)) / 100
+
+    def strikes(self, mode: str) -> bool:
+        """Whether light only strikes in this mode, and does not stand (struck.py)."""
+        return mode == PARTY and struck.share(self._dark(mode)) > 0
+
     def next_bar(self, t: float) -> float | None:
         """The first beat of a bar at or after second `t`."""
         bars = self._beats()[1]
@@ -365,7 +374,7 @@ class LiveLight:
             return
         if self._gate_for != (now, mode):  # once for all lamps
             bars = self._beats()[1]
-            self._gate = self._room.gate(now, self._force, bisect.bisect_right(bars, t + 0.02) if bars else None, mode, self._dark(mode) / 100)
+            self._gate = self._room.gate(now, self._force, bisect.bisect_right(bars, t + 0.02) if bars else None, mode, self._closes(mode))
             self._gate_for = now, mode
         beat = self._beat(t)
         if beat is None:
@@ -376,10 +385,12 @@ class LiveLight:
         else:
             self._flow(now + cells.offset, out, cells.beats, min(BEAT_S[1], max(BEAT_S[0], beat.gap)), cells.place)
             if mode == PARTY:  # the beat is brightness: light that ran through the room on every beat was tiring (2026-12-30)
-                shown = math.sqrt(level(beat.way * beat.gap, beat.gap, beat.hit > 0, MARKS - DEEPER * self._dark(mode) / 100))
+                much, since = struck.share(self._dark(mode)), beat.way * beat.gap
+                shown = level(since, beat.gap, beat.hit > 0, MARKS - DEEPER * self._closes(mode))
+                shown = math.sqrt(shown * (1 - much * min(1.0, since / struck.STANDS_S)))  # above the middle, what stands after the beat goes
                 out[:] = [value * shown for value in out]
         # While the room is dark, the picture still flows out, only weaker: a dark strip looks as if it had stopped.
-        gate = self._gate + (1 - self._gate) * small_share(self._dark(mode) / 100) * AFTER
+        gate = self._gate + (1 - self._gate) * small_share(self._closes(mode)) * AFTER
         out[:] = [(value * value if value < 1 else 1.0) * gate for value in out]
         self._limits[lamp].put(out, now, evenly=mode != PARTY)
 

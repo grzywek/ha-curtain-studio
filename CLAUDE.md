@@ -117,6 +117,8 @@ shows commit hashes in place of versions (2026-12-27).
   `room_lamps.js` the section *Connect your lamps*, which makes the lamps' settings from the room file. `room.py`
   checks and stores the file, `ws_room.py` has the panel's commands, `tools/room-preview/model.py` turns OBJ and GLB files into models. `tests/frontend/room*.mjs` run the page's code in Node.
 - A lights file with `as_designed` plays exactly as it is, and Darkness is only its contrast (docs/adr/039). Do not add effects to it: the designer makes the beat, the darkness and all three modes.
+- Party above Darkness 50 (docs/adr/040) is `struck.py`, for every song: light that stands goes, the strongest hits get all the light, and the light of all connected lamps over the song meets a target, so
+  that every song is equally dark. It must not light what the design leaves dark. `frontend/room_dark.js` does the same.
 - The settings of each mode for all other songs (docs/adr/034-036, 038): `darkness.py` keeps the room dark in the weaker parts of a song, makes the curtain's pulse in party and is applied in `lights_store.py`. `party.py`
   decides who shows the beat in each part (always as brightness) and gives the strips the end of the curtain's picture while the room is dark. `live_light.py` does the
   same for songs without a file, and `frontend/room_dark.js` does it in the preview. Change them together, then run `python -m tests.test_darkness` to write

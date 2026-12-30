@@ -325,6 +325,15 @@ def test_a_whole_room_takes_little_time() -> None:
     assert (real.perf_counter() - begun) / 300 < 0.0015
 
 
+def test_with_darkness_turned_up_the_light_of_a_beat_is_gone_soon() -> None:
+    stage = Stage(lamp(), shows=lambda t: picture(RED), beats=BEATS, bars=BARS)
+    stage.light._dark = lambda mode: 100
+    moments = [max(moment["shelf"][0]) for moment in stage.play("party", 12)]
+    per_beat = round((BEATS[1] - BEATS[0]) / MOMENT)
+    late = moments[4 * per_beat :]
+    assert max(late) > 0.8 and sum(value < 0.05 for value in late) > 0.5 * len(late)
+
+
 # ------------------------------------------------------------------ in the room
 @pytest.fixture
 async def rig(hass: HomeAssistant):
@@ -338,7 +347,8 @@ async def begin(rig: Rig, lamps: list[dict[str, Any]], mode: str = "normal", **m
     """A song without a lights file plays from its start. Returns when its first second is heard."""
     await rig.start(lamps, blue, **more)
     begins = rig.time.now()
-    live = LiveLight(lambda: rig.shows(rig.time.now() - begins), rig.room.lamps, beats=lambda: (rig.beats, rig.bars), time=rig.time)
+    live = LiveLight(lambda: rig.shows(rig.time.now() - begins), rig.room.lamps, beats=lambda: (rig.beats, rig.bars), time=rig.time,
+                     dark=lambda _mode: getattr(rig, "dark", 0))
     await rig.room.play(rig.runner, live, mode)
     return rig.runner.play(0.0)
 
@@ -366,6 +376,18 @@ async def test_the_lamp_jumps_on_the_first_beat_of_each_bar(rig: Rig, mode: str)
     assert len(glides) >= 8 and set(glides[1:]) == {1.0}
     at = [when for when, _, _ in rig.bulbs.of("light.sofa")]
     assert min(b - a for a, b in pairwise(at)) >= 0.25 - 1e-6
+
+
+async def test_with_darkness_turned_up_a_lamp_only_flashes_on_the_bars(rig: Rig) -> None:
+    """2026-12-30: "the lamps at the top should light up only briefly, quickly and strongly" (docs/adr/040)."""
+    rig.dark = 100
+    rig.shows = lambda t: picture((200, 0, 0))
+    zero = await begin(rig, [bulb()], "party")
+    await rig.time.advance(12)
+    calls = [(at - zero, service, data) for at, service, data in rig.bulbs.of("light.sofa", zero + 1)]
+    on, off = ([at for at, service, _ in calls if service == wanted] for wanted in ("turn_on", "turn_off"))
+    assert len(on) >= 4 and all(min(abs(at - bar) for bar in BARS) < 0.01 for at in on)
+    assert all(any(0.2 <= dark - at <= 0.3 for dark in off) for at in on[:-1]) and len(calls) <= 2 * len(on) + 1
 
 
 async def test_a_calm_lamp_only_glides_slowly(rig: Rig) -> None:
