@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from custom_components.curtain_studio.choreography import (
+    PLAYLIST,
     FPS,
     LEASE_S,
     MAX_FILE_BYTES,
@@ -193,6 +194,39 @@ async def test_a_request_waits_for_the_analysis(desk) -> None:
     assert got == {"key": KEY, "song": {k: SONG[k] for k in ("title", "artist", "duration", "uris")}, "note": "calmer", "lease_s": LEASE_S}
     assert desk.store.line(key).startswith("Being designed")
     assert await desk.store.next(WORKER) is None
+
+
+async def test_a_request_for_the_playlist_finds_the_analysis_of_another_release(desk) -> None:
+    """2026-12-30: his playlist had the album's version of songs that were analysed as singles. They waited for one more play, and each would
+    then have cost a second design."""
+    await analysed(desk)
+    desk.store.playlist_limit = lambda: 10
+    album = {**SONG, "uris": ["tidal://track/album"], "duration": SONG["duration"] + 0.5}
+    waiting = await desk.store.request(album, by=PLAYLIST)
+    assert waiting != KEY
+    assert (await desk.store.next(WORKER))["key"] == KEY
+    assert waiting not in desk.store.songs and desk.store.songs[KEY]["request"]["by"] == PLAYLIST
+    await desk.store.store(file())
+    again = await desk.store.request(album, by=PLAYLIST)  # it has one already
+    assert await desk.store.next(WORKER) is None and again not in desk.store.songs
+
+
+async def test_a_request_does_not_take_the_analysis_of_another_song(desk) -> None:
+    await analysed(desk)
+    desk.store.playlist_limit = lambda: 10
+    longer = await desk.store.request({**SONG, "uris": ["tidal://track/long"], "duration": SONG["duration"] + 9}, by=PLAYLIST)
+    his = await desk.store.request({**SONG, "uris": ["tidal://track/his"]})  # he asked for exactly this release
+    assert await desk.store.next(WORKER) is None and {longer, his} <= set(desk.store.songs)
+
+
+async def test_a_failed_design_is_not_tried_again_for_another_release(desk) -> None:
+    await analysed(desk)
+    desk.store.playlist_limit = lambda: 10
+    await desk.store.request(SONG, by=PLAYLIST)
+    await desk.store.next(WORKER)
+    await desk.store.fail(KEY, "No.")
+    await desk.store.request({**SONG, "uris": ["tidal://track/album"]}, by=PLAYLIST)
+    assert await desk.store.next(WORKER) is None and desk.store.line(KEY) == "Not made: No."
 
 
 async def test_the_oldest_request_comes_first(desk) -> None:

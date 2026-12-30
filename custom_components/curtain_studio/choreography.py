@@ -772,9 +772,36 @@ class Choreographies:
         held = marked[max(0, self.playlist_limit() - self.handed_today()) :]
         return [k for k in waiting if k not in held], held
 
+    async def _meet_analyses(self) -> None:
+        """Requests for the playlist that wait for an analysis which is there already, under the URI of another release.
+
+        A playlist often names a song's single or its album, and he listened to the other one. Such a request goes to the analysed song. Without
+        this, it waited for one more play and then paid for a second choreography of the same recording (2026-12-30)."""
+        changed = False
+        for key, entry in list(self.songs.items()):
+            request = entry["request"]
+            if not request or request["state"] != "waiting" or request.get("by") != PLAYLIST or request["record_again"] or self.dossiers.has(key):
+                continue
+            song = entry["song"]
+            asked = Track("", song["title"], song["artist"], "", song["duration"])
+            same = [(abs(e["song"]["duration"] - song["duration"]), k) for k, e in self.dossiers.index.items() if same_recording(e["song"], asked)]
+            if not same:
+                continue
+            there = self.songs.get(min(same)[1]) or {}
+            if not there.get("made") and not there.get("request"):
+                twin = min(same)[1]
+                self.songs.setdefault(twin, _new_entry(self.dossiers.index[twin]["song"]))["request"] = request
+            elif not there.get("made") and there["request"]["state"] not in ("waiting", "working"):
+                continue  # that attempt failed: only he can ask for another one
+            entry["request"], changed = None, True
+            self._drop_if_empty(key)
+        if changed:
+            await self._save()
+
     async def next(self, worker: str, stand_in: bool = False) -> dict[str, Any] | None:
         """The oldest request for a song that is analysed, for the worker to design."""
         await self.prune()
+        await self._meet_analyses()
         ready, _held = self._ready()
         if not ready:
             return None
