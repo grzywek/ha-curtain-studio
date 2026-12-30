@@ -15,8 +15,10 @@ from homeassistant.core import HomeAssistant, State
 
 from custom_components.curtain_studio.autoshow import ACTION_PLAY_FROM_MA, LIVE_NAME_S, song_key
 from custom_components.curtain_studio.capture import LIVE_NOT_RECORDED, PlayerCapture
-from custom_components.curtain_studio.choreography import same_recording
+from custom_components.curtain_studio.choreography import Choreographies, same_recording
 from custom_components.curtain_studio.clock import Track, short_title
+from custom_components.curtain_studio.const import DOMAIN
+from custom_components.curtain_studio.dossier import DossierStore
 from custom_components.curtain_studio.ma import MusicAssistantMissing, fetch_playing, fetch_song
 from custom_components.curtain_studio.showmodel import track_matches
 from custom_components.curtain_studio.ws_sync import ws_sync_delay
@@ -211,6 +213,22 @@ async def test_a_song_that_is_not_found_is_said_so(hass: HomeAssistant, mass, ri
     with pytest.raises(MusicAssistantMissing) as err:
         await fetch_playing(hass, MA_PLAYER)
     assert err.value.reason == "not_a_track"
+
+
+async def test_a_song_that_the_search_misses_is_known_from_the_list(hass: HomeAssistant, mass, rig) -> None:  # noqa: F811
+    """On 2026-12-30, Music Assistant's search called a song of the playlist by its English title, so it played from start to end and was not recorded."""
+    mass.add(provider_track("film", "Neon Harbour / Port of Lights", duration=200), None)
+    known = Choreographies(hass, DossierStore(hass))
+    hass.data.setdefault(DOMAIN, {})["choreographies"] = known
+    set_live_player(hass, rig.time, SONG)
+    with pytest.raises(MusicAssistantMissing):
+        await fetch_song(hass, MA_PLAYER)
+    uri = f"{SPOTIFY_INSTANCE}://track/film"
+    known.songs["one"] = {"song": {"title": "Neon Harbour", "artist": "The Fake Lanterns", "duration": 200, "uris": [uri]}}
+    assert uri in (await fetch_song(hass, MA_PLAYER))["song"]["uris"]
+    known.songs["one"]["song"]["duration"] = 260  # another recording
+    with pytest.raises(MusicAssistantMissing):
+        await fetch_song(hass, MA_PLAYER)
 
 
 # -------------------------------------------------------- recording and counting

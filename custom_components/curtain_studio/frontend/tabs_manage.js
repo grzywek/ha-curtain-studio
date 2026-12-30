@@ -2553,7 +2553,8 @@ class MusicTab extends Tab {
     const busy = ["waiting", "working"].includes(song.request?.state);
     const line = document.createElement("div");
     line.className = "row songrow";
-    const plays = song.plays === "own" ? "" : song.plays === "scene" ? "Plays the scene." : `Plays ${choiceName(song.plays, universal)}.`;
+    const other = song.plays === "scene" ? "the scene" : `the default choreography “${choiceName(song.plays, universal)}”`;
+    const plays = song.plays === "own" ? "" : `${busy ? "Until then, it" : "It"} plays with ${other}.`;
     // Under Default, "Analysed, without a choreography of its own" is what the whole list is about.
     const status = [custom || !song.analysed ? song.line : "", plays].filter(Boolean).join(" ");
     line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(status)}</div>${

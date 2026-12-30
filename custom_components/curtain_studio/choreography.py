@@ -290,6 +290,7 @@ class Choreographies:
         self._files = asyncio.Lock()
         self.recordings: Any = None  # worker_api.WorkerQueue: what became of a song's recording
         self.records_live: Callable[[], bool] = lambda: False  # whether a player has a listener, which records songs from the Spotify app
+        self.captures: Any = None  # capture.CaptureManager: which song is recorded now, and why a recording failed
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -571,6 +572,12 @@ class Choreographies:
             await self.tidy()
 
     # ------------------------------------------------------ a song's real URIs
+    def uris_of(self, track: Track) -> list[str]:
+        """The URIs of the song in the list that a track is: from his playlist, or from an analysis."""
+        by_uri, same = self._matches(track)
+        songs = dict(self._known())
+        return next((list(uris) for key in by_uri + same if (uris := songs[key].get("uris"))), [])
+
     def without_uris(self, track: Track) -> list[str]:
         """The keys of this track's songs that were sent by hand, without a URI, and can take on the track's.
 
@@ -1008,6 +1015,16 @@ class Choreographies:
         """Where a song must be played to be recorded. With a listener, the Spotify app will do too (recording.py)."""
         return "" if self.records_live() else " in Music Assistant, not in the Spotify app"
 
+    def _to_play(self, song: dict[str, Any], *, again: bool) -> str:
+        """What is said about a song that has to be recorded."""
+        if self.captures is not None and self.captures.is_recording(song):
+            return "Recording now. Let the song play to the end."
+        if self.captures is not None and (why := self.captures.why_not(song)):
+            return f"The last recording failed. {why} Play it again from start to end{self._where}."
+        if again:
+            return f"This song's measurements are missing. Play it again from start to end{self._where} to record it once more."
+        return f"Waiting for you to play the song from start to end{self._where}."
+
     def line(self, key: str) -> str:
         """What the panel says about a song."""
         entry = self.songs.get(key)
@@ -1019,11 +1036,12 @@ class Choreographies:
         if request and request["state"] == "waiting" and (step := self.recordings.step(key) if self.recordings is not None else None):
             return step
         if request and request["state"] == "waiting":
-            if request["record_again"]:
-                return f"Waiting for you to play the song again from start to end{self._where}. The worker lost its measurements."
-            if key in self._ready()[1]:
-                return "Today's playlist limit is reached. Waiting for another day."
-            return "Waiting for the worker." if self.dossiers.has(key) else f"Waiting for you to play the song from start to end{self._where}."
+            if not request["record_again"]:
+                if key in self._ready()[1]:
+                    return "Today's playlist limit is reached. Waiting for another day."
+                if self.dossiers.has(key):
+                    return "Waiting for the worker."
+            return self._to_play(entry["song"], again=request["record_again"])
         if request:
             return f"Not made: {request['reason']}"
         if made:

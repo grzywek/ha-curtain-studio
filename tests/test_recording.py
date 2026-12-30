@@ -210,6 +210,19 @@ async def test_a_skipped_song_is_not_used(spotify) -> None:
     assert len(spotify.room.asked_for_songs()) == 3  # the listener was not asked for the first one
 
 
+async def test_a_failed_recording_is_remembered_until_the_song_is_recorded(spotify) -> None:
+    song = {"title": "Neon Harbour", "artist": "The Fake Lanterns", "duration": LENGTH}
+    spotify.room.plays(spotify.time.now() + DELAY, LENGTH, 1000)
+    await start(spotify, 0)
+    await spotify.time.advance(8)
+    assert spotify.manager.is_recording(song) and spotify.manager.why_not(song) is None
+    await listen(spotify, 1)  # he skipped to another one
+    assert not spotify.manager.is_recording(song) and spotify.manager.why_not(song) == "The song ended 22 s early."
+    assert spotify.manager.why_not({**song, "title": "Paper Tide"}) is None
+    await listen(spotify, 0)
+    assert spotify.manager.why_not(song) is None
+
+
 @pytest.mark.parametrize("to", [22, 1])
 async def test_a_jump_costs_the_recording(spotify, to: int) -> None:
     await start(spotify, 0)

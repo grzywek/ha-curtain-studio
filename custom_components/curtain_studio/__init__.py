@@ -840,7 +840,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         return None if track is None or worker.measurements is None else await choreographies.measured(track, worker.measurements.bands)
 
     capture.measured = _measured
-    data["capture"] = capture
+    data["capture"] = choreographies.captures = capture
     # Songs played often go to a playlist, and its songs can get their own choreography (docs/adr/018).
     plays = Plays(hass, shows, choreographies)
     await plays.async_load()

@@ -300,7 +300,8 @@ async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> Non
     await desk.store.request(SONG)
     await desk.store.next(WORKER)
     assert await desk.store.fail(KEY, "no measurements", record_again=True)
-    assert desk.store.line(KEY) == "Waiting for you to play the song again from start to end in Music Assistant, not in the Spotify app. The worker lost its measurements."
+    assert desk.store.line(KEY) == (
+        "This song's measurements are missing. Play it again from start to end in Music Assistant, not in the Spotify app to record it once more.")
     assert await desk.store.next(WORKER) is None
     assert desk.queue.blocked(KEY) is None
     job = await add_job(desk.queue)
@@ -308,6 +309,21 @@ async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> Non
     await desk.queue.result(job["job_id"], {**example(), "song": {**example()["song"], "uris": SONG["uris"]}})
     assert desk.queue.blocked(KEY) == "This song already has a dossier."
     assert (await desk.store.next(WORKER))["key"] == KEY
+
+
+async def test_the_list_says_what_the_recorder_does_with_a_song(desk) -> None:
+    """On 2026-12-30, songs that played from start to end only waited there "for you to play the song", and one that played said so too."""
+    await desk.store.request(SONG)
+    now = SimpleNamespace(recording=False, why=None)
+    desk.store.captures = SimpleNamespace(is_recording=lambda _song: now.recording, why_not=lambda _song: now.why)
+    desk.store.records_live = lambda: True
+    assert desk.store.line(KEY) == "Waiting for you to play the song from start to end."
+    now.why = "The song ended 90 s early."
+    assert desk.store.line(KEY) == "The last recording failed. The song ended 90 s early. Play it again from start to end."
+    now.recording = True
+    assert desk.store.line(KEY) == "Recording now. Let the song play to the end."
+    await add_job(desk.queue)
+    assert desk.store.line(KEY) == "Recorded. Waiting for the worker to analyse it."
 
 
 async def test_the_list_says_how_far_the_recording_is(desk) -> None:

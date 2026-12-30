@@ -35,6 +35,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
+from .choreography import same_recording
 from .clock import REAL_TIME, MediaClock, TimeSource, Track
 from .cover import CoverMissing, player_cover
 from .dossier import dossier_key
@@ -78,6 +79,7 @@ GAP_LIMIT_S = 1.0
 HOLE_MIN_S = 0.005  # a frame later than this counts as a hole in the relay's frames
 MAX_SONG_S = 900  # 15 minutes: at 96 kHz the audio is 86 MB in memory
 PREROLL_S = 5.0  # frames kept from before a song is reported, for its first seconds
+MAX_FAILED = 200  # songs whose failed recording is remembered
 MAX_HELD = 2000  # frames kept while the clock is paused or the clocks are not synced yet
 SILENCE = 0x80
 PALETTE_FIELDS = ("primary", "accent", "on_dark", "background_light", "on_light", "background_dark")
@@ -160,6 +162,7 @@ class SongCapture:
     cover: bytes | None = None
     skipped: str | None = None
     reported: bool = False
+    track: Track | None = None
     holes: int = 0
     filled_s: float = 0.0
     trimmed_s: float = 0.0
@@ -364,6 +367,7 @@ class PlayerCapture:
             self._set("skipped", name, line=song.skipped)
         else:
             self._set("dropped", name, details=[song.dropped, "The song is recorded again the next time it plays."])
+            self.manager.lost(song)
             _LOGGER.info("Curtain Studio: no capture of %s on %s: %s", name, self.player, song.dropped)
 
     # ---------------------------------------------------------------- sink
@@ -436,7 +440,7 @@ class PlayerCapture:
             self.session.start()
         clock = MediaClock(self.hass, self.player, self.manager.time)
         clock.start()
-        song = SongCapture(clock, track.duration, name)
+        song = SongCapture(clock, track.duration, name, track=track)
         self._clock, self.song = clock, song
         self._unsub = clock.add_listener(lambda kind: self._clock_event(song, kind))
         self._set("recording", name)
@@ -634,6 +638,7 @@ class PlayerCapture:
             await self.manager.store.keep_measured_delay(self.player, delay)
 
     def _not_taken(self, song: LiveSong) -> None:
+        self.manager.lost(song)
         _LOGGER.info("Curtain Studio: no recording of %s on %s: %s", song.name, self.player, song.dropped)
         if self.live is None and self.song is None:
             song.reported = False
@@ -736,6 +741,7 @@ class PlayerCapture:
             cover=song.cover,
             width=width,
         )
+        self.manager.failed.pop(song.name, None)
         _LOGGER.info("Curtain Studio: captured %s on %s (%d Hz, %.1f s from %.2f s); job %s. %s", song.name, self.player,
                      rate, len(samples) / width / rate, start_s, job["job_id"], " ".join(notes or []))
         if self.song is None and self.live is None:
@@ -778,7 +784,27 @@ class CaptureManager:
         self.no_place: Callable[[str, str], None] = lambda *_: None  # and no_place
         self.measured: Callable[[Track | None], Awaitable[Measured | None]] = _nothing_measured  # the analysis of a song (__init__.py)
         self.players: dict[str, PlayerCapture] = {}
+        self.failed: dict[str, tuple[Track, str]] = {}  # the songs whose last recording failed, by name, and why
         self._tasks: set[asyncio.Task] = set()
+
+    def lost(self, song: SongCapture | LiveSong) -> None:
+        """The recording of a song failed. The list of songs says so: on 2026-12-30, three that had played from start to end only waited there "for you to
+        play the song"."""
+        if song.skipped or song.track is None:
+            return
+        self.failed.pop(song.name, None)
+        self.failed[song.name] = song.track, song.dropped
+        while len(self.failed) > MAX_FAILED:
+            del self.failed[next(iter(self.failed))]
+
+    def is_recording(self, song: dict[str, Any]) -> bool:
+        """Whether a song is being recorded now."""
+        now = [s for pc in self.players.values() if (s := pc.live or pc.song) is not None and not s.dropped and s.track is not None]
+        return any(same_recording(song, s.track) for s in now)
+
+    def why_not(self, song: dict[str, Any]) -> str | None:
+        """Why the last recording of a song failed, or None if it did not."""
+        return next((why for track, why in reversed(self.failed.values()) if same_recording(song, track)), None)
 
     def spawn(self, coro) -> asyncio.Task:
         task = self.hass.async_create_background_task(coro, name="curtain_studio capture")
