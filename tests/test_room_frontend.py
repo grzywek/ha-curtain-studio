@@ -51,6 +51,12 @@ def test_the_example_room_can_be_drawn_and_stored(page: dict[str, Any]) -> None:
     assert check(page["exampleRoom"]) == page["exampleRoom"]
 
 
+def test_every_part_of_a_short_strip_has_a_pixel(page: dict[str, Any]) -> None:
+    """2026-12-30: a strip with four modules had eight parts. Two had no pixel, their colour was no number, and the whole room was black."""
+    assert [pixels for pixels, _ in page["short"]] == [2, *range(2, 41)]  # a strip has at least two
+    assert not [pixels for pixels, empty in page["short"] if empty]
+
+
 def test_every_pixel_belongs_to_the_parts_of_its_light_once(page: dict[str, Any]) -> None:
     for light, (least, most) in page["shares"].items():
         assert least == pytest.approx(1) and most == pytest.approx(1), light

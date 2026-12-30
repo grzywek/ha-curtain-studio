@@ -764,7 +764,8 @@ function pillow(b) {
 export function partsOf(light) {
   let [nu, nv] = [1, 1]; // a lamp, and a light with one colour all over that takes no part in shows
   if (light.kind === "curtain") [nu, nv] = [5, 5];
-  else if (light.kind === "strip" && light.show) nu = Math.max(8, Math.min(12, Math.round(length(sub(light.to, light.from)) / 0.42)));
+  // A strip has at least one pixel for each of its parts: a part without a pixel has no colour, and one such part made the whole room black (2026-12-30).
+  else if (light.kind === "strip" && light.show) nu = Math.min(light.w, Math.max(8, Math.min(12, Math.round(length(sub(light.to, light.from)) / 0.42))));
   else if (light.kind === "screen") [nu, nv] = [3, 2];
   const parts = [];
   for (let j = 0; j < nv; j++)

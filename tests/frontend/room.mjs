@@ -34,6 +34,10 @@ for (const light of read.lights) {
   shares[light.id] = [Math.min(...sum), Math.max(...sum)];
 }
 
+// Strips of 1 to 40 pixels: how many of their parts have no pixel, and so no colour.
+const strips = { ...room, lights: Array.from({ length: 40 }, (_, k) => ({ id: `strip-${k + 1}`, kind: "strip", from: [0, 1, 0], to: [1, 1, 0], parts: k + 1, lumens: 100 })) };
+const short = readRoom(strips).lights.filter((l) => l.kind === "strip").map((l) => [l.w, partsOf(l).filter((part) => !(part.sum > 0)).length]);
+
 /** Edges of a drawn thing that belong to one triangle only: a closed surface has none. */
 function openEdges(box) {
   const alone = readRoom({ version: 1, spaces: [{ at: [0, 0, 0], size: [3, 3, 3] }], materials: { m: { color: "#808080" } }, boxes: [{ at: [1, 1, 1], material: "m", ...box }] });
@@ -206,6 +210,7 @@ try {
   example = e.message;
 }
 console.log(JSON.stringify({
+  short,
   wires: wiresOf(), lost: lostDrawings(), mirror: mirrorOf(), flow: { even: flowOf(0.5), slow: flowOf(1.2) }, together, light, stool: stoolOf(), covered: stoolOf([{ at: [2, 0.49, 1], size: [1, 0.2, 1], material: "wall" }]), verdicts, shares, bad, uv: [Math.min(...uv), Math.max(...uv)], stride: scene.stride === LAYOUT.reduce((a, b) => a + b), patterns: PATTERNS, ideas, live, example, exampleRoom: EXAMPLE_ROOM,
   open: { round: openEdges({ size: [0.05, 0.2, 0.4], shape: "round", round: [0.026, 0.075, 0.1], puff: 0.012 }), even: openEdges({ size: [1, 0.4, 0.9], shape: "round", round: 0.03, puff: 0.008 }), pillow: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow" }), border: openEdges({ size: [0.5, 0.4, 0.15], shape: "pillow", rim: 0.03 }) },
 }));
