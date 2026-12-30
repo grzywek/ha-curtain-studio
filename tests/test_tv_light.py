@@ -7,6 +7,7 @@ import pytest
 from custom_components.curtain_studio import lamps
 from custom_components.curtain_studio.tv_light import BARS_S, COLS, ROWS, SIDE, Bars, Points, TvCurtain, TvLight, clear, curtain_looks, glow, looks, shrink
 from custom_components.curtain_studio.tv_pictures import Picture
+from custom_components.curtain_studio.wled_protocol import with_white
 
 # As in a living room: the screen on the wall at z = 3, seen from the sofa at z = 0. The window with the curtain is on the left, the hallway on the right.
 ROOM = {
@@ -51,6 +52,19 @@ def settled(fields, lamp: str) -> list[tuple[float, float, float]]:
     return list(zip(out[::3], out[1::3], out[2::3], strict=True))
 
 
+@pytest.mark.parametrize("strength", [0.04, 0.1, 0.3, 1.0])
+def test_the_white_leds_of_a_strip_stay_dark(strength: float) -> None:
+    """The owner on 2026-12-30: "as if the colours let the white shine through, those extra white LEDs". Every colour had at least one step of white, and a dim strip has only a few
+    steps of colour."""
+    colours = [(196, 203, 218), (188, 160, 145), WHITE, (90, 120, 60), (200, 60, 70), (20, 24, 40)]
+    for shift in range(6):
+        picture = shrink(painted(lambda x, _y, s=shift: colours[(int(6 * x) + s) % 6]))
+        cells = [value for cell in settled(clear(picture), "below") for value in cell]
+        sent = with_white(lamps.Spread(26, 26).light(cells, strength))
+        assert max(sent[3::4]) == 0 and max(sent) > 0
+        assert all(min(sent[n : n + 3]) == 0 for n in range(0, len(sent), 4))  # else WLED adds the white by itself (Dual)
+
+
 @pytest.mark.parametrize("size", [(64, 36), (128, 72), (512, 288), (16, 9), (1, 1), (7, 5)])
 def test_a_picture_of_any_size_becomes_the_same_fields(size) -> None:
     red, green, blue = shrink(painted(lambda *_: (255, 188, 0), *size))
@@ -90,7 +104,7 @@ def test_without_a_room_file_every_light_shows_the_whole_picture() -> None:
 def test_a_black_picture_is_a_dark_room_and_dim_ones_are_lifted() -> None:
     assert glow(0.005, 0.005, 0.005) == (0, 0, 0)  # the black of a film
     dim = glow(0.1, 0.05, 0.02)
-    assert 0.15 < max(dim) < 0.4 and dim[0] / dim[2] > 5  # and the colour is stronger than on the screen
+    assert 0.15 < max(dim) < 0.4 and dim[0] > dim[1] > dim[2] == 0  # and the colour is stronger than on the screen
     assert max(glow(0.0061, 0, 0)) < 0.02  # no jump where the black ends
     assert glow(1, 0, 0) == pytest.approx((1, 0, 0))
 
@@ -104,9 +118,9 @@ def test_pale_pictures_give_colour_and_not_white(name: str, colour) -> None:
     assert sorted(range(3), key=(red, green, blue).__getitem__) == order  # and it is the colour of the picture
 
 
-def test_a_white_picture_is_dim_and_a_little_colour_in_it_counts() -> None:
-    white, colourful = (settled(clear(shrink(painted(lambda *_, c=c: c))), "below")[5] for c in (WHITE, RED))
-    assert 0.05 < max(white) < 0.25 < 0.99 < max(colourful)
+def test_white_gives_no_light_and_a_little_colour_in_it_counts() -> None:
+    white, grey, colourful = (settled(clear(shrink(painted(lambda *_, c=c: c))), "below")[5] for c in (WHITE, (120, 120, 120), RED))
+    assert max(white) == max(grey) == 0 and max(colourful) > 0.99
     mixed = settled(clear(shrink(painted(lambda x, _y: BLUE if int(20 * x) % 4 == 0 else WHITE))), "sofa")[0]  # a quarter is blue
     assert mixed[2] > 3 * mixed[0]
 
@@ -157,5 +171,5 @@ def test_every_clear_colour_gives_the_curtain_the_same_light_and_none_too_much()
         curtain = TvCurtain(ROOM)
         for now in (0.0, 60.0):
             leds = curtain.picture(shrink(painted(lambda *_, c=colour: c)), now, "normal", 1.0)
-        assert sum(leds) / 400 <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)
-        assert colour is WHITE or sum(leds) / 400 >= 168
+        light = sum(leds) / 400
+        assert light == 0 if colour is WHITE else 168 <= light <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)

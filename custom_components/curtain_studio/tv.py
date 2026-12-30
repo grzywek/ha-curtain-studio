@@ -54,6 +54,7 @@ QUIET_S = 10.0  # after a show: the next song may follow, and its lamps are stil
 PAUSED_S = 15.0
 BLACK_S = 60.0  # of a black picture, and the lamps get back what they showed before
 SAYS_BLACK_S = 10.0
+COLOURLESS = 0.02  # a picture without a field whose colours differ by more, in light from 0 to 1, has none: a film in black and white
 LOOK_S = 0.5
 ASK_S = 3.0  # how often the lamps that were left out are asked whether they are still on
 TRY_AGAIN_S = 30.0  # after the curtain could not be reached
@@ -108,6 +109,7 @@ class Television:
         self._fields: Fields | None = None
         self._bars = Bars()
         self._bright_at = -1e9  # when the picture was not black the last time
+        self._coloured_at = -1e9  # and when it had a colour
         self._music_at = -1e9
         self._paused: dict[str, float] = {}  # shows by id, since when
         self._asked_at = -1e9
@@ -247,6 +249,8 @@ class Television:
             return ""
         if self.time.now() - self._bright_at > SAYS_BLACK_S:
             return "The picture is black, so the room is dark. Some apps, such as Netflix, don't share their picture."
+        if self.time.now() - self._coloured_at > SAYS_BLACK_S:
+            return "The picture has no colours, so the lights stay dark. Some HDR videos look colourless to the app on the projector. A lower video quality can help."
         said = ["The lights follow the picture."]
         names = [lamp["name"] for lamp in self.lighting.lamps if lamp["id"] in self.left_out]
         if names:
@@ -264,6 +268,8 @@ class Television:
             if whole is not None and max(map(max, whole)) > BLACK:
                 self._bright_at = self.time.now()
             self._fields = None if whole is None else clear(whole)
+            if whole is not None and max(max(rgb) - min(rgb) for rgb in zip(*whole, strict=True)) > COLOURLESS:
+                self._coloured_at = self.time.now()
         return self._fields
 
     # ---------------------------------------------------------------- when the lights follow

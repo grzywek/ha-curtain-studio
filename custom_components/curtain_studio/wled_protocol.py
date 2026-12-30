@@ -55,16 +55,24 @@ def takes_white(config: dict[str, Any]) -> bool:
     return bool(modes) and len(modes) == len(_outputs(config)[1]) and all(mode in (MANUAL, DUAL) for mode in modes)
 
 
+SMALL_SHARE = 3  # steps of 255 that a clear colour can lose. The white LEDs give about as much light with one step
+
+
 def with_white(rgb: bytes) -> bytes:
     """Red, green, blue and white of every pixel. The white LEDs give the light that the three colours share, but only in a colour that is close to
-    white: in a clear one, their warm white would show as a yellow veil (2026-12-30). Such a colour still gets a white of 1, because with none at all
-    WLED's setting *Dual* adds the full white by itself."""
+    white: in a clear one, their warm white would show as a yellow veil (2026-12-30).
+
+    A clear colour still cannot have a white of 0 as long as its three colours share anything: WLED's setting *Dual* would then add that share by itself. So a
+    small share is left out of the colours instead, and the white LEDs stay dark. A white of 1 would be as bright as several steps of a colour, and in a
+    dim light, that has only a few steps, it covered the colour (the owner with television, 2026-12-30). A larger share is worth more than that 1."""
     out = bytearray()
     for at in range(0, len(rgb), 3):
         red, green, blue = rgb[at : at + 3]
         white, top = min(red, green, blue), max(red, green, blue)
-        white = max(1, white * max(0, 2 * white - top) // top) if white else 0
-        out += bytes((red - white, green - white, blue - white, white))
+        off = lit = white * max(0, 2 * white - top) // top if white else 0
+        if white and not lit:  # a clear colour
+            off, lit = (white, 0) if white <= SMALL_SHARE else (1, 1)
+        out += bytes((red - off, green - off, blue - off, lit))
     return bytes(out)
 
 

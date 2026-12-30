@@ -5,10 +5,11 @@ to right, a curtain at the side the left or the right edge. The further a light 
 other end of the room show the mean colour of the picture. The room file says where the screen and the lights are (docs/room-file.md). Without it, every light looks at the
 whole picture.
 
-**A glow, not a copy.** `shrink` turns a picture into 16 × 18 fields of linear light, without the black bars of a film. `clear` takes most of the white out of every field, before
-their mean is made: what is white or grey in a picture gives little light, and what has a colour decides which one the room gets. In the first version, half of the white stayed, and
-the owner saw too much of it (2026-12-30): most of a television picture is pale, and on a wall all pale colours look like the same white. `glow` lifts dim pictures a little. A black
-picture is a dark room.
+**A glow in clear colours, not a copy.** `shrink` turns a picture into 16 × 18 fields of linear light, without the black bars of a film. `clear` takes most of the white out of every
+field, before their mean is made: what is white or grey in a picture gives little light, and what has a colour decides which one the room gets. `glow` takes out the rest and lifts dim
+pictures a little. So there is no white in the light at all, and the white LEDs of a strip stay dark (`wled_protocol.with_white`). The owner wanted it so on the first evening
+(2026-12-30): most of a television picture is pale, on a wall all pale colours look like the same white, and white LEDs outshine the colours beside them. A picture without colours is a
+dark room, like a black one.
 
 The lighting mode of the home only decides how fast the light follows. In calm, nothing goes dark suddenly.
 
@@ -39,7 +40,6 @@ BARS_S = 2.0  # black bars count once they have been there so long: a dark scene
 MOST_ROWS, MOST_COLS = 4, 3  # of bars on each side
 
 FIELD_WHITE_OUT = 0.85  # so much of its white is taken out of each field
-WHITE_OUT = 0.6  # and out of the mean of several, because different colours together are pale again
 LIFT = 0.55  # light to this power: a dim scene would hardly show on a wall
 
 NEAR, WIDER, WIDEST = 0.07, 0.16, 0.6  # how much of the picture a light looks at: beside the screen, more for each metre, and at most (standard deviation, 1 = its width)
@@ -129,8 +129,8 @@ def clear(fields: Fields) -> Fields:
 
 
 def glow(red: float, green: float, blue: float) -> Point:
-    """The colour that a light shows for this one of the picture."""
-    white = WHITE_OUT * min(red, green, blue)
+    """The clear colour that a light shows for this one of the picture. Several colours together are pale again, so what they share goes out here."""
+    white = min(red, green, blue)
     top = max(red, green, blue) - white
     if top <= BLACK:
         return 0.0, 0.0, 0.0
@@ -251,7 +251,9 @@ class TvLight(LiveLight):
         out.clear()
         for first, second, share in self._between[lamp]:
             (r, g, b), (x, y, z) = colours[first], colours[second]
-            out.extend((r + (x - r) * share, g + (y - g) * share, b + (z - b) * share))
+            r, g, b = r + (x - r) * share, g + (y - g) * share, b + (z - b) * share
+            white = min(r, g, b)  # on the way from one colour to another, there is some again
+            out.extend((r - white, g - white, b - white))
 
 
 def _neighbours(place: float, count: int) -> tuple[int, int, float]:

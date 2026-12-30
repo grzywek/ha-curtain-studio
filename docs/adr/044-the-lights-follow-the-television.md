@@ -22,7 +22,10 @@ An app on the projector can capture the screen instead. The owner tried Universa
   - the strip in the hallway shows the right side
 
   Lights further from the screen show a wider part and follow more slowly.
-- **It is a glow, not a copy.** The coloured parts of the picture decide the colour of the light, while white and grey parts add little. In 2.37.0, only half of the white was removed from the colours, and on the first evening the owner saw too much white: most television pictures are pale, and on a wall all pale colours look like the same white. Now about nine tenths are removed. Dim scenes are brightened a little, and a black picture leaves the room dark. Black bars around a film are ignored.
+- **It is a glow in clear colours, not a copy.** The light takes its colour only from the coloured parts of the picture. White and grey parts add nothing, and the white LEDs of a strip stay off. Dim scenes are brightened a little. If the picture is black or has no colours, the room stays dark. Black bars around a film are ignored.
+- **There is no white in the light, because the owner saw too much of it with both versions on the first evening.** Most television pictures are pale, and on a wall all pale colours look like the same white.
+  - 2.37.0 removed only half of the white.
+  - 2.37.1 removed nine tenths, but the strips' white LEDs still outshone the colours. They got at least one brightness step with each colour that had some white in it, and a strip that is set as dim as for television has only a few steps of colour.
 - **The television has its own brightness** for the curtain, the strips and the lamps, because light in the room washes out the black in a projected picture. The curtain and the lamps start low.
 - **The lighting mode decides only how fast the light follows.** It is slow in calm, where nothing goes dark suddenly, and faster in normal and party.
 

@@ -234,7 +234,7 @@ To make each light match the part of the picture nearest to it, add the screen t
 - **Music:** songs come first. The lights return to the picture about ten seconds after the music ends, or after a 15-second pause.
 - **Normal light:** a strip or lamp that is already on stays as it is. Switch it off, and it joins in.
 - **Black picture:** apps with copy protection, such as Netflix, hide their picture from other apps. The lights go dark, and after a minute they return to what they were before.
-- **Only white light:** some devices also hide HDR videos. Choose a lower quality in the video app, for example 1080p.
+- **Picture without colours:** Curtain Studio leaves white out of the light, so the lights stay dark during a black-and-white film. This can also happen with HDR videos, because some devices hide their colours. If it does, choose a lower quality in the video app, for example 1080p.
 
 Only one device can send its picture. If you get another projector, the tab Room asks whether to use it.
 

@@ -140,6 +140,18 @@ async def test_a_dark_scene_is_a_dark_room_and_a_black_app_gives_the_lights_back
     assert strip(home)[0] > 90
 
 
+async def test_a_picture_without_colours_is_a_dark_room_and_the_page_says_why(hass: HomeAssistant, home) -> None:
+    home.projector.show(RED)
+    await home.time.advance(5)
+    home.projector.show((200, 200, 200))
+    await home.time.advance(90)
+    assert strip(home) == (0, 0, 0) and home.tv.state == "playing"  # it is no black picture, so the lights stay with it
+    assert "no colours" in home.tv.status()["text"] and "HDR" in home.tv.status()["text"]
+    home.projector.show(RED)
+    await home.time.advance(5)
+    assert strip(home)[0] > 90 and home.tv.status()["text"] == "The lights follow the picture."
+
+
 async def test_nothing_begins_while_the_picture_is_black_or_the_switch_is_off(hass: HomeAssistant, home) -> None:
     home.projector.show(BLACK)
     await home.time.advance(10)
