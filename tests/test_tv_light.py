@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import colorsys
+
 import pytest
 
 from custom_components.curtain_studio import lamps
-from custom_components.curtain_studio.tv_light import BARS_S, COLS, ROWS, SIDE, Bars, Points, TvCurtain, TvLight, clear, curtain_looks, glow, looks, shrink
+from custom_components.curtain_studio.tv_light import BARS_S, COLS, ROWS, SIDE, Bars, Colours, Points, TvCurtain, TvLight, curtain_looks, glow, looks, shrink
 from custom_components.curtain_studio.tv_pictures import Picture
 from custom_components.curtain_studio.wled_protocol import with_white
 
@@ -37,7 +39,7 @@ def thirds(x: float, _y: float) -> tuple[int, int, int]:
     return RED if x < 1 / 3 else GREEN if x < 2 / 3 else BLUE
 
 
-def settled(fields, lamp: str) -> list[tuple[float, float, float]]:
+def settled(seen, lamp: str) -> list[tuple[float, float, float]]:
     """The cells of a lamp, once they show the picture."""
     class Clock:
         at = 0.0
@@ -46,10 +48,54 @@ def settled(fields, lamp: str) -> list[tuple[float, float, float]]:
             return self.at
 
     clock, out = Clock(), []
-    light = TvLight(lambda: fields, LAMPS, lambda: ROOM, time=clock)
+    light = TvLight(lambda: seen, LAMPS, lambda: ROOM, time=clock)
     for clock.at in (0.0, 60.0):
         light.put("normal", clock.at, out, lamp)
     return list(zip(out[::3], out[1::3], out[2::3], strict=True))
+
+
+def news(x: float, y: float) -> tuple[int, int, int]:
+    """A news channel: dark blue, a yellow bar at the bottom, a white one above it, and somebody in the middle."""
+    if x > 0.2 and 0.8 < y < 0.97:
+        return 215, 205, 40
+    if x > 0.2 and 0.7 < y < 0.8:
+        return 230, 230, 248
+    return (150, 110, 95) if 0.35 < x < 0.65 and 0.2 < y < 0.7 else (18, 30, 120)
+
+
+def hue(colour) -> float:
+    return 360 * colorsys.rgb_to_hsv(*colour)[0]
+
+
+def test_no_light_shows_a_colour_that_is_not_in_the_picture() -> None:
+    """The owner on 2026-12-30, with a photo of the news: "where does the pink come from? there is nothing like it on the screen". It was what is left of blue and yellow together
+    without their white."""
+    seen = Colours(shrink(painted(news)))
+    there = [hue(colour) for colour in ((18, 30, 120), (215, 205, 40), (150, 110, 95))]
+    curtain = TvCurtain(ROOM)
+    for now in (0.0, 60.0):
+        leds = [value / 170 for value in curtain.picture(seen, now, "normal", 1.0)]
+    cells = [cell for lamp in ("below", "hall", "sofa") for cell in settled(seen, lamp)] + list(zip(leds[::3], leds[1::3], leds[2::3], strict=True))
+    for cell in cells:
+        if max(cell) > 0.08:  # where two colours meet, it is nearly dark
+            assert min(abs(hue(cell) - each) for each in there) < 25, cell
+    below = settled(seen, "below")
+    assert abs(hue(below[0]) - there[0]) < 25 and abs(hue(below[-1]) - there[1]) < 25  # each where it is on the screen
+
+
+def test_two_colours_that_are_equally_strong_do_not_make_a_light_jump() -> None:
+    """Noise in the picture decides which one is stronger at the moment."""
+    points = Points(looks(ROOM, "sofa", 1))
+    shown = set()
+    for n in range(40):
+        middle = 0.5 + 0.03 * (-1) ** n
+        light = points.follow(Colours(shrink(painted(lambda x, _y, m=middle: BLUE if x < m else (255, 255, 0)))), n / 5, "normal")[0]
+        if n > 5:
+            shown.add(round(hue(light) / 30))
+    assert len(shown) == 1
+    for n in range(40, 60):
+        last = points.follow(Colours(shrink(painted(lambda x, _y: BLUE if x < 0.1 else (255, 255, 0)))), n / 5, "normal")[0]
+    assert abs(hue(last) - 60) < 10  # and one that is clearly stronger still wins
 
 
 @pytest.mark.parametrize("strength", [0.04, 0.1, 0.3, 1.0])
@@ -59,7 +105,7 @@ def test_the_white_leds_of_a_strip_stay_dark(strength: float) -> None:
     colours = [(196, 203, 218), (188, 160, 145), WHITE, (90, 120, 60), (200, 60, 70), (20, 24, 40)]
     for shift in range(6):
         picture = shrink(painted(lambda x, _y, s=shift: colours[(int(6 * x) + s) % 6]))
-        cells = [value for cell in settled(clear(picture), "below") for value in cell]
+        cells = [value for cell in settled(Colours(picture), "below") for value in cell]
         sent = with_white(lamps.Spread(26, 26).light(cells, strength))
         assert max(sent[3::4]) == 0 and max(sent) > 0
         assert all(min(sent[n : n + 3]) == 0 for n in range(0, len(sent), 4))  # else WLED adds the white by itself (Dual)
@@ -73,13 +119,13 @@ def test_a_picture_of_any_size_becomes_the_same_fields(size) -> None:
 
 
 def test_the_strip_under_the_screen_shows_its_bottom_edge_from_left_to_right() -> None:
-    cells = settled(clear(shrink(painted(lambda x, y: thirds(x, y) if y > 0.7 else WHITE))), "below")
+    cells = settled(Colours(shrink(painted(lambda x, y: thirds(x, y) if y > 0.7 else WHITE))), "below")
     strongest = [max(range(3), key=cell.__getitem__) for cell in cells]
     assert strongest == sorted(strongest) and strongest[:7] == [0] * 7 and strongest[-7:] == [2] * 7 and strongest[13] == 1
 
 
 def test_the_hallway_shows_the_right_side_and_the_curtain_the_left_one() -> None:
-    fields = shrink(painted(thirds))
+    fields = Colours(shrink(painted(thirds)))
     near = settled(fields, "hall")[36]  # beside the screen
     assert near[2] > 3 * near[0]
     curtain = TvCurtain(ROOM)
@@ -112,16 +158,16 @@ def test_a_black_picture_is_a_dark_room_and_dim_ones_are_lifted() -> None:
 @pytest.mark.parametrize(("name", "colour"), [("studio", (196, 203, 218)), ("skin", (188, 160, 145)), ("snow", (230, 235, 243)), ("sky", (150, 180, 220))])
 def test_pale_pictures_give_colour_and_not_white(name: str, colour) -> None:
     """The owner on 2026-12-30, on the first evening: "there is too much white". Most of what is on television is pale."""
-    red, green, blue = settled(clear(shrink(painted(lambda *_: colour))), "below")[5]
+    red, green, blue = settled(Colours(shrink(painted(lambda *_: colour))), "below")[5]
     assert min(red, green, blue) < 0.4 * max(red, green, blue), name
     order = sorted(range(3), key=colour.__getitem__)
     assert sorted(range(3), key=(red, green, blue).__getitem__) == order  # and it is the colour of the picture
 
 
 def test_white_gives_no_light_and_a_little_colour_in_it_counts() -> None:
-    white, grey, colourful = (settled(clear(shrink(painted(lambda *_, c=c: c))), "below")[5] for c in (WHITE, (120, 120, 120), RED))
+    white, grey, colourful = (settled(Colours(shrink(painted(lambda *_, c=c: c))), "below")[5] for c in (WHITE, (120, 120, 120), RED))
     assert max(white) == max(grey) == 0 and max(colourful) > 0.99
-    mixed = settled(clear(shrink(painted(lambda x, _y: BLUE if int(20 * x) % 4 == 0 else WHITE))), "sofa")[0]  # a quarter is blue
+    mixed = settled(Colours(shrink(painted(lambda x, _y: BLUE if int(20 * x) % 4 == 0 else WHITE))), "sofa")[0]  # a quarter is blue
     assert mixed[2] > 3 * mixed[0]
 
 
@@ -157,7 +203,7 @@ def test_a_black_picture_changes_nothing_about_the_bars() -> None:
 
 @pytest.mark.parametrize(("mode", "after_a_second"), [("calm", (0.35, 0.7)), ("normal", (0.0, 0.1)), ("party", (0.0, 0.02))])
 def test_in_calm_nothing_goes_dark_suddenly(mode: str, after_a_second: tuple[float, float]) -> None:
-    points, bright = Points(looks(ROOM, "below", 1)), shrink(painted(lambda *_: RED))
+    points, bright = Points(looks(ROOM, "below", 1)), Colours(shrink(painted(lambda *_: RED)))
     for now in (0.0, 60.0):
         points.follow(bright, now, mode)
     seen = [points.follow(None, 60 + n / 30, mode)[0][0] for n in range(31)]
@@ -170,6 +216,6 @@ def test_every_clear_colour_gives_the_curtain_the_same_light_and_none_too_much()
     for colour in (RED, GREEN, BLUE, WHITE):
         curtain = TvCurtain(ROOM)
         for now in (0.0, 60.0):
-            leds = curtain.picture(shrink(painted(lambda *_, c=colour: c)), now, "normal", 1.0)
+            leds = curtain.picture(Colours(shrink(painted(lambda *_, c=colour: c))), now, "normal", 1.0)
         light = sum(leds) / 400
         assert light == 0 if colour is WHITE else 168 <= light <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)

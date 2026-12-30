@@ -31,7 +31,7 @@ from .const import DOMAIN
 from .lamps import MIDDLE
 from .lighting import TELEVISION, Lighting, curtain_share
 from .lights_file import SIGNAL_LIGHTING
-from .tv_light import BLACK, Bars, Fields, TvCurtain, TvLight, clear, shrink
+from .tv_light import BLACK, Bars, Colours, TvCurtain, TvLight, shrink
 from .tv_pictures import PORT, Picture, Pictures
 from .wire import PICTURE_S
 from .wired_player import START_FADE_S, WiredEngine
@@ -106,7 +106,7 @@ class Television:
         self._task: asyncio.Task | None = None
         self._light: TvLight | None = None
         self._read: Picture | None = None
-        self._fields: Fields | None = None
+        self._seen: Colours | None = None
         self._bars = Bars()
         self._bright_at = -1e9  # when the picture was not black the last time
         self._coloured_at = -1e9  # and when it had a colour
@@ -260,17 +260,17 @@ class Television:
         return " ".join(said)
 
     # ---------------------------------------------------------------- the picture
-    def fields(self) -> Fields | None:
-        """The newest picture as fields of light, made once for everybody who asks."""
+    def seen(self) -> Colours | None:
+        """The colours of the newest picture, worked out once for everybody who asks."""
         if (picture := self.pictures.latest) is not self._read:
             self._read = picture
             whole = None if picture is None else self._bars.cut(shrink(picture), self.time.now())
             if whole is not None and max(map(max, whole)) > BLACK:
                 self._bright_at = self.time.now()
-            self._fields = None if whole is None else clear(whole)
-            if whole is not None and max(max(rgb) - min(rgb) for rgb in zip(*whole, strict=True)) > COLOURLESS:
+            self._seen = None if whole is None else Colours(whole)
+            if self._seen is not None and any(max(values) > COLOURLESS for values in self._seen.kinds.values()):
                 self._coloured_at = self.time.now()
-        return self._fields
+        return self._seen
 
     # ---------------------------------------------------------------- when the lights follow
     async def _run(self) -> None:
@@ -289,7 +289,7 @@ class Television:
 
     async def _look(self) -> None:
         now = self.time.now()
-        self.fields()
+        self.seen()
         if self.address is None and self.pictures.latest is not None and self.pictures.sender is not None:
             self.address = self.pictures.sender
             await self._save()
@@ -324,7 +324,7 @@ class Television:
             if self.auto_shows is not None:
                 self.auto_shows.lost_lights(runner.player)
         self.show = TvShow(self.time, self.levels)
-        self._light = TvLight(self.fields, self.lighting.lamps, lambda: self.room.file if self.room is not None else None, time=self.time)
+        self._light = TvLight(self.seen, self.lighting.lamps, lambda: self.room.file if self.room is not None else None, time=self.time)
         self.left_out = await self.lighting.room.everyday(self._lamps())
         self._asked_at, self._taken, self._tried_at = self.time.now(), False, -1e9
 
@@ -393,7 +393,7 @@ class Television:
             if self._leaving:
                 leaves = now if leaves is None else leaves
                 share *= max(0.0, 1 - (now - leaves) / LEAVE_S)
-            picture = curtain.picture(self.fields(), now, self.lighting.mode, share)
+            picture = curtain.picture(self.seen(), now, self.lighting.mode, share)
             wait = PICTURE_S
             if picture != shown:
                 await engine.send(picture, brightness=100, fade=fade, hold=PICTURE_S)

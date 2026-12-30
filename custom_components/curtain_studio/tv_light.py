@@ -11,6 +11,10 @@ pictures a little. So there is no white in the light at all, and the white LEDs 
 (2026-12-30): most of a television picture is pale, on a wall all pale colours look like the same white, and white LEDs outshine the colours beside them. A picture without colours is a
 dark room, like a black one.
 
+**No colour that is not in the picture.** Colours are never mixed. Where a light sees several, it takes the strongest one (`Colours`, `Points`). The mean of the blue and the yellow of a
+news channel is grey, and what was left of it without its white was a strong pink that nobody could find on the screen (the owner, 2026-12-30). On the way from one colour to another,
+a light gets dim in between.
+
 The lighting mode of the home only decides how fast the light follows. In calm, nothing goes dark suddenly.
 
 This is plain Python in the event loop, because Home Assistant has no numpy: a new picture takes about a millisecond, a new state of the lamps a tenth of that.
@@ -39,13 +43,14 @@ BLACK = 0.006  # of the light of white: a field with less is black. A film's bla
 BARS_S = 2.0  # black bars count once they have been there so long: a dark scene has dark edges too
 MOST_ROWS, MOST_COLS = 4, 3  # of bars on each side
 
-FIELD_WHITE_OUT = 0.85  # so much of its white is taken out of each field
+HUES = 12  # kinds of colours. A light shows one of them with its two neighbours: together a quarter of the circle, and no mixture of them is a colour from elsewhere
+STAYS = 1.3  # so much stronger another colour has to be before a light changes to it: two that are equally strong would make it jump
 LIFT = 0.55  # light to this power: a dim scene would hardly show on a wall
 
 NEAR, WIDER, WIDEST = 0.07, 0.16, 0.6  # how much of the picture a light looks at: beside the screen, more for each metre, and at most (standard deviation, 1 = its width)
 QUICK_S, SLOWER_S, SLOWEST_S = 0.35, 0.25, 1.2  # how slowly it follows: beside the screen, more for each metre, and at most
 PACE = {CALM: 3.0, NORMAL: 1.0, PARTY: 0.6}
-POINTS = 16  # of a light have colours of their own; its cells lie between them
+POINTS, NEAR_POINTS = 8, 32  # so many places of a light have colours of their own; its cells lie between them. Beside the screen, each cell has one
 SIDE = 5  # points of the curtain in each direction
 
 Fields = tuple[list[float], list[float], list[float]]  # red, green and blue of all fields, row by row, as linear light from 0 to 1
@@ -117,19 +122,37 @@ class Bars:
             self.rows, self.cols = rows, cols
 
 
-def clear(fields: Fields) -> Fields:
-    """The fields without most of their white. White itself gets dim. It is not made up for: a white wall would light the room in the tint that it happens to have."""
-    out: Fields = ([], [], [])
-    for red, green, blue in zip(*fields, strict=True):
-        white = FIELD_WHITE_OUT * min(red, green, blue)
-        out[0].append(red - white)
-        out[1].append(green - white)
-        out[2].append(blue - white)
-    return out
+class Colours:
+    """The colours of a picture without their white, sorted by kind. White, grey and black fields have none."""
+
+    def __init__(self, fields: Fields) -> None:
+        self.kinds: dict[int, list[float]] = {}  # how strong each field is, for each kind of colour that the picture has
+        self._found: list[tuple[int, int, Point]] = []  # a field, its kind and its colour
+        self._near: dict[int, Fields] = {}
+        for n, (red, green, blue) in enumerate(zip(*fields, strict=True)):
+            white, top = min(red, green, blue), max(red, green, blue)
+            strong = top - white
+            if strong <= BLACK:
+                continue
+            turn = ((green - blue) / strong % 6 if top == red else (blue - red) / strong + 2 if top == green else (red - green) / strong + 4) / 6
+            kind = int(turn * HUES + 0.5) % HUES
+            self.kinds.setdefault(kind, [0.0] * FIELDS)[n] = strong
+            self._found.append((n, kind, (red - white, green - white, blue - white)))
+
+    def near(self, kind: int) -> Fields:
+        """The fields with a colour of this kind or a neighbouring one. The others are black."""
+        if kind not in self._near:
+            out: Fields = ([0.0] * FIELDS, [0.0] * FIELDS, [0.0] * FIELDS)
+            for n, own, colour in self._found:
+                if (own - kind + 1) % HUES <= 2:
+                    for values, value in zip(out, colour, strict=True):
+                        values[n] = value
+            self._near[kind] = out
+        return self._near[kind]
 
 
 def glow(red: float, green: float, blue: float) -> Point:
-    """The clear colour that a light shows for this one of the picture. Several colours together are pale again, so what they share goes out here."""
+    """The clear colour that a light shows for this one of the picture."""
     white = min(red, green, blue)
     top = max(red, green, blue) - white
     if top <= BLACK:
@@ -190,7 +213,8 @@ class Points:
         self.looks = looks
         self.colours: list[Point] = [(0.0, 0.0, 0.0)] * len(looks)
         self._aims = list(self.colours)
-        self._fields: Fields | None = None
+        self._kinds: list[int | None] = [None] * len(looks)
+        self._seen: Colours | None = None
         self._at: float | None = None
         self._shares = [self._share(look) for look in looks]
 
@@ -204,14 +228,28 @@ class Points:
         whole = sum(rows) * sum(cols)
         return [row * col / whole for row in rows for col in cols]
 
-    def follow(self, fields: Fields | None, now: float, mode: str) -> list[Point]:
-        """The colours at this moment. `fields`: the newest picture, or None for a black one."""
-        if fields is not self._fields:
-            self._fields = fields
-            if fields is None:
+    def _aim(self, n: int, seen: Colours) -> Point:
+        """The strongest colour in what a point sees. Its light is the share that this colour has there."""
+        shares = self._shares[n]
+        strong = {kind: math.sumprod(shares, values) for kind, values in seen.kinds.items()}
+
+        def around(kind: int) -> float:
+            return sum(strong.get((kind + away) % HUES, 0.0) for away in (-1, 0, 1))
+
+        kind, before = max(strong, key=around), self._kinds[n]
+        if before is not None and STAYS * around(before) >= around(kind):
+            kind = before
+        self._kinds[n] = kind
+        return glow(*(math.sumprod(shares, values) for values in seen.near(kind)))
+
+    def follow(self, seen: Colours | None, now: float, mode: str) -> list[Point]:
+        """The colours at this moment. `seen`: the newest picture, or None for a black one."""
+        if seen is not self._seen:
+            self._seen = seen
+            if seen is None or not seen.kinds:
                 self._aims = [(0.0, 0.0, 0.0)] * len(self.looks)
             else:
-                self._aims = [glow(*(math.sumprod(shares, values) for values in fields)) for shares in self._shares]
+                self._aims = [self._aim(n, seen) for n in range(len(self.looks))]
         since, self._at = 0.0 if self._at is None else now - self._at, now
         if since > 0:
             pace, out = PACE[mode], []
@@ -228,9 +266,9 @@ class TvLight(LiveLight):
     bright_as = NORMAL  # the modes do not change how bright the lamps get: the television has settings of its own
 
     def __init__(
-        self, fields: Callable[[], Fields | None], lamps: list[dict[str, Any]], room: Callable[[], dict[str, Any] | None], *, time: TimeSource = REAL_TIME
+        self, seen: Callable[[], Colours | None], lamps: list[dict[str, Any]], room: Callable[[], dict[str, Any] | None], *, time: TimeSource = REAL_TIME
     ) -> None:
-        self._fields, self._where = fields, room
+        self._seen, self._where = seen, room
         self._points: dict[str, Points] = {}
         self._between: dict[str, list[tuple[int, int, float]]] = {}
         super().__init__(lambda: None, lamps, beats=lambda: ((), ()), time=time)
@@ -240,14 +278,16 @@ class TvLight(LiveLight):
         room, before, self._points, self._between = self._where(), self._points, {}, {}
         for lamp in lamps:
             cells = lamp["cells"]
-            count = min(cells, POINTS)
-            seen = looks(room, lamp["id"], count)
+            seen = looks(room, lamp["id"], min(cells, NEAR_POINTS))
+            if min(look.wide for look in seen) > 2 * NEAR:  # far away, neighbours show nearly the same
+                seen = looks(room, lamp["id"], min(cells, POINTS))
+            count = len(seen)
             old = before.get(lamp["id"])
             self._points[lamp["id"]] = old if old is not None and old.looks == seen else Points(seen)
             self._between[lamp["id"]] = [_neighbours((n + 0.5) / cells * count - 0.5, count) for n in range(cells)]
 
     def put(self, mode: str, t: float, out: list[float], lamp: str) -> None:
-        colours = self._points[lamp].follow(self._fields(), self.time.now(), mode)
+        colours = self._points[lamp].follow(self._seen(), self.time.now(), mode)
         out.clear()
         for first, second, share in self._between[lamp]:
             (r, g, b), (x, y, z) = colours[first], colours[second]
@@ -270,20 +310,24 @@ class TvCurtain:
         # A dim light has only a few steps. If all LEDs took the next one together, a slow change would be seen as a jump. So each rounds at a place of its own.
         self._round = [(x * 0.7548777 + y * 0.5698403 + 0.5) % 1.0 for y in range(HEIGHT) for x in range(WIDTH)]
 
-    def picture(self, fields: Fields | None, now: float, mode: str, share: float) -> list[int]:
+    def picture(self, seen: Colours | None, now: float, mode: str, share: float) -> list[int]:
         """Red, green and blue of every LED as linear light, for a curtain at full brightness. `share`: of its light, 0 to 1."""
         points = []
-        for r, g, b in self._points.follow(fields, now, mode):  # each colour gets the same light, whatever it is mixed from
+        for r, g, b in self._points.follow(seen, now, mode):  # each colour gets the same light, whatever it is mixed from
             whole = r + g + b
             light = share * LED_LIGHT * max(r, g, b) / whole if whole > 1e-9 else 0.0
             points.append((r * light, g * light, b * light))
         out: list[int] = []
         for (up, low, down, left, right, across), at in zip(self._cells, self._round, strict=True):
+            mixed = []
             for a, b, c, d in zip(points[up * SIDE + left], points[up * SIDE + right], points[low * SIDE + left], points[low * SIDE + right], strict=True):
                 above, below = a + (b - a) * across, c + (d - c) * across
-                value = above + (below - above) * down
+                mixed.append(above + (below - above) * down)
+            white = min(mixed)
+            for value in mixed:
+                value -= white
                 out.append(int(value + (at if value >= 2 else 0.5)))  # close to dark, single LEDs would stand out
         return out
 
 
-__all__ = ["Bars", "Fields", "Look", "Points", "TvCurtain", "TvLight", "clear", "curtain_looks", "glow", "look_from", "looks", "shrink"]
+__all__ = ["Bars", "Colours", "Fields", "Look", "Points", "TvCurtain", "TvLight", "curtain_looks", "glow", "look_from", "looks", "shrink"]

@@ -26,6 +26,7 @@ An app on the projector can capture the screen instead. The owner tried Universa
 - **There is no white in the light, because the owner saw too much of it with both versions on the first evening.** Most television pictures are pale, and on a wall all pale colours look like the same white.
   - 2.37.0 removed only half of the white.
   - 2.37.1 removed nine tenths, but the strips' white LEDs still outshone the colours. They got at least one brightness step with each colour that had some white in it, and a strip that is set as dim as for television has only a few steps of colour.
+- **Colours are never mixed.** When a light sees several colours, it shows the strongest one: the one with the most coloured light in its part of the picture. It switches only when another colour is clearly stronger. Up to 2.37.2, a light averaged the colours it saw. The owner sent a photo of a news channel with a blue background and a yellow bar: some lights were pink, though nothing on the screen was. Blue and yellow average to grey, and since the light leaves white out, a little pink was all that remained of that grey.
 - **The television has its own brightness** for the curtain, the strips and the lamps, because light in the room washes out the black in a projected picture. The curtain and the lamps start low.
 - **The lighting mode decides only how fast the light follows.** It is slow in calm, where nothing goes dark suddenly, and faster in normal and party.
 
