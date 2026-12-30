@@ -626,9 +626,17 @@ class Choreographies:
     def is_analysed(self, track: Track) -> bool:
         return any(self.dossiers.has(key) for keys in self._matches(track) for key in keys)
 
+    def _analyses(self, track: Track) -> list[str]:
+        """The keys of a track's analyses. That of the choreography which plays comes first: its times are the choreography's.
+
+        A song that is on a single and on an album can have two, and one may begin with more silence. Between them, only the bars can be compared, and
+        they do not say which bar is which. On 2026-12-30, the lights of a song were a whole bar early because of that."""
+        playing = (self.find(track).id or "").partition(":")[0]
+        return sorted((k for group in self._matches(track) for k in group if self.dossiers.has(k)), key=lambda k: k != playing)
+
     async def analysed_bars(self, track: Track) -> list[float]:
         """When the bars of an analysed track start."""
-        for key in [k for group in self._matches(track) for k in group if self.dossiers.has(k)]:
+        for key in self._analyses(track):
             tempo = ((await self.dossiers.async_get(key)) or {}).get("tempo") or {}
             if bars := [float(bar["start"]) for bar in tempo.get("bars") or []]:
                 return bars
@@ -636,7 +644,7 @@ class Choreographies:
 
     async def measured(self, track: Track, bands: Callable[[str], Awaitable[bytes | None]]) -> Measured | None:
         """What place.py needs of a track's analysis; `bands` reads the measurements of a song (measurements.py). None: there is no analysis."""
-        for key in [k for group in self._matches(track) for k in group if self.dossiers.has(k)]:
+        for key in self._analyses(track):
             if (found := await bands(key)) is None:
                 continue
             tempo = ((await self.dossiers.async_get(key)) or {}).get("tempo") or {}

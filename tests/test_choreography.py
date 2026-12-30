@@ -221,6 +221,31 @@ async def test_the_analysis_is_found_when_another_release_lists_other_artists(de
     assert (await desk.store.next(WORKER))["key"] == KEY and waiting not in desk.store.songs
 
 
+async def test_the_place_comes_from_the_analysis_that_the_choreography_was_made_from(desk) -> None:
+    """2026-12-30: a song had two analyses, of a single and of an album. The one from the album began 1.5 s earlier and fitted the reported length better.
+    So the place in the song came from it, and the lights were a whole bar off."""
+    await analysed(desk)
+    album = {**SONG, "uris": ["tidal://track/album"], "duration": SONG["duration"] - 0.4}
+    earlier = example()
+    earlier["song"] = {**earlier["song"], **album}
+    for bar in earlier["tempo"]["bars"]:
+        bar["start"] = round(bar["start"] + 0.1, 3)
+    await desk.dossiers.async_save(dossier_key(album["uris"]), earlier)
+    await desk.store.request(SONG)
+    await desk.store.next(WORKER)
+    await desk.store.store(file())
+    track = Track("", SONG["title"], SONG["artist"], "", album["duration"], "spotify_connect://audio_source/x")
+
+    async def bands(key: str) -> bytes:
+        return key.encode()
+
+    found, bars = await desk.store.measured(track, bands), await desk.store.analysed_bars(track)
+    assert found.bands == KEY.encode() and found.bars == bars
+    await desk.store.switch(KEY, False)  # without its choreography, the length decides
+    assert (await desk.store.measured(track, bands)).bands == dossier_key(album["uris"]).encode()
+    assert await desk.store.analysed_bars(track) != bars
+
+
 async def test_a_request_does_not_take_the_analysis_of_another_song(desk) -> None:
     await analysed(desk)
     desk.store.playlist_limit = lambda: 10
