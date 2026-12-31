@@ -46,6 +46,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_KEY = f"{DOMAIN}.television"
 STORE_VERSION = 1
+ITEM = "Television"  # what the curtain says that it shows
 LEVELS = {"curtain": 40, "strips": MIDDLE, "lamps": 30}  # the curtain and the ceiling light the screen, so they begin low
 SERVICE = "_hyperiond-flatbuf._tcp.local."  # the name by which apps look for a server like this one. It is longer than the standard allows, so it is registered with strict=False
 
@@ -377,7 +378,7 @@ class Television:
         if self._was_off is None:
             self._was_off = engine.showing == "off" or engine.link.state.get("power") is False
         self._engine, self._leaving = engine, False
-        self._serial = await engine.start("television", lambda: self._draw(engine), origin="show", item="Television")
+        self._serial = await engine.start("television", lambda: self._draw(engine), origin="show", item=ITEM)
 
     async def _draw(self, engine: WiredEngine) -> None:
         curtain, shown, fade = TvCurtain(self.room.file if self.room is not None else None), None, START_FADE_S

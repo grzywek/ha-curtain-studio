@@ -17,6 +17,7 @@ from custom_components.curtain_studio.clock import REAL_TIME
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.lighting import Lighting
 from custom_components.curtain_studio.runner import ShowManager
+from custom_components.curtain_studio.showing import showing
 from custom_components.curtain_studio.showmodel import ShowStore
 from custom_components.curtain_studio.tv import LEAVE_S, PAUSED_S, QUIET_S, SILENT_S, Television
 from custom_components.curtain_studio.tv_pictures import PORT, Picture, Pictures
@@ -116,7 +117,7 @@ async def test_all_lights_follow_the_picture_and_go_back_when_it_ends(hass: Home
     red = strip(home)
     assert red[0] == pytest.approx(0.4 * 255, abs=2) and red[1:] == (0, 0)
     assert curtain(home)[0] > 5000 and curtain(home)[1] == 0
-    assert hass.states.get("light.sofa").state == "on"
+    assert hass.states.get("light.sofa").state == "on" and showing(hass, home.engine)["kind"] == "television"
     home.projector.show(GREEN)
     await home.time.advance(10)
     assert strip(home)[1] > 90 and strip(home)[0] == 0 and curtain(home)[0] == 0

@@ -597,7 +597,7 @@ build them in the Home tab and save them to the library, then `play` the library
 Entities (one device per curtain):
 - *Curtain Studio* light: on/off, colour, brightness, effects and (on Bluetooth) built-in scenes
 - *Schedule* switch: whether this curtain follows the schedule
-- *Now showing* and *Status* sensors
+- *Now showing* and *Status* sensors. During a show, the attributes of *Now showing* say what kind it is (`kind`, for example `own` for a choreography made for the song and `default` for one of the default choreographies), which default choreography it is (`choreography`), the song (`title`, `artist`), and whether the light of the lamps was designed for the song (`room_light`).
 - *Brightness* number
 - *Message* text, *Text mode* and *Text colour* selects. Typing into *Message* shows it.
 - *Stop* and *Show clock* buttons

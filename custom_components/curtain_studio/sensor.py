@@ -8,6 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .entity import EngineEntity
+from .showing import showing
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEntitiesCallback) -> None:
@@ -59,4 +60,4 @@ class NowShowingSensor(EngineEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {"origin": self.engine.status.get("origin"), "job": self.engine.status.get("job")}
+        return {"origin": self.engine.status.get("origin"), "job": self.engine.status.get("job"), **showing(self.hass, self.engine)}

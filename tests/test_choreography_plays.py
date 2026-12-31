@@ -16,6 +16,7 @@ from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.dossier import DossierStore
 from custom_components.curtain_studio.moods import Setting
 from custom_components.curtain_studio.runner import BETWEEN_S, LOOK_FADE_S
+from custom_components.curtain_studio.showing import showing
 from custom_components.curtain_studio.sources import preview_action
 from custom_components.curtain_studio.view import CurtainView
 from custom_components.curtain_studio.wire import PICTURE_S
@@ -208,6 +209,8 @@ async def test_a_song_with_its_own_choreography_plays_it(hass: HomeAssistant, st
     await start_song(hass, stage)
     status = await settle(stage, "choreography")
     assert status["line"] == "Playing the song's own choreography." and status["action"] is None
+    now = showing(hass, stage.engine)
+    assert (now["kind"], now["choreography"], now["title"]) == ("own", None, track()["name"])
     (runner,) = stage.manager.runners.values()
     await stage.time.run_until(stage.started + 6)
     assert list(stage.manager.runners.values()) == [runner] and stage.mass.calls == []  # no draft follows that would start it again
@@ -239,9 +242,10 @@ async def test_it_plays_before_music_assistant_has_analysed_the_song(hass: HomeA
 
 
 async def test_a_song_without_one_keeps_its_scene(hass: HomeAssistant, stage) -> None:
+    assert showing(hass, stage.engine) == {"kind": None, "choreography": None, "title": None, "artist": None, "room_light": None}
     await start_song(hass, stage)
     await settle(stage, "draft")
-    assert look_of(stage)["type"] == "prelude"
+    assert look_of(stage)["type"] == "prelude" and showing(hass, stage.engine)["kind"] == "scene"
 
 
 async def test_a_saved_show_comes_first(hass: HomeAssistant, stage) -> None:
@@ -252,6 +256,8 @@ async def test_a_saved_show_comes_first(hass: HomeAssistant, stage) -> None:
     await settle(stage, "show")
     (runner,) = stage.manager.runners.values()
     assert runner.show["id"] == show["id"]
+    hass.data[DOMAIN]["shows"] = stage.store
+    assert (showing(hass, stage.engine)["kind"], showing(hass, stage.engine)["choreography"]) == ("saved_show", "By hand")
     await stage.choreographies.store(file(song))  # another version arrives while it plays
     await stage.time.advance(1)
     assert list(stage.manager.runners.values()) == [runner]
@@ -374,6 +380,7 @@ async def test_a_song_without_its_own_gets_a_universal_one(hass: HomeAssistant, 
     await start_song(hass, stage)
     status = await settle(stage, "choreography")
     assert status["line"] == "Playing the universal choreography “Tide”." and status["label"] == "Universal choreography"
+    assert (showing(hass, stage.engine)["kind"], showing(hass, stage.engine)["choreography"]) == ("default", "Tide")
     await playing(stage, f"{key}:tide")
     assert colour(stage) == "tide" and stage.auto.shows(MA_PLAYER) == "tide"
 

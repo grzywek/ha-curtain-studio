@@ -14,6 +14,7 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.curtain_studio.const import DOMAIN
 from custom_components.curtain_studio.lighting import LEVELS, STORE_KEY, Lighting, NeedsConfirmation
+from custom_components.curtain_studio.showing import showing
 from custom_components.curtain_studio.ws_lighting import LIGHTING_WS
 
 from .fakes import SONG, FakeTime
@@ -107,11 +108,14 @@ async def test_a_song_without_light_of_its_own_gets_it_from_the_curtain(hass: Ho
 
 
 async def test_light_that_arrives_during_its_song_plays_at_once(hass: HomeAssistant, room) -> None:
+    hass.data[DOMAIN].update(lighting=room.lighting, show_manager=room.manager, choreographies=room.choreographies)
     start = await play_show(hass, room, lane((0, room.look)))
     await room.time.run_until(start + 5)
+    now = showing(hass, room.engine)
+    assert (now["kind"], now["title"], now["room_light"]) == ("own", SONG["title"], "live")
     await room.choreographies.lights.take(room.key, light())
     await room.time.run_until(start + 8)
-    assert shown(room) == (0, 102, 0)
+    assert shown(room) == (0, 102, 0) and showing(hass, room.engine)["room_light"] == "designed"
 
 
 async def test_scenes_light_the_room_too(hass: HomeAssistant, room) -> None:
