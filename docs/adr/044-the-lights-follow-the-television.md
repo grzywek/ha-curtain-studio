@@ -15,7 +15,7 @@ An app on the projector can capture the screen instead. The owner tried Universa
 **The app sends its pictures to Curtain Studio, and Curtain Studio makes the light.** The app could send directly to WLED and Hue. But then two programs would control the same strip, which makes it flicker, and the app knows nothing about music.
 
 - **`tv_pictures.py` receives the pictures.** It supports the part of Hyperion's network protocol that the app uses. The protocol sends the whole picture, and the app needs only an address. A second app for Android TV, Hyperion Android Reborn, supports it too, so the owner can switch apps. No Python package is added.
-- **The port is closed until the owner switches the feature on.** The protocol has no password. The first device that then sends a picture is treated as the projector, and only its address may send. If another device tries, the page asks whether to use that one instead.
+- **The port is closed until the owner switches the feature on.** The protocol has no password. The first device that then sends a picture is treated as the projector, and only its address may send. If another device tries, the page asks whether to use that one instead. When the owner switches the feature off, the port stays open as long as the projector is connected, so that switching on again takes no time.
 - **`tv_light.py` turns a picture into light.** Each light shows the part of the picture nearest to it, based on the screen and light positions in the room file:
   - the strip under the screen shows the bottom edge, from left to right
   - the curtain by the window shows the left side

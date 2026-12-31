@@ -208,6 +208,11 @@ class AutoShows:
             self._consider(player, self.hass.states.get(player))
         self._let_go()
 
+    @property
+    def on(self) -> bool:
+        """Whether songs get lights (light with music)."""
+        return self._on
+
     @callback
     def _switched(self, player: str) -> None:
         """Light with music was switched on or off while this player may play a song."""

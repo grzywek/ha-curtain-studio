@@ -3,7 +3,8 @@
 An app on the projector sends small pictures (tv_pictures.py), and `tv_light.py` makes the light from them. `Television` decides when the lights follow, and is the only one that sends
 it: two senders on one strip make it flicker.
 
-- **Music comes first.** A show takes the curtain and the lamps at once, as from anything else. The television gets them back QUIET_S after the last show. A show whose
+- **Music comes first.** A show takes the curtain and the lamps at once, as from anything else. The television gets them back QUIET_S after the last show,
+  or at once while light with music is off. A show whose
   music is paused for PAUSED_S gives way, and starts again when the music plays on.
 - **Whose lamp.** The owner chooses for each lamp whether it follows the television: one that lights the screen takes its black away. A lamp that is on as an ordinary light when the television starts stays as it is, and joins in when somebody switches it off. A lamp that somebody uses
   during a film is his until the television is switched off and on, like during a song (docs/adr/033).
@@ -154,7 +155,7 @@ class Television:
             self.lighting.room.brightness_changed()
         if on is not None and on != self.on:
             self.on = on
-            await (self._listen() if on else self.shutdown())
+            await (self._listen() if on else self._rest())
         await self._save()
 
     async def allow(self, address: str) -> None:
@@ -178,9 +179,32 @@ class Television:
             _LOGGER.warning("Television: %s (%s)", self.problem, err)
             return
         self.state = WAITING
-        await self._announce()
+        self._follow()
+        self._wake()
+        self._tell()
+        await self._announce()  # this takes a second, and the lights need not wait for it
+
+    def _follow(self) -> None:
         if self._task is None:
             self._task = self.hass.async_create_background_task(self._run(), name="curtain_studio television", eager_start=False)
+
+    async def _rest(self) -> None:
+        """Switched off: all lights go back at once. The projector stays connected as long as it is: its app takes seconds to come back, and the owner
+        switches between music, television and normal light (2026-12-31)."""
+        if self.pictures.sender is None:
+            await self.shutdown()
+            return
+        await self._stop_following()
+        self.state, self.problem = OFF, ""
+        self._follow()
+        self._tell()
+
+    async def _stop_following(self) -> None:
+        task, self._task = self._task, None
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await self._end()
 
     async def _announce(self) -> None:
         """Let the app find Curtain Studio by itself. Without it, the owner types the address."""
@@ -209,13 +233,9 @@ class Television:
 
     async def shutdown(self) -> None:
         """Give all lights back and close the port. Safe to call more than once."""
-        task, self._task = self._task, None
-        if task is not None:
-            task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
+        await self._stop_following()
         await self.pictures.stop()
         await self._keep_quiet()
-        await self._end()
         self.state, self.problem = OFF, ""
         self._tell()
 
@@ -271,6 +291,11 @@ class Television:
     async def _run(self) -> None:
         while True:
             self._changed.clear()
+            if not self.on and self.pictures.sender is None:  # the projector has gone, and nobody waits for it
+                self._task = None
+                await self.pictures.stop()
+                await self._keep_quiet()
+                return
             try:
                 await self._look()
             except Exception:  # noqa: BLE001 - the next look tries again, and the lamps must not stay in the light of a film
@@ -278,11 +303,13 @@ class Television:
                 await self._end()
                 await self.time.sleep(TRY_AGAIN_S)
             self._tell()
-            await self.time.wait([self._changed], LOOK_S if self.show is not None or self.pictures.sender is not None else None)
+            await self.time.wait([self._changed], LOOK_S if self.on and (self.show is not None or self.pictures.sender is not None) else None)
             if self._changed.is_set():
                 await self.time.sleep(0.05)  # many things that change together
 
     async def _look(self) -> None:
+        if not self.on:
+            return
         now = self.time.now()
         self.seen()
         if self.address is None and self.pictures.latest is not None and self.pictures.sender is not None:
@@ -311,7 +338,8 @@ class Television:
         if self.manager.testing is not None or any(now - self._paused.get(r.id, now) < PAUSED_S for r in runners):
             self._music_at = now
             return True
-        return now - self._music_at < QUIET_S and not self._paused
+        follows = self.auto_shows is None or self.auto_shows.on  # else no song gets the lights after this one
+        return follows and now - self._music_at < QUIET_S and not self._paused
 
     async def _begin(self) -> None:
         for runner in [r for r in self.manager.runners.values() if not r.done and self._in_our_way(r)]:

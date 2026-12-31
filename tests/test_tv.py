@@ -97,7 +97,8 @@ async def home(hass: HomeAssistant, rig, monkeypatch):  # noqa: F811
 
 
 async def _runs(tv: Television, hass: HomeAssistant) -> None:
-    tv._task = hass.async_create_background_task(tv._run(), name="television", eager_start=False)  # noqa: SLF001
+    tv._follow()  # noqa: SLF001
+    tv._wake()  # noqa: SLF001
 
 
 def strip(home) -> tuple[int, int, int]:
@@ -184,10 +185,55 @@ async def test_music_takes_the_lights_at_once_and_the_picture_gets_them_back(has
     assert curtain(home)[0] > 5000 and curtain(home)[1] == 0
 
 
+async def test_without_light_with_music_the_picture_gets_the_lights_at_once(hass: HomeAssistant, home) -> None:
+    """The owner switched from music to television on 2026-12-31 and waited ten seconds for a song that would have got no lights anyway."""
+
+    class Shows:
+        on = False
+        lost_lights = staticmethod(lambda _player: None)
+
+    home.tv.auto_shows = Shows()
+    start = await play_show(hass, home, lane((0, home.look)))
+    home.projector.show(RED)
+    await home.time.run_until(start + 5)
+    assert home.tv.state == "music"
+    stopping = asyncio.get_running_loop().create_task(home.runner.stop("light with music is off"))
+    await home.time.advance(2)
+    assert stopping.done() and home.tv.state == "playing" and strip(home)[0] > 60
+
+
+async def test_switched_on_again_the_lights_follow_at_once_while_the_projector_is_there(hass: HomeAssistant, home) -> None:
+    """On 2026-12-31, the way from normal light to television took 4.5 seconds: the app on the projector had to connect again."""
+    home.projector.show(RED)
+    await home.time.advance(5)
+    assert strip(home)[0] > 90
+    task = asyncio.get_running_loop().create_task(home.tv.set(on=False))
+    await home.time.advance(3)
+    assert task.done() and not home.wled.live and home.tv.status()["state"] == "off" and home.tv.pictures.sender is not None
+    await home.time.advance(120)
+    assert not home.wled.live and hass.states.get("light.sofa").state == "off"
+    await home.tv.set(on=True)
+    await home.time.advance(1)
+    assert home.tv.state == "playing" and strip(home)[0] > 60
+    task = asyncio.get_running_loop().create_task(home.tv.set(on=False))
+    await home.time.advance(3)
+    stopped: list[bool] = []
+
+    async def stop() -> None:
+        stopped.append(True)
+
+    home.tv.pictures.stop = stop
+    home.projector.off()
+    home.tv._wake()  # noqa: SLF001 - what a real connection does
+    await home.time.advance(1)
+    assert task.done() and stopped == [True] and home.tv._task is None, "nobody listens for a projector that has gone"  # noqa: SLF001
+
+
 async def test_paused_music_gives_way_and_the_player_gets_its_lights_back_later(hass: HomeAssistant, home) -> None:
     lost: list[str] = []
 
     class Shows:
+        on = True
         lost_lights = staticmethod(lost.append)
 
     home.tv.auto_shows = Shows()
