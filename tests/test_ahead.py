@@ -58,7 +58,7 @@ async def test_the_board_takes_over_and_nobody_sees_it(hass: HomeAssistant, rig,
     taken_over = player.shown[0][0]
     assert taken_over - start < START_FADE_S + SURE_S + 0.5 and max(rig.board.times) < taken_over  # and then Home Assistant sends none, not even repeats
     gaps = [b - a for (a, _), (b, _) in zip(pictures, pictures[1:], strict=False) if a >= taken_over]
-    assert max(gaps) - min(gaps) < 0.005  # it follows how long the curtain needs for a picture
+    assert max(gaps) - min(gaps) < 0.01  # it follows how long the curtain needs for a picture, which each message says a little better
     assert rig.engine.status["fps"] == pytest.approx(15, abs=0.6) and player.missed == 0 and rig.runner.late == []
 
 
@@ -68,6 +68,15 @@ async def test_the_pictures_are_there_long_before_their_time(hass: HomeAssistant
     player.go_on()
     first, count, *_ = player.parts[-1]
     assert (first + count - player.last) * STEP == pytest.approx(AHEAD_S, abs=2)
+
+
+async def test_the_pictures_do_not_come_all_at_once(hass: HomeAssistant, rig, player) -> None:  # noqa: F811
+    """2026-12-31: when the countdown had left the curtain, 20 seconds of pictures went to the board at once, and the strip over the sofa flickered."""
+    start = await play_show(hass, rig, lane((0, rig.look)))
+    await rig.time.run_until(start + 20)
+    parts = [at for at, message in player.log if message[:1] == b"\x03"]
+    busiest = max(sum(at <= other < at + 1 for other in parts) for at in parts)
+    assert len(parts) >= 20 and busiest <= 9, "a second has the first four messages and five more"
 
 
 async def test_a_board_takes_only_as_much_as_it_has_room_for(hass: HomeAssistant, rig, player) -> None:  # noqa: F811

@@ -37,6 +37,8 @@ AHEAD_S = 20.0  # so long before their time the pictures leave, if the board has
 SURE_S = 1.0  # the board takes over when it has pictures for this long
 SOON_S = 0.4  # a change reaches the pictures after this time: until then, the board shows those that it has
 TICK_S = 0.5
+FIRST_S = 3.0  # so many seconds of pictures leave at once. The others follow one message at a time: all together, they took the Wi-Fi from the strips
+PACE_S = 0.2
 ASK_S = 1.0  # how often the board is asked for its time
 OPEN_S = 3.0
 SILENT_S = 3.0  # the board tells its state twice a second; a connection without it for this long is broken
@@ -357,17 +359,18 @@ class Ahead:
     async def _run(self) -> None:
         try:
             while self.trouble is None:
+                more = False
                 if await self._connected():
                     self.player.ask_time()
                     self._steer()
                     self._check()
-                    await self._feed()
+                    more = await self._feed()
                     if self._known:
                         self.until = math.inf if self._next >= self.last else self.leaves_at(self._next)
                 elif self.trouble is None:
                     self.until = self._held_until
                 self._poke.clear()
-                await self.time.wait([self._poke], TICK_S)
+                await self.time.wait([self._poke], PACE_S if more else TICK_S)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -438,23 +441,27 @@ class Ahead:
         elif self._known:
             self.trouble = "the board plays something else"
 
-    async def _feed(self) -> None:
+    async def _feed(self) -> bool:
+        """Send what the board needs now. True: there is more, and it can wait a moment."""
         while self.trouble is None and self.player.ready and self._next < self.last:
             number = self.number
             if self._next <= number:
                 self._next, self._waiting = number + math.ceil(SOON_S / self.step), None  # late: the ones before would not arrive in time
             if (self._next - number) * self.step > AHEAD_S:
-                return
+                return False
             if self._waiting is None:
                 turn, first, count = self._round, self._next, min(PART, self.last - self._next)
                 if count <= 0:
-                    return
+                    return False
                 packed = await self.time.work(self._draw, first, count)
                 if turn != self._round or first != self._next:
                     continue
                 self._waiting = first, count, packed
             if len(self._waiting[2]) > self.player.room:
-                return
+                return False
             self.player.pictures(*self._waiting)
             self._next += self._waiting[1]
             self._waiting = None
+            if (self._next - number) * self.step > FIRST_S:
+                return True
+        return False
