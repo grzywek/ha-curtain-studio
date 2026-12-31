@@ -70,6 +70,7 @@ FAILURES = 4  # so many commands without success in a row, and the lamp counts a
 TRY_AGAIN_S = 10.0
 CAN_GLIDE = 32  # LightEntityFeature.TRANSITION
 AHEAD_S = 0.03  # a Hue lamp shows a packet of the stream so much later
+OFF_S = 1.0  # Home Assistant knows after this time at the latest that a lamp is off
 STRIKE_S = 0.2  # how long a flash of a live light lasts in the stream
 
 COLOURS = {"xy", "hs", "rgb", "rgbw", "rgbww"}
@@ -234,6 +235,20 @@ class Bulb:
             self.forget()
             await self.give_back()
             self._tell(IDLE)
+
+    async def rejoin(self) -> None:
+        """He is done with it as normal light: it goes off for Home Assistant and plays along again at once."""
+        self.ordinary = False
+        try:
+            await self.hass.services.async_call("light", "turn_off", {"entity_id": self.entity_id}, blocking=True, context=self.context)
+        except (HomeAssistantError, vol.Invalid) as err:
+            _LOGGER.warning("%s could not be switched off before it plays along again: %s", self.entity_id, err)
+        until = self.time.now() + OFF_S  # what it is then is the state that it returns to
+        while (state := self.hass.states.get(self.entity_id)) is not None and state.state == STATE_ON and self.time.now() < until:
+            await self.time.sleep(0.05)
+        if self.state == TAKEN and not self.ordinary:
+            await self.free()
+            self.room.wake.set()
 
     def forget(self) -> None:
         """This lamp plays here no more."""

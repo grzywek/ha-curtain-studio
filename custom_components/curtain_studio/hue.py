@@ -44,6 +44,7 @@ MOST_LAMPS = 10  # in one area
 SLOT_S = 1 / 50
 ANSWER_S = 5.0
 QUIET_S = 1.0
+OVER_S = 0.5  # a lamp passes over from the show to normal light and back
 NOT_PRESSED = 101  # the bridge's number for "link button not pressed"
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
@@ -209,12 +210,23 @@ async def show(hass: HomeAssistant, state: State, context: Context | None = None
         _LOGGER.warning("%s may not show what it should after the song: %s", state.entity_id, err)
 
 
+def spot(level: Level) -> Spot:
+    """A level of a show in the same form."""
+    return Spot(*_place((light(level[0]), light(level[1]), light(level[2]))), max(level))
+
+
+def between(start: Spot, to: Spot, share: float) -> Spot:
+    """On the way from one light to another. Darkness has no colour of its own."""
+    a, b = (start if start.brightness else to), (to if to.brightness else start)
+    return Spot(a.x + (b.x - a.x) * share, a.y + (b.y - a.y) * share, start.brightness + (to.brightness - start.brightness) * share)
+
+
 def packet(area_id: str, number: int, levels: dict[int, Level | Spot]) -> bytes:
     """The light of all channels, as places in the CIE diagram and brightness (Hue Entertainment, version 2 of its messages). A level is what a lamp is
     set to, as for Home Assistant (lamp_plan.level)."""
     out = [b"HueStream\x02\x00", bytes((number & 0xFF, 0, 0, 1, 0)), area_id.encode("ascii")]
     for channel, level in sorted(levels.items(), key=lambda each: each[0]):
-        x, y, most = level if isinstance(level, Spot) else (*_place((light(level[0]), light(level[1]), light(level[2]))), max(level))
+        x, y, most = level if isinstance(level, Spot) else spot(level)
         out.append(struct.pack(">BHHH", channel, *(min(0xFFFF, max(0, round(0xFFFF * value))) for value in (x, y, most))))
     return b"".join(out)
 
@@ -325,15 +337,29 @@ class HueStream:
 
     async def _stream(self, found: Area, connection: Any) -> None:
         slot = self.time.now()
+        shown: dict[str, tuple[Any, Spot]] = {}  # for each lamp whose light it showed last, and the light
+        ways: dict[str, tuple[Spot, float]] = {}  # lamps on their way from a light, and since when
         while not connection.lost:
-            levels: dict[int, Level | Spot] = {}
+            now, levels = self.time.now(), {}
             for lamp, channels in found.channels.items():
                 draw = self._lamps.get(lamp)
                 level = draw() if draw is not None else None
-                if level is None:  # it does not take part. The bridge ignores all commands while it streams, so the stream has to carry them out
-                    level = ordinary(self.hass.states.get(self.entities.get(lamp, "")))
                 if level is not None:
-                    levels.update(dict.fromkeys(channels, level))
+                    whose, to = "show", spot(level)
+                else:  # it does not take part. The bridge ignores all commands while it streams, so the stream has to carry them out
+                    whose = to = ordinary(self.hass.states.get(self.entities.get(lamp, "")))
+                    if to is None:
+                        continue
+                if lamp in shown and shown[lamp][0] != whose:
+                    ways[lamp] = shown[lamp][1], now
+                if lamp in ways:
+                    start, since = ways[lamp]
+                    if now - since < OVER_S:
+                        to = between(start, to, (now - since) / OVER_S)
+                    else:
+                        del ways[lamp]
+                shown[lamp] = whose, to
+                levels.update(dict.fromkeys(channels, to))
             connection.send(packet(found.id, self.packets, levels))
             self.packets += 1
             now = self.time.now()

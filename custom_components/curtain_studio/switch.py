@@ -82,7 +82,7 @@ class MusicSwitch(SwitchEntity):
     @property
     def extra_state_attributes(self) -> dict:
         room = self.lighting.room
-        return {"playing": [each["id"] for each in room.status() if each["state"] == PLAYING], "normal_light": room.normal_light()}
+        return {"active": room.plays, "playing": [each["id"] for each in room.status() if each["state"] == PLAYING], "normal_light": room.normal_light()}
 
     async def async_turn_on(self, **kwargs) -> None:
         await self.store.save_settings({"light_with_music": True})

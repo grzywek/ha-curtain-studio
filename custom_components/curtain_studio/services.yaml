@@ -796,3 +796,17 @@ release_lamps:
       example: '["sofa-2", "light.spot"]'
       selector:
         object:
+
+rejoin_lamps:
+  name: Return lamps to the show
+  description: >-
+    Lets lamps that are normal light during a song or a film play along again at once, without a dark moment. Lamps in Home Assistant are switched off
+    for this. If a lamp is an LED strip, switch off its light right after this call: the show covers it until then.
+  fields:
+    lamps:
+      name: Lamps
+      description: The lamps' ids in Curtain Studio, or their lights in Home Assistant.
+      required: true
+      example: '["sofa-2", "light.spot"]'
+      selector:
+        object:

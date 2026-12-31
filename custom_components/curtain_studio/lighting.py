@@ -170,10 +170,17 @@ class Lighting:
 
     async def release(self, names: list[str]) -> None:
         """Take lamps out of the show because somebody switches them on as normal light now. `names`: their ids or entities. Raises ValueError."""
+        await self.room.hand_over(self._ids(names))
+
+    async def rejoin(self, names: list[str]) -> None:
+        """The way back. Raises ValueError."""
+        await self.room.hand_back(self._ids(names))
+
+    def _ids(self, names: list[str]) -> set[str]:
         known = {name: lamp["id"] for lamp in self.lamps for name in (lamp["id"], lamp.get("light")) if name}
         if unknown := [name for name in names if name not in known]:
             raise ValueError(f"There is no lamp {', '.join(unknown)}. These lamps play along: {', '.join(lamp['id'] for lamp in self.lamps) or 'none'}.")
-        await self.room.hand_over({known[name] for name in names})
+        return {known[name] for name in names}
 
     # ---------------------------------------------------------------- Hue bridges
     def _arrange_hue(self) -> None:

@@ -88,6 +88,8 @@ class WledStream:
         self._fetch = fetch or web(hass, host, port)
         self._changed, self._returned = changed, returned
         self.ordinary = False  # somebody has it on as normal light
+        self.bright = 0  # how bright that is, from 0 to 255
+        self._settles = -1e9  # until then, the strip may be switched off below the stream
         self._used: asyncio.Task | None = None  # waits until he switches it off
         self._udp_port = UDP_PORT
         self._sender: Sender | None = None
@@ -142,11 +144,20 @@ class WledStream:
                 lit = shines(state)
                 waits = waits and not lit and self.time.now() < until
                 before, self.ordinary = self.ordinary, lit or waits
+                self.bright = int(state.get("bri") or 0) if lit else 0
                 if before and not self.ordinary:
                     await self.time.sleep(TOGETHER_S)
                     if self._returned is not None:
                         self._returned()
             await self.time.sleep(WATCH_S if self.ordinary else DARK_WATCH_S)
+
+    def rejoin(self) -> int:
+        """He is done with it as normal light: it may play again at once. The stream covers the strip's own light, which he switches off right after.
+        Returns how bright that is, from 0 to 255."""
+        self.forget()
+        self._tell(IDLE)
+        self._settles = self.time.now() + SWITCHED_S
+        return self.bright
 
     def forget(self) -> None:
         """This strip plays here no more, or it plays again."""
@@ -282,7 +293,8 @@ class WledStream:
                 if missed and before is not None and await self._restarted(self.time.now() - answered_at):
                     before = None  # after a restart it has its start settings, which nobody chose now
                 missed, answered_at = 0, self.time.now()
-                before = before or look(state)
+                if before is None or self.time.now() < self._settles:
+                    before = look(state)
                 if refuses(state) or look(state) != before:
                     self._leave_to_him(ordinary=shines(state))
                     await self._end()

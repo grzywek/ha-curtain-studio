@@ -251,7 +251,7 @@ You can use the strips and lamps as normal light at any time, even in the middle
 - **To keep a lamp or strip dark for the rest of a song,** switch it off while it is in the show. It rejoins with the next song.
 - **To have only normal light,** switch off *Light with music* and *Light with television* in Home Assistant. Songs get no lights until you switch *Light with music* on again.
 
-If you set up a button for normal light, have it call *Use lamps as normal light* (`curtain_studio.release_lamps`) right before it switches the lamps on. Without this, a strip that was already on before the song may stay in the show.
+If you set up a button for normal light, have it call *Use lamps as normal light* (`curtain_studio.release_lamps`) right before it switches the lamps on. Without this, a strip that was already on before the song may stay in the show. For the way back, call *Return lamps to the show* (`curtain_studio.rejoin_lamps`): the lamps pass from white straight into the show, without going dark first. For a strip, switch off its light right after this call.
 
 To see which lamps are in the show right now, check the `playing` attribute of *Light with music*.
 

@@ -24,6 +24,8 @@ Three things stood in the way:
 
 **The action `release_lamps`** takes lamps out of the show right before a button switches them on. Without it, a strip that was already on as white light, covered by the show, would look unchanged to its controller. The attribute `playing` of *Light with music* tells a button which lamps are in the show.
 
+**The action `rejoin_lamps`** is the way back (added later the same day). When the owner switched a strip off, it was dark for up to three seconds before the show took it again: Curtain Studio had to notice it first, and then to wait whether the whole room goes dark. With the action, a strip passes from its white straight into the show, and its own light is switched off below the stream. A Hue lamp passes over inside the stream.
+
 **The stream to the Hue bridge shows the Home Assistant state** of each lamp in the area that is not in the show. Brightness, colour, on and off therefore work as usual for these lamps. When the stream ends, Curtain Studio sends the bridge the last state of each of these lamps.
 
 **While a Hue lamp plays through the stream, only an action in Home Assistant counts as somebody using it.** A change of its state no longer counts, because the bridge reports what the stream does, and Home Assistant names the last person who used the lamp as the reason.

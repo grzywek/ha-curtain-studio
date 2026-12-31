@@ -303,7 +303,8 @@ async def test_light_with_music_is_a_switch_that_tells_buttons_who_plays(hass: H
     await hass.async_block_till_done()
     assert hass.states.get(entity).state == "on"
     await hass.services.async_call(DOMAIN, "release_lamps", {"lamps": ["shelf"]}, blocking=True)
-    assert lighting.room.normal_light() == [], "it does not play, so there is nothing to take"
+    await hass.services.async_call(DOMAIN, "rejoin_lamps", {"lamps": ["shelf"]}, blocking=True)
+    assert lighting.room.normal_light() == [] and state.attributes["active"] is False, "it does not play, so there is nothing to take"
     with pytest.raises(ServiceValidationError, match="There is no lamp attic. These lamps play along: shelf"):
         await hass.services.async_call(DOMAIN, "release_lamps", {"lamps": ["shelf", "attic"]}, blocking=True)
 

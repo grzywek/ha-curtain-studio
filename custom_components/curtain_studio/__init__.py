@@ -585,8 +585,9 @@ async def _register_services(hass: HomeAssistant) -> None:
             raise ServiceValidationError(str(err)) from err
 
     async def release_lamps(call: ServiceCall) -> None:
+        lighting = hass.data[DOMAIN]["lighting"]
         try:
-            await hass.data[DOMAIN]["lighting"].release(call.data["lamps"])
+            await (lighting.rejoin if call.service == "rejoin_lamps" else lighting.release)(call.data["lamps"])
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
 
@@ -616,6 +617,7 @@ async def _register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "stop_show", stop_show, schema=STOP_SHOW_SCHEMA)
     hass.services.async_register(DOMAIN, "set_lighting_mode", set_lighting_mode, schema=LIGHTING_MODE_SCHEMA)
     hass.services.async_register(DOMAIN, "release_lamps", release_lamps, schema=RELEASE_SCHEMA)
+    hass.services.async_register(DOMAIN, "rejoin_lamps", release_lamps, schema=RELEASE_SCHEMA)
 
 
 # -------------------------------------------------------------------------- websocket

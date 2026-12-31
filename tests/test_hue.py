@@ -189,7 +189,7 @@ async def test_a_lamp_that_somebody_takes_leaves_the_stream(rig: Rig) -> None:
     taken = rig.time.now()
     await rig.time.advance(3)
     assert rig.states() == {"sofa": PLAYING, "desk": TAKEN, "door": PLAYING}
-    assert {brightness for at, brightness in rig.bridge.levels("desk") if at > taken + 0.2} == {0.0} and rig.bridge.levels("sofa")[-1][1] > 0.5
+    assert {brightness for at, brightness in rig.bridge.levels("desk") if at > taken + 0.7} == {0.0} and rig.bridge.levels("sofa")[-1][1] > 0.5
     await rig.room.stop()
     assert rig.hass.states.get("light.desk").state == "off", "it stays as he left it"
 
@@ -205,14 +205,37 @@ async def test_normal_light_shines_although_the_bridge_ignores_commands(rig: Rig
     his = rig.time.now()
     await rig.time.advance(3)
     channel = next(c["channel_id"] for c in rig.bridge.areas[0]["channels"] if c["members"][0]["service"]["rid"] == ENTERTAINS[LAMPS["desk"]])
-    shown = {tuple(round(value, 3) for value in channels[channel]) for at, channels in rig.bridge.sent if at > his + 0.2}
+    shown = {tuple(round(value, 3) for value in channels[channel]) for at, channels in rig.bridge.sent if at > his + 0.7}
     assert shown == {(0.38, 0.377, 0.8)} and rig.states() == {"sofa": PLAYING, "desk": TAKEN, "door": PLAYING}
+    way = [brightness for at, brightness in rig.bridge.levels("desk") if his - 0.05 < at < his + 0.7]
+    assert max(abs(b - a) for a, b in zip(way, way[1:], strict=False)) < 0.1, "it passes over"
     before = len(rig.bulbs.of("light.desk"))
     await rig.room.stop()
     await rig.time.advance(1)
     again = rig.bulbs.of("light.desk")[before:]
     assert [(service, data["brightness"]) for _, service, data in again] == [("turn_on", 204)], "the bridge is told again once it listens"
     assert rig.hass.states.get("light.sofa").attributes["brightness"] == 90, "the others are as before the song"
+
+
+async def test_normal_light_passes_back_into_the_show_without_a_dark_moment(rig: Rig) -> None:
+    """The owner on 2026-12-31: "first the normal light goes out, it is dark for a moment, and then the ambilight jumps in"."""
+    await rig.hue.pair(BRIDGE)
+    await rig.start(THREE, still, fast=rig.hue.stream)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    await rig.room.hand_over({"desk"})
+    await rig.hass.services.async_call("light", "turn_on", {"entity_id": "light.desk", "brightness": 255, "xy_color": (0.38, 0.377)}, blocking=True)
+    await rig.time.advance(3)
+    back = rig.time.now()
+    going = rig.hass.async_create_task(rig.room.hand_back({"desk"}))
+    await rig.time.advance(2)
+    await going
+    assert set(rig.states().values()) == {PLAYING} and rig.room.normal_light() == []
+    show = rig.bridge.levels("sofa")[-1][1]
+    way = [brightness for at, brightness in rig.bridge.levels("desk") if at >= back]
+    assert min(way) >= 0.5 * show and way[-1] == pytest.approx(show, abs=0.01), "never dark on the way"
+    await rig.room.stop()
+    assert rig.hass.states.get("light.desk").state == "off", "the white does not come back after the song"
 
 
 async def test_lamps_that_were_off_do_not_stay_lit_after_the_stream(rig: Rig) -> None:

@@ -13,7 +13,8 @@ somebody stopped it, `give_back`. The room has one `WledStream` for each control
   that somebody took stays as he left it.
 - **Whose lamp.** A lamp that somebody switches on during a show is normal light: it stays his, also in the next songs, until he switches it off. Then it
   plays again at once, if others still play. One that he switches off during a song stays dark until the next one. The same song often gets a second show, a draft after a scene for example,
-  and that does not free his lamp. `hand_over` is for buttons: it takes lamps out of the show before they are switched on.
+  and that does not free his lamp. `hand_over` and `hand_back` are for buttons: they take lamps out of the show before they are switched on, and
+  back into it without a dark moment.
 
 **The light** comes from a lights file, or from `LiveLight` as long as a song has none. Both can take the place of the other during a song.
 
@@ -77,6 +78,7 @@ class Controller:
         self._shown = b""  # the last picture
         self._before = b""  # the picture that the strips come from
         self._since, self._way = 0.0, 0.0  # when they began to leave it, and how long that takes
+        self._white = 0  # how bright the normal light is that the next stream begins with
 
     def arrange(self, lamps: list[dict[str, Any]]) -> None:
         """Take over the settings and the lights of the file. What an earlier strip had beyond these gets dark: WLED keeps what nobody sends."""
@@ -90,7 +92,14 @@ class Controller:
     def begin(self) -> None:
         if not self.stream.running:
             self._shown = self._before = b""
+            if self._white:
+                self._before, self._since, self._way = bytes([self._white]) * len(self._pixels), self.room.time.now(), CHANGE_S
+                self._white = 0
             self.stream.start(self.draw)
+
+    def rejoin(self) -> None:
+        """It was normal light until now, and passes over from it to the show."""
+        self._white = self.stream.rejoin()
 
     def pass_over(self, seconds: float) -> None:
         """From now on, the strips leave the picture that they show for what `draw` makes next."""
@@ -222,6 +231,22 @@ class RoomLamps:
                 each.take(ordinary=True)
             elif isinstance(each, WledStream) and each.running:
                 await each.take()
+
+    async def hand_back(self, ids: set[str]) -> None:
+        """These lamps are no longer needed as normal light: they play along again at once, without a dark moment in between. Those that are no normal
+        light are left alone, and so are all while nothing plays."""
+        if not self.plays:
+            return
+        bulbs = []
+        for lamp in self.lamps:
+            if lamp["id"] not in ids or not lamp["enabled"] or (each := self._player(lamp)) is None or not each.ordinary:
+                continue
+            if isinstance(each, Bulb):
+                bulbs.append(each.rejoin())
+            else:
+                self._controllers[lamp["wled"]["host"], lamp["wled"]["port"]].rejoin()
+        self.wake.set()
+        await asyncio.gather(*bulbs)
 
     def light(self, lamp: dict[str, Any]) -> Light | None:
         """Where a lamp's light is in the file.

@@ -938,6 +938,32 @@ async def test_a_button_takes_lamps_out_before_it_switches_them_on(rig: Rig) -> 
     assert rig.states()["shelf"] == TAKEN
 
 
+async def test_a_strip_passes_from_normal_light_into_the_show(rig: Rig) -> None:
+    """The owner on 2026-12-31: "first the normal light goes out, it is dark for a moment, and then the ambilight jumps in"."""
+    await rig.start([strip()], red)
+    rig.runner.play(0.0)
+    await rig.time.advance(3)
+    await rig.room.hand_over({"shelf"})
+    rig.wled.on, rig.wled.bri = True, 200
+    await rig.time.advance(4)
+    assert rig.states() == {"shelf": TAKEN} and not rig.wled.live
+    back = rig.time.now()
+    await rig.room.hand_back({"shelf"})
+    await rig.time.advance(0.4)
+    rig.wled.on = False  # below the stream
+    await rig.time.advance(12)
+    assert rig.states() == {"shelf": PLAYING} and rig.wled.live, "nobody takes that for a hand on the strip"
+    way = [picture[:3] for when, picture in rig.wled.shown if when >= back]
+    assert way[0][1] > 150 and 50 < way[8][1] < 150 and way[-1][1] == 0 and min(p[0] for p in way) > 100, "from white to red, and never dark"
+    rig.wled.on = True
+    await rig.time.advance(3)
+    assert rig.states() == {"shelf": TAKEN}, "later it counts again"
+    rig.runner.pause()
+    await rig.time.advance(3)
+    await rig.room.hand_back({"shelf"})
+    assert rig.states() == {"shelf": TAKEN}, "nothing plays, so there is nothing to join"
+
+
 async def test_normal_light_stays_his_while_the_lamp_is_not_in_the_list(rig: Rig) -> None:
     """The television leaves lamps out that are on, and a song after it must not take them."""
     await rig.start([strip(), bulb(), bulb("desk")], beats=BEATS)
