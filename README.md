@@ -245,22 +245,24 @@ For a button on the wall, use the entity *Light with television*.
 
 ### New Year countdown
 
-A curtain connected by wire can count down to midnight on December 31. The countdown appears over whatever the curtain shows. Music and television continue below it, and so do the lamps, only dimmer.
+A curtain connected by wire can count down to midnight on December 31. The countdown appears over whatever the curtain shows. Music, television and lamps continue below it, with the lamps dimmed.
 
 1. On a dashboard, add the card *Curtain Studio: New Year countdown* (`type: custom:curtain-studio-countdown`).
-2. Compare its clock with the one on your TV. When the TV's clock reaches a whole minute, tap *The TV shows a whole minute: now!*. The other four buttons move the clock by 1 or 0.2 seconds.
+2. Match its clock to your TV. When the TV's clock reaches a whole minute, tap *The TV shows a whole minute: now!*. The other four buttons move the clock by 1 or 0.2 seconds.
 3. Switch the countdown on and off with the button at the top or the entity *New Year countdown*. It can also appear for 20 seconds every half hour.
 
 Around midnight:
 
-- **From 23:58**, the show uses all lamps in the room, and the other lights that you have named go out. The lamps pulse every second.
-- **For the last ten seconds**, everything is dark except the number on the curtain.
-- **At midnight**, everything flashes at once for a minute. Fireworks follow until 00:05, then every light returns to its earlier state.
-- **A light that you switch on during the show stays on.**
+| Time | What happens |
+|---|---|
+| **23:55** | The countdown switches itself on. You can turn this off in the card. |
+| **23:58** | The show uses all lamps in the room, which pulse every second. The other lights you have named go out. |
+| **Last ten seconds** | Everything is dark except the number on the curtain. |
+| **Midnight** | Everything flashes at once for a minute. Fireworks follow until 00:05, then every light returns to its earlier state. |
 
-The countdown switches itself on at 23:55. You can turn this off in the card.
+**A light that you switch on during the show stays on.**
 
-To have other lights of Home Assistant dimmed during the countdown and switched off for the show, name them in the card's settings:
+You can also have other Home Assistant lights dimmed during the countdown and switched off for the show. Name them in the card's settings:
 
 ```yaml
 type: custom:curtain-studio-countdown
@@ -269,21 +271,21 @@ lights:
   - light.hall
 ```
 
-**Warning:** in the first minute after midnight, the lights flash up to 7.5 times a second if you have confirmed the warning of the *Party* mode. This can trigger seizures in people with photosensitive epilepsy. If you haven't confirmed it, they flash fewer than 3 times a second.
+**Warning:** the flashing lights in the first minute after midnight can trigger seizures in people with photosensitive epilepsy. If you have confirmed the warning of the *Party* mode, they flash up to 10 times a second. If you haven't, they flash fewer than 3 times a second.
 
-**Ticking.** In the card, choose a Music Assistant speaker and switch *Ticking* on. The sound plays all day at volume 0 and gets loud with the countdown, so you never wait for the speaker. If the ticks don't match the seconds, adjust them with the two buttons.
+**Ticking.** In the card, choose a Music Assistant speaker and switch *Ticking* on. The sound plays all day at volume 0 and gets loud with the countdown, so you don't have to wait for the speaker. Ticking stops at midnight. If the ticks don't match the seconds, adjust them with the two buttons.
 
-To use your own sounds, upload these files to *My media*:
+The evening, the last five minutes and the last 30 seconds each have their own sound and volume. To use your own sounds, upload these files to *My media*:
 
-- `curtain-studio-evening.wav` (until the last minute)
-- `curtain-studio-minute.wav` (last minute)
-- `curtain-studio-last.wav` (last ten seconds)
+- `curtain-studio-evening.wav` (until 23:55)
+- `curtain-studio-minute.wav` (last five minutes)
+- `curtain-studio-last.wav` (last 30 seconds)
 
 Each file needs 44,100 samples a second, 16 bits, a length in whole seconds and a tick at the start of each second.
 
-**A second curtain on Bluetooth.** The card has a box for each of your curtains on Bluetooth. Tick it, and that curtain shows the countdown all the time, without lamps and sound. From midnight on, it shows fireworks for 12 hours. The pictures move less there, because Bluetooth is slower.
+**A second curtain on Bluetooth.** The card has a checkbox for each of your Bluetooth curtains. A selected curtain shows the countdown all the time, without lamps or sound. From midnight, it shows fireworks for 12 hours. The pictures move less there, because Bluetooth is slower.
 
-**Tests.** Four buttons play part of the show right away: 20 seconds of the countdown, the last minute, midnight or the fireworks.
+**Tests.** Five buttons play part of the show: 20 seconds of the countdown, the last minute, the last ten seconds, midnight or the fireworks. With ticking on, a test starts nine seconds later to stay in time with the sound.
 
 ### Normal light
 

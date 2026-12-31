@@ -9,6 +9,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
 from .countdown import SIGNAL_COUNTDOWN, TESTS, Countdown
+from .countdown_sound import VOLUMES
 from .ws import _guard
 
 
@@ -59,14 +60,14 @@ async def ws_countdown_set(hass, connection, msg):
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "curtain_studio/countdown/ticks", vol.Optional("on"): bool, vol.Optional("media_player"): str,
-        vol.Optional("volume"): vol.All(vol.Any(int, float), vol.Range(0, 100)), vol.Optional("move"): vol.Any(int, float),
+        vol.Optional("volumes"): {vol.In(VOLUMES): vol.All(vol.Any(int, float), vol.Range(0, 100))}, vol.Optional("move"): vol.Any(int, float),
     }
 )
 @websocket_api.async_response
 @_guard
 async def ws_countdown_ticks(hass, connection, msg):
-    """The ticking: whether it plays, on which speaker of Music Assistant, how loud, and so many seconds later."""
-    await countdown(hass).set_ticks(on=msg.get("on"), player=msg.get("media_player"), volume=msg.get("volume"), move=msg.get("move"))
+    """The ticking: whether it plays, on which speaker of Music Assistant, how loud each of its sounds is, and so many seconds later."""
+    await countdown(hass).set_ticks(on=msg.get("on"), player=msg.get("media_player"), volumes=msg.get("volumes"), move=msg.get("move"))
     return countdown(hass).status()
 
 

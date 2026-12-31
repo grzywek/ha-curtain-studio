@@ -20,7 +20,7 @@ import logging
 from collections.abc import Callable
 from datetime import datetime
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -30,7 +30,7 @@ from homeassistant.util import dt as dt_util
 from . import countdown_art as art, countdown_bluetooth as bluetooth
 from .ble import CurtainLinkError
 from .countdown_others import Others
-from .countdown_sound import Ticks
+from .countdown_sound import LEAD_S, Ticks
 from .clock import REAL_TIME, TimeSource
 from .const import DOMAIN
 from .lighting import COUNTDOWN, Lighting
@@ -55,11 +55,20 @@ AFTER_S = 3.0  # the ticking ends so long after midnight
 ALWAYS_S = 12 * 3600.0  # and the fireworks of a curtain that shows it all the time
 LOOKS_S = 2.0  # how often that one is asked whether it still does
 # What can be tested: from when to when, as time to midnight. "visit" shows the countdown as it is now, for VISIT_S.
-TESTS: dict[str, tuple[float, float] | None] = {"visit": None, "minute": (68.0, -8.0), "midnight": (18.0, -70.0), "fireworks": (-58.0, -100.0)}
+TESTS: dict[str, tuple[float, float] | None] = {"visit": None, "minute": (68.0, -8.0), "ten": (12.0, -4.0), "midnight": (18.0, -70.0), "fireworks": (-58.0, -100.0)}
 EARLIEST_S, LATEST_S = -10.0, 50.0  # how late a television can be, when only the seconds of its clock are known
 MOST_LATE_S = 120.0
 
 OFF, WAITING, COUNTING, FINAL, DARK, MIDNIGHT, FIREWORKS = "off", "waiting", "counting", "final", "dark", "midnight", "fireworks"
+
+
+class Test(NamedTuple):
+    """A part of the countdown that plays before its time. All in monotonic seconds."""
+
+    what: str
+    midnight: float
+    begins: float
+    ends: float
 
 
 class Midnight:
@@ -100,7 +109,7 @@ class Countdown:
         self.switch_of: str | None = None  # the config entry that has it as an entity (switch.py)
         self.show: Midnight | None = None
         self._came: int | None = None  # the year for which it has switched itself on already
-        self._test: tuple[str, float, float] | None = None  # which one, its midnight, and when it is over, in monotonic seconds
+        self._test: Test | None = None
         self._engine: WiredEngine | None = None  # the curtain that it covers
         self._light: tuple[Any, LightsFile] | None = None  # the lamps' light, and what it was made for
         self._tried_at = -1e9
@@ -124,14 +133,15 @@ class Countdown:
             self.always = [address for address in stored.get("always") or [] if isinstance(address, str)]
             sound, ticks = stored.get("ticks") or {}, self.ticks
             ticks.on, ticks.player = sound.get("on") is True, sound.get("player")
-            ticks.volume, ticks.shift = int(sound.get("volume", ticks.volume)), float(sound.get("shift", 0.0))
+            ticks.shift, one = float(sound.get("shift", 0.0)), sound.get("volume")  # one volume for everything, in 2.42.0
+            ticks.volumes.update({stage: one for stage in ticks.volumes} if isinstance(one, int) else sound.get("volumes") or {})
 
     async def _save(self) -> None:
         ticks = self.ticks
         await self._store.async_save(
             {
                 "on": self.on, "by_itself": self.by_itself, "late": self.late, "came": self._came, "half_hours": self.half_hours, "lights": self.lights, "always": self.always,
-                "ticks": {"on": ticks.on, "player": ticks.player, "volume": ticks.volume, "shift": ticks.shift},
+                "ticks": {"on": ticks.on, "player": ticks.player, "volumes": ticks.volumes, "shift": ticks.shift},
             }
         )
 
@@ -170,7 +180,7 @@ class Countdown:
             if abs(late) > MOST_LATE_S:
                 raise ValueError(f"The countdown can be moved by up to {MOST_LATE_S:.0f} seconds.")
             self.late = round(late, 2)
-            if self.show is not None and self._test is None:
+            if self.show is not None and not self.tests:
                 self.lighting.room.poke("seek")
         if by_itself is not None:
             self.by_itself = by_itself
@@ -195,18 +205,18 @@ class Countdown:
         await self._save()
         self._tell()
 
-    async def set_ticks(self, *, on: bool | None = None, player: str | None = None, volume: int | None = None, move: float | None = None) -> None:
-        """The ticking: whether it plays, on which speaker, how loud from 0 to 100, and so many seconds later. Raises ValueError."""
+    async def set_ticks(self, *, on: bool | None = None, player: str | None = None, volumes: dict[str, float] | None = None, move: float | None = None) -> None:
+        """The ticking: whether it plays, on which speaker, how loud each sound is from 0 to 100, and so many seconds later. Raises ValueError."""
         ticks = self.ticks
         if player is not None and player != ticks.player:
             if player not in {each["id"] for each in ticks.players()}:
                 raise ValueError(f"{player} is no speaker of Music Assistant.")
             await ticks.stop()
             ticks.player = player
-        if volume is not None:
-            if not 0 <= volume <= 100:
-                raise ValueError("The volume is a number from 0 to 100.")
-            await ticks.set_volume(round(volume))
+        if volumes is not None:
+            if volumes.keys() - ticks.volumes.keys() or not all(0 <= volume <= 100 for volume in volumes.values()):
+                raise ValueError(f"The volumes are numbers from 0 to 100 for {', '.join(ticks.volumes)}.")
+            ticks.volumes.update({stage: round(volume) for stage, volume in volumes.items()})
         if move is not None:
             ticks.shift = round(max(-2.0, min(2.0, ticks.shift + move)), 2)
         if on is not None:
@@ -216,6 +226,7 @@ class Countdown:
             if not on:
                 await ticks.stop()
         self._changed.set()
+        ticks.look()
         await self._save()
         self._tell(True)
 
@@ -230,11 +241,14 @@ class Countdown:
             if art.ENDS < real < art.SHOW + 120:
                 raise ValueError("It is too close to midnight for a test.")
             if (span := TESTS[what]) is None:
-                self._test = what, self.time.now() + real, self.time.now() + VISIT_S
+                now = self.time.now()
+                self._test = Test(what, now + real, now, now + VISIT_S)
             else:
                 await self._make_light()
-                begins = span[0] + self.left(real=True) % 1  # its seconds begin with those of the clock, so the ticks stay where they are
-                self._test = what, self.time.now() + begins, self.time.now() + begins - span[1]
+                # The ticks of the next seconds are on their way to the speaker already, and those of the test have to follow them.
+                begins = self.time.now() + (LEAD_S + 3 if self.ticks.plays else 0.0)
+                left = span[0] + (self.left(real=True) - (begins - self.time.now())) % 1  # its seconds begin with those of the clock, so the ticks stay where they are
+                self._test = Test(what, begins + left, begins, begins + left - span[1])
             self._tried_at = -1e9
         self._changed.set()
         self._tell()
@@ -256,19 +270,26 @@ class Countdown:
         """The one that begins."""
         return dt_util.as_local(self._midnight()).year
 
+    @property
+    def tests(self) -> bool:
+        """Whether a test plays now."""
+        return self._test is not None and self._test.begins <= self.time.now() < self._test.ends
+
     def left(self, *, real: bool = False) -> float:
         """Seconds to midnight on the television's clock, or to that of a test unless `real`."""
-        if self._test is not None and not real:
-            return self._test[1] - self.time.now()
+        if self.tests and not real:
+            return self._test.midnight - self.time.now()
         return (self._midnight() - self._now()).total_seconds() + self.late
 
     def left_at(self, when: float) -> float:
         """The same at a moment, in monotonic seconds."""
-        return self.left() - (when - self.time.now())
+        if (test := self._test) is not None and test.begins <= when < test.ends:
+            return test.midnight - when
+        return self.left(real=True) - (when - self.time.now())
 
     def shows_at(self, when: float) -> bool:
         """Whether the curtain shows it at a moment, as far as it is known now."""
-        if self._test is not None and when < self._test[2]:
+        if (test := self._test) is not None and test.begins <= when < test.ends:
             return True
         left = self.left(real=True) - (when - self.time.now())
         return (self.on and art.ENDS < left <= SHOWS_S) or (self.half_hours and 0 < left <= SHOWS_S and abs((left + HALF_HOUR_S / 2) % HALF_HOUR_S - HALF_HOUR_S / 2) <= VISIT_S / 2)
@@ -287,17 +308,18 @@ class Countdown:
     def status(self) -> dict[str, Any]:
         """For the card. It counts by itself from `now` on, which is Home Assistant's clock in seconds since 1970."""
         return {
-            "on": self.on, "by_itself": self.by_itself, "late": self.late, "phase": self.phase, "test": self._test[0] if self._test is not None else None, "problem": self.problem,
+            "on": self.on, "by_itself": self.by_itself, "late": self.late, "phase": self.phase, "problem": self.problem,
+            "test": self._test.what if self._test is not None else None, "test_in": round(max(0.0, self._test.begins - self.time.now()), 1) if self._test is not None else 0,
             "now": self._now().timestamp(), "midnight": self._midnight().timestamp(), "left": round(self.left(), 3),
             "half_hours": self.half_hours, "lights": self.lights, "curtains": [{**each, "always": each["address"] in self.always} for each in self._others_known()],
             "ticks": {
-                "on": self.ticks.on, "player": self.ticks.player, "volume": self.ticks.volume, "shift": self.ticks.shift, "state": self.ticks.line, "problem": self.ticks.problem,
+                "on": self.ticks.on, "player": self.ticks.player, "volumes": dict(self.ticks.volumes), "shift": self.ticks.shift, "state": self.ticks.line, "problem": self.ticks.problem,
                 "players": self.ticks.players(),
             },
         }
 
     def _tell(self, always: bool = False) -> None:
-        news = (self.on, self.by_itself, self.half_hours, self.late, self.phase, self._test, self.problem, self.ticks.line, self.ticks.problem)
+        news = (self.on, self.by_itself, self.half_hours, self.late, self.phase, self._test, self.tests, self.problem, self.ticks.line, self.ticks.problem)
         if always or news != self._told:
             self._told = news
             async_dispatcher_send(self.hass, SIGNAL_COUNTDOWN)
@@ -315,7 +337,7 @@ class Countdown:
             await self.time.wait([self._changed], self._wait())
 
     async def _look(self) -> None:
-        if self._test is not None and self.time.now() >= self._test[2]:
+        if self._test is not None and self.time.now() >= self._test.ends:
             self._test = None
         left = self.left(real=True)
         if self.by_itself and not self.on and 0 < left <= BY_ITSELF_S and self._came != self.year:
@@ -339,7 +361,7 @@ class Countdown:
             self._dim = 1
             self.lighting.dim(DIMMED)
             await self.others.dim(self._other_lights(), DIMMED)
-        if left <= READY_S and self._test is None:
+        if left <= READY_S and not self.tests:
             await self._make_light()
         if left <= art.SHOW and self._dim < 2:
             self._dim = 2
@@ -353,7 +375,7 @@ class Countdown:
         left = self.left()
         waits = [left - mark for mark in (SHOWS_S, READY_S, BY_ITSELF_S, art.SHOW, art.DARK, 0.0, -art.MADNESS, art.ENDS) if left > mark]
         if self._test is not None:
-            waits.append(self._test[2] - self.time.now())
+            waits += [at - self.time.now() for at in (self._test.begins, self._test.ends) if at > self.time.now()]
         if self.half_hours:
             waits += [each for mark in (VISIT_S / 2, -VISIT_S / 2) if (each := (self.left(real=True) - mark) % HALF_HOUR_S) > 0]
         if self.shows and self._engine is None:
@@ -374,7 +396,9 @@ class Countdown:
         return [{"address": e.address, "name": e.display_name} for e in self.hass.data[DOMAIN]["engines"].values() if not isinstance(e, WiredEngine)]
 
     def _left_for_others(self) -> float:
-        """Seconds to midnight. After it, their fireworks go on for hours."""
+        """Seconds to midnight. After it, their fireworks go on for hours. They take part in the tests."""
+        if self.tests and self._test.what != "visit":
+            return self.left()
         return (self._midnight(ALWAYS_S) - self._now()).total_seconds() + self.late
 
     async def _keep_others(self, left: float) -> None:

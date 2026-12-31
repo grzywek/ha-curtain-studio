@@ -43,6 +43,8 @@ def _figures(left: float) -> list[tuple[frozenset[Point], int]]:
         return [(art.number(f"{minutes:02d}", 0, 8, 9, 2, 2), GOLD), (art.number(f"{seconds:02d}", 11, 8, 9, 2, 2), CYAN)]
     if left > art.DARK:
         return [(art.number(f"{whole:02d}", 1, 9, 18, 3, 2), GOLD)]  # one colour, or every second would change all of it
+    if whole - left > 0.68:  # it goes out before the next one strikes
+        return [(frozenset(), WHITE)]
     return [(art.number("10", 1, 9, 18, 3, 2) if whole >= 10 else art.number(str(whole), 1, 13, 18, 4, 0), WHITE)]
 
 
@@ -83,7 +85,7 @@ def wanted(left: float, year: int) -> tuple[list[int], set[int]]:
         parts = _figures(left)
         points = {point for figure, _colour in parts for point in figure}
         beside = {(x + dx, y + dy) for x, y in points for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-        if left > art.DARK:
+        if left > art.HOUR:  # later the figures fill the curtain, and a dot beside them would only disturb
             _bubbles(frame, left, beside)
         for figure, colour in parts:
             _put(frame, figure, colour)

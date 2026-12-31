@@ -1,13 +1,16 @@
 """What the curtain and the lamps show in the countdown to the New Year (docs/adr/046). `left` is always the time to midnight in seconds; after midnight it is negative.
 
-One picture carries the six hours: the curtain is a glass that fills with champagne. At first a few bubbles rise through a dark blue night, and the time stands still in
-the middle of it. The level rises all evening, the bubbles get more and faster, and the colours get hotter. The figures grow with it:
+**The number comes first.** On the real curtain, a tenth of the light looks like a quarter, so a dim background shone nearly as much as the figures, and in a lit room they ran into each
+other (the owner's photo of 2026-12-31). Now the figures have all the light, and nothing is behind or right beside them.
 
-- more than an hour: hours and minutes, calm;
-- the last hour: minutes over seconds, as large as the curtain;
-- the last minute: only the seconds, and each one hits;
-- the last ten seconds: everything is black but the number, and the room is dark;
-- midnight: a minute in which everything goes off at once, and then fireworks.
+- more than an hour: hours and minutes. Around them, the curtain is a glass that fills with champagne: a line that rises all evening, and bubbles, more and faster ones as it gets late;
+- the last hour: minutes over seconds, as large as the curtain, and each second hits;
+- the last minute: only the seconds;
+- the last ten seconds: the room is black. Each number strikes, throws sparks and burns out before the next one;
+- midnight: a minute from one score for the curtain and all lamps (`score`), and then fireworks (`shells`).
+
+**Dark, and then a blow.** The first version gave the room seven times the light of a song in Party, and the owner said: "not enough punch, and too bright; any song has better lights than
+our fireworks". So the room is black for most of the time. A hit has all the light, is gone within a tenth of a second, and there are silences, so that the next one counts.
 
 Everything is a function of `left`, so a picture can be drawn again, and the lamps' light can be made ahead for exactly the same fireworks. Light is linear. Pure Python: a picture
 takes a few milliseconds.
@@ -15,6 +18,7 @@ takes a few milliseconds.
 
 from __future__ import annotations
 
+import bisect
 import colorsys
 import math
 import random
@@ -33,7 +37,7 @@ MADNESS = 60.0  # after midnight
 FIREWORKS = 4 * 60.0  # after that: the lights are back five minutes after midnight
 ENDS = -(MADNESS + FIREWORKS)
 RATE = 30  # moments of the lamps a second
-TOAST = 2.4  # seconds
+TOAST = 2.0  # seconds
 MOST_LIGHT = 60_000  # red, green and blue of all LEDs together (docs/curtain-by-wire-pictures.md)
 
 Colour = tuple[float, float, float]
@@ -45,14 +49,10 @@ PALE: Colour = (1.0, 0.78, 0.42)
 WHITE: Colour = (1.0, 0.86, 0.68)
 FIRE: tuple[Colour, ...] = (GOLD, (0.0, 0.75, 1.0), (1.0, 0.0, 0.42), (0.1, 1.0, 0.25), (0.55, 0.05, 1.0), (1.0, 0.26, 0.0), PALE)
 
-# The evening's colours: how long before midnight, the night above the champagne, the bubbles, the first figure and the second one.
-EVENING: tuple[tuple[float, Colour, Colour, Colour, Colour], ...] = (
-    (6 * HOUR, (0.0, 0.02, 0.10), CHAMPAGNE, PALE, CHAMPAGNE),
-    (4 * HOUR, (0.0, 0.05, 0.12), CHAMPAGNE, PALE, (0.1, 0.7, 0.9)),
-    (2 * HOUR, (0.05, 0.0, 0.14), (1.0, 0.40, 0.10), PALE, (0.45, 0.14, 1.0)),
-    (1 * HOUR, (0.08, 0.0, 0.15), (1.0, 0.34, 0.08), PALE, (0.35, 0.16, 1.0)),
-    (900.0, (0.12, 0.0, 0.14), (1.0, 0.30, 0.04), CHAMPAGNE, (0.0, 0.80, 1.0)),
-    (60.0, (0.16, 0.0, 0.12), (1.0, 0.25, 0.02), GOLD, (0.05, 0.90, 0.75)),
+# The evening's colours: how long before midnight, the first figure and the second one. Never white beside red: that is the Polish flag (the owner, 2026-12-26).
+EVENING: tuple[tuple[float, Colour, Colour], ...] = (
+    (6 * HOUR, PALE, CHAMPAGNE), (3 * HOUR, PALE, (0.1, 0.7, 0.9)), (1 * HOUR, GOLD, (0.0, 0.62, 1.0)), (900.0, GOLD, (0.0, 0.85, 0.75)), (300.0, (1.0, 0.30, 0.0), (0.25, 0.35, 1.0)),
+    (60.0, (1.0, 0.18, 0.02), (0.75, 0.05, 1.0)),
 )
 
 
@@ -96,8 +96,13 @@ def _dot(picture: Picture, x: float, y: float, colour: Colour, light: float) -> 
 
 
 def finished(picture: Picture) -> bytes:
-    """As the curtain takes it. A picture with too much light gets darker as a whole, and so does nothing else."""
-    out = [min(255.0, max(0.0, value) * 255) for value in picture]
+    """As the curtain takes it. The pictures were drawn on a screen, where dim light looks darker than on the LEDs, so what is dim gets dimmer (docs/curtain-by-wire-pictures.md). A
+    picture with too much light gets darker as a whole."""
+    out: list[float] = []
+    for at in range(0, len(picture), 3):
+        top = max(picture[at], picture[at + 1], picture[at + 2])
+        share = 255 / top if top > 1 else 255 * top**0.77 if top > 0 else 0.0
+        out += (picture[at] * share, picture[at + 1] * share, picture[at + 2] * share)
     total = sum(out)
     share = min(1.0, MOST_LIGHT / total) if total else 1.0
     return bytes([int(value * share + 0.5) for value in out])
@@ -152,16 +157,16 @@ def in_a_narrow_line(hours: int, minutes: int, top: int) -> tuple[frozenset[tupl
     return frozenset(figures), frozenset({(9, top + 2), (9, top + 4)})
 
 
-def _room(picture: Picture, figures: frozenset[tuple[int, int]], leave: float) -> None:
-    """What is behind a figure and right beside it gets dark, so that it can be read from the other end of the room."""
-    near = {(x + dx, y + dy) for x, y in figures for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
-    for x, y in near:
+def _beside(figures: frozenset[tuple[int, int]], far: int = 1) -> set[tuple[int, int]]:
+    """The figures and what is right beside them."""
+    return {(x + dx, y + dy) for x, y in figures for dx in range(-far, far + 1) for dy in range(-far, far + 1)}
+
+
+def _clear(picture: Picture, figures: frozenset[tuple[int, int]], far: int = 1) -> None:
+    """Nothing is behind a figure or beside it."""
+    for x, y in _beside(figures, far):
         if 0 <= x < SIDE and 0 <= y < SIDE:
-            at = 3 * (y * SIDE + x)
-            share = 0.0 if (x, y) in figures else leave
-            picture[at] *= share
-            picture[at + 1] *= share
-            picture[at + 2] *= share
+            picture[3 * (y * SIDE + x) : 3 * (y * SIDE + x) + 3] = BLACK
 
 
 def _write(picture: Picture, figures: frozenset[tuple[int, int]], colour: Colour, light: float, time: float, shimmer: float) -> None:
@@ -172,12 +177,12 @@ def _write(picture: Picture, figures: frozenset[tuple[int, int]], colour: Colour
 
 
 # ------------------------------------------------------------------ the evening
-def _palette(left: float) -> tuple[Colour, Colour, Colour, Colour]:
+def _palette(left: float) -> tuple[Colour, Colour]:
     for (above, *a), (below, *b) in zip(EVENING, EVENING[1:], strict=False):
         if left >= below:
             share = min(1.0, max(0.0, (above - left) / (above - below)))
-            return tuple(_mix(x, y, share) for x, y in zip(a, b, strict=True))  # type: ignore[return-value]
-    return EVENING[-1][1:]
+            return _mix(a[0], b[0], share), _mix(a[1], b[1], share)
+    return EVENING[-1][1], EVENING[-1][2]
 
 
 def strength(left: float) -> float:
@@ -192,39 +197,23 @@ def level(left: float) -> float:
 
 
 def _champagne(picture: Picture, left: float) -> None:
+    """The surface, bubbles, and glints that flash up below it, more and more of them. The rest is black."""
     time, power = -left, strength(left)
-    night, gold, _first, _second = _palette(left)
-    surface = level(left)
-    swing = 0.35 + 0.9 * power
+    surface, swing = level(left), 0.35 + 0.9 * power
     for x in range(SIDE):
-        top = surface + swing * (math.sin(0.55 * x + 0.8 * time) + 0.6 * math.sin(0.9 * x - 1.3 * time))
-        for y in range(SIDE):
-            under = y - top
-            if under < 0:  # the night above, and it glows where the glass is close
-                _add(picture, x, y, night, (0.35 + 0.65 * power) * (0.4 + 0.6 * math.exp(under / 4)))
-            elif under < 1:  # the edge
-                _add(picture, x, y, PALE, 0.10 + 0.22 * power)
-            else:
-                depth = 0.030 + 0.035 * power
-                _add(picture, x, y, gold, depth * (1 + 0.8 * math.sin(0.4 * x + 0.5 * y + 0.7 * time) * math.sin(0.3 * y - 0.5 * time)))
-    count, speed = 4 + int(34 * power), 1.1 + 6.5 * power * power
+        top = round(surface + swing * (math.sin(0.55 * x + 0.8 * time) + 0.6 * math.sin(0.9 * x - 1.3 * time)))
+        _add(picture, x, top, GOLD, 0.42)
+        for y in range(top + 1, SIDE):
+            pace = 1.0 + 2.5 * power
+            turn = time * pace + 5 * noise(x, y, 7)
+            if noise(x, y, math.floor(turn), 8) > 0.93 - 0.10 * power:  # it flashes up and fades
+                _add(picture, x, y, GOLD, 0.9 * math.exp(-4 * (turn % 1)))
+    count, speed = 5 + int(16 * power), 1.1 + 6.5 * power * power
     for n in range(count):  # each bubble has a path of its own, and begins again at the bottom
         own = speed * (0.6 + 0.8 * noise(n, 1))
         way = (time * own + 40 * noise(n, 2)) / (SIDE + 6)
         turn, y = math.floor(way), SIDE + 2 - (way % 1) * (SIDE + 6)
-        x = 1 + 18 * noise(n, turn, 3) + 0.8 * math.sin(0.9 * y + 6 * noise(n, 4))
-        above = y < surface
-        light = (0.30 + 0.55 * noise(n, turn, 5)) * (0.45 if above else 1.0)
-        _dot(picture, x, y, _mix(PALE, gold, noise(n, turn, 6)), light)
-
-
-def _stars(picture: Picture, left: float) -> None:
-    """In the first hours, above the glass."""
-    time, share = -left, min(1.0, max(0.0, (left - HOUR) / HOUR))
-    for n in range(12):
-        x, y = int(SIDE * noise(n, 11)), int((SIDE - 6) * noise(n, 12))
-        if y < level(left) - 1:
-            _add(picture, x, y, (0.55, 0.7, 1.0), share * 0.30 * max(0.0, math.sin(time * (0.25 + 0.3 * noise(n, 13)) + 6.3 * noise(n, 14))) ** 3)
+        _dot(picture, 1 + 18 * noise(n, turn, 3) + 0.8 * math.sin(0.9 * y + 6 * noise(n, 4)), y, _mix(PALE, GOLD, noise(n, turn, 6)), 0.45 + 0.45 * noise(n, turn, 5))
 
 
 def _toast(picture: Picture, left: float) -> None:
@@ -237,8 +226,8 @@ def _toast(picture: Picture, left: float) -> None:
     for x in range(SIDE):
         edge = front + 1.5 * math.sin(0.7 * x + 3 * since)
         for y in range(SIDE):
-            if 0 <= (behind := y - edge) < 7:
-                _add(picture, x, y, GOLD if behind > 1.5 else PALE, 0.55 * (1 - behind / 7) ** 2 * (0.6 + 0.8 * noise(x, y, int(since * 15), 61)))
+            if 0 <= (behind := y - edge) < 5:
+                _add(picture, x, y, GOLD if behind > 1.5 else PALE, (1 - behind / 5) ** 2 * (0.5 + 0.7 * noise(x, y, int(since * 15), 61)))
 
 
 def _hit(left: float) -> float:
@@ -246,251 +235,464 @@ def _hit(left: float) -> float:
     return math.ceil(left) - left if left != math.floor(left) else 0.0
 
 
+DEEP: Colour = (0.16, 0.0, 0.85)  # far from every colour of the figures
+
+
+def _pump(picture: Picture, left: float, since: float, much: float, spark: Colour) -> None:
+    """What is around the figures. It goes out when they strike, swells until the next second, and flickers all the time: the figures are read while it is dark."""
+    time, second = -left, math.ceil(left)
+    swell = max(0.0, since - 0.22) / 0.78
+    for x in range(SIDE):
+        for y in range(SIDE):
+            wave = 0.5 + 0.5 * math.sin(0.5 * x * math.cos(second) + 0.5 * y * math.sin(second) - 7 * time * (0.5 + much))
+            flick = noise(x, y, int(time * (6 + 9 * much)), 62)
+            if flick > 0.97:
+                _add(picture, x, y, spark, swell)
+            elif (light := much * swell * swell * wave**3) > 0.02:
+                _add(picture, x, y, DEEP, 0.6 * light)
+
+
+def _sparks(picture: Picture, figures: frozenset[tuple[int, int]], number_: int, since: float, count: int, colour: Colour) -> None:
+    """What a figure throws off when it strikes: from its edge outwards, falling, gone within the second."""
+    places = sorted(figures)
+    for n in range(count):
+        x, y = places[int(len(places) * noise(number_, n, 81))]
+        dx, dy = x - 9.5, y - 9.5
+        far, speed, life = max(1.0, math.hypot(dx, dy)), 9 + 16 * noise(number_, n, 82), 0.35 + 0.45 * noise(number_, n, 83)
+        if since < life:
+            _dot(picture, x + speed * since * dx / far, y + speed * since * dy / far + 9 * since * since, colour, 0.95 * (1 - since / life))
+
+
 def _evening(left: float) -> Picture:
     picture = [0.0] * (SIDE * SIDE * 3)
     time, power, whole = -left, strength(left), math.ceil(left)
-    _night, _gold, first, second = _palette(left)
-    _champagne(picture, left)
-    if left > 60:
-        _toast(picture, left)
+    first, second = _palette(left)
     if left > HOUR:
-        _stars(picture, left)
+        _champagne(picture, left)
+        _toast(picture, left)
         minutes = math.ceil(left / 60)  # it says 6:00 until a minute has passed
         figures, colon = (in_a_line if minutes < 600 else in_a_narrow_line)(minutes // 60, minutes % 60, 6)
-        _room(picture, figures | colon, 0.35)
-        _write(picture, figures, first, 0.62 + 0.2 * power, time, 0.25)
-        _write(picture, colon, second, 0.25 + 0.5 * (0.5 + 0.5 * math.cos(math.pi * time)), time, 0.0)
+        _clear(picture, figures | colon, 2)
+        _write(picture, figures, first, 1.0, time, 0.08)
+        _write(picture, colon, second, 0.55 + 0.45 * math.cos(math.pi * time), time, 0.0)
         return picture
     since = _hit(left)
+    _pump(picture, left, since, 0.45 + 0.55 * power, first)
     if left > 60:
+        _toast(picture, left)
         minutes, seconds = divmod(whole, 60)
-        beat = math.exp(-5 * since) * min(1.0, 0.25 + power)
+        beat = math.exp(-7 * since)
         above, below = number(f"{minutes:02d}", 0, 8, 9, 2, 2), number(f"{seconds:02d}", 11, 8, 9, 2, 2)
-        _room(picture, above | below, 0.30)
-        _write(picture, above, first, 0.55 + 0.2 * power, time, 0.25)
-        _write(picture, below, second, 0.42 + 0.55 * beat, time, 0.20)
+        _clear(picture, above | below)
+        _write(picture, above, first, 0.85, time, 0.08)
+        _write(picture, below, _mix(second, WHITE, 0.7 * beat * power), 0.75 + 0.25 * beat, time, 0.08)
         return picture
-    # The last minute: a ring runs out of each second, and it gets hotter all the time.
-    heat = 1 - (left - DARK) / (60 - DARK)
-    colour = hue(0.93 - 0.35 * noise(whole, 21))
-    for x in range(SIDE):
-        for y in range(SIDE):
-            away = math.hypot(x - 9.5, y - 9.5) - 19 * since
-            if abs(away) < 1.6:
-                _add(picture, x, y, colour, (0.35 + 0.5 * heat) * (1 - since) * (1 - abs(away) / 1.6))
+    # The last minute: every second strikes white and burns down to its colour, and throws more and more sparks.
     figures = number(f"{whole:02d}", 1, 9, 18, 3, 2)
-    _room(picture, figures, 0.15)
-    _write(picture, figures, _mix(WHITE, first, since), 0.45 + 0.55 * math.exp(-4 * since), time, 0.15)
+    _sparks(picture, figures, whole, since, int(4 + 14 * (1 - left / 60)), first)
+    _clear(picture, figures)
+    _write(picture, figures, _mix(WHITE, second if whole % 2 else first, min(1.0, 3 * since)), 0.75 + 0.25 * math.exp(-8 * since), time, 0.0)
     return picture
 
 
 def _last_seconds(left: float) -> Picture:
-    """Black, and a number that burns out until the next one hits. The last three leave a ring behind."""
+    """Black. A number strikes with all the light, throws sparks and is an ember before the next one comes. The last three leave a ring behind."""
     picture = [0.0] * (SIDE * SIDE * 3)
     whole, since = max(1, math.ceil(left)), _hit(left)
     figures = number("10", 1, 9, 18, 3, 2) if whole == 10 else number(str(whole), 1, 13, 18, 4, 0)
-    burnt = _mix(WHITE, _mix(GOLD, (1.0, 0.04, 0.10), (DARK - whole) / DARK), min(1.0, 2.2 * since))
-    light = 1.0 if since < 0.14 else math.exp(-1.9 * (since - 0.14))
-    _write(picture, figures, burnt, light, since, 0.10)
+    burnt = _mix(WHITE, _mix(GOLD, (1.0, 0.03, 0.08), (DARK - whole) / DARK), min(1.0, 5 * max(0.0, since - 0.07)))
+    _sparks(picture, figures, 100 + whole, since, 20 + 3 * int(DARK - whole), burnt)
     if whole <= 3:
         for x in range(SIDE):
             for y in range(SIDE):
-                away = math.hypot(x - 9.5, y - 9.5) - 26 * since
-                if abs(away) < 1.2 and (x, y) not in figures:
-                    _add(picture, x, y, burnt, 0.7 * (1 - since) * (1 - abs(away) / 1.2))
+                away = math.hypot(x - 9.5, y - 9.5) - 34 * since
+                if abs(away) < 1.2:
+                    _add(picture, x, y, burnt, (1 - since) * (1 - abs(away) / 1.2))
+    _clear(picture, figures, 0)
+    _write(picture, figures, burnt, 1.0 if since < 0.10 else 0.70 * math.exp(-1.9 * (since - 0.10)), since, 0.0)
     return picture
 
 
 # ------------------------------------------------------------------ midnight
-class Scene(NamedTuple):
-    """A part of the first minute: when it begins after midnight, and what it is."""
+BEAT = 60 / 128  # seconds. Nobody hears this rhythm, but a set has one, or it would only flicker
+FALL = 0.07  # seconds in which a hit loses most of its light
+ALL, SPOTS, STRIPS = "all", "spots", "strips"
+SLOWEST_GAP = 0.36  # between two hits in a home that has not confirmed the warning of Party: fewer than three flashes a second
+
+
+class Hit(NamedTuple):
+    """A blow of light: when (seconds after midnight), which lamps, its colour and force, how long it stands and falls, and on which part of a strip."""
 
     at: float
-    what: str
+    who: str  # ALL, SPOTS, STRIPS, or one of them: "spot 1", "strip 0"
+    colour: Colour
+    force: float = 1.0
+    stands: float = 0.05
+    falls: float = FALL
+    part: str = ""  # "a" or "b": one half; "ends"; "dust": single cells
+    shape: str = ""  # what the curtain shows with it
 
 
-SCENES: tuple[Scene, ...] = (
-    Scene(0.0, "blast"), Scene(2.5, "year"), Scene(7.5, "rays"), Scene(13.0, "strobe"), Scene(15.0, "year"), Scene(20.0, "rings"), Scene(26.0, "confetti"),
-    Scene(32.0, "strobe"), Scene(34.0, "rays"), Scene(40.0, "year"), Scene(45.0, "rings"), Scene(50.0, "confetti"), Scene(55.0, "strobe"), Scene(57.0, "blast"),
-)
-PULSE = 0.5  # seconds: everything in the first minute moves with this pulse, 120 beats a minute
-STROBE = 2 / 15  # a flash of a strobe with the darkness after it takes two pictures of the curtain: 7.5 a second
-SLOW_STROBE = 6 / 15  # for a home that has not confirmed the warning of Party: 2.5 a second
+ICE: Colour = (0.70, 0.86, 1.0)
+MAGENTA: Colour = (1.0, 0.0, 0.38)
+CYAN: Colour = (0.0, 0.75, 1.0)
+VIOLET: Colour = (0.42, 0.03, 1.0)
+LIME: Colour = (0.25, 1.0, 0.05)
+HOT: Colour = (1.0, 0.24, 0.0)
 
 
-def scene(after: float) -> tuple[Scene, float]:
-    """The scene at this time after midnight, and how long it has been going on."""
-    now = next(each for each in reversed(SCENES) if after >= each.at)
-    return now, after - now.at
+@lru_cache(maxsize=2)
+def score(fast: bool = True) -> tuple[Hit, ...]:
+    """The first minute: eight parts of sixteen beats, each with an idea of its own, and black between the blows."""
+    out: list[Hit] = []
+
+    def hit(beat: float, who: str, colour: Colour, force: float = 1.0, stands: float = 0.034, falls: float = FALL, part: str = "", shape: str = "") -> None:
+        out.append(Hit(beat * BEAT, who, colour, force, stands, falls, part, shape))
+
+    def strobe(beat: float, beats: float, colour: Colour, who: str = ALL, shape: str = "blocks") -> None:
+        for n in range(round(beats * 4)):
+            hit(beat + n / 4, who, colour, 1.0, 0.034, 0.02, shape=shape)
+
+    # 1. The explosion: everything white at once, a breath of nothing, and a burst of fire.
+    hit(0, ALL, WHITE, 1.0, 0.12, 0.10, shape="blast")
+    strobe(2, 2, WHITE, shape="shards")
+    hit(4, ALL, GOLD, 1.0, 0.06, 0.08, shape="year")
+    for n, beat in enumerate((5, 5.5, 6, 6.25, 6.5, 6.75)):
+        hit(beat, f"spot {n}", GOLD, 0.9 - 0.08 * n, 0.034, 0.05)
+    for n in range(12):  # the ceiling fires round and round
+        hit(8 + n / 4, f"spot {n}", CYAN, 1.0, 0.034, 0.04, shape="dart" if n % 2 == 0 else "")
+    hit(11, STRIPS, CYAN, 1.0, 0.05, 0.08, shape="ring")
+    hit(12, ALL, MAGENTA, 1.0, 0.06, 0.07, shape="star")
+    hit(15.5, STRIPS, MAGENTA, 0.6, 0.034, 0.05, "ends")
+    hit(15.75, STRIPS, WHITE, 0.8, 0.034, 0.05, "ends")
+    # 2. The duel: strips against strips, and the ceiling answers off the beat.
+    for n in range(16):
+        one, other = ((GOLD, VIOLET), (CYAN, HOT))[n // 8]
+        hit(16 + n, "strip 2" if n % 2 else "strip 0", one, 1.0, 0.034, 0.045, shape=("left", "right")[n % 2])
+        hit(16 + n, "strip 2" if n % 2 else "strip 1", one, 1.0, 0.034, 0.045)
+        hit(16.5 + n, f"spot {n}", other, 0.9, 0.034, 0.05)
+        if n % 8 == 7:
+            strobe(16 + n + 0.25, 0.75, WHITE, SPOTS)
+    # 3. Silence with dust in it, and a roll that comes out of nowhere.
+    for n in range(8):
+        hit(32 + n, STRIPS, ICE, 0.5, 0.034, 0.10, "dust", "dust")
+    for n in range(8):
+        hit(40 + n / 2, f"spot {n}", VIOLET, 0.25 + 0.05 * n, 0.034, 0.05, shape="dust")
+    for n in range(12):
+        hit(44 + n / 4, f"spot {n}", _mix(VIOLET, WHITE, n / 12), 0.6 + 0.03 * n, 0.034, 0.04, shape="dart")
+    # 4. The drop: a blow with every beat, and the last one of each second bar is a strobe.
+    for n in range(16):
+        colour = (WHITE, MAGENTA, GOLD, CYAN, WHITE, LIME, VIOLET, HOT)[n % 8]
+        if n % 8 < 6:
+            hit(48 + n, ALL if n % 2 == 0 else (SPOTS, STRIPS)[n // 2 % 2], colour, 1.0, 0.04, 0.045, shape=("year", "star", "ring", "cross")[n % 4])
+            hit(48.5 + n, STRIPS, colour, 0.5, 0.034, 0.03, "ab"[n % 2])
+        elif n % 8 == 6:
+            strobe(48 + n, 1.5, WHITE if n < 8 else ICE)
+    # 5. Lightning: cold, in two strokes, nobody knows where or when.
+    for n, (beat, who) in enumerate(((64.3, "strip 0"), (65.9, "spot 1"), (66.6, "strip 2"), (68.8, ALL), (71.1, "spot 0"), (71.5, "strip 1"), (73.4, "spot 2"), (74.0, "strip 0"), (76.2, ALL), (78.3, "strip 2"), (78.9, "spot 1"))):
+        hit(beat, who, ICE, 0.8, 0.034, 0.02, shape="bolt")
+        hit(beat + 0.22, who, ICE, 1.0, 0.04, 0.08, shape="bolt")
+    # 6. Volleys: the halves of the strips and the ceiling in eighths, in two colours.
+    for n in range(32):
+        one, other = ((MAGENTA, CYAN), (LIME, VIOLET), (GOLD, MAGENTA), (HOT, CYAN))[n // 8]
+        if n % 8 == 7:
+            continue  # a hole in each bar, so that the next one begins
+        hit(80 + n / 2, STRIPS, one if n % 2 == 0 else other, 1.0, 0.034, 0.05, "ab"[n % 2], ("left", "right", "ring", "star")[n % 4])
+        if n % 2 == 0:
+            hit(80 + n / 2, f"spot {n // 2}", other, 1.0, 0.034, 0.05)
+    # 7. It builds up: beats, eighths, sixteenths, from violet to white. Then black for a beat and a half.
+    for n in range(4):
+        hit(96 + n, STRIPS, VIOLET, 0.35 + 0.05 * n, 0.05, 0.07, shape="ring")
+    for n in range(8):
+        hit(100 + n / 2, STRIPS if n % 2 == 0 else SPOTS, _mix(VIOLET, MAGENTA, n / 8), 0.55 + 0.03 * n, 0.04, 0.05, shape="ring")
+    for n in range(26):
+        hit(104 + n / 4, ALL if n > 21 else SPOTS if n % 2 else STRIPS, _mix(MAGENTA, WHITE, n / 26), 0.7 + 0.012 * n, 0.034, 0.03, shape="blocks" if n > 15 else "ring")
+    # 8. Everything.
+    hit(112, ALL, WHITE, 1.0, 0.10, 0.09, shape="blast")
+    for n in range(1, 8):
+        hit(112 + n, ALL if n % 2 == 0 else STRIPS, (GOLD, MAGENTA, CYAN)[n % 3], 1.0, 0.04, 0.045, shape=("year", "star", "cross")[n % 3])
+        hit(112.5 + n, SPOTS, WHITE, 1.0, 0.034, 0.03, shape="shards")
+    strobe(120, 3, WHITE)
+    hit(125.5, ALL, GOLD, 1.0, 0.10, 0.22, shape="year")  # and it stands for a moment, before the first rocket
+    out.sort()
+    if fast:
+        return tuple(out)
+    slow: list[Hit] = []
+    for each in out:
+        if not slow or each.at == slow[-1].at or each.at - slow[-1].at >= SLOWEST_GAP:
+            slow.append(each)
+    return tuple(slow)
+
+
+def _light(each: Hit, since: float) -> float:
+    """How much of its force a hit still has."""
+    return 0.0 if since < 0 else each.force * (1.0 if since < each.stands else math.exp(-(since - each.stands) / each.falls))
+
+
+@lru_cache(maxsize=2)
+def _times_of(fast: bool) -> list[float]:
+    return [each.at for each in score(fast)]
+
+
+def _struck(after: float, fast: bool, long: float = 0.7) -> tuple[Hit, ...]:
+    """The hits that may still be seen."""
+    at = _times_of(fast)
+    return score(fast)[bisect.bisect_left(at, after - long) : bisect.bisect_right(at, after + 1e-6)]
+
+
+def _shape(picture: Picture, each: Hit, number_: int, since: float, year: int) -> None:
+    """What the curtain does with a hit. Shapes with thick black between them: a full curtain has no more light than a third of it."""
+    glow = _light(each, since * 0.6)  # it burns a little longer than the lamps
+    if glow < 0.03 and each.shape not in ("ring", "blast", "shards", "dart"):
+        return
+    if each.shape == "year":
+        text = f"{year:04d}"
+        both = number(text[:2], 0, 8, 9, 2, 2) | number(text[2:], 11, 8, 9, 2, 2)
+        _write(picture, both, _mix(WHITE, each.colour, min(1.0, 8 * since)), max(glow, 0.55 * max(0.0, 1 - since / 0.42)), 0, 0)
+        return
+    if each.shape in ("dart", "dust"):
+        for n in range(5 if each.shape == "dart" else 7):
+            x, y = SIDE * noise(number_, n, 91), SIDE * noise(number_, n, 92)
+            if each.shape == "dust":
+                _add(picture, int(x), int(y), each.colour, 0.9 * glow)
+            elif since < 0.3:  # shots that fly up
+                _dot(picture, x, SIDE - 1 - 70 * since - 6 * noise(number_, n, 93), each.colour, 1.0)
+                _dot(picture, x, SIDE + 1 - 70 * since - 6 * noise(number_, n, 93), each.colour, 0.35)
+        return
+    turned = 6.3 * noise(number_, 94)
+    for y in range(SIDE):
+        for x in range(SIDE):
+            dx, dy = x - 9.5, y - 9.5
+            away, light = math.hypot(dx, dy), 0.0
+            if each.shape in ("ring", "blast"):  # they run out of the picture
+                edge = (46 if each.shape == "ring" else 60) * since
+                light = max(0.0, 1 - abs(away - edge) / (1.6 if each.shape == "ring" else 3.0)) * max(0.0, 1 - since / 0.45)
+                if each.shape == "blast" and away < 13:
+                    light = max(light, glow * (1 - away / 14))
+            elif each.shape == "star":
+                light = glow if (math.atan2(dy, dx) + turned) % (2 * math.pi / 7) < 0.36 and away > 1.2 else 0.0
+            elif each.shape == "cross":
+                light = glow if abs(abs(dx) - abs(dy)) < 2.2 else 0.0
+            elif each.shape in ("left", "right"):
+                near = dx if each.shape == "right" else -dx
+                light = glow if near > 1 and (y + number_) % 5 < 2 else 0.0
+            elif each.shape == "blocks":
+                light = glow if noise(x // 5, y // 5, number_, 95) < 0.38 else 0.0
+            elif each.shape == "bolt":
+                line = 4 + 12 * noise(number_ // 2, 96) + 3.5 * (noise(number_ // 2, y // 3, 97) - 0.5) * 2 + (y % 3 - 1) * (1 if noise(number_ // 2, y // 3, 98) > 0.5 else -1)
+                light = glow * max(0.0, 1.4 - abs(x - line))
+            elif each.shape == "shards":
+                light = max(0.0, 1 - since / 0.12) if noise(x // 2, y // 2, number_, 99) < 0.22 else 0.0
+            if light > 0:
+                _add(picture, x, y, _mix(WHITE, each.colour, min(1.0, 7 * since)) if each.force > 0.9 else each.colour, light)
 
 
 def _madness(after: float, year: int, fast: bool) -> Picture:
     picture = [0.0] * (SIDE * SIDE * 3)
-    what, since = scene(after)
-    beat, pulse = math.floor(after / PULSE), (after % PULSE) / PULSE
-    kick = math.exp(-3.5 * pulse)
-    base = 0.137 * beat
-    if what.what == "strobe":
-        length = STROBE if fast else SLOW_STROBE
-        flash = math.floor(after / length + 1e-6)
-        if after / length - flash < 0.5 - 1e-6:
-            colour = WHITE if flash % 3 == 0 else hue(0.61 * flash)
-            for x in range(SIDE):
-                for y in range(SIDE):
-                    if (x // 4 + y // 4 + flash) % 2 == 0:
-                        _add(picture, x, y, colour, 0.9)
-        return picture
-    for x in range(SIDE):
-        for y in range(SIDE):
-            dx, dy = x - 9.5, y - 9.5
-            away = math.hypot(dx, dy)
-            if what.what == "blast":
-                edge = 24 * since
-                if away < edge:
-                    _add(picture, x, y, _mix(WHITE, hue(0.10 - 0.05 * since - away / 110), min(1.0, 1.4 * since)), max(0.0, 1.2 * math.exp(-1.5 * since) + 0.5 * noise(x, y, beat) ** 6))
-            elif what.what == "rays":
-                turn = math.atan2(dy, dx) / (2 * math.pi)
-                ray = (turn * 6 + 0.35 * since * (1 if beat % 8 < 4 else -1)) % 1
-                if ray < 0.42 and away > 1:
-                    _add(picture, x, y, hue(base + 0.5 * (math.floor(turn * 6 + 0.35 * since) % 2)), (0.30 + 0.65 * kick) * (1 - abs(ray / 0.42 - 0.5)))
-            elif what.what == "rings":
-                ring = (away / 5 - 2 * after) % 1
-                if ring < 0.45:
-                    _add(picture, x, y, hue(base + 0.33 * (math.floor(away / 5 - 2 * after) % 3)), (0.35 + 0.6 * kick) * (1 - ring))
-            elif what.what == "confetti":
-                fall = (y + 9 * after * (0.6 + 0.8 * noise(x, 31))) / 5
-                if noise(x, math.floor(fall), 32) < 0.45 and fall % 1 < 0.45:
-                    _add(picture, x, y, FIRE[int(7 * noise(x, math.floor(fall), 33))], 0.45 + 0.5 * kick)
-            elif what.what == "year":
-                if noise(x, y, beat, 34) > 0.86:
-                    _add(picture, x, y, hue(base + 0.5), 0.8 * kick)
-    if what.what == "year":
-        text = f"{year:04d}"
-        above, below = number(text[:2], 0, 8, 9, 2, 2), number(text[2:], 11, 8, 9, 2, 2)
-        _room(picture, above | below, 0.1)
-        _write(picture, above, _mix(hue(base), WHITE, kick), 0.45 + 0.55 * kick, after, 0.0)
-        _write(picture, below, _mix(hue(base + 0.33), WHITE, kick), 0.45 + 0.55 * kick, after, 0.0)
+    for each in _struck(after, fast):
+        if each.shape:
+            _shape(picture, each, round(each.at * 1000), after - each.at, year)
     return picture
 
 
 # ------------------------------------------------------------------ fireworks
-RISE = 1.0  # seconds that a rocket flies
-GLOWS = 2.4  # and that its sparks do
+RISE = 0.8  # seconds that a rocket flies
+GLOWS = 2.6  # and that its sparks do at most
+KINDS = ("peony", "ring", "crackle", "willow", "strobe", "salute")
 
 
-class Rocket(NamedTuple):
+class Shell(NamedTuple):
     bursts: float  # seconds after midnight
     x: float
     y: float
     size: float
     colour: Colour
     other: Colour
+    kind: str
     number: int
 
 
-@lru_cache(maxsize=1)
-def rockets() -> tuple[Rocket, ...]:
-    """All of them, the same every year. They come in waves, and the last ones all at once."""
-    dice, out, at = random.Random(2027), [], MADNESS + 0.4
-    end = MADNESS + FIREWORKS
-    while at < end - GLOWS:
-        wave = 0.5 + 0.5 * math.sin((at - MADNESS) / 11)
-        for _ in range(3 if dice.random() < 0.12 + 0.2 * wave else 1):
-            colour, other = dice.sample(FIRE, 2)
-            out.append(Rocket(at + dice.uniform(0, 0.25), dice.uniform(3.5, 15.5), dice.uniform(3.5, 10.5), dice.uniform(4.5, 9.5), colour, other, len(out)))
-        at += dice.uniform(0.35, 0.8) if at > end - 30 else dice.uniform(0.8, 2.4) - 0.7 * wave
-    return tuple(sorted(out))
+@lru_cache(maxsize=2)
+def shells(fast: bool = True) -> tuple[Shell, ...]:
+    """All of them, the same every year. They come in salvos with darkness between, and the last ones all at once. Without `fast`, fewer than three burst in a second."""
+    dice, out, at, end = random.Random(2027), [], MADNESS + 1.4, MADNESS + FIREWORKS
+
+    def fire(when: float, kind: str, size: float | None = None, x: float | None = None) -> None:
+        colour, other = dice.sample((GOLD, CYAN, MAGENTA, LIME, VIOLET, HOT), 2)
+        big = size if size is not None else dice.uniform(6.0, 10.5)
+        out.append(Shell(when, x if x is not None else dice.uniform(3.5, 15.5), dice.uniform(4.5, 9.5), big, GOLD if kind == "willow" else colour, PALE if kind == "crackle" else other, kind, len(out)))
+
+    salvo = 0
+    while at < end - 24:
+        salvo += 1
+        if salvo % 8 == 0:  # a barrage, and then nothing for a while
+            for n in range(9):
+                fire(at + 0.17 * n, dice.choice(("peony", "ring", "crackle")), 6.0)
+            fire(at + 1.9, "salute", 12.0, 9.5)
+            at += dice.uniform(4.6, 5.4)
+        elif salvo % 4 == 0:  # a big slow one alone
+            fire(at, "willow", 11.0, 9.5)
+            at += 3.4
+        elif salvo % 3 == 0:  # three across the sky
+            for n in range(3):
+                fire(at + 0.22 * n, "ring" if salvo % 2 else "peony", 6.5, 4.0 + 5.5 * n)
+            at += dice.uniform(2.4, 3.0)
+        elif salvo % 5 == 0:
+            fire(at, "salute", 12.0)
+            fire(at + 0.28, "salute", 12.0)
+            at += dice.uniform(2.2, 3.0)
+        else:
+            fire(at, dice.choice(("peony", "crackle", "strobe", "ring")))
+            at += dice.uniform(1.5, 2.3)
+    while at < end - 4.2:  # the finale
+        fire(at, dice.choice(("peony", "ring", "crackle", "crackle", "strobe", "salute")), dice.uniform(6, 9))
+        at += dice.uniform(0.14, 0.42)
+    for n in range(4):
+        fire(end - 3.6 + 0.16 * n, "salute", 12.0)
+    fire(end - 2.7, "willow", 14.0, 9.5)
+    out.sort()
+    if fast:
+        return tuple(out)
+    slow: list[Shell] = []
+    for each in out:
+        if not slow or each.bursts - slow[-1].bursts >= SLOWEST_GAP:
+            slow.append(each)
+    return tuple(slow)
 
 
 @lru_cache(maxsize=4)
-def _bursting(second: int) -> tuple[Rocket, ...]:
-    """The rockets to look at in this second."""
-    return tuple(each for each in rockets() if second - GLOWS - 1 <= each.bursts <= second + RISE + 1)
+def _bursting(second: int, fast: bool = True) -> tuple[Shell, ...]:
+    """The shells to look at in this second."""
+    return tuple(each for each in shells(fast) if second - GLOWS - 1 <= each.bursts <= second + RISE + 1)
 
 
-def _fireworks(after: float) -> Picture:
+def _fireworks(after: float, fast: bool) -> Picture:
     picture = [0.0] * (SIDE * SIDE * 3)
-    for each in _bursting(int(after)):
+    for each in _bursting(int(after), fast):
         since = after - each.bursts
-        if -RISE <= since < 0:  # it rises, and gets slower
-            way = 1 - (since / RISE) ** 2
-            y = SIDE - (SIDE - each.y) * way
-            for tail in range(4):
-                _dot(picture, each.x + 0.25 * math.sin(9 * since), y + tail, CHAMPAGNE, 0.55 * 0.45**tail)
+        if -RISE <= since < 0 and each.kind != "salute":  # it rises, and gets slower
+            y = SIDE - (SIDE - each.y) * (1 - (since / RISE) ** 2)
+            for tail in range(3):
+                _dot(picture, each.x + 0.25 * math.sin(9 * since), y + tail, PALE, 0.75 * 0.4**tail)
         elif 0 <= since < GLOWS:
-            reach, left = each.size * (1 - math.exp(-3.2 * since)), 1 - since / GLOWS
-            if since < 0.10:
+            if since < (0.13 if each.kind == "salute" else 0.07):  # the flash
+                reach_ = each.size * (1.0 if each.kind == "salute" else 0.55)
                 for x in range(SIDE):
                     for y in range(SIDE):
-                        near = 1 - math.hypot(x - each.x, y - each.y) / 5
-                        _add(picture, x, y, WHITE, max(0.0, near))
-            for n in range(26):
-                turn, far = 2 * math.pi * (n / 26 + 0.02 * noise(each.number, n, 41)), reach * (1.0 if n % 2 else 0.62)
-                colour = each.colour if n % 2 else each.other
-                twinkle = 1.0 if since < 0.9 else 0.35 + 1.1 * noise(each.number, n, int(after * 15))
-                _dot(picture, each.x + far * math.cos(turn), each.y + far * math.sin(turn) + 1.6 * since * since, colour, 0.95 * left**1.4 * twinkle)
+                        _add(picture, x, y, WHITE, max(0.0, 1.3 * (1 - math.hypot(x - each.x, y - each.y) / reach_)))
+            _spread(picture, each, since, int(after * 15))
     return picture
 
 
+def _spread(picture: Picture, each: Shell, since: float, moment: int) -> None:
+    """The sparks of a shell. Each kind has its own way to go out."""
+    if each.kind == "salute":
+        return
+    life = {"willow": 2.4, "strobe": 1.7, "crackle": 1.5}.get(each.kind, 1.05)
+    if since >= life:
+        return
+    count = {"ring": 20, "willow": 26}.get(each.kind, 28)
+    for n in range(count):
+        turn = 2 * math.pi * (n / count + 0.03 * noise(each.number, n, 41))
+        reach = each.size * (1 - math.exp(-4.2 * since)) * (1.0 if each.kind == "ring" else 0.45 + 0.55 * noise(each.number, n, 42))
+        fall = (3.6 if each.kind == "willow" else 1.5) * since * since
+        light = max(0.0, 1 - since / (life * (0.55 + 0.45 * noise(each.number, n, 43))))
+        colour = each.colour if n % 3 or each.kind == "ring" else each.other
+        if each.kind == "strobe" and since > 0.35:
+            light, colour = (1.0 if noise(each.number, n, moment // 2) > 0.75 else 0.0) * min(1.0, 3 * light), WHITE
+        elif each.kind == "crackle" and since > 0.3:
+            light, colour = (1.0 if noise(each.number, n, moment) > 0.72 else 0.0) * min(1.0, 3 * light), PALE
+        x, y = each.x + reach * math.cos(turn), each.y + reach * math.sin(turn) + fall
+        _dot(picture, x, y, colour, 1.15 * light)
+        if each.kind == "willow":
+            _dot(picture, x, y - 1.2, colour, 0.35 * light)
+
+
 def picture(left: float, year: int, *, fast: bool = True) -> bytes:
-    """The curtain's picture: red, green and blue of every LED in rows from the top left, as linear light. `fast`: the strobes may flash more than three times a second."""
+    """The curtain's picture: red, green and blue of every LED in rows from the top left, as linear light. `fast`: it may flash more than three times a second."""
     if left > DARK:
         return finished(_evening(min(left, 99 * HOUR)))
     if left > 0:
         return finished(_last_seconds(left))
     if left > -MADNESS:
         return finished(_madness(-left, year, fast))
-    return finished(_fireworks(-left)) if left > ENDS else bytes(SIDE * SIDE * 3)
+    return finished(_fireworks(-left, fast)) if left > ENDS else bytes(SIDE * SIDE * 3)
 
 
 # ------------------------------------------------------------------ the lamps
-def _before(left: float, places: Sequence[float], lamp: int, count: int) -> list[Colour]:
-    """The last two minutes: the room is almost dark, and it beats with the seconds, stronger and stronger. Then the darkness."""
+def _most(a: Colour, b: Colour) -> Colour:
+    return max(a[0], b[0]), max(a[1], b[1]), max(a[2], b[2])
+
+
+def _before(left: float, places: Sequence[float], lamp: int, count: int, fast: bool) -> list[Colour]:
+    """The last two minutes: black, and a kick with every second. It gets stronger, then double, then it rolls. And then the darkness."""
+    out = [BLACK] * len(places)
     if left <= DARK:
-        return [BLACK] * len(places)
-    far, second, since = 1 - (left - DARK) / (SHOW - DARK), math.ceil(left), _hit(left)
-    fades = min(1.0, (left - DARK) / 0.4)
-    beat, colour = math.exp(-4.5 * since) * (0.10 + 0.75 * far * far), _mix(GOLD, hue(0.93 - 0.35 * noise(second, 21)), far)
-    if len(places) == 1:  # the lamps of the ceiling take turns, and beat together in the last half minute
-        return [_times(colour, fades * beat if left <= 40 or second % count == lamp % count else 0.0)]
-    return [_times(colour, fades * (beat + (0.015 + 0.035 * far) * (0.5 + noise(lamp, k, second // 2, 71)))) for k in range(len(places))]
-
-
-def _lamp(after: float, places: Sequence[float], lamp: int, count: int, fast: bool) -> list[Colour]:
-    """A strip or a lamp at this time after midnight. `places`: where its cells are along it, 0 to 1."""
-    if after < 0:
-        return _before(-after, places, lamp, count)
-    if after >= MADNESS:
-        out = [BLACK] * len(places)
-        for each in _bursting(int(after)):
-            since = after - each.bursts
-            if not 0 <= since < GLOWS or (len(places) == 1 and each.number % count != lamp % count):
-                continue  # each lamp has rockets of its own; a strip shows them all
-            flash, glow = math.exp(-9 * since), 0.55 * math.exp(-2.2 * since)
-            for k, x in enumerate(places):
-                spark = 1.0 if len(places) == 1 else 0.25 + 1.5 * noise(each.number, k, int(after * 12)) ** 2
-                colour = _mix(each.colour if (k + each.number) % 2 else each.other, WHITE, flash)
-                share = (0.9 * flash + glow * spark) * (1.0 if len(places) == 1 else 0.35 + 0.65 * math.exp(-(((x - each.x / SIDE) / 0.35) ** 2)))
-                out[k] = max(out[k][0], colour[0] * share), max(out[k][1], colour[1] * share), max(out[k][2], colour[2] * share)
         return out
-    what, since = scene(after)
-    beat, pulse = math.floor(after / PULSE), (after % PULSE) / PULSE
-    kick = math.exp(-4.0 * pulse)
-    if what.what == "strobe":
-        length = STROBE if fast else SLOW_STROBE
-        flash = math.floor(after / length + 1e-6)
-        on = after / length - flash < 0.5 - 1e-6
-        return [WHITE if flash % 3 == 0 else hue(0.61 * flash)] * len(places) if on else [BLACK] * len(places)
-    if what.what == "blast":
-        return [_times(_mix(WHITE, GOLD, min(1.0, since / 1.5)), min(1.0, 1.3 * math.exp(-0.9 * since)) * (1 if since < 0.4 else 0.5 + 0.5 * noise(lamp, k, int(after * 12)))) for k in range(len(places))]
-    colour, other = hue(0.137 * beat + 0.21 * lamp), hue(0.137 * beat + 0.5)
-    if len(places) == 1:  # the lamps of the ceiling take turns, and strike together on every fourth beat
-        on = beat % 4 == 0 or beat % count == lamp % count
-        return [_times(_mix(colour, WHITE, 0.6 * kick), kick if on else 0.0)]
-    if what.what == "confetti":
-        return [_times(FIRE[int(7 * noise(lamp, k, beat, 51))], kick if noise(lamp, k, beat, 52) < 0.6 else 0.05) for k in range(len(places))]
-    half = [(x < 0.5) == (beat % 2 == 0) for x in places]  # its halves take turns. Nothing runs along a strip (docs/adr/038)
-    return [_times(_mix(colour if first else other, WHITE, 0.5 * kick), kick if first else 0.35 * kick) for first in half]
+    second, since, spot = math.ceil(left), _hit(left), len(places) == 1
+    far = 1 - (left - DARK) / (SHOW - DARK)
+    kick = lambda gone: 0.0 if gone < 0 else 1.0 if gone < 0.045 else math.exp(-(gone - 0.045) / 0.035)  # noqa: E731
+    if fast and left <= DARK + 2.0:  # the roll: eight a second, everybody, whiter and whiter, and it breaks off
+        step = (DARK + 2.0 - left) * 8
+        return [_times(_mix(MAGENTA, WHITE, min(1.0, step / 14)), kick((step % 1) / 8) * (0.45 + 0.55 * step / 16))] * len(places)
+    colour = _mix(HOT, MAGENTA if second % 2 else VIOLET, far)
+    if spot:
+        if left > 60:
+            light = 0.0 if second % 4 or (second // 4) % count != lamp % count else 0.35 + 0.4 * far  # one of them, every fourth second
+        elif left > 30:
+            light = 0.8 if second % count == lamp % count else 0.0
+        else:
+            light = 1.0 if second % 2 == 0 or second % count == lamp % count else 0.0
+        return [_times(colour, light * kick(since))]
+    light = (0.25 + 0.6 * far) * kick(since)
+    if left <= 30:  # and off the beat, one half of each strip
+        light_b = 0.7 * kick(since - 0.5)
+        return [_times(colour, max(light, light_b if (x < 0.5) == (second % 2 == 0) else 0.0)) for x in places]
+    return [_times(colour, light)] * len(places)
+
+
+def _lamp(after: float, places: Sequence[float], lamp: int, count: int, strip: int, fast: bool) -> list[Colour]:
+    """A strip or a lamp at this time after midnight. `places`: where its cells are along it, 0 to 1. `lamp`: which of `count` lamps, `strip`: which strip it is."""
+    if after < 0:
+        return _before(-after, places, lamp, count, fast)
+    out, spot = [BLACK] * len(places), len(places) == 1
+    if after < MADNESS:
+        mine = (ALL, SPOTS) if spot else (ALL, STRIPS)
+        for each in _struck(after, fast):
+            who, _, one = each.who.partition(" ")
+            if each.who not in mine and not (one and (who == "spot") == spot and int(one) % (count if spot else 3) == (lamp % count if spot else strip % 3)):
+                continue
+            if (light := _light(each, after - each.at)) < 0.02:
+                continue
+            for k, x in enumerate(places):
+                if each.part == "dust" and noise(strip, k, round(each.at * 1000)) > 0.12:
+                    continue
+                if (each.part == "ends" and 0.18 < x < 0.82) or (each.part in ("a", "b") and (x < 0.5) != (each.part == "a")):
+                    continue
+                out[k] = _most(out[k], _times(each.colour, light))
+        return out
+    moment = int(after * RATE)
+    for each in _bursting(int(after), fast):
+        since = after - each.bursts
+        if not 0 <= since < GLOWS:
+            continue
+        loud = each.kind == "salute"
+        mine = loud or each.kind == "willow" or (each.number % count == lamp % count if spot else each.number % 3 != strip % 3)
+        # The bang: white for a moment, then the colour, and black again.
+        if mine and since < 0.45:
+            blow = 1.0 if since < (0.07 if loud else 0.045) else math.exp(-(since - 0.045) / (0.05 if loud else 0.075))
+            for k in range(len(places)):
+                out[k] = _most(out[k], _times(_mix(WHITE, each.colour, 1.0 if since > 0.04 and not loud else 0.0), blow))
+        if spot:
+            if fast and each.kind == "strobe" and mine and 0.4 < since < 1.5 and int(since * 7) % 2 == 0 and since * 7 % 1 < 0.35:
+                out[0] = _most(out[0], _times(ICE, 0.8))
+            continue
+        # What rains down afterwards: single cells that flash and are gone.
+        rain = {"crackle": 0.05, "willow": 0.06, "strobe": 0.02}.get(each.kind, 0.008) * max(0.0, 1 - since / (2.4 if each.kind == "willow" else 1.4))
+        for k in range(len(places)):
+            if since > 0.15 and noise(each.number, strip, k, moment // 2) < rain:
+                out[k] = _most(out[k], _times(GOLD if each.kind == "willow" else WHITE if each.kind in ("crackle", "strobe") else each.other, 1.0))
+    return out
 
 
 def lights(lamps: Sequence[dict[str, Any]], *, fast: bool = True, seconds: float = SHOW + MADNESS + FIREWORKS) -> LightsFile:
@@ -498,10 +700,10 @@ def lights(lamps: Sequence[dict[str, Any]], *, fast: bool = True, seconds: float
     known = [{"id": lamp["id"], "kind": STRIP if "wled" in lamp else SPOT, "cells": lamp["cells"] if "wled" in lamp else 1} for lamp in lamps]
     places = [[k / max(1, each["cells"] - 1) for k in range(each["cells"])] for each in known]
     spots = max(1, sum(each["kind"] == SPOT for each in known))
-    numbers, seen = [], 0
+    numbers, seen = [], {SPOT: 0, STRIP: 0}
     for each in known:
-        numbers.append(seen)
-        seen += each["kind"] == SPOT
+        numbers.append((seen[SPOT], seen[STRIP]))
+        seen[each["kind"]] += 1
     byte: Callable[[float], int] = lambda light: int(255 * math.sqrt(min(1.0, max(0.0, light))) + 0.5)
     out, dark = bytearray(), bytes(3 * sum(each["cells"] for each in known))
     for n in range(round(seconds * RATE)):
@@ -509,11 +711,8 @@ def lights(lamps: Sequence[dict[str, Any]], *, fast: bool = True, seconds: float
         if -DARK <= after < 0:
             out += dark
             continue
-        if after > MADNESS and n % 2:  # half as many moments are enough for sparks, and the lamps' light is made in half the time
-            out += out[-len(dark):]
-            continue
-        for number_, where in zip(numbers, places, strict=True):
-            out += bytes(byte(value) for cell in _lamp(after, where, number_, spots, fast) for value in cell)
+        for (lamp, strip), where in zip(numbers, places, strict=True):
+            out += bytes(byte(value) for cell in _lamp(after, where, lamp, spots, strip, fast) for value in cell)
     header = {
         "song": {"title": "New Year", "artist": "Curtain Studio", "duration": seconds, "uris": []}, "choreography": "", "made": "", "by": "Curtain Studio",
         "designer": "automatic", "idea": "Two minutes that beat with the seconds, ten dark ones, a minute of everything at once, and fireworks.",

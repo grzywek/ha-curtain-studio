@@ -6,25 +6,25 @@
 const WORDS = {
   en: {
     title: 'New Year countdown', clock: 'Clock of the countdown', left: 'to midnight', on: 'On', off: 'Off', tap: 'The TV shows a whole minute: now!', tapped: 'Set to the TV',
-    by_itself: 'Switch on by itself at 23:55', always: (name) => `${name}: countdown all the time`, half_hours: 'Show for 20 s every half hour', tests: 'Tests', stop: 'Stop the test', making: 'Getting ready…',
-    test: { visit: 'Show for 20 s', minute: 'Last minute', midnight: 'Midnight', fireworks: 'Fireworks' },
+    by_itself: 'Switch on by itself at 23:55', always: (name) => `${name}: countdown all the time`, half_hours: 'Show for 20 s every half hour', tests: 'Tests', soon: (s) => `It starts in ${s} s, in time with the ticking.`, stop: 'Stop the test', making: 'Getting ready…',
+    test: { visit: 'Show for 20 s', minute: 'Last minute', ten: 'Last 10 seconds', midnight: 'Midnight', fireworks: 'Fireworks' },
     phases: {
       off: 'The curtain shows the music or the TV.', waiting: 'It starts on December 31.', counting: 'The curtain counts. Music and TV go on.', final: 'The show has all lights.', dark: 'Everything is dark.', midnight: 'Happy New Year!',
       fireworks: 'Fireworks',
     },
-    ticks: 'Ticking', speaker: 'Speaker', choose: 'Choose a speaker', volume: 'Volume', earlier: 'Ticks 0.1 s earlier', later: 'Ticks 0.1 s later',
+    ticks: 'Ticking', speaker: 'Speaker', choose: 'Choose a speaker', volumes: { evening: 'During the evening', minute: 'Last 5 minutes', last: 'Last 30 seconds' }, volume: 'Volume', earlier: 'Ticks 0.1 s earlier', later: 'Ticks 0.1 s later',
     sound: { off: '', starting: 'The speaker is starting…', ready: 'Ready. You hear it when the countdown shows.', loud: 'Ticking', problem: '' },
     late: (s) => (s === 0 ? 'Same time as Home Assistant' : `The TV is ${Math.abs(s)} s ${s > 0 ? 'late' : 'early'}`),
   },
   pl: {
     title: 'Odliczanie do północy', clock: 'Zegar odliczania', left: 'do północy', on: 'Włączone', off: 'Wyłączone', tap: 'W telewizji pełna minuta: teraz!', tapped: 'Ustawione według telewizji',
-    by_itself: 'Włącz samo o 23:55', always: (name) => `${name}: odliczanie cały czas`, half_hours: 'Pokaż na 20 s co pół godziny', tests: 'Testy', stop: 'Zakończ test', making: 'Przygotowuję…',
-    test: { visit: 'Wejście na 20 s', minute: 'Ostatnia minuta', midnight: 'Północ', fireworks: 'Fajerwerki' },
+    by_itself: 'Włącz samo o 23:55', always: (name) => `${name}: odliczanie cały czas`, half_hours: 'Pokaż na 20 s co pół godziny', tests: 'Testy', soon: (s) => `Zaczyna się za ${s} s, w rytm tykania.`, stop: 'Zakończ test', making: 'Przygotowuję…',
+    test: { visit: 'Wejście na 20 s', minute: 'Ostatnia minuta', ten: 'Ostatnie 10 s', midnight: 'Północ', fireworks: 'Fajerwerki' },
     phases: {
       off: 'Na kurtynie jest muzyka albo telewizor.', waiting: 'Zacznie się 31 grudnia.', counting: 'Kurtyna odlicza. Muzyka i telewizor grają dalej.', final: 'Pokaz ma wszystkie światła.', dark: 'Ciemność',
       midnight: 'Szczęśliwego Nowego Roku!', fireworks: 'Fajerwerki',
     },
-    ticks: 'Tykanie', speaker: 'Głośnik', choose: 'Wybierz głośnik', volume: 'Głośność', earlier: 'Tik 0,1 s wcześniej', later: 'Tik 0,1 s później',
+    ticks: 'Tykanie', speaker: 'Głośnik', choose: 'Wybierz głośnik', volumes: { evening: 'Wejścia w ciągu wieczoru', minute: 'Ostatnie 5 minut', last: 'Ostatnie 30 sekund' }, volume: 'Głośność', earlier: 'Tik 0,1 s wcześniej', later: 'Tik 0,1 s później',
     sound: { off: '', starting: 'Głośnik się uruchamia…', ready: 'Gotowe. Usłyszysz je razem z odliczaniem.', loud: 'Tyka', problem: '' },
     late: (s) => (s === 0 ? 'Ten sam czas co w Home Assistancie' : `Telewizor ${s > 0 ? 'spóźnia się' : 'spieszy się'} o ${String(Math.abs(s)).replace('.', ',')} s`),
   },
@@ -57,7 +57,8 @@ const STYLE = `
   .pair { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   select { font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color); border: 0; border-radius: 12px; min-height: 48px; padding: 0 12px; width: 100%; }
   input[type="range"] { width: 100%; height: 44px; margin: 0; }
-  .loud { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
+  .loud { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px; }
+  .loud input { grid-column: 1 / -1; height: 36px; }
   [hidden] { display: none !important; }
   .problem { color: var(--error-color); font-size: 14px; }
 `;
@@ -167,7 +168,7 @@ class CurtainStudioCountdown extends HTMLElement {
       <div class="checks"><label><input type="checkbox" data-set="half_hours"><span>${w.half_hours}</span></label><label><input type="checkbox" data-set="by_itself"><span>${w.by_itself}</span></label></div><div class="checks curtains"></div>
       <div class="ticks"><div class="top"><h3>${w.ticks}</h3><button class="switch sound" role="switch" aria-label="${w.ticks}"></button></div>
         <select aria-label="${w.speaker}"></select>
-        <div class="loud"><span class="small">${w.volume}</span><input type="range" min="0" max="100" step="1" aria-label="${w.volume}"><span class="percent"></span></div>
+        ${Object.entries(w.volumes).map(([stage, name]) => `<div class="loud"><span class="small">${name}</span><span class="small percent" data-percent="${stage}"></span><input type="range" min="0" max="100" step="1" data-volume="${stage}" aria-label="${w.volume}: ${name}"></div>`).join('')}
         <div class="pair"><button data-tick="-0.1">${w.earlier}</button><button data-tick="0.1">${w.later}</button></div>
         <div class="small state" aria-live="polite"></div></div>
       <h3>${w.tests}</h3>
@@ -189,8 +190,10 @@ class CurtainStudioCountdown extends HTMLElement {
     const ticks = (what) => this._ask({ type: 'curtain_studio/countdown/ticks', ...what });
     $('.sound').addEventListener('click', () => this._now && ticks({ on: !this._now.ticks.on }));
     $('select').addEventListener('change', (e) => e.target.value && ticks({ media_player: e.target.value }));
-    $('[type=range]').addEventListener('input', (e) => ($('.percent').textContent = `${e.target.value} %`));
-    $('[type=range]').addEventListener('change', (e) => ticks({ volume: Number(e.target.value) }));
+    for (const slider of this.shadowRoot.querySelectorAll('[data-volume]')) {
+      slider.addEventListener('input', () => ($(`[data-percent=${slider.dataset.volume}]`).textContent = `${slider.value} %`));
+      slider.addEventListener('change', () => ticks({ volumes: { [slider.dataset.volume]: Number(slider.value) } }));
+    }
     for (const b of this.shadowRoot.querySelectorAll('[data-tick]')) b.addEventListener('click', () => ticks({ move: Number(b.dataset.tick) }));
     for (const b of this.shadowRoot.querySelectorAll('[data-test]')) {
       b.addEventListener('click', async () => {
@@ -224,7 +227,6 @@ class CurtainStudioCountdown extends HTMLElement {
     if (!now) return;
     $('.switch').textContent = now.on ? w.on : w.off;
     $('.switch').setAttribute('aria-checked', String(now.on));
-    $('.phase').textContent = (now.test ? `Test: ${w.test[now.test]}. ` : '') + w.phases[now.phase];
     $('.late').textContent = w.late(Math.round(now.late * 10) / 10);
     for (const box of this.shadowRoot.querySelectorAll('[data-set]')) box.checked = now[box.dataset.set];
     for (const b of this.shadowRoot.querySelectorAll('[data-test]')) b.disabled = this._busy;
@@ -249,9 +251,10 @@ class CurtainStudioCountdown extends HTMLElement {
       this._speakers = speakers;
       $('select').replaceChildren(...[{ id: '', name: w.choose }, ...now.ticks.players].map(({ id, name }) => new Option(name, id, false, id === (now.ticks.player || ''))));
     }
-    if (this.shadowRoot.activeElement !== $('[type=range]')) {
-      $('[type=range]').value = now.ticks.volume;
-      $('.percent').textContent = `${now.ticks.volume} %`;
+    for (const slider of this.shadowRoot.querySelectorAll('[data-volume]')) {
+      if (this.shadowRoot.activeElement === slider) continue; // somebody is moving it
+      slider.value = now.ticks.volumes[slider.dataset.volume];
+      $(`[data-percent=${slider.dataset.volume}]`).textContent = `${slider.value} %`;
     }
     $('.state').textContent = now.ticks.problem || w.sound[now.ticks.state];
     this._tick();
@@ -261,7 +264,10 @@ class CurtainStudioCountdown extends HTMLElement {
     const now = this._now, $ = this._$;
     if (!now || !$) return;
     const server = Date.now() / 1000 + this._ahead;
-    const left = now.test ? now.left - (Date.now() / 1000 - this._came) : now.midnight + now.late - server;
+    const soon = Math.ceil(now.test_in - (Date.now() / 1000 - this._came));
+    const phase = (now.test ? `Test: ${this._words.test[now.test]}. ` : '') + (now.test && soon > 0 ? this._words.soon(soon) : this._words.phases[now.phase]);
+    if ($('.phase').textContent !== phase) $('.phase').textContent = phase;
+    const left = now.test && now.test_in === 0 ? now.left - (Date.now() / 1000 - this._came) : now.midnight + now.late - server;
     const time = new Date((server - now.late) * 1000).toLocaleTimeString('en-GB', { hour12: false, timeZone: this._hass.config.time_zone });
     if ($('.time').textContent !== time) $('.time').textContent = time;
     const said = left > 0 ? `${spell(left)} ${this._words.left}` : this._words.phases[left > -60 ? 'midnight' : 'fireworks'];

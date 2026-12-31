@@ -30,10 +30,18 @@ The sound begins with silence, and ticks are sent only after the speaker reports
 
 **A curtain on Bluetooth can show the countdown all the time.** It is a job of its own there, because one message carries at most 79 changed LEDs and takes about a tenth of a second (docs/adr/010). `countdown_bluetooth.py` stays within one message for each picture, except when large figures change. After midnight, the curtain shows fireworks for 12 hours. If something else takes the curtain, the countdown takes it back after two seconds.
 
+**The show is dark, and then it strikes** (changed on the same day, after the owner's first test). The owner said: "not enough punch, and too bright; any song has better lights than our fireworks". The first version lit the room at 15 to 20 % of its full light on average. A designed song averages 2 % in Party.
+
+- **First minute:** a score of flashes for the curtain, the strips and the lamps (`countdown_art.score`). Each of its eight parts has its own idea, such as a duel, a silence, a drop, lightning or a build-up.
+- **Flashes:** each one uses the full light and is gone in about a tenth of a second. The room is dark for more than half of the first minute and for three quarters of the fireworks.
+- **Fireworks:** six kinds of shells, fired in salvos with darkness between them.
+
+**The number has all the light, and nothing stands beside it.** A photo from the owner's living room showed the dim background shining nearly as brightly as the figures. On these LEDs, a tenth of the light looks like a quarter ([pictures by wire](../curtain-by-wire-pictures.md)). The background now goes out when a second strikes, then swells and flickers until the next one.
+
 ## Consequences
 
 - The countdown with lamps, sound and the show at midnight needs a curtain connected by wire. Over Bluetooth, a whole picture takes a quarter of a second or more.
-- The strobes in the first minute flash up to 7.5 times a second if the warning for the mode Party was confirmed. Otherwise they stay below 3.
+- The lights flash up to 10 times a second if the warning for the mode Party was confirmed. Otherwise, everything that follows a flash within 0.36 seconds is left out, which keeps them below 3.
 - Dashboards get a card, `custom:curtain-studio-countdown`. Home Assistant loads its file with every page.
 - We don't know how long after its report a speaker is actually heard. The owner adjusts the ticks by ear.
 

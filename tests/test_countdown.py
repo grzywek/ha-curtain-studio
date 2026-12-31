@@ -36,7 +36,10 @@ def lit(data: bytes) -> int:
 def test_every_moment_has_a_picture_that_the_curtain_can_show(left: float) -> None:
     data = art.picture(left, 2027)
     assert len(data) == 1200 and sum(data) <= 68_000  # docs/curtain-by-wire-pictures.md
-    assert (lit(data) == 0) == (left in (0, -13, -300, -700)) or left in (-0.01,)
+    if left <= art.ENDS:
+        assert lit(data) == 0
+    elif left > 1:
+        assert lit(data) > 15
 
 
 def test_the_numbers_are_those_of_the_clock() -> None:
@@ -48,7 +51,8 @@ def test_the_numbers_are_those_of_the_clock() -> None:
     assert shows(5 * HOUR + 59 * 60 + 30, art.in_a_line(6, 0, 6)[0]) and shows(2 * HOUR + 60, art.in_a_line(2, 1, 6)[0])
     assert shows(12 * 60 + 34, art.number("12", 0, 8, 9, 2, 2)) and shows(12 * 60 + 34, art.number("34", 11, 8, 9, 2, 2))
     assert shows(42.0, art.number("42", 1, 9, 18, 3, 2)) and shows(7.0, art.number("7", 1, 13, 18, 4, 0))
-    assert shows(-3.0, art.number("20", 0, 8, 9, 2, 2)) and shows(-3.0, art.number("27", 11, 8, 9, 2, 2))
+    year = next(each.at for each in art.score() if each.shape == "year") + 0.03
+    assert shows(-year, art.number("20", 0, 8, 9, 2, 2)) and shows(-year, art.number("27", 11, 8, 9, 2, 2))
 
 
 def test_the_evening_gets_livelier_and_the_glass_fuller() -> None:
@@ -62,38 +66,69 @@ def test_the_evening_gets_livelier_and_the_glass_fuller() -> None:
     assert [round(art.level(left)) for left in (6 * HOUR, 3 * HOUR, 0)] == [19, 10, 1]
 
 
-def test_only_the_number_shines_in_the_last_ten_seconds() -> None:
-    for left in (9.9, 8.7, 6.2, 4.01):
-        whole = -int(-left // 1)
-        figures = art.number("10", 1, 9, 18, 3, 2) if whole == 10 else art.number(str(whole), 1, 13, 18, 4, 0)
-        data = art.picture(left, 2027)
-        assert {(n // 3 % 20, n // 3 // 20) for n in range(0, 1200, 3) if max(data[n : n + 3])} <= figures
+@pytest.mark.parametrize("left", [2 * HOUR + 0.9, 2591.95, 2591.4, 2591.05, 41.95, 41.05, 7.95])
+def test_the_figures_stand_out(left: float) -> None:
+    """The owner's photo of 2026-12-31: the dim background shone nearly as much as the figures, and they ran into each other."""
+    whole = -int(-left // 1)
+    minutes, seconds = divmod(whole, 60)
+    if left > HOUR:
+        figures = art.in_a_line(*divmod(-int(-left // 60), 60), 6)[0]
+    elif left > 60:
+        figures = art.number(f"{minutes:02d}", 0, 8, 9, 2, 2) | art.number(f"{seconds:02d}", 11, 8, 9, 2, 2)
+    else:
+        figures = art.number(f"{whole:02d}", 1, 9, 18, 3, 2) if left > 10 else art.number(str(whole), 1, 13, 18, 4, 0)
+    data = art.picture(left, 2027)
+    light = {(n % 20, n // 20): max(data[3 * n : 3 * n + 3]) for n in range(400)}
+    beside = {(x + dx, y + dy) for x, y in figures for dx in (-1, 0, 1) for dy in (-1, 0, 1)} & light.keys() - figures
+    around = [light[each] for each in light.keys() - beside - figures]
+    assert min(light[each] for each in figures) > 60 and sum(light[each] > 0 for each in beside) <= (30 if left < 10 else 0)
+    assert sum(around) / len(around) < 0.15 * sum(light[each] for each in figures) / len(figures)
+
+
+def _room(file, start: float, seconds: float) -> list[float]:
+    """The light of all lamps, each as a share of what it can give, moment by moment."""
+    mode, out = file.modes["party"], []
+    for n in range(round((art.SHOW + start) * mode.fps), round((art.SHOW + start + seconds) * mode.fps)):
+        out.append(sum(max(sum((v / 255) ** 2 for v in mode.moment(n, light)[c::3]) / light.cells for c in range(3)) for light in mode.lights) / len(mode.lights))
+    return out
+
+
+LAMPS = [{"id": "shelf", "wled": {}, "cells": 8}, {"id": "a"}, {"id": "b"}]
+
+
+def test_midnight_is_dark_between_the_blows() -> None:
+    """The owner on 2026-12-31: "not enough punch, and too bright; any song has better lights than our fireworks". They gave the room seven times the light of a song in Party."""
+    file = art.lights(LAMPS)
+    minute, fireworks = _room(file, 0, 60), _room(file, 60, 210)
+    for light, most, dark in ((minute, 0.17, 0.5), (fireworks, 0.10, 0.65)):
+        assert max(light) > 0.95 and sum(light) / len(light) < most and sum(value < 0.05 for value in light) / len(light) > dark
+    assert max(_room(file, -10, 10)) == 0
 
 
 def test_a_home_without_the_warning_gets_no_fast_flashes() -> None:
     """More than three flashes a second can trigger seizures. The warning of Party says so, and nobody has confirmed it here."""
-    def flashes(fast: bool) -> int:
-        light = [sum(art.picture(-13 - n / 15, 2027, fast=fast)) > 1000 for n in range(30)]
-        return sum(b and not a for a, b in zip(light, light[1:], strict=False)) + light[0]
+    def most(fast: bool) -> int:
+        light = _room(art.lights(LAMPS, fast=fast), -110, 409)
+        rises = [n for n, (a, b) in enumerate(zip(light, light[1:], strict=False)) if a < 0.2 <= b]
+        return max(sum(n <= other < n + 30 for other in rises) for n in rises)
 
-    assert flashes(False) <= 6 < flashes(True) <= 15
+    assert most(False) <= 3 < most(True) <= 10
 
 
 def test_the_lamps_are_dark_then_wild_then_have_the_fireworks_of_the_curtain() -> None:
-    lamps = [{"id": "shelf", "wled": {}, "cells": 8}, {"id": "a"}, {"id": "b"}]
-    file, out = art.lights(lamps, seconds=art.SHOW + art.MADNESS + 20), []
+    file, out = art.lights(LAMPS, seconds=art.SHOW + art.MADNESS + 20), []
 
     def most(at: float, light: str) -> float:
         file.modes["party"].shares(art.SHOW + at, out, file.by_id[light])
         return max(out)
 
-    beats = [max(most(-at + k / 10, "shelf") for k in range(10)) for at in (118, 60, 14)]
-    assert beats == sorted(beats) and beats[0] < 0.2 < 0.5 < beats[-1], "it beats with the seconds, stronger and stronger"
+    beats = [max(most(-at + k / 30, "shelf") for k in range(30)) for at in (118, 60, 14)]
+    assert beats == sorted(beats) and beats[0] < 0.3 < 0.5 < beats[-1], "it beats with the seconds, stronger and stronger"
     assert all(most(-at, light) == 0 for at in (9.9, 5, 0.1) for light in file.by_id)
     assert min(most(0.1, light) for light in file.by_id) > 0.8
     assert sum(max(most(at + k / 10, "a") for k in range(10)) > 0.3 for at in range(60)) > 25
-    first = art.rockets()[0].bursts
-    assert most(first - 0.1, "shelf") < 0.05 < 0.3 < most(first + 0.07, "shelf")
+    first = art.shells()[0].bursts
+    assert max(most(first - 0.1, light) for light in file.by_id) < 0.05 < 0.5 < max(most(first + 0.05, light) for light in file.by_id)
 
 
 def test_over_bluetooth_a_picture_changes_no_more_than_one_message_holds() -> None:
@@ -232,9 +267,13 @@ async def test_midnight_takes_all_lamps_and_gives_them_back(hass: HomeAssistant,
     await party.time.advance(4)
     assert party.countdown.phase == "dark" and party.wled.live and strip(party) == (0, 0, 0)
     assert party.lighting.held is not None and party.engine.link.cover is not None
-    await party.time.advance(7.3)
-    assert party.countdown.phase == "midnight" and max(strip(party)) > 150
-    assert hass.states.get("light.sofa").state == "on"
+    await party.time.advance(7.1)
+    seen = []
+    for _ in range(40):
+        await party.time.advance(0.05)
+        seen.append(max(strip(party)))
+    assert party.countdown.phase == "midnight" and max(seen) > 150 and min(seen) < 10
+    assert any(service == "turn_on" and data.get("brightness", 0) > 150 for _at, service, data in party.bulbs.of("light.sofa", party.time.now() - 3))
     party.to(-61)
     party.countdown._changed.set()  # noqa: SLF001
     await party.time.advance(1)
@@ -456,8 +495,16 @@ async def test_it_ticks_all_the_time_and_only_the_volume_changes(party, speaker)
     began = party.time.now()
     await after(party, 1, party.countdown.set(on=True))
     assert speaker.level == 0.3 and speaker.calls[-1][0] - began < 0.2
-    await after(party, 1, party.countdown.set_ticks(volume=50))
+    await after(party, 1, party.countdown.set_ticks(volumes={"evening": 50, "last": 90}))
     assert speaker.level == 0.5
+    party.to(301)
+    await party.time.advance(3)
+    assert speaker.level == 0.45, "each part of the evening has a volume of its own"
+    party.to(31)
+    await party.time.advance(3)
+    assert speaker.level == 0.9
+    party.to(4 * HOUR)
+    await party.time.advance(2)
     await after(party, 1, party.countdown.set(on=False))
     assert speaker.level == 0 and [service for _at, service, _level in speaker.calls].count("play_media") == 1
     await after(party, 3, party.countdown.set_ticks(on=False))
@@ -490,7 +537,7 @@ async def test_every_tick_falls_on_a_second_of_the_countdown(party, speaker) -> 
 
 
 async def test_each_part_has_its_own_sound_and_midnight_is_silent(party, speaker) -> None:
-    assert [sound.stage_of(n) for n in (3600, 61, 60, 11, 10, 1)] == ["evening", "evening", "minute", "minute", "last", "last"]
+    assert [sound.stage_of(n) for n in (3600, 301, 300, 31, 30, 1)] == ["evening", "evening", "minute", "minute", "last", "last"]
     party.to(30)
     await after(party, 8, party.countdown.set_ticks(player=SPEAKER, on=True))
     late = heard(party, 26)
@@ -499,6 +546,19 @@ async def test_each_part_has_its_own_sound_and_midnight_is_silent(party, speaker
     party.countdown._changed.set()  # noqa: SLF001
     await party.time.advance(3)
     assert speaker.calls[-2][1] == "media_stop" and speaker.level == 0.76 or speaker.calls[-1][1:] == ("volume_set", 0.76)
+
+
+async def test_a_test_waits_for_the_ticks_that_are_on_their_way(party, speaker) -> None:
+    """The speaker has some seconds of sound already. A test that began at once would tick with the sound of the evening."""
+    await after(party, 8, party.countdown.set_ticks(player=SPEAKER, on=True))
+    await after(party, 1, party.countdown.test("ten"))
+    assert party.countdown.status()["test"] == "ten" and 7 < party.countdown.status()["test_in"] < 9 and party.countdown.phase == "off" and speaker.level == 0
+    ticks = [left for left, tick in heard(party, 22) if tick]
+    assert all(abs(left - round(left)) < 0.021 for left in ticks) and {round(left) for left in ticks} >= set(range(1, 11))
+    await party.time.advance(9)
+    assert party.countdown.phase in ("final", "dark") and speaker.level == 0.6 and party.countdown.left() < 13
+    await party.time.advance(18)
+    assert party.countdown.phase == "off" and speaker.level == 0
 
 
 async def test_a_speaker_in_use_is_left_alone(party, speaker) -> None:
@@ -541,6 +601,9 @@ async def test_a_curtain_on_bluetooth_shows_it_all_the_time(hass: HomeAssistant,
     before = len(link.sent)
     await party.time.advance(10)
     assert len(link.sent) > before
+    await after(party, 3, party.countdown.test("ten"))  # it takes part in the tests
+    assert party.countdown.phase == "dark" and {n for n, led in enumerate(garage.last_frame) if led == 255} <= {y * 20 + x for x, y in art.number("10", 1, 9, 18, 3, 2)}
+    await after(party, 2, party.countdown.test(None))
     await after(party, 5, garage.set_color(0, 100))  # the schedule, for example
     assert garage.running and garage.showing == "picture"
     party.to(-2 * HOUR)
@@ -556,11 +619,15 @@ async def test_a_curtain_on_bluetooth_shows_it_all_the_time(hass: HomeAssistant,
 async def test_the_settings_survive_a_restart(hass: HomeAssistant, party) -> None:
     await after(party, 3, party.countdown.set(on=True, by_itself=False, half_hours=True, lights=["light.kitchen", "switch.no"]))
     await party.countdown.set(late=3.4)
-    await party.countdown.set_ticks(volume=44, move=0.3)
+    await party.countdown.set_ticks(volumes={"minute": 44}, move=0.3)
     again = Countdown(hass, party.lighting, party.time)
     await again.async_load()
     assert (again.on, again.by_itself, again.late, again.half_hours, again.lights) == (True, False, 3.4, True, ["light.kitchen"])
-    assert (again.ticks.on, again.ticks.volume, again.ticks.shift) == (False, 44, 0.3)
+    assert (again.ticks.on, again.ticks.volumes["minute"], again.ticks.shift) == (False, 44, 0.3)
+    old = {**(await party.countdown._store.async_load()), "ticks": {"on": False, "player": None, "volume": 70, "shift": 0.1}}  # noqa: SLF001 - as 2.42.0 saved it
+    await again._store.async_save(old)  # noqa: SLF001
+    await again.async_load()
+    assert set(again.ticks.volumes.values()) == {70}
 
 
 async def test_the_card_talks_to_it(hass: HomeAssistant, party, hass_ws_client) -> None:
@@ -582,7 +649,8 @@ async def test_the_card_talks_to_it(hass: HomeAssistant, party, hass_ws_client) 
     assert (await ask(type="curtain_studio/countdown/subscribe"))["success"]
     assert (await ask(type="curtain_studio/countdown/set", move=2.5))["result"]["late"] == 2.5
     assert not (await ask(type="curtain_studio/countdown/set", move=1, late=2))["success"]
-    assert (await ask(type="curtain_studio/countdown/ticks", volume=12))["result"]["ticks"]["volume"] == 12
+    assert (await ask(type="curtain_studio/countdown/ticks", volumes={"last": 12}))["result"]["ticks"]["volumes"]["last"] == 12
+    assert not (await ask(type="curtain_studio/countdown/ticks", volumes={"other": 12}))["success"]
     assert "Choose the speaker" in (await ask(type="curtain_studio/countdown/ticks", on=True))["error"]["message"]
     assert not (await ask(type="curtain_studio/countdown/test", what="nothing"))["success"]
     assert (await ask(type="curtain_studio/countdown/test"))["result"]["test"] is None

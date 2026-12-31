@@ -6,7 +6,7 @@
   silent. If it never does, the ticks themselves stop and start instead, which comes some seconds late.
 - **In time.** The sound is made while it is sent, LEAD_S ahead. The player reports when it began, and each tick is put where the next second falls. What is left is how much later the
   speaker is heard than it reports: the owner moves the ticks by ear (`shift`).
-- **Three sounds:** the evening, the last minute, the last ten seconds. Owners can put their own into My media: `curtain-studio-evening.wav`,
+- **Three sounds, each with a volume of its own:** the evening, the last five minutes, the last half minute. After midnight, nothing ticks. Owners can put their own into My media: `curtain-studio-evening.wav`,
   `curtain-studio-minute.wav` and `curtain-studio-last.wav`, 44,100 samples a second with 16 bits, a whole number of seconds long, with a tick at the beginning of each second.
 """
 
@@ -41,7 +41,8 @@ RATE = 44100
 LEAD_S = 6.0  # so much sound is on its way: enough for a slow moment of the network
 PIECE_S = 0.25
 STAGES = ("evening", "minute", "last")
-LAST, MINUTE = 10, 60  # the numbers from which the other two sounds tick
+LAST, MINUTE = 30, 300  # the numbers from which the other two sounds tick
+VOLUMES = {"evening": 30, "minute": 45, "last": 60}  # from 0 to 100
 MAX_SOUND_BYTES = 20_000_000
 STARTS_S = 25.0  # so long the player may take until it plays
 AGAIN_S = 30.0  # before it is asked once more
@@ -130,11 +131,12 @@ class Ticks:
                  offset: Callable[[str], float] = lambda _player: 0.0) -> None:
         """`offset`: how much later than it reports a speaker is heard, as its owner has set it for songs."""
         self.hass, self.time, self.left_at, self.shows_at, self.changed, self.offset = hass, time, left_at, shows_at, changed, offset
-        self.on, self.player, self.volume, self.shift = False, None, 30, 0.0
+        self.on, self.player, self.volumes, self.shift = False, None, dict(VOLUMES), 0.0
         self.problem = ""
         self.sounds: dict[str, array] = {}
         self.obeys: bool | None = None  # whether the speaker got silent when it was asked, since it plays this time: then ticks may be sent while nobody should hear them
-        self.loud = False  # what the volume was last set for
+        self.loud = False  # somebody hears it now
+        self._level_asked: float | None = None  # the volume that was set last
         self._before: float | None = None  # the speaker's volume
         self._clock: MediaClock | None = None
         self._asked_at = -1e9
@@ -236,12 +238,14 @@ class Ticks:
         self._say("")
         if self.obeys is None:
             self.obeys = await self._be_quiet()
-            if not self.obeys:
-                await self._call("volume_set", volume_level=self.volume / 100)
-        loud = self.shows_at(now) and self.left_at(now) > 0
+            self._level_asked = 0.0
+        left = self.left_at(now)
+        loud = self.shows_at(now) and left > 0
+        level = self.volumes[stage_of(math.ceil(left))] / 100 if loud or not self.obeys else 0.0
+        if level != self._level_asked:
+            self._level_asked = level
+            await self._call("volume_set", volume_level=level)
         if loud != self.loud:
-            if self.obeys:
-                await self._call("volume_set", volume_level=self.volume / 100 if loud else 0.0)
             self.loud = loud
             self.changed()
 
@@ -269,11 +273,6 @@ class Ticks:
             await self.time.sleep(0.2)
         _LOGGER.warning("%s does not get silent, so the ticks themselves stop and start with the countdown", self.player)
         return False
-
-    async def set_volume(self, volume: int) -> None:
-        self.volume = volume
-        if self.plays and (self.loud or self.obeys is False):
-            await self._call("volume_set", volume_level=volume / 100)
 
     # -------------------------------------------------------------- the sound itself
     def heard_at(self, sample: int) -> float | None:
