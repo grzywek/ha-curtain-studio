@@ -2150,7 +2150,7 @@ class MusicTab extends Tab {
     });
     this.$("#mu_bpm").onchange = () => this.preview(this.style || "prism");
     this.$("#mu_live").onclick = () => this.hide();
-    this.$("#mu_refresh").onclick = () => this.refresh();
+    this.$("#mu_refresh").onclick = () => this.refresh().then(() => this.newSongs(true));
     this.$("#mu_player").onchange = () => { this.playlists(); this.recording(); };
     this.$("#mu_playlist").onchange = () => this.tracks();
     this.$("#mu_use").onclick = () => this.tracks(0, true);
@@ -2184,7 +2184,8 @@ class MusicTab extends Tab {
   }
   show() {
     this.shown = true;
-    this.refresh();
+    const loaded = this.refresh();
+    if (this.page === "custom") loaded.then(() => this.newSongs());
     if (this.page === "playing" || this.page === "sync") this.follow();
   }
   /** The menu of players, on the pages that are about one of them. */
@@ -2343,6 +2344,25 @@ class MusicTab extends Tab {
       + (close.length ? `<h4 style="margin:14px 0 4px">Played often lately</h4>${close.map((s) => row(s, plays(s))).join("")}` : "")
       + (added.length ? `<h4 style="margin:14px 0 4px">Added</h4>${added.map((s) => row(s, new Date(s.at).toLocaleDateString())).join("")}${more ? `<p class="hint">and ${more} more</p>` : ""}` : "")
       + (settings.add && playlist && !close.length && !added.length ? `<p class="hint">No songs added yet.</p>` : "");
+  }
+  /** Songs that the owner has just put on the playlist. The button looks for them at once, opening the page at most once a minute. */
+  async newSongs(now = false) {
+    if (!this.app.isAdmin) return;
+    const state = this.$("#mu_state"), serial = this.serial, updated = state.textContent;
+    if (now) state.textContent = "Reading the playlist…";
+    let found;
+    try {
+      found = await this.app.ws({ type: "curtain_studio/plays/check", now }, { quiet: true });
+    } catch (e) {
+      found = { error: e.message || "Unknown error." };
+    }
+    if (serial !== this.serial) return;
+    const { asked, left, error } = found;
+    if (asked) await this.reload();
+    if (asked || error) this.often();
+    const added = asked ? ` Added ${asked} new ${asked === 1 ? "song" : "songs"} from the playlist.` : "";
+    const later = left ? ` Because of your daily limit, ${left} ${asked ? "more" : `new ${left === 1 ? "song" : "songs"}`} will follow on another day.` : "";
+    state.textContent = error ? `Couldn't read the playlist: ${error}` : added || later ? `${updated}.${added}${later}` : updated;
   }
   async addPlaying() {
     const btn = this.$("#pl_now"), player = this.$("#mu_player").value;

@@ -294,6 +294,10 @@ const answers = {
   "curtain_studio/lighting/lamps": ({ lamps, curtain }) => Object.assign(lighting, { lamps: lamps.map((l) => ({ ...l, now: { id: l.id, name: l.name, state: "idle", problem: "", sent: 0 } })), curtain }),
   "curtain_studio/plays": () => data.plays,
   "curtain_studio/plays/settings": ({ type, ...changes }) => { Object.assign(data.plays.settings, changes); return data.plays; },
+  "curtain_studio/plays/check": async ({ now }) => {
+    await new Promise((done) => setTimeout(done, 700));
+    return new URLSearchParams(location.search).get("plays") === "broken" ? { asked: 0, left: 0, error: "Music Assistant did not answer within 30 s." } : now ? { asked: 1, left: 12, error: null } : { asked: 0, left: 0, error: null };
+  },
   "curtain_studio/plays/add": () => {
     data.plays.added.unshift({ title: "Playing Song", artist: "Test Artist", at: now() });
     data.plays.added_count += 1;

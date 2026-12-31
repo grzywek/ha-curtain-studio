@@ -563,22 +563,30 @@ class Plays:
     def _song_ended(self) -> None:
         self._spawn(self.ask_for_choreographies())
 
-    async def ask_for_choreographies(self) -> None:
-        """Ask for the choreographies of the songs on the playlist that had no attempt yet, within the daily limit."""
-        chosen, now = self.playlist(), self.time.now()
-        if not self.settings["choreographies"] or chosen is None or self._asking.locked():
-            return
-        if self.asked_today() >= self.settings["per_day"] or (self._checked is not None and now - self._checked < CHECK_GAP_S):
-            return
+    async def ask_for_choreographies(self, now: bool = False) -> dict[str, Any]:
+        """Ask for the choreographies of the songs on the playlist that had no attempt yet, within the daily limit.
+
+        This happens after a song and at start-up, at most once a minute, and at once (`now`) when the owner refreshes the list: on 2026-12-31 he had
+        added 89 songs, and the list did not name them because no song had ended since. Returns how many were `asked` for, how many are `left` for
+        another day, and the `error` that kept the playlist from being read."""
+        done: dict[str, Any] = {"asked": 0, "left": 0, "error": None}
+        if not self.settings["choreographies"] or self.playlist() is None:
+            return done
+        if not now and (self._asking.locked() or self.asked_today() >= self.settings["per_day"]
+                        or (self._checked is not None and self.time.now() - self._checked < CHECK_GAP_S)):
+            return done
         async with self._asking:
-            self._checked = now
+            chosen = self.playlist()
+            if chosen is None:
+                return done
+            self._checked = self.time.now()
             try:
                 songs = await self._answer(ma.playlist_songs(self.hass, chosen["player"], chosen["uri"]))
             except (MusicAssistantMissing, ValueError) as err:
                 _LOGGER.warning("Curtain Studio could not read the playlist for choreographies: %s", err)
                 self._failed("playlist", "", f"Can't read the playlist: {err}", NEXT_SONG)
                 await self._save()
-                return
+                return {**done, "error": str(err)}
             if (self.error or {}).get("about") == "playlist":
                 self.error = None
                 await self._save()
@@ -589,12 +597,16 @@ class Plays:
             names = [(next((analysed[u.casefold()] for u in s["uris"] if u.casefold() in analysed), None), s) for s in songs]
             # Those that can be designed now come first. Otherwise songs that nobody plays could use up the limit day after day.
             for uris, song in sorted(names, key=lambda pair: pair[0] is None):
-                if self.asked_today() >= self.settings["per_day"] or not self.settings["choreographies"] or self.playlist() != chosen:
-                    return
+                if not self.settings["choreographies"] or self.playlist() != chosen:
+                    break
+                if self.asked_today() >= self.settings["per_day"]:
+                    done["left"] = sum(self._attempted.find(one) is None for one in songs)
+                    break
                 if self._note(song):
-                    await self._ask({**song, "uris": uris or song["uris"]})
+                    done["asked"] += await self._ask({**song, "uris": uris or song["uris"]})
+        return done
 
-    async def _ask(self, song: dict[str, Any]) -> None:
+    async def _ask(self, song: dict[str, Any]) -> bool:
         """One request. The attempt is noted and saved first: a crash after this costs the song its attempt, not the owner a second design."""
         self.asked.append(self.time.utcnow().isoformat())
         await self._save()
@@ -605,6 +617,8 @@ class Plays:
             name = " – ".join(filter(None, (song.get("artist"), song.get("title"))))
             self._failed("refused", name, str(err), "Curtain Studio skips this song and goes on with the others.")
             await self._save()
+            return False
+        return True
 
     # -------------------------------------------------------------------- panel
     def status(self) -> dict[str, Any]:

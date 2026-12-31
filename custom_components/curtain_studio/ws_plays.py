@@ -39,6 +39,15 @@ async def ws_plays_settings(hass, connection, msg):
     return plays(hass).status()
 
 
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/plays/check", vol.Optional("now", default=False): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_plays_check(hass, connection, msg):
+    """Look for new songs on the playlist: at once when the owner refreshes the list, else at most once a minute."""
+    return await plays(hass).ask_for_choreographies(now=msg["now"])
+
+
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/plays/add", vol.Required("media_player"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -51,4 +60,4 @@ async def ws_plays_add(hass, connection, msg):
         raise ValueError(f"{err} {err.action}") from err
 
 
-PLAYS_WS = (ws_plays, ws_plays_settings, ws_plays_add)
+PLAYS_WS = (ws_plays, ws_plays_settings, ws_plays_check, ws_plays_add)

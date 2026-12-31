@@ -502,6 +502,22 @@ async def test_songs_on_the_playlist_get_a_request_after_a_song_ends(hass: HomeA
     assert requested(desk) == [f"Song {n}" for n in range(4)]
 
 
+async def test_refreshing_the_list_finds_new_songs_at_once(hass: HomeAssistant, desk) -> None:
+    """On 2026-12-31 the owner added 89 songs and pressed Refresh. The list did not name them: only the end of a song and a restart looked for them."""
+    await desk.plays.save_settings({"choreographies": True, "per_day": 3})
+    await desk.time.advance(1)
+    desk.playlist.items = songs(2)
+    assert await desk.plays.ask_for_choreographies() == {"asked": 0, "left": 0, "error": None}  # opening the page: once a minute is enough
+    assert await desk.plays.ask_for_choreographies(now=True) == {"asked": 2, "left": 0, "error": None}
+    assert requested(desk) == ["Song 0", "Song 1"]
+    assert await desk.plays.ask_for_choreographies(now=True) == {"asked": 0, "left": 0, "error": None}
+    desk.playlist.items = songs(6)
+    assert await desk.plays.ask_for_choreographies(now=True) == {"asked": 1, "left": 3, "error": None}  # the day's limit holds
+    assert await desk.plays.ask_for_choreographies(now=True) == {"asked": 0, "left": 3, "error": None}
+    await desk.plays.save_settings({"choreographies": False})
+    assert await desk.plays.ask_for_choreographies(now=True) == {"asked": 0, "left": 0, "error": None}
+
+
 async def test_the_limit_is_for_the_local_day(hass: HomeAssistant, desk) -> None:
     """It is 12:00 in the test's time zone, and midnight in UTC comes 4 hours later."""
     desk.playlist.items = songs(5)
@@ -739,6 +755,8 @@ async def test_a_playlist_that_cannot_be_read_asks_for_nothing(hass: HomeAssista
     await desk.plays.save_settings({"choreographies": True})
     await desk.time.advance(1)
     assert requested(desk) == [] and "502" in desk.plays.status()["error"]["message"]
+    refreshed = await desk.plays.ask_for_choreographies(now=True)
+    assert refreshed["asked"] == 0 and "502" in refreshed["error"]  # the page says so
     desk.mass.fail.clear()
     await desk.time.advance(100)
     await play(hass, desk)
@@ -776,6 +794,7 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
     assert (await ask("plays/settings", add=True, plays=2))["result"]["settings"]["plays"] == 2
     assert (await ask("plays/settings", days=7))["result"]["settings"] == {"add": True, "plays": 2, "days": 7, "choreographies": False, "per_day": 2, "skip": False}
     assert (await ask("plays/settings", per_day=100))["result"]["settings"]["per_day"] == 100  # 2026-12-29: "At most 10 a day" stopped the owner
+    assert (await ask("plays/check"))["result"] == (await ask("plays/check", now=True))["result"] == {"asked": 0, "left": 0, "error": None}  # it is off
     for wrong in ({"plays": 1}, {"plays": 21}, {"days": 14}, {"per_day": 0}, {"per_day": 101}):
         assert not (await ask("plays/settings", **wrong))["success"]
     desk.playlist.items = [SONG]
@@ -807,6 +826,6 @@ async def test_only_an_administrator_changes_anything(hass: HomeAssistant, desk,
     for command in PLAYS_WS:
         websocket_api.async_register_command(hass, command)
     client = await hass_ws_client(hass, hass_read_only_access_token)
-    for command, allowed in (("plays", True), ("plays/settings", False), ("plays/add", False)):
+    for command, allowed in (("plays", True), ("plays/settings", False), ("plays/check", False), ("plays/add", False)):
         await client.send_json_auto_id({"type": f"{DOMAIN}/{command}", **({"media_player": MA_PLAYER} if command == "plays/add" else {})})
         assert (await client.receive_json())["success"] is allowed
