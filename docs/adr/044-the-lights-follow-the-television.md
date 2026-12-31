@@ -29,7 +29,7 @@ An app on the projector can capture the screen instead. The owner tried Universa
   - Black bars around a film are ignored.
 - **The owner found this balance on the first evening, after two other approaches:**
   - 2.37.0 showed the average of the picture with half of its white, and 2.37.1 with a tenth. That was too much, because most television pictures are pale, and the strips' white LEDs outshone the colours. Any colour with some white in it turned the white LEDs on by at least one brightness step, while a strip that is set this dim has only a few steps of colour.
-  - 2.37.2 to 2.39.0 showed no white at all. Under a film scene with a white table in the sun, the strip glowed amber.
+  - 2.37.2 to 2.40.0 showed no white at all. Under a film scene with a white table in the sun, the strip glowed amber.
 - **The white LEDs give only as much white as the light needs.** One of their brightness steps counts as two steps of red, green and blue together. This ratio is an estimate from their power.
 - **Clear colours are never mixed.** When a light sees several colours, it shows the strongest one: the one with the most coloured light in its part of the picture. It switches only when another colour is clearly stronger. Up to 2.37.2, a light averaged the colours it saw. The owner sent a photo of a news channel with a blue background and a yellow bar: some lights were pink, though nothing on the screen was. Blue and yellow average to grey, and since the light leaves white out, a little pink was all that remained of that grey.
 - **The television has its own brightness** for the curtain, the strips and the lamps, because light in the room washes out the black in a projected picture. The curtain and the lamps start low.
