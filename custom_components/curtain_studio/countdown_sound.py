@@ -6,8 +6,8 @@
   silent. If it never does, the ticks themselves stop and start instead, which comes some seconds late.
 - **In time.** The sound is made while it is sent, LEAD_S ahead. The player reports when it began, and each tick is put where the next second falls. What is left is how much later the
   speaker is heard than it reports: the owner moves the ticks by ear (`shift`).
-- **Three sounds, each with a volume of its own:** the evening, the last five minutes, the last half minute. After midnight, nothing ticks. Owners can put their own into My media: `curtain-studio-evening.wav`,
-  `curtain-studio-minute.wav` and `curtain-studio-last.wav`, 44,100 samples a second with 16 bits, a whole number of seconds long, with a tick at the beginning of each second.
+- **Two sounds, each with a volume of its own:** the evening and the last minute. After midnight, nothing ticks. Owners can put their own into My media: `curtain-studio-evening.wav`
+  and `curtain-studio-last.wav`, 44,100 samples a second with 16 bits, a whole number of seconds long, with a tick at the beginning of each second.
 """
 
 from __future__ import annotations
@@ -40,9 +40,9 @@ URL = f"/{NAME}.wav"
 RATE = 44100
 LEAD_S = 6.0  # so much sound is on its way: enough for a slow moment of the network
 PIECE_S = 0.25
-STAGES = ("evening", "minute", "last")
-LAST, MINUTE = 30, 300  # the numbers from which the other two sounds tick
-VOLUMES = {"evening": 30, "minute": 45, "last": 60}  # from 0 to 100
+STAGES = ("evening", "last")
+LAST = 60  # the number from which the other sound ticks: the curtain shows only the seconds then
+VOLUMES = {"evening": 30, "last": 60}  # from 0 to 100
 MAX_SOUND_BYTES = 20_000_000
 STARTS_S = 25.0  # so long the player may take until it plays
 AGAIN_S = 30.0  # before it is asked once more
@@ -70,9 +70,7 @@ def made(stage: str) -> array:
         if stage == "evening":  # a wrist watch
             for quarter in range(4):
                 _strike(out, second + quarter / 4, (3400 * high, 0.10 if quarter % 2 == 0 else 0.05, 0.006), noise=0.10 if quarter % 2 == 0 else 0.05)
-        elif stage == "minute":  # a clock on the wall
-            _strike(out, second, (1900 * high, 0.30, 0.012), (720 * high, 0.22, 0.03), noise=0.25)
-        else:  # and a heart
+        else:  # a clock on the wall, and a heart
             _strike(out, second, (1700 * high, 0.30, 0.012), (58, 0.60, 0.11), noise=0.25)
             _strike(out, second + 0.28, (52, 0.40, 0.09))
     return out
@@ -98,7 +96,7 @@ def read(path: Path) -> array:
 
 
 def load(folder: Path | None) -> tuple[dict[str, array], list[str]]:
-    """The three sounds, the owner's if they are there, and what is wrong with those that cannot be used. For an executor."""
+    """Both sounds, the owner's if they are there, and what is wrong with those that cannot be used. For an executor."""
     sounds, wrong = {}, []
     for stage in STAGES:
         path = folder / f"curtain-studio-{stage}.wav" if folder is not None else None
@@ -112,7 +110,7 @@ def load(folder: Path | None) -> tuple[dict[str, array], list[str]]:
 
 def stage_of(number: int) -> str:
     """The sound for the second in which the countdown shows this number."""
-    return "last" if number <= LAST else "minute" if number <= MINUTE else "evening"
+    return "last" if number <= LAST else "evening"
 
 
 def head() -> bytes:

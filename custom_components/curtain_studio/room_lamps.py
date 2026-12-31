@@ -34,7 +34,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .bulbs import JOIN_S, MESSAGES_PER_S, Airtime, Bulb
 from .clock import REAL_TIME, TimeSource, Track
-from .lamp_plan import MOST_FLASHES
+from .lamp_plan import MOST_FLASHES, level, light
 from .lamps import FAILED, MIDDLE, PLAYING, TAKEN, Spread, brightest
 from .lights_file import Light, LightsFile, ModeLight
 from .live_light import LiveLight, LiveMode
@@ -52,6 +52,7 @@ HOLD_S = 1.0  # a pause that is shorter leaves the lamps as they are
 BETWEEN_S = 6.0  # and so long they wait for the next song
 CHANGE_S = 0.5  # strips pass over to the light of another song or file
 MODE_S = 1.0  # and to that of another mode
+DIM_S = 1.2  # and so long all lamps take to get dimmer or brighter around the countdown
 JUMP_S = 0.1  # the song's place moved by more than the clock would glide away
 SAME_SONG_S = 5.0  # a show that begins so much before the place of the last one plays the song from its start again
 
@@ -126,7 +127,7 @@ class Controller:
         for lamp, light, spread in self._strips:
             mode.shares(room.place(lamp["offset_ms"] / 1000), self._shares, light)
             first = 3 * lamp["wled"]["first"]
-            self._pixels[first : first + 3 * spread.pixels] = spread.light(self._shares, room.brightest(lamp))
+            self._pixels[first : first + 3 * spread.pixels] = spread.light(self._shares, room.brightest(lamp, on_the_way=True))
         return bytes(self._pixels)
 
 
@@ -172,6 +173,7 @@ class RoomLamps:
         self._left_at: float | None = None  # when the last show ended, while its lamps wait for the next one
         self._song: Track | None = None  # the last one that played
         self._seen: Seen | None = None  # and where it was
+        self._kept = 1.0, 1.0, -1e9, 0.0  # the share of their light that all lamps kept, the one that they keep now, since when, and how long the way takes
         self._other_show = False  # a show has not played yet, so nobody knows whether its song is a new one
         self._other_song = False  # it is, so what somebody took in the last one is free
         self._arrange(lamps)
@@ -192,10 +194,25 @@ class RoomLamps:
         """How many lamps share the Zigbee network now."""
         return sum(bulb.state not in (TAKEN, FAILED) for bulb in self._bulbs.values())
 
-    def brightest(self, lamp: dict[str, Any]) -> float:
-        """The share of its full light that a lamp gives at most now."""
+    def brightest(self, lamp: dict[str, Any], *, on_the_way: bool = False) -> float:
+        """The share of its full light that a lamp gives at most now. `on_the_way`: while the lamps get dimmer, what it is at this moment. Without it, what it
+        will be: lamps that get commands glide there by themselves."""
         mode = self.file.bright_as if isinstance(self.file, LiveLight) else None
-        return brightest(lamp, mode or self.mode.id, self._brightness(lamp, self.mode.id))
+        return brightest(lamp, mode or self.mode.id, self._brightness(lamp, self.mode.id)) * (self._kept_now() if on_the_way else self._kept[1])
+
+    def _kept_now(self) -> float:
+        before, share, since, seconds = self._kept
+        gone = (self.time.now() - since) / seconds if seconds else 1.0
+        return share if gone >= 1 else light(level(before) + (level(share) - level(before)) * max(0.0, gone))  # even steps for the eye
+
+    @callback
+    def dim(self, share: float, seconds: float = DIM_S) -> None:
+        """From now on, all lamps keep only this share of their light, whatever they play. They get there in so many seconds."""
+        self._kept = self._kept_now(), share, self.time.now(), seconds
+        if self.mode is not None:
+            self.version += 1
+            self._look(jumped=True, seconds=seconds)
+            self.wake.set()
 
     async def everyday(self, lamps: list[dict[str, Any]]) -> set[str]:
         """The ids of those of these lamps that somebody has switched on, and that do not play. A strip that does not answer is not one of them."""

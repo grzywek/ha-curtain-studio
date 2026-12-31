@@ -349,13 +349,14 @@ def score(fast: bool = True) -> tuple[Hit, ...]:
     def hit(beat: float, who: str, colour: Colour, force: float = 1.0, stands: float = 0.034, falls: float = FALL, part: str = "", shape: str = "") -> None:
         out.append(Hit(beat * BEAT, who, colour, force, stands, falls, part, shape))
 
-    def strobe(beat: float, beats: float, colour: Colour, who: str = ALL, shape: str = "blocks") -> None:
+    def strobe(beat: float, beats: float, colour: Colour, *, spots: bool = False, shape: str = "blocks") -> None:
+        """It jumps from lamp to lamp. All of them at once, white, did not flicker for the owner: they lit the room (2026-12-31)."""
         for n in range(round(beats * 4)):
-            hit(beat + n / 4, who, colour, 1.0, 0.034, 0.02, shape=shape)
+            hit(beat + n / 4, f"spot {n}" if spots or n % 2 else f"strip {n // 2}", colour, 0.9, 0.034, 0.02, shape=shape)
 
     # 1. The explosion: everything white at once, a breath of nothing, and a burst of fire.
-    hit(0, ALL, WHITE, 1.0, 0.12, 0.10, shape="blast")
-    strobe(2, 2, WHITE, shape="shards")
+    hit(0, ALL, WHITE, 1.0, 0.05, 0.04, shape="blast")
+    strobe(2, 1.5, WHITE, shape="shards")
     hit(4, ALL, GOLD, 1.0, 0.06, 0.08, shape="year")
     for n, beat in enumerate((5, 5.5, 6, 6.25, 6.5, 6.75)):
         hit(beat, f"spot {n}", GOLD, 0.9 - 0.08 * n, 0.034, 0.05)
@@ -372,7 +373,7 @@ def score(fast: bool = True) -> tuple[Hit, ...]:
         hit(16 + n, "strip 2" if n % 2 else "strip 1", one, 1.0, 0.034, 0.045)
         hit(16.5 + n, f"spot {n}", other, 0.9, 0.034, 0.05)
         if n % 8 == 7:
-            strobe(16 + n + 0.25, 0.75, WHITE, SPOTS)
+            strobe(16 + n + 0.25, 0.75, WHITE, spots=True)
     # 3. Silence with dust in it, and a roll that comes out of nowhere.
     for n in range(8):
         hit(32 + n, STRIPS, ICE, 0.5, 0.034, 0.10, "dust", "dust")
@@ -382,7 +383,7 @@ def score(fast: bool = True) -> tuple[Hit, ...]:
         hit(44 + n / 4, f"spot {n}", _mix(VIOLET, WHITE, n / 12), 0.6 + 0.03 * n, 0.034, 0.04, shape="dart")
     # 4. The drop: a blow with every beat, and the last one of each second bar is a strobe.
     for n in range(16):
-        colour = (WHITE, MAGENTA, GOLD, CYAN, WHITE, LIME, VIOLET, HOT)[n % 8]
+        colour = (WHITE, MAGENTA, GOLD, CYAN, HOT, LIME)[n % 8] if n % 8 < 6 else WHITE
         if n % 8 < 6:
             hit(48 + n, ALL if n % 2 == 0 else (SPOTS, STRIPS)[n // 2 % 2], colour, 1.0, 0.04, 0.045, shape=("year", "star", "ring", "cross")[n % 4])
             hit(48.5 + n, STRIPS, colour, 0.5, 0.034, 0.03, "ab"[n % 2])
@@ -400,20 +401,20 @@ def score(fast: bool = True) -> tuple[Hit, ...]:
         hit(80 + n / 2, STRIPS, one if n % 2 == 0 else other, 1.0, 0.034, 0.05, "ab"[n % 2], ("left", "right", "ring", "star")[n % 4])
         if n % 2 == 0:
             hit(80 + n / 2, f"spot {n // 2}", other, 1.0, 0.034, 0.05)
-    # 7. It builds up: beats, eighths, sixteenths, from violet to white. Then black for a beat and a half.
+    # 7. It builds up: beats, eighths, sixteenths, from violet to gold. Then black for a beat and a half.
     for n in range(4):
         hit(96 + n, STRIPS, VIOLET, 0.35 + 0.05 * n, 0.05, 0.07, shape="ring")
     for n in range(8):
         hit(100 + n / 2, STRIPS if n % 2 == 0 else SPOTS, _mix(VIOLET, MAGENTA, n / 8), 0.55 + 0.03 * n, 0.04, 0.05, shape="ring")
     for n in range(26):
-        hit(104 + n / 4, ALL if n > 21 else SPOTS if n % 2 else STRIPS, _mix(MAGENTA, WHITE, n / 26), 0.7 + 0.012 * n, 0.034, 0.03, shape="blocks" if n > 15 else "ring")
+        hit(104 + n / 4, SPOTS if n % 2 else STRIPS, _mix(MAGENTA, GOLD, n / 26), 0.7 + 0.012 * n, 0.034, 0.03, shape="blocks" if n > 15 else "ring")
     # 8. Everything.
-    hit(112, ALL, WHITE, 1.0, 0.10, 0.09, shape="blast")
+    hit(112, ALL, WHITE, 1.0, 0.05, 0.04, shape="blast")
     for n in range(1, 8):
         hit(112 + n, ALL if n % 2 == 0 else STRIPS, (GOLD, MAGENTA, CYAN)[n % 3], 1.0, 0.04, 0.045, shape=("year", "star", "cross")[n % 3])
-        hit(112.5 + n, SPOTS, WHITE, 1.0, 0.034, 0.03, shape="shards")
-    strobe(120, 3, WHITE)
-    hit(125.5, ALL, GOLD, 1.0, 0.10, 0.22, shape="year")  # and it stands for a moment, before the first rocket
+        hit(112.5 + n, f"spot {n}", WHITE, 1.0, 0.034, 0.03, shape="shards")
+    strobe(120, 2.5, WHITE)
+    hit(125.5, ALL, GOLD, 1.0, 0.07, 0.14, shape="year")  # and it stands for a moment, before the first rocket
     out.sort()
     if fast:
         return tuple(out)
@@ -467,8 +468,8 @@ def _shape(picture: Picture, each: Hit, number_: int, since: float, year: int) -
             if each.shape in ("ring", "blast"):  # they run out of the picture
                 edge = (46 if each.shape == "ring" else 60) * since
                 light = max(0.0, 1 - abs(away - edge) / (1.6 if each.shape == "ring" else 3.0)) * max(0.0, 1 - since / 0.45)
-                if each.shape == "blast" and away < 13:
-                    light = max(light, glow * (1 - away / 14))
+                if each.shape == "blast" and away < 7:
+                    light = max(light, glow * (1 - away / 7))
             elif each.shape == "star":
                 light = glow if (math.atan2(dy, dx) + turned) % (2 * math.pi / 7) < 0.36 and away > 1.2 else 0.0
             elif each.shape == "cross":
@@ -477,7 +478,7 @@ def _shape(picture: Picture, each: Hit, number_: int, since: float, year: int) -
                 near = dx if each.shape == "right" else -dx
                 light = glow if near > 1 and (y + number_) % 5 < 2 else 0.0
             elif each.shape == "blocks":
-                light = glow if noise(x // 5, y // 5, number_, 95) < 0.38 else 0.0
+                light = glow if noise(x // 5, y // 5, number_, 95) < 0.25 else 0.0
             elif each.shape == "bolt":
                 line = 4 + 12 * noise(number_ // 2, 96) + 3.5 * (noise(number_ // 2, y // 3, 97) - 0.5) * 2 + (y % 3 - 1) * (1 if noise(number_ // 2, y // 3, 98) > 0.5 else -1)
                 light = glow * max(0.0, 1.4 - abs(x - line))
@@ -575,8 +576,8 @@ def _fireworks(after: float, fast: bool) -> Picture:
             for tail in range(3):
                 _dot(picture, each.x + 0.25 * math.sin(9 * since), y + tail, PALE, 0.75 * 0.4**tail)
         elif 0 <= since < GLOWS:
-            if since < (0.13 if each.kind == "salute" else 0.07):  # the flash
-                reach_ = each.size * (1.0 if each.kind == "salute" else 0.55)
+            if since < 0.07:  # the flash. A large white one would light the room
+                reach_ = each.size * (0.55 if each.kind == "salute" else 0.4)
                 for x in range(SIDE):
                     for y in range(SIDE):
                         _add(picture, x, y, WHITE, max(0.0, 1.3 * (1 - math.hypot(x - each.x, y - each.y) / reach_)))
@@ -676,22 +677,22 @@ def _lamp(after: float, places: Sequence[float], lamp: int, count: int, strip: i
         since = after - each.bursts
         if not 0 <= since < GLOWS:
             continue
-        loud = each.kind == "salute"
-        mine = loud or each.kind == "willow" or (each.number % count == lamp % count if spot else each.number % 3 != strip % 3)
-        # The bang: white for a moment, then the colour, and black again.
+        loud, wide = each.kind == "salute", each.kind == "willow"
+        mine = wide or (each.number % count == lamp % count if spot else each.number % 3 == strip % 3)
+        # The bang: one strip and one lamp in its colour, and black again. White only for the salutes, for a moment: the owner's room was too bright (2026-12-31).
         if mine and since < 0.45:
-            blow = 1.0 if since < (0.07 if loud else 0.045) else math.exp(-(since - 0.045) / (0.05 if loud else 0.075))
+            blow = (0.6 if wide else 1.0) * (1.0 if since < 0.045 else math.exp(-(since - 0.045) / (0.03 if loud else 0.07)))
             for k in range(len(places)):
-                out[k] = _most(out[k], _times(_mix(WHITE, each.colour, 1.0 if since > 0.04 and not loud else 0.0), blow))
+                out[k] = _most(out[k], _times(WHITE if loud else each.colour, blow))
         if spot:
             if fast and each.kind == "strobe" and mine and 0.4 < since < 1.5 and int(since * 7) % 2 == 0 and since * 7 % 1 < 0.35:
-                out[0] = _most(out[0], _times(ICE, 0.8))
+                out[0] = _most(out[0], _times(ICE, 0.5))
             continue
         # What rains down afterwards: single cells that flash and are gone.
         rain = {"crackle": 0.05, "willow": 0.06, "strobe": 0.02}.get(each.kind, 0.008) * max(0.0, 1 - since / (2.4 if each.kind == "willow" else 1.4))
         for k in range(len(places)):
             if since > 0.15 and noise(each.number, strip, k, moment // 2) < rain:
-                out[k] = _most(out[k], _times(GOLD if each.kind == "willow" else WHITE if each.kind in ("crackle", "strobe") else each.other, 1.0))
+                out[k] = _most(out[k], _times(GOLD if each.kind == "willow" else PALE if each.kind in ("crackle", "strobe") else each.other, 0.7))
     return out
 
 

@@ -233,6 +233,9 @@ shows commit hashes in place of versions (2026-12-27).
   at once, up to its first pause, so it can finish before the attribute is set. A loop that waits for the finished task then never pauses. This froze the
   owner's Home Assistant (2026-12-29).
 - While the countdown holds the lamps (`Lighting.held`, two minutes before midnight to five after), nothing else may take them. A light that somebody switches on then is his.
+- To dim lamps for a while, take a share of their light (`RoomLamps.dim`). A share of the setting Brightness is something else: at 100 %, that setting means all the light a strip has, and 30 % of it is almost
+  dark. The strip over the owner's sofa jumped because of that (2026-12-31).
+- White that flashes on all lamps at once looks like white light that stays on. Let it jump from lamp to lamp (`countdown_art.score`).
 - Before a sound runs that nobody should hear, the speaker must have reported volume 0: one that plays nothing may ignore the command (`Ticks._be_quiet`, 2026-12-31).
 - Music comes before the television. `Television` starts only when no show has these lights, and a show takes them from it without asking (`Television._music`). A lamp that is on as normal
   light when the television starts stays as it is: the strip under the cupboards is the owner's kitchen light, too.

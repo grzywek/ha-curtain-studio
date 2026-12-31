@@ -100,9 +100,22 @@ def test_midnight_is_dark_between_the_blows() -> None:
     """The owner on 2026-12-31: "not enough punch, and too bright; any song has better lights than our fireworks". They gave the room seven times the light of a song in Party."""
     file = art.lights(LAMPS)
     minute, fireworks = _room(file, 0, 60), _room(file, 60, 210)
-    for light, most, dark in ((minute, 0.17, 0.5), (fireworks, 0.10, 0.65)):
-        assert max(light) > 0.95 and sum(light) / len(light) < most and sum(value < 0.05 for value in light) / len(light) > dark
+    for light, most, dark, strongest in ((minute, 0.11, 0.5, 0.95), (fireworks, 0.06, 0.65, 0.6)):
+        assert max(light) > strongest and sum(light) / len(light) < most and sum(value < 0.05 for value in light) / len(light) > dark
     assert max(_room(file, -10, 10)) == 0
+
+
+def test_white_does_not_light_the_room() -> None:
+    """The owner on the same day, after the second version: "white comes on for quite long at times and lights the room too much, but the idea is nice"."""
+    mode = art.lights(LAMPS).modes["party"]
+    white = []
+    for n in range(round(art.SHOW * mode.fps), round((art.SHOW + 270) * mode.fps)):
+        moments = [(light, [(v / 255) ** 2 for v in mode.moment(n, light)]) for light in mode.lights]
+        white.append(sum(sum(min(m[i : i + 3]) for i in range(0, len(m), 3)) / light.cells for light, m in moments) / len(moments))
+    minute, fireworks = white[: 60 * mode.fps], white[60 * mode.fps :]
+    assert sum(minute) / len(minute) < 0.04 and sum(fireworks) / len(fireworks) < 0.012
+    lit = [value > 0.2 for value in white]
+    assert not any(all(lit[n : n + 5]) for n in range(len(lit))), "not longer than a sixth of a second"
 
 
 def test_a_home_without_the_warning_gets_no_fast_flashes() -> None:
@@ -125,7 +138,7 @@ def test_the_lamps_are_dark_then_wild_then_have_the_fireworks_of_the_curtain() -
     beats = [max(most(-at + k / 30, "shelf") for k in range(30)) for at in (118, 60, 14)]
     assert beats == sorted(beats) and beats[0] < 0.3 < 0.5 < beats[-1], "it beats with the seconds, stronger and stronger"
     assert all(most(-at, light) == 0 for at in (9.9, 5, 0.1) for light in file.by_id)
-    assert min(most(0.1, light) for light in file.by_id) > 0.8
+    assert min(most(0.04, light) for light in file.by_id) > 0.8
     assert sum(max(most(at + k / 10, "a") for k in range(10)) > 0.3 for at in range(60)) > 25
     first = art.shells()[0].bursts
     assert max(most(first - 0.1, light) for light in file.by_id) < 0.05 < 0.5 < max(most(first + 0.05, light) for light in file.by_id)
@@ -416,6 +429,46 @@ async def test_lamps_that_play_get_dimmer_without_leaving_the_show(hass: HomeAss
     assert strip(party)[0] == before
 
 
+async def test_the_strips_get_dimmer_evenly_also_at_full_brightness(hass: HomeAssistant, party) -> None:
+    """2026-12-31: in calm, the owner's strips stand at 100 %. The countdown took its share from that setting and not from the light, so the strip over the sofa fell
+    from all its light to almost nothing in half a second, and jumped back."""
+    await party.lighting.set_mode("calm")
+    await party.lighting.set_levels("calm", strips=100, lamps=100)
+    await play_show(hass, party, lane((0, party.look)))
+    await party.time.advance(6)
+    before = max(party.wled.pixels)
+    assert before > 30
+
+    async def way(on: bool) -> list[int]:
+        task, seen = asyncio.get_running_loop().create_task(party.countdown.set(on=on)), []
+        for _ in range(75):
+            await party.time.advance(1 / 30)
+            seen.append(max(party.wled.pixels))
+        await task
+        return seen
+
+    down, up = await way(True), await way(False)
+    assert down[-1] == pytest.approx(0.25 * before, rel=0.15) and up[-1] == pytest.approx(before, rel=0.1)
+    for seen in (down, up):
+        eye = [(value / before) ** (1 / 2.2) for value in seen]
+        assert max(abs(a - b) for a, b in zip(eye, eye[1:], strict=False)) < 0.06, "no step that the eye could see"
+
+
+async def test_after_a_test_of_midnight_the_countdown_goes_on(hass: HomeAssistant, party) -> None:
+    """With the countdown on, the lamps have to go back to the music when the test is over, and not wait for the real midnight."""
+    party.bulbs.add("light.kitchen", on=True, brightness=200)
+    await after(party, 1, party.countdown.set(on=True, lights=["light.kitchen"]))
+    await play_show(hass, party, lane((0, party.look)))
+    await party.time.advance(5)
+    await after(party, 3, party.countdown.test("ten"))
+    assert party.lighting.held is not None and hass.states.get("light.kitchen").state == "off"
+    await party.time.advance(20)
+    assert party.countdown.phase == "counting" and party.lighting.held is None and party.lighting.runner is party.runner
+    assert hass.states.get("light.kitchen").attributes["brightness"] == round(200 * DIMMED)
+    await after(party, 3, party.countdown.set(on=False))
+    assert hass.states.get("light.kitchen").attributes["brightness"] == 200
+
+
 async def test_the_tests_play_a_part_and_give_everything_back(hass: HomeAssistant, party) -> None:
     await after(party, 3, party.countdown.test("midnight"))
     assert party.countdown.phase == "final" and 14 < party.countdown.left() < 17 and not party.countdown.on
@@ -497,12 +550,9 @@ async def test_it_ticks_all_the_time_and_only_the_volume_changes(party, speaker)
     assert speaker.level == 0.3 and speaker.calls[-1][0] - began < 0.2
     await after(party, 1, party.countdown.set_ticks(volumes={"evening": 50, "last": 90}))
     assert speaker.level == 0.5
-    party.to(301)
+    party.to(61)
     await party.time.advance(3)
-    assert speaker.level == 0.45, "each part of the evening has a volume of its own"
-    party.to(31)
-    await party.time.advance(3)
-    assert speaker.level == 0.9
+    assert speaker.level == 0.9, "the last minute has a volume of its own"
     party.to(4 * HOUR)
     await party.time.advance(2)
     await after(party, 1, party.countdown.set(on=False))
@@ -537,7 +587,7 @@ async def test_every_tick_falls_on_a_second_of_the_countdown(party, speaker) -> 
 
 
 async def test_each_part_has_its_own_sound_and_midnight_is_silent(party, speaker) -> None:
-    assert [sound.stage_of(n) for n in (3600, 301, 300, 31, 30, 1)] == ["evening", "evening", "minute", "minute", "last", "last"]
+    assert [sound.stage_of(n) for n in (3600, 61, 60, 1)] == ["evening", "evening", "last", "last"]
     party.to(30)
     await after(party, 8, party.countdown.set_ticks(player=SPEAKER, on=True))
     late = heard(party, 26)
@@ -548,17 +598,17 @@ async def test_each_part_has_its_own_sound_and_midnight_is_silent(party, speaker
     assert speaker.calls[-2][1] == "media_stop" and speaker.level == 0.76 or speaker.calls[-1][1:] == ("volume_set", 0.76)
 
 
-async def test_a_test_waits_for_the_ticks_that_are_on_their_way(party, speaker) -> None:
-    """The speaker has some seconds of sound already. A test that began at once would tick with the sound of the evening."""
+async def test_a_test_begins_at_once_also_with_the_ticking(party, speaker) -> None:
+    """The owner on 2026-12-31: the tests did not work, or only after a while. They waited nine seconds for the ticks that were on their way to the speaker."""
     await after(party, 8, party.countdown.set_ticks(player=SPEAKER, on=True))
-    await after(party, 1, party.countdown.test("ten"))
-    assert party.countdown.status()["test"] == "ten" and 7 < party.countdown.status()["test_in"] < 9 and party.countdown.phase == "off" and speaker.level == 0
-    ticks = [left for left, tick in heard(party, 22) if tick]
-    assert all(abs(left - round(left)) < 0.021 for left in ticks) and {round(left) for left in ticks} >= set(range(1, 11))
-    await party.time.advance(9)
-    assert party.countdown.phase in ("final", "dark") and speaker.level == 0.6 and party.countdown.left() < 13
-    await party.time.advance(18)
+    await after(party, 0.5, party.countdown.test("ten"))
+    assert party.countdown.phase == "final" and speaker.level == 0.6 and 19 < party.countdown.left() < 22 and party.countdown.left() % 1 == pytest.approx(party.countdown.left(real=True) % 1, abs=0.01)
+    ticks = [left for left, tick in heard(party, 25) if tick]
+    assert all(abs(left - round(left)) < 0.021 for left in ticks) and {round(left) for left in ticks} >= set(range(1, 13))
+    await party.time.advance(26)
     assert party.countdown.phase == "off" and speaker.level == 0
+    await after(party, 0.5, party.countdown.test("fireworks"))
+    assert party.countdown.phase in ("midnight", "fireworks") and party.countdown.left() < -57 and speaker.level == 0
 
 
 async def test_a_speaker_in_use_is_left_alone(party, speaker) -> None:
@@ -602,7 +652,7 @@ def test_an_owner_can_bring_his_own_sounds(tmp_path) -> None:
     write("curtain-studio-last.wav", rate=48000)
     sounds, wrong = sound.load(tmp_path)
     assert len(sounds["evening"]) == 3 * sound.RATE and set(sounds["evening"]) == {24} and len(wrong) == 1 and "curtain-studio-last.wav" in wrong[0]
-    assert sounds["last"] == sound.made("last") and len(sounds["minute"]) == 2 * sound.RATE
+    assert sounds["last"] == sound.made("last") and set(sounds) == {"evening", "last"}
     assert all(max(map(abs, sound.made(stage)[:400])) > 1000 for stage in sound.STAGES)
 
 
@@ -640,15 +690,19 @@ async def test_a_curtain_on_bluetooth_shows_it_all_the_time(hass: HomeAssistant,
 async def test_the_settings_survive_a_restart(hass: HomeAssistant, party) -> None:
     await after(party, 3, party.countdown.set(on=True, by_itself=False, half_hours=True, lights=["light.kitchen", "switch.no"]))
     await party.countdown.set(late=3.4)
-    await party.countdown.set_ticks(volumes={"minute": 44}, move=0.3)
+    await party.countdown.set_ticks(volumes={"last": 44}, move=0.3)
     again = Countdown(hass, party.lighting, party.time)
     await again.async_load()
     assert (again.on, again.by_itself, again.late, again.half_hours, again.lights) == (True, False, 3.4, True, ["light.kitchen"])
-    assert (again.ticks.on, again.ticks.volumes["minute"], again.ticks.shift) == (False, 44, 0.3)
+    assert (again.ticks.on, again.ticks.volumes["last"], again.ticks.shift) == (False, 44, 0.3)
     old = {**(await party.countdown._store.async_load()), "ticks": {"on": False, "player": None, "volume": 70, "shift": 0.1}}  # noqa: SLF001 - as 2.42.0 saved it
     await again._store.async_save(old)  # noqa: SLF001
     await again.async_load()
-    assert set(again.ticks.volumes.values()) == {70}
+    assert again.ticks.volumes == {"evening": 70, "last": 70}
+    old["ticks"] = {"on": False, "player": None, "volumes": {"evening": 20, "minute": 50, "last": 90}, "shift": 0.1}  # and 2.43.0
+    await again._store.async_save(old)  # noqa: SLF001
+    await again.async_load()
+    assert again.ticks.volumes == {"evening": 20, "last": 90}
 
 
 async def test_the_card_talks_to_it(hass: HomeAssistant, party, hass_ws_client) -> None:

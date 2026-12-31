@@ -38,6 +38,14 @@ The sound begins with silence, and ticks are sent only after the speaker reports
 
 **The number has all the light, and nothing stands beside it.** A photo from the owner's living room showed the dim background shining nearly as brightly as the figures. On these LEDs, a tenth of the light looks like a quarter ([pictures by wire](../curtain-by-wire-pictures.md)). The background now goes out when a second strikes, then swells and flickers until the next one.
 
+**The lamps keep a quarter of their light while the countdown shows** (2026-12-31). The quarter is calculated from the actual light, not from the brightness setting. At 100 %, that setting means all the light a strip has. The first version kept a third of the setting, which was almost dark, and the light of the strip over the owner's sofa jumped. The lamps now dim over 1.2 seconds, in steps that look even.
+
+**The buttons for the tests act at once.** The speaker already has the ticks for the next few seconds, so while the ticking is on, a test starts nine seconds earlier in the countdown. Until 2.43.0, it waited nine seconds instead, and the owner thought the buttons did not work.
+
+**The ticking has two sounds:** one for the evening and one for the last minute. The owner found a third sound between them too much.
+
+**White is only for single flashes.** After the second version, the owner said: "white comes on for quite long at times and lights the room too much, but the idea is nice". A strobe with all lamps at once, eight times a second, looks like constant white light, so it now jumps from lamp to lamp. A firework lights one strip and one lamp in its own colour.
+
 ## Consequences
 
 - The countdown with lamps, sound and the show at midnight needs a curtain connected by wire. Over Bluetooth, a whole picture takes a quarter of a second or more.

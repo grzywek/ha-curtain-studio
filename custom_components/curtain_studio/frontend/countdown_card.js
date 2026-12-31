@@ -6,25 +6,25 @@
 const WORDS = {
   en: {
     title: 'New Year countdown', clock: 'Clock of the countdown', left: 'to midnight', on: 'On', off: 'Off', tap: 'The TV shows a whole minute: now!', tapped: 'Set to the TV',
-    by_itself: 'Switch on by itself at 23:55', always: (name) => `${name}: countdown all the time`, half_hours: 'Show for 20 s every half hour', tests: 'Tests', soon: (s) => `It starts in ${s} s, in time with the ticking.`, stop: 'Stop the test', making: 'Getting ready…',
+    by_itself: 'Switch on by itself at 23:55', always: (name) => `${name}: countdown all the time`, half_hours: 'Show for 20 s every half hour', tests: 'Tests', stop: 'Stop the test', making: 'Getting ready…',
     test: { visit: 'Show for 20 s', minute: 'Last minute', ten: 'Last 10 seconds', midnight: 'Midnight', fireworks: 'Fireworks' },
     phases: {
       off: 'The curtain shows the music or the TV.', waiting: 'It starts on December 31.', counting: 'The curtain counts. Music and TV go on.', final: 'The show has all lights.', dark: 'Everything is dark.', midnight: 'Happy New Year!',
       fireworks: 'Fireworks',
     },
-    ticks: 'Ticking', speaker: 'Speaker', choose: 'Choose a speaker', volumes: { evening: 'During the evening', minute: 'Last 5 minutes', last: 'Last 30 seconds' }, volume: 'Volume', earlier: 'Ticks 0.1 s earlier', later: 'Ticks 0.1 s later',
+    ticks: 'Ticking', speaker: 'Speaker', choose: 'Choose a speaker', volumes: { evening: 'Normal ticking', last: 'Last minute' }, volume: 'Volume', earlier: 'Ticks 0.1 s earlier', later: 'Ticks 0.1 s later',
     sound: { off: '', starting: 'The speaker is starting…', ready: 'Ready. You hear it when the countdown shows.', loud: 'Ticking', busy: 'This speaker is playing something else. The ticking starts when that ends or is paused.', problem: '' },
     late: (s) => (s === 0 ? 'Same time as Home Assistant' : `The TV is ${Math.abs(s)} s ${s > 0 ? 'late' : 'early'}`),
   },
   pl: {
     title: 'Odliczanie do północy', clock: 'Zegar odliczania', left: 'do północy', on: 'Włączone', off: 'Wyłączone', tap: 'W telewizji pełna minuta: teraz!', tapped: 'Ustawione według telewizji',
-    by_itself: 'Włącz samo o 23:55', always: (name) => `${name}: odliczanie cały czas`, half_hours: 'Pokaż na 20 s co pół godziny', tests: 'Testy', soon: (s) => `Zaczyna się za ${s} s, w rytm tykania.`, stop: 'Zakończ test', making: 'Przygotowuję…',
+    by_itself: 'Włącz samo o 23:55', always: (name) => `${name}: odliczanie cały czas`, half_hours: 'Pokaż na 20 s co pół godziny', tests: 'Testy', stop: 'Zakończ test', making: 'Przygotowuję…',
     test: { visit: 'Wejście na 20 s', minute: 'Ostatnia minuta', ten: 'Ostatnie 10 s', midnight: 'Północ', fireworks: 'Fajerwerki' },
     phases: {
       off: 'Na kurtynie jest muzyka albo telewizor.', waiting: 'Zacznie się 31 grudnia.', counting: 'Kurtyna odlicza. Muzyka i telewizor grają dalej.', final: 'Pokaz ma wszystkie światła.', dark: 'Ciemność',
       midnight: 'Szczęśliwego Nowego Roku!', fireworks: 'Fajerwerki',
     },
-    ticks: 'Tykanie', speaker: 'Głośnik', choose: 'Wybierz głośnik', volumes: { evening: 'Wejścia w ciągu wieczoru', minute: 'Ostatnie 5 minut', last: 'Ostatnie 30 sekund' }, volume: 'Głośność', earlier: 'Tik 0,1 s wcześniej', later: 'Tik 0,1 s później',
+    ticks: 'Tykanie', speaker: 'Głośnik', choose: 'Wybierz głośnik', volumes: { evening: 'Zwykłe tykanie', last: 'Ostatnia minuta' }, volume: 'Głośność', earlier: 'Tik 0,1 s wcześniej', later: 'Tik 0,1 s później',
     sound: { off: '', starting: 'Głośnik się uruchamia…', ready: 'Gotowe. Usłyszysz je razem z odliczaniem.', loud: 'Tyka', busy: 'Na tym głośniku gra coś innego. Tykanie ruszy, gdy to się skończy lub stanie na pauzie.', problem: '' },
     late: (s) => (s === 0 ? 'Ten sam czas co w Home Assistancie' : `Telewizor ${s > 0 ? 'spóźnia się' : 'spieszy się'} o ${String(Math.abs(s)).replace('.', ',')} s`),
   },
@@ -264,10 +264,9 @@ class CurtainStudioCountdown extends HTMLElement {
     const now = this._now, $ = this._$;
     if (!now || !$) return;
     const server = Date.now() / 1000 + this._ahead;
-    const soon = Math.ceil(now.test_in - (Date.now() / 1000 - this._came));
-    const phase = (now.test ? `Test: ${this._words.test[now.test]}. ` : '') + (now.test && soon > 0 ? this._words.soon(soon) : this._words.phases[now.phase]);
+    const phase = (now.test ? `Test: ${this._words.test[now.test]}. ` : '') + this._words.phases[now.phase];
     if ($('.phase').textContent !== phase) $('.phase').textContent = phase;
-    const left = now.test && now.test_in === 0 ? now.left - (Date.now() / 1000 - this._came) : now.midnight + now.late - server;
+    const left = now.test ? now.left - (Date.now() / 1000 - this._came) : now.midnight + now.late - server;
     const time = new Date((server - now.late) * 1000).toLocaleTimeString('en-GB', { hour12: false, timeZone: this._hass.config.time_zone });
     if ($('.time').textContent !== time) $('.time').textContent = time;
     const said = left > 0 ? `${spell(left)} ${this._words.left}` : this._words.phases[left > -60 ? 'midnight' : 'fireworks'];

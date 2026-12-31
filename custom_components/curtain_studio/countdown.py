@@ -47,7 +47,8 @@ STORE_VERSION = 1
 SHOWS_S = 24 * 3600.0  # so long before midnight it can be switched on
 BY_ITSELF_S = 300.0  # before midnight
 HALF_HOUR_S, VISIT_S = 1800.0, 20.0  # it comes for 20 seconds, and the half hour is in the middle of them
-DIMMED = 0.3  # of its light, what another light keeps while the countdown shows
+DIMMED = 0.3  # of its brightness, what another light keeps while the countdown shows
+KEPT = 0.25  # of their light, what the lamps of the show keep. The eye sees half of it
 READY_S = 600.0  # and so long before it, the lamps' light is made
 FADE_S = 0.8  # what is below comes back
 TRY_AGAIN_S = 5.0
@@ -67,7 +68,6 @@ class Test(NamedTuple):
 
     what: str
     midnight: float
-    begins: float
     ends: float
 
 
@@ -134,7 +134,8 @@ class Countdown:
             sound, ticks = stored.get("ticks") or {}, self.ticks
             ticks.on, ticks.player = sound.get("on") is True, sound.get("player")
             ticks.shift, one = float(sound.get("shift", 0.0)), sound.get("volume")  # one volume for everything, in 2.42.0
-            ticks.volumes.update({stage: one for stage in ticks.volumes} if isinstance(one, int) else sound.get("volumes") or {})
+            saved = sound.get("volumes") or {}  # 2.43.0 had a third one
+            ticks.volumes = {stage: one if isinstance(one, int) else saved.get(stage, volume) for stage, volume in ticks.volumes.items()}
 
     async def _save(self) -> None:
         ticks = self.ticks
@@ -242,13 +243,14 @@ class Countdown:
                 raise ValueError("It is too close to midnight for a test.")
             if (span := TESTS[what]) is None:
                 now = self.time.now()
-                self._test = Test(what, now + real, now, now + VISIT_S)
+                self._test = Test(what, now + real, now + VISIT_S)
             else:
                 await self._make_light()
-                # The ticks of the next seconds are on their way to the speaker already, and those of the test have to follow them.
-                begins = self.time.now() + (LEAD_S + 3 if self.ticks.plays else 0.0)
-                left = span[0] + (self.left(real=True) - (begins - self.time.now())) % 1  # its seconds begin with those of the clock, so the ticks stay where they are
-                self._test = Test(what, begins + left, begins, begins + left - span[1])
+                now = self.time.now()
+                # The speaker has the ticks of the next seconds already. So the test begins at once, but some seconds earlier in the countdown, and ticks right when it matters.
+                earlier = LEAD_S + 3 if self.ticks.plays and span[0] > 0 else 0.0
+                left = span[0] + earlier + self.left(real=True) % 1  # its seconds begin with those of the clock, so the ticks stay where they are
+                self._test = Test(what, now + left, now + left - span[1])
             self._tried_at = -1e9
         self._changed.set()
         self._tell()
@@ -273,7 +275,7 @@ class Countdown:
     @property
     def tests(self) -> bool:
         """Whether a test plays now."""
-        return self._test is not None and self._test.begins <= self.time.now() < self._test.ends
+        return self._test is not None and self.time.now() < self._test.ends
 
     def left(self, *, real: bool = False) -> float:
         """Seconds to midnight on the television's clock, or to that of a test unless `real`."""
@@ -283,13 +285,13 @@ class Countdown:
 
     def left_at(self, when: float) -> float:
         """The same at a moment, in monotonic seconds."""
-        if (test := self._test) is not None and test.begins <= when < test.ends:
+        if (test := self._test) is not None and when < test.ends:
             return test.midnight - when
         return self.left(real=True) - (when - self.time.now())
 
     def shows_at(self, when: float) -> bool:
         """Whether the curtain shows it at a moment, as far as it is known now."""
-        if (test := self._test) is not None and test.begins <= when < test.ends:
+        if (test := self._test) is not None and when < test.ends:
             return True
         left = self.left(real=True) - (when - self.time.now())
         return (self.on and art.ENDS < left <= SHOWS_S) or (self.half_hours and 0 < left <= SHOWS_S and abs((left + HALF_HOUR_S / 2) % HALF_HOUR_S - HALF_HOUR_S / 2) <= VISIT_S / 2)
@@ -309,7 +311,7 @@ class Countdown:
         """For the card. It counts by itself from `now` on, which is Home Assistant's clock in seconds since 1970."""
         return {
             "on": self.on, "by_itself": self.by_itself, "late": self.late, "phase": self.phase, "problem": self.problem,
-            "test": self._test.what if self._test is not None else None, "test_in": round(max(0.0, self._test.begins - self.time.now()), 1) if self._test is not None else 0,
+            "test": self._test.what if self._test is not None else None,
             "now": self._now().timestamp(), "midnight": self._midnight().timestamp(), "left": round(self.left(), 3),
             "half_hours": self.half_hours, "lights": self.lights, "curtains": [{**each, "always": each["address"] in self.always} for each in self._others_known()],
             "ticks": {
@@ -357,9 +359,12 @@ class Countdown:
         if self._engine is None and self.time.now() - self._tried_at >= TRY_AGAIN_S:
             await self._cover()
         left = self.left()
+        if self._dim == 2 and left > art.SHOW:  # a test of midnight is over, and the countdown goes on
+            await self._lamps_back()
+            self._dim = 0
         if self._dim == 0 and left > art.SHOW:
             self._dim = 1
-            self.lighting.dim(DIMMED)
+            self.lighting.dim(KEPT)
             await self.others.dim(self._other_lights(), DIMMED)
         if left <= READY_S and not self.tests:
             await self._make_light()
@@ -375,7 +380,7 @@ class Countdown:
         left = self.left()
         waits = [left - mark for mark in (SHOWS_S, READY_S, BY_ITSELF_S, art.SHOW, art.DARK, 0.0, -art.MADNESS, art.ENDS) if left > mark]
         if self._test is not None:
-            waits += [at - self.time.now() for at in (self._test.begins, self._test.ends) if at > self.time.now()]
+            waits.append(self._test.ends - self.time.now())
         if self.half_hours:
             waits += [each for mark in (VISIT_S / 2, -VISIT_S / 2) if (each := (self.left(real=True) - mark) % HALF_HOUR_S) > 0]
         if self.shows and self._engine is None:

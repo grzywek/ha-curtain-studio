@@ -164,7 +164,7 @@ class Lighting:
         """The owner's setting for a lamp, from 0 to 100. The television has its own (tv.py)."""
         if self._tests(self.runner) or self.held is not None:
             return 100
-        return (self.runner.levels if self._television(self.runner) else self.levels[mode])[kind_of(lamp)] * self.dimmed
+        return (self.runner.levels if self._television(self.runner) else self.levels[mode])[kind_of(lamp)]
 
     def status(self) -> dict[str, Any]:
         now = {each["id"]: each for each in self.room.status()}  # while the owner saves other lamps, these are still the old ones for a moment
@@ -315,8 +315,8 @@ class Lighting:
         """The lamps that play give this share of their light from now on."""
         if share != self.dimmed:
             self.dimmed = share
-            if self.runner is not None and self.held is None:
-                self.room.brightness_changed()
+            if self.held is None:
+                self.room.dim(share)
 
     def playing(self, light: str) -> bool:
         """Whether a light of Home Assistant is one that plays along now, or the own light of a strip that does. A command would take it out of the show."""
@@ -332,6 +332,7 @@ class Lighting:
             self._begins.cancel()
             self._begins = None
         self.held = self.runner = show
+        self.room.dim(1.0, 0.0)
         if self.lamps != self.room.lamps:
             await self.room.change_lamps(self.lamps)
         await self.room.play(show, light, mode)
@@ -342,6 +343,7 @@ class Lighting:
         if self.held is not show:
             return
         self.held = None
+        self.room.dim(self.dimmed, 0.0)
         follows = self.show is not None and not self.show.done and self._belongs(self.show)
         await self._let_go(show, between_songs=follows or (self.television is not None and self.television.show is not None))
         if follows and self.show is not None:

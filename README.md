@@ -273,19 +273,29 @@ lights:
 
 **Warning:** the flashing lights in the first minute after midnight can trigger seizures in people with photosensitive epilepsy. If you have confirmed the warning of the *Party* mode, they flash up to 10 times a second. If you haven't, they flash fewer than 3 times a second.
 
-**Ticking.** In the card, choose a Music Assistant speaker and switch *Ticking* on. The sound plays all day at volume 0 and gets loud with the countdown, so you don't have to wait for the speaker. Ticking stops at midnight. A speaker plays only one thing at a time, so it can't tick while it plays music. Music on other speakers is fine. If the ticks don't match the seconds, adjust them with the two buttons.
+**Ticking.** In the card, choose a Music Assistant speaker and switch *Ticking* on. The sound plays all day at volume 0, so the speaker is ready when the countdown starts and the volume goes up. Ticking stops at midnight.
 
-The evening, the last five minutes and the last 30 seconds each have their own sound and volume. To use your own sounds, upload these files to *My media*:
+- **Music:** a speaker can't tick and play music at the same time. Music on other speakers is fine.
+- **Timing:** if the ticks don't match the seconds, adjust them with the two buttons.
 
-- `curtain-studio-evening.wav` (until 23:55)
-- `curtain-studio-minute.wav` (last five minutes)
-- `curtain-studio-last.wav` (last 30 seconds)
+The evening and the last minute each have their own sound and volume. To use your own sounds, upload these files to *My media*:
+
+- `curtain-studio-evening.wav` (until 23:59)
+- `curtain-studio-last.wav` (last minute)
 
 Each file needs 44,100 samples a second, 16 bits, a length in whole seconds and a tick at the start of each second.
 
 **A second curtain on Bluetooth.** The card has a checkbox for each of your Bluetooth curtains. A selected curtain shows the countdown all the time, without lamps or sound. From midnight, it shows fireworks for 12 hours. The pictures move less there, because Bluetooth is slower.
 
-**Tests.** Five buttons play part of the show: 20 seconds of the countdown, the last minute, the last ten seconds, midnight or the fireworks. With ticking on, a test starts nine seconds later to stay in time with the sound.
+**Tests.** Five buttons each play part of the show:
+
+- 20 seconds of the countdown
+- the last minute
+- the last ten seconds
+- midnight
+- the fireworks
+
+Each test starts at once. With ticking on, the countdown begins nine seconds before the part you chose, so the sound is in time when that part comes. The fireworks have no ticking.
 
 ### Normal light
 

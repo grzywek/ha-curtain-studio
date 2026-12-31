@@ -34,8 +34,18 @@ class Others:
         return [state for light in lights if (state := self.hass.states.get(light)) is not None and state.state == STATE_ON]
 
     async def dim(self, lights: Iterable[str], share: float) -> None:
-        """Those that are on give this share of their light. One that can only be on or off stays on."""
+        """Those that are on give this share of their light, also those that `out` has switched off. One that can only be on or off stays on."""
         steps = []
+        for light in [light for light, asked in self._asked.items() if asked == OUT]:
+            was, now = self._before[light], self.hass.states.get(light)
+            bright = was.attributes.get("brightness")
+            if now is None or now.state != STATE_OFF or bright is None:
+                del self._before[light], self._asked[light]  # it is as he wants it, or it only has to be on again
+                if now is not None and now.state == STATE_OFF:
+                    steps.append(self._call(light, "turn_on"))
+                continue
+            self._asked[light] = max(1, round(bright * share))
+            steps.append(self._call(light, "turn_on", brightness=self._asked[light], transition=SOFTLY_S))
         for state in self._lit(lights):
             bright = state.attributes.get("brightness")
             if bright is None or state.entity_id in self._before:
