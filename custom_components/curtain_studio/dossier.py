@@ -157,7 +157,7 @@ BAR_PART = _nullable(_object({
     vol.Required("direction"): _enum("up", "down", "flat", "mixed"),
 }))
 STEM_NAMES = ("vocals", "drums", "bass", "other")
-TEXT_SOURCES = ("music_assistant_lrc", "music_assistant_plain", "lrclib_lrc", "lrclib_plain", "none")  # where the lyrics are from
+TEXT_SOURCES = ("music_assistant_lrc", "music_assistant_plain", "lrclib_lrc", "lrclib_plain", "lyrics_ovh_plain", "none")  # where the lyrics are from
 ITEMS = ("tempo", "sections", "stems", "hits", "voice", "lyrics", "harmony", "notes", "palette")
 
 DOSSIER_SCHEMA = _object({
