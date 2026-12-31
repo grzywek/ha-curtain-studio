@@ -273,7 +273,7 @@ lights:
 
 **Warning:** the flashing lights in the first minute after midnight can trigger seizures in people with photosensitive epilepsy. If you have confirmed the warning of the *Party* mode, they flash up to 10 times a second. If you haven't, they flash fewer than 3 times a second.
 
-**Ticking.** In the card, choose a Music Assistant speaker and switch *Ticking* on. The sound plays all day at volume 0 and gets loud with the countdown, so you don't have to wait for the speaker. Ticking stops at midnight. If the ticks don't match the seconds, adjust them with the two buttons.
+**Ticking.** In the card, choose a Music Assistant speaker and switch *Ticking* on. The sound plays all day at volume 0 and gets loud with the countdown, so you don't have to wait for the speaker. Ticking stops at midnight. A speaker plays only one thing at a time, so it can't tick while it plays music. Music on other speakers is fine. If the ticks don't match the seconds, adjust them with the two buttons.
 
 The evening, the last five minutes and the last 30 seconds each have their own sound and volume. To use your own sounds, upload these files to *My media*:
 

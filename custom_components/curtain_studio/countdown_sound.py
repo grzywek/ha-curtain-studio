@@ -48,6 +48,7 @@ STARTS_S = 25.0  # so long the player may take until it plays
 AGAIN_S = 30.0  # before it is asked once more
 QUIET_S = 4.0  # so long the speaker may take to say that it is silent
 SILENT = 0.02
+FREE_S = 10.0  # after so long without a sound, a speaker with something else on pause is free
 
 
 # ------------------------------------------------------------------ the sounds
@@ -137,6 +138,8 @@ class Ticks:
         self.obeys: bool | None = None  # whether the speaker got silent when it was asked, since it plays this time: then ticks may be sent while nobody should hear them
         self.loud = False  # somebody hears it now
         self._level_asked: float | None = None  # the volume that was set last
+        self.busy = False  # the speaker plays something else
+        self._other_at = -1e9  # when it did so last
         self._before: float | None = None  # the speaker's volume
         self._clock: MediaClock | None = None
         self._asked_at = -1e9
@@ -158,9 +161,11 @@ class Ticks:
 
     @property
     def line(self) -> str:
-        """For the card: "off", "problem", "starting", "ready" or "loud"."""
+        """For the card: "off", "problem", "busy", "starting", "ready" or "loud"."""
         if not self.on:
             return "off"
+        if self.busy:
+            return "busy"
         if self.problem:
             return "problem"
         return "starting" if not self.plays else "loud" if self.loud else "ready"
@@ -187,7 +192,7 @@ class Ticks:
         plays, clock, self._clock = self.plays, self._clock, None
         if clock is not None:
             clock.stop()
-        self.obeys, self.loud = None, False
+        self.obeys, self.loud, self.busy, self._other_at = None, False, False, -1e9
         before, self._before = self._before, None
         if not plays:
             return
@@ -229,12 +234,19 @@ class Ticks:
         now = self.time.now()
         if not self.plays:
             self.obeys, self.loud = None, False
-            if self._clock.active and not is_ours(self._clock.track):
-                self._say("The speaker is playing something else. The ticking starts when it is free.")
-            elif now - self._asked_at > AGAIN_S:
+            if self._clock.playing:
+                self._other_at = now
+            busy = now - self._other_at < FREE_S  # something on pause can stay there for hours, so it does not count
+            if busy != self.busy:
+                self.busy, self.problem = busy, ""
+                self.changed()
+            if busy:
+                return
+            if now - self._asked_at > AGAIN_S:
                 self._asked_at = now
                 await self._start()
             return
+        self.busy = False
         self._say("")
         if self.obeys is None:
             self.obeys = await self._be_quiet()

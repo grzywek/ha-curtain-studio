@@ -564,9 +564,30 @@ async def test_a_test_waits_for_the_ticks_that_are_on_their_way(party, speaker) 
 async def test_a_speaker_in_use_is_left_alone(party, speaker) -> None:
     speaker.report("playing", "somebody-elses-song")
     await after(party, 5, party.countdown.set_ticks(player=SPEAKER, on=True))
-    assert speaker.calls == [] and "something else" in party.countdown.ticks.problem
+    assert speaker.calls == [] and party.countdown.ticks.line == "busy"
     with pytest.raises(ValueError, match="no speaker"):
         await party.countdown.set_ticks(player="media_player.nobody")
+
+
+async def test_music_on_pause_does_not_keep_the_speaker(party, speaker) -> None:
+    """2026-12-31: music from the phone stood on pause on the owner's HomePod, and the ticking waited for it for ever."""
+    speaker.report("playing", "somebody-elses-song")
+    await after(party, 5, party.countdown.set_ticks(player=SPEAKER, on=True))
+    speaker.report("paused", "somebody-elses-song")
+    await party.time.advance(5)
+    assert speaker.calls == [] and party.countdown.ticks.line == "busy", "it may only be the gap between two songs"
+    speaker.report("playing", "her-next-song")
+    await party.time.advance(20)
+    assert speaker.calls == []
+    speaker.report("paused", "her-next-song")
+    await party.time.advance(18)
+    assert [service for _at, service, _level in speaker.calls] == ["play_media", "volume_set"] and party.countdown.ticks.line == "ready"
+
+
+async def test_a_speaker_on_pause_is_free_at_once(party, speaker) -> None:
+    speaker.report("paused", "somebody-elses-song")
+    await after(party, 5, party.countdown.set_ticks(player=SPEAKER, on=True))
+    assert party.countdown.ticks.line == "ready" and speaker.level == 0
 
 
 def test_an_owner_can_bring_his_own_sounds(tmp_path) -> None:

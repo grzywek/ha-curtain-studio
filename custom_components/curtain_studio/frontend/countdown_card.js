@@ -13,7 +13,7 @@ const WORDS = {
       fireworks: 'Fireworks',
     },
     ticks: 'Ticking', speaker: 'Speaker', choose: 'Choose a speaker', volumes: { evening: 'During the evening', minute: 'Last 5 minutes', last: 'Last 30 seconds' }, volume: 'Volume', earlier: 'Ticks 0.1 s earlier', later: 'Ticks 0.1 s later',
-    sound: { off: '', starting: 'The speaker is starting…', ready: 'Ready. You hear it when the countdown shows.', loud: 'Ticking', problem: '' },
+    sound: { off: '', starting: 'The speaker is starting…', ready: 'Ready. You hear it when the countdown shows.', loud: 'Ticking', busy: 'This speaker is playing something else. The ticking starts when that ends or is paused.', problem: '' },
     late: (s) => (s === 0 ? 'Same time as Home Assistant' : `The TV is ${Math.abs(s)} s ${s > 0 ? 'late' : 'early'}`),
   },
   pl: {
@@ -25,7 +25,7 @@ const WORDS = {
       midnight: 'Szczęśliwego Nowego Roku!', fireworks: 'Fajerwerki',
     },
     ticks: 'Tykanie', speaker: 'Głośnik', choose: 'Wybierz głośnik', volumes: { evening: 'Wejścia w ciągu wieczoru', minute: 'Ostatnie 5 minut', last: 'Ostatnie 30 sekund' }, volume: 'Głośność', earlier: 'Tik 0,1 s wcześniej', later: 'Tik 0,1 s później',
-    sound: { off: '', starting: 'Głośnik się uruchamia…', ready: 'Gotowe. Usłyszysz je razem z odliczaniem.', loud: 'Tyka', problem: '' },
+    sound: { off: '', starting: 'Głośnik się uruchamia…', ready: 'Gotowe. Usłyszysz je razem z odliczaniem.', loud: 'Tyka', busy: 'Na tym głośniku gra coś innego. Tykanie ruszy, gdy to się skończy lub stanie na pauzie.', problem: '' },
     late: (s) => (s === 0 ? 'Ten sam czas co w Home Assistancie' : `Telewizor ${s > 0 ? 'spóźnia się' : 'spieszy się'} o ${String(Math.abs(s)).replace('.', ',')} s`),
   },
 };
