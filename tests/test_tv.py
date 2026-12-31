@@ -140,16 +140,18 @@ async def test_a_dark_scene_is_a_dark_room_and_a_black_app_gives_the_lights_back
     assert strip(home)[0] > 90
 
 
-async def test_a_picture_without_colours_is_a_dark_room_and_the_page_says_why(hass: HomeAssistant, home) -> None:
+async def test_a_white_picture_gives_soft_white_on_everything(hass: HomeAssistant, home) -> None:
+    home.projector.show((250, 250, 250))
+    await home.time.advance(10)
+    red, green, blue = strip(home)  # with the light of its white LEDs
+    assert red == green == blue and 20 < red < 60
+    red, green, blue = curtain(home)
+    assert red == green == blue > 1000
+    sent = [data for _at, port, data in home.wled.packets if port == 4048][-1]
+    assert sent[2] == 0x1B and sent[13] == 25  # half the light, at a strength of 0.4 of 255: 51 steps, and each of the white LEDs stands for two
     home.projector.show(RED)
-    await home.time.advance(5)
-    home.projector.show((200, 200, 200))
-    await home.time.advance(90)
-    assert strip(home) == (0, 0, 0) and home.tv.state == "playing"  # it is no black picture, so the lights stay with it
-    assert "no colours" in home.tv.status()["text"] and "HDR" in home.tv.status()["text"]
-    home.projector.show(RED)
-    await home.time.advance(5)
-    assert strip(home)[0] > 90 and home.tv.status()["text"] == "The lights follow the picture."
+    await home.time.advance(10)
+    assert [data for _at, port, data in home.wled.packets if port == 4048][-1][13] == 0
 
 
 async def test_nothing_begins_while_the_picture_is_black_or_the_switch_is_off(hass: HomeAssistant, home) -> None:

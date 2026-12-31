@@ -22,11 +22,16 @@ An app on the projector can capture the screen instead. The owner tried Universa
   - the strip in the hallway shows the right side
 
   Lights further from the screen show a wider part and follow more slowly.
-- **It is a glow in clear colours, not a copy.** The light takes its colour only from the coloured parts of the picture. White and grey parts add nothing, and the white LEDs of a strip stay off. Dim scenes are brightened a little. If the picture is black or has no colours, the room stays dark. Black bars around a film are ignored.
-- **There is no white in the light, because the owner saw too much of it with both versions on the first evening.** Most television pictures are pale, and on a wall all pale colours look like the same white.
-  - 2.37.0 removed only half of the white.
-  - 2.37.1 removed nine tenths, but the strips' white LEDs still outshone the colours. They got at least one brightness step with each colour that had some white in it, and a strip that is set as dim as for television has only a few steps of colour.
-- **Colours are never mixed.** When a light sees several colours, it shows the strongest one: the one with the most coloured light in its part of the picture. It switches only when another colour is clearly stronger. Up to 2.37.2, a light averaged the colours it saw. The owner sent a photo of a news channel with a blue background and a yellow bar: some lights were pink, though nothing on the screen was. Blue and yellow average to grey, and since the light leaves white out, a little pink was all that remained of that grey.
+- **The light is a glow, not a copy of the picture: clear colours where the picture has a colour, soft white where it is mostly white.**
+  - The more white exceeds colour in the part of the picture that a light sees, the whiter the light.
+  - White gives half the light of a colour, with a touch of the strongest colour near it.
+  - Dim scenes are brightened a little. A black picture leaves the room dark.
+  - Black bars around a film are ignored.
+- **The owner found this balance on the first evening, after two other approaches:**
+  - 2.37.0 showed the average of the picture with half of its white, and 2.37.1 with a tenth. That was too much, because most television pictures are pale, and the strips' white LEDs outshone the colours. Any colour with some white in it turned the white LEDs on by at least one brightness step, while a strip that is set this dim has only a few steps of colour.
+  - 2.37.2 to 2.39.0 showed no white at all. Under a film scene with a white table in the sun, the strip glowed amber.
+- **The white LEDs give only as much white as the light needs.** One of their brightness steps counts as two steps of red, green and blue together. This ratio is an estimate from their power.
+- **Clear colours are never mixed.** When a light sees several colours, it shows the strongest one: the one with the most coloured light in its part of the picture. It switches only when another colour is clearly stronger. Up to 2.37.2, a light averaged the colours it saw. The owner sent a photo of a news channel with a blue background and a yellow bar: some lights were pink, though nothing on the screen was. Blue and yellow average to grey, and since the light leaves white out, a little pink was all that remained of that grey.
 - **The television has its own brightness** for the curtain, the strips and the lamps, because light in the room washes out the black in a projected picture. The curtain and the lamps start low.
 - **The lighting mode decides only how fast the light follows.** It is slow in calm, where nothing goes dark suddenly, and faster in normal and party.
 

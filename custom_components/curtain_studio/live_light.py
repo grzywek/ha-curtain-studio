@@ -193,6 +193,7 @@ class LiveLight:
     """The room's light for one show, from its curtain's pictures."""
 
     bright_as: str | None = None  # the mode whose brightness counts, if not the one that plays (tv_light.py)
+    dim_white = False  # whether strips get white as `wled_protocol.with_dim_white` makes it
 
     def __init__(
         self, look: Callable[[], bytes | None], lamps: list[dict[str, Any]], *, beats: Beats, time: TimeSource = REAL_TIME,

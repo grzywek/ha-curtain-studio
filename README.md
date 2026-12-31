@@ -235,7 +235,7 @@ To make each light match the part of the picture nearest to it, add the screen t
 - **Which lamps:** if a lamp shines on the screen, clear its *Follows the television* box under *Connect your lamps* and save. The lamp still plays along with music.
 - **Normal light:** a strip or lamp that is already on stays as it is. Switch it off, and it joins in.
 - **Black picture:** apps with copy protection, such as Netflix, hide their picture from other apps. The lights go dark, and after a minute they return to what they were before.
-- **Picture without colours:** Curtain Studio leaves white out of the light, so the lights stay dark during a black-and-white film. This can also happen with HDR videos, because some devices hide their colours. If it does, choose a lower quality in the video app, for example 1080p.
+- **White:** where the picture is mostly white, the lights turn soft white. Everywhere else they show clear colours. With some HDR videos, the lights stay white, because some devices don't share the video's colours with the app. If this happens, choose a lower quality in the video app, for example 1080p.
 
 Only one device can send its picture. If you get another projector, the tab Room asks whether to use it.
 

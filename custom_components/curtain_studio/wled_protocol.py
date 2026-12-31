@@ -55,6 +55,7 @@ def takes_white(config: dict[str, Any]) -> bool:
     return bool(modes) and len(modes) == len(_outputs(config)[1]) and all(mode in (MANUAL, DUAL) for mode in modes)
 
 
+WHITE_WORTH = 2  # steps of the three colours together that one step of the white LEDs stands for
 SMALL_SHARE = 3  # steps of 255 that a clear colour can lose. The white LEDs give about as much light with one step
 
 
@@ -76,11 +77,26 @@ def with_white(rgb: bytes) -> bytes:
     return bytes(out)
 
 
-def packets(rgb: bytes, number: int, first: int = 0, *, white: bool = False) -> list[bytes]:
+def with_dim_white(rgb: bytes) -> bytes:
+    """The same for light that is dim on purpose, with television: so much white as was asked for, and none that a colour did not have.
+
+    One step of the white LEDs, the warm and the cold ones together, gives about as much light as two steps of red, green and blue together. A white of 1
+    is left out: it would have to come from the white LEDs, because WLED's *Dual* does not let the three colours make it."""
+    out = bytearray()
+    for at in range(0, len(rgb), 3):
+        red, green, blue = rgb[at : at + 3]
+        shared = min(red, green, blue)
+        white = shared // WHITE_WORTH
+        off = white * WHITE_WORTH if white else shared
+        out += bytes((red - off, green - off, blue - off, white))
+    return bytes(out)
+
+
+def packets(rgb: bytes, number: int, first: int = 0, *, white: bool = False, dim: bool = False) -> list[bytes]:
     """One picture for the pixels from `first` on, red, green and blue of each as linear light. The last packet makes WLED show it.
 
-    `white`: whether the controller `takes_white`."""
-    data, kind, channels = (with_white(rgb), RGBW, 4) if white else (rgb, RGB, 3)
+    `white`: whether the controller `takes_white`. `dim`: whether it is light for `with_dim_white`."""
+    data, kind, channels = ((with_dim_white if dim else with_white)(rgb), RGBW, 4) if white else (rgb, RGB, 3)
     out = []
     for at in range(0, max(1, len(data)), DATA_BYTES):
         part = data[at : at + DATA_BYTES]

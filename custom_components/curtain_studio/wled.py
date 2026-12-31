@@ -100,6 +100,7 @@ class WledStream:
         self._twice = False  # a new picture goes out in two slots, in case one gets lost
         self._live = False  # the controller shows our stream
         self._white = False  # the white goes with the colours (wled_protocol.py)
+        self.dim_white = False  # and is worked out for light that is dim on purpose
         self._refused_at = -1e9
 
     # ---------------------------------------------------------------- start and stop
@@ -246,7 +247,7 @@ class WledStream:
         self._twice = fresh
         self._shown, self._sent_at = picture, now
         self._number = next_number(self._number)
-        for packet in packets(picture, self._number, white=self._white):
+        for packet in packets(picture, self._number, white=self._white, dim=self.dim_white):
             self._sender.sendto(packet)
         self._live = True
         self.pictures += 1

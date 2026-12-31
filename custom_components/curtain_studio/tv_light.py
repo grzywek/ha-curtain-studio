@@ -5,13 +5,17 @@ to right, a curtain at the side the left or the right edge. The further a light 
 other end of the room show the mean colour of the picture. The room file says where the screen and the lights are (docs/room-file.md). Without it, every light looks at the
 whole picture.
 
-**A glow in clear colours, not a copy.** `shrink` turns a picture into 16 × 18 fields of linear light, without the black bars of a film. `clear` takes most of the white out of every
-field, before their mean is made: what is white or grey in a picture gives little light, and what has a colour decides which one the room gets. `glow` takes out the rest and lifts dim
-pictures a little. So there is no white in the light at all, and the white LEDs of a strip stay dark (`wled_protocol.with_white`). The owner wanted it so on the first evening
-(2026-12-30): most of a television picture is pale, on a wall all pale colours look like the same white, and white LEDs outshine the colours beside them. A picture without colours is a
-dark room, like a black one.
+**A glow, not a copy.** `shrink` turns a picture into 16 × 18 fields of linear light, without the black bars of a film. `Colours` takes each field apart: its colour without any white,
+and its white. A light then shows
 
-**No colour that is not in the picture.** Colours are never mixed. Where a light sees several, it takes the strongest one (`Colours`, `Points`). The mean of the blue and the yellow of a
+- **the clear colour** where the picture has one, as in the news, in sport or on a stage;
+- **soft white with a touch of that colour** where the picture is mostly white, as a table in the sun: `whiteness` says how much of it, from the white and the colour that are there.
+
+The owner found the way there on the first evening (2026-12-30): with the honest mean of the picture there was "too much white", because most of a television picture is pale and white
+LEDs outshine the colours beside them, and without any white a scene in a sunny diner glowed in amber: "now the white is missing". So white gives half the light of a colour, and the
+strips get exactly that much of it (`wled_protocol.with_dim_white`). A black picture is a dark room.
+
+**No colour that is not in the picture.** Clear colours are never mixed. Where a light sees several, it takes the strongest one (`Colours`, `Points`). The mean of the blue and the yellow of a
 news channel is grey, and what was left of it without its white was a strong pink that nobody could find on the screen (the owner, 2026-12-30). On the way from one colour to another,
 a light gets dim in between.
 
@@ -45,6 +49,9 @@ MOST_ROWS, MOST_COLS = 4, 3  # of bars on each side
 
 HUES = 12  # kinds of colours. A light shows one of them with its two neighbours: together a quarter of the circle, and no mixture of them is a colour from elsewhere
 STAYS = 1.3  # so much stronger another colour has to be before a light changes to it: two that are equally strong would make it jump
+PALE_FROM, PALE_ALL = 1.2, 4.5  # white begins to show where there is so much more of it than of the strongest colour, and from here on it is all white
+WHITE_LEVEL = 0.5  # of the light of a colour
+TINT = 2.0  # so much stronger than in the picture is the touch of colour in the white
 LIFT = 0.55  # light to this power: a dim scene would hardly show on a wall
 
 NEAR, WIDER, WIDEST = 0.07, 0.16, 0.6  # how much of the picture a light looks at: beside the screen, more for each metre, and at most (standard deviation, 1 = its width)
@@ -55,6 +62,7 @@ SIDE = 5  # points of the curtain in each direction
 
 Fields = tuple[list[float], list[float], list[float]]  # red, green and blue of all fields, row by row, as linear light from 0 to 1
 Point = tuple[float, float, float]
+Glow = tuple[float, float, float, float]  # a clear colour, of which one part is 0, and the white with it
 
 
 class Look(NamedTuple):
@@ -123,9 +131,10 @@ class Bars:
 
 
 class Colours:
-    """The colours of a picture without their white, sorted by kind. White, grey and black fields have none."""
+    """The colours of a picture without their white, sorted by kind, and the white. White, grey and black fields have no colour."""
 
     def __init__(self, fields: Fields) -> None:
+        self.white = [min(field) for field in zip(*fields, strict=True)]
         self.kinds: dict[int, list[float]] = {}  # how strong each field is, for each kind of colour that the picture has
         self._found: list[tuple[int, int, Point]] = []  # a field, its kind and its colour
         self._near: dict[int, Fields] = {}
@@ -151,14 +160,26 @@ class Colours:
         return self._near[kind]
 
 
-def glow(red: float, green: float, blue: float) -> Point:
-    """The clear colour that a light shows for this one of the picture."""
-    white = min(red, green, blue)
-    top = max(red, green, blue) - white
-    if top <= BLACK:
-        return 0.0, 0.0, 0.0
-    share = ((top - BLACK) / (1 - BLACK)) ** LIFT / top
-    return (red - white) * share, (green - white) * share, (blue - white) * share
+def whiteness(white: float, colour: float) -> float:
+    """How much of a light is white, 0 to 1, for so much white and so much of the strongest colour in what it sees."""
+    way = min(1.0, max(0.0, (white / max(colour, 1e-6) - PALE_FROM) / (PALE_ALL - PALE_FROM)))
+    return way * way * (3 - 2 * way)
+
+
+def _lifted(top: float) -> float:
+    """By how much a light is multiplied whose brightest part is `top`."""
+    return ((top - BLACK) / (1 - BLACK)) ** LIFT / top if top > BLACK else 0.0
+
+
+def glow(red: float, green: float, blue: float, white: float = 0.0) -> Glow:
+    """What a light shows for this colour of the picture, and so much white beside it."""
+    low = min(red, green, blue)
+    red, green, blue = red - low, green - low, blue - low
+    colour = max(red, green, blue)
+    pale = whiteness(white, colour)
+    soft = WHITE_LEVEL * pale * _lifted(white + TINT * colour)
+    share = (1 - pale) * _lifted(colour) + TINT * soft
+    return red * share, green * share, blue * share, white * soft
 
 
 # ------------------------------------------------------------------ the room
@@ -211,7 +232,7 @@ class Points:
 
     def __init__(self, looks: list[Look]) -> None:
         self.looks = looks
-        self.colours: list[Point] = [(0.0, 0.0, 0.0)] * len(looks)
+        self.colours: list[Glow] = [(0.0, 0.0, 0.0, 0.0)] * len(looks)
         self._aims = list(self.colours)
         self._kinds: list[int | None] = [None] * len(looks)
         self._seen: Colours | None = None
@@ -228,9 +249,12 @@ class Points:
         whole = sum(rows) * sum(cols)
         return [row * col / whole for row in rows for col in cols]
 
-    def _aim(self, n: int, seen: Colours) -> Point:
-        """The strongest colour in what a point sees. Its light is the share that this colour has there."""
+    def _aim(self, n: int, seen: Colours) -> Glow:
+        """The strongest colour in what a point sees, and the white there. Its light is the share that this colour has."""
         shares = self._shares[n]
+        white = math.sumprod(shares, seen.white)
+        if not seen.kinds:
+            return glow(0.0, 0.0, 0.0, white)
         strong = {kind: math.sumprod(shares, values) for kind, values in seen.kinds.items()}
 
         def around(kind: int) -> float:
@@ -240,22 +264,22 @@ class Points:
         if before is not None and STAYS * around(before) >= around(kind):
             kind = before
         self._kinds[n] = kind
-        return glow(*(math.sumprod(shares, values) for values in seen.near(kind)))
+        return glow(*(math.sumprod(shares, values) for values in seen.near(kind)), white)
 
-    def follow(self, seen: Colours | None, now: float, mode: str) -> list[Point]:
+    def follow(self, seen: Colours | None, now: float, mode: str) -> list[Glow]:
         """The colours at this moment. `seen`: the newest picture, or None for a black one."""
         if seen is not self._seen:
             self._seen = seen
-            if seen is None or not seen.kinds:
-                self._aims = [(0.0, 0.0, 0.0)] * len(self.looks)
+            if seen is None:
+                self._aims = [(0.0, 0.0, 0.0, 0.0)] * len(self.looks)
             else:
                 self._aims = [self._aim(n, seen) for n in range(len(self.looks))]
         since, self._at = 0.0 if self._at is None else now - self._at, now
         if since > 0:
             pace, out = PACE[mode], []
-            for look, (r, g, b), (x, y, z) in zip(self.looks, self.colours, self._aims, strict=True):
+            for look, (r, g, b, w), (x, y, z, v) in zip(self.looks, self.colours, self._aims, strict=True):
                 part = 1 - math.exp(-since / (look.slow * pace))
-                out.append((r + (x - r) * part, g + (y - g) * part, b + (z - b) * part))
+                out.append((r + (x - r) * part, g + (y - g) * part, b + (z - b) * part, w + (v - w) * part))
             self.colours = out
         return self.colours
 
@@ -263,6 +287,7 @@ class Points:
 class TvLight(LiveLight):
     """The lamps of the room, in the place of a song's lights file. It is a `LiveLight` whose picture is the television's and that knows no beats."""
 
+    dim_white = True
     bright_as = NORMAL  # the modes do not change how bright the lamps get: the television has settings of its own
 
     def __init__(
@@ -290,10 +315,10 @@ class TvLight(LiveLight):
         colours = self._points[lamp].follow(self._seen(), self.time.now(), mode)
         out.clear()
         for first, second, share in self._between[lamp]:
-            (r, g, b), (x, y, z) = colours[first], colours[second]
+            (r, g, b, w), (x, y, z, v) = colours[first], colours[second]
             r, g, b = r + (x - r) * share, g + (y - g) * share, b + (z - b) * share
-            white = min(r, g, b)  # on the way from one colour to another, there is some again
-            out.extend((r - white, g - white, b - white))
+            white = w + (v - w) * share - min(r, g, b)  # on the way from one clear colour to another, there is grey that is in neither of them
+            out.extend((r + white, g + white, b + white))
 
 
 def _neighbours(place: float, count: int) -> tuple[int, int, float]:
@@ -313,21 +338,21 @@ class TvCurtain:
     def picture(self, seen: Colours | None, now: float, mode: str, share: float) -> list[int]:
         """Red, green and blue of every LED as linear light, for a curtain at full brightness. `share`: of its light, 0 to 1."""
         points = []
-        for r, g, b in self._points.follow(seen, now, mode):  # each colour gets the same light, whatever it is mixed from
-            whole = r + g + b
-            light = share * LED_LIGHT * max(r, g, b) / whole if whole > 1e-9 else 0.0
-            points.append((r * light, g * light, b * light))
+        for r, g, b, w in self._points.follow(seen, now, mode):  # each colour gets the same light, whatever it is mixed from
+            whole = r + g + b + 3 * w
+            light = share * LED_LIGHT * (max(r, g, b) + w) / whole if whole > 1e-9 else 0.0
+            points.append((r * light, g * light, b * light, w * light))
         out: list[int] = []
         for (up, low, down, left, right, across), at in zip(self._cells, self._round, strict=True):
             mixed = []
             for a, b, c, d in zip(points[up * SIDE + left], points[up * SIDE + right], points[low * SIDE + left], points[low * SIDE + right], strict=True):
                 above, below = a + (b - a) * across, c + (d - c) * across
                 mixed.append(above + (below - above) * down)
-            white = min(mixed)
+            white = mixed.pop() - min(mixed)
             for value in mixed:
-                value -= white
+                value += white
                 out.append(int(value + (at if value >= 2 else 0.5)))  # close to dark, single LEDs would stand out
         return out
 
 
-__all__ = ["Bars", "Colours", "Fields", "Look", "Points", "TvCurtain", "TvLight", "curtain_looks", "glow", "look_from", "looks", "shrink"]
+__all__ = ["Bars", "Colours", "Fields", "Look", "Points", "TvCurtain", "TvLight", "curtain_looks", "glow", "look_from", "looks", "shrink", "whiteness"]

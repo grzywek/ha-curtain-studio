@@ -9,7 +9,7 @@ import pytest
 from custom_components.curtain_studio import lamps
 from custom_components.curtain_studio.tv_light import BARS_S, COLS, ROWS, SIDE, Bars, Colours, Points, TvCurtain, TvLight, curtain_looks, glow, looks, shrink
 from custom_components.curtain_studio.tv_pictures import Picture
-from custom_components.curtain_studio.wled_protocol import with_white
+from custom_components.curtain_studio.wled_protocol import WHITE_WORTH, with_dim_white
 
 # As in a living room: the screen on the wall at z = 3, seen from the sofa at z = 0. The window with the curtain is on the left, the hallway on the right.
 ROOM = {
@@ -64,7 +64,7 @@ def news(x: float, y: float) -> tuple[int, int, int]:
 
 
 def hue(colour) -> float:
-    return 360 * colorsys.rgb_to_hsv(*colour)[0]
+    return 360 * colorsys.rgb_to_hsv(*colour[:3])[0]
 
 
 def test_no_light_shows_a_colour_that_is_not_in_the_picture() -> None:
@@ -99,16 +99,28 @@ def test_two_colours_that_are_equally_strong_do_not_make_a_light_jump() -> None:
 
 
 @pytest.mark.parametrize("strength", [0.04, 0.1, 0.3, 1.0])
-def test_the_white_leds_of_a_strip_stay_dark(strength: float) -> None:
+def test_the_white_leds_of_a_strip_stay_dark_beside_colours(strength: float) -> None:
     """The owner on 2026-12-30: "as if the colours let the white shine through, those extra white LEDs". Every colour had at least one step of white, and a dim strip has only a few
     steps of colour."""
-    colours = [(196, 203, 218), (188, 160, 145), WHITE, (90, 120, 60), (200, 60, 70), (20, 24, 40)]
+    colours = [(60, 120, 45), (188, 160, 145), (90, 120, 60), (200, 60, 70), (20, 24, 90), (215, 205, 40)]
     for shift in range(6):
         picture = shrink(painted(lambda x, _y, s=shift: colours[(int(6 * x) + s) % 6]))
         cells = [value for cell in settled(Colours(picture), "below") for value in cell]
-        sent = with_white(lamps.Spread(26, 26).light(cells, strength))
-        assert max(sent[3::4]) == 0 and max(sent) > 0
-        assert all(min(sent[n : n + 3]) == 0 for n in range(0, len(sent), 4))  # else WLED adds the white by itself (Dual)
+        sent = with_dim_white(lamps.Spread(26, 26).light(cells, strength))
+        assert max(sent) > 0
+        for n in range(0, len(sent), 4):
+            assert sent[n + 3] * 10 <= max(sent[n : n + 3])
+            assert sent[n + 3] or min(sent[n : n + 3]) == 0  # else WLED adds the white by itself (Dual)
+
+
+@pytest.mark.parametrize("strength", [0.04, 0.1, 0.3, 1.0])
+def test_a_strip_gets_as_much_white_as_the_light_has(strength: float) -> None:
+    cells = [value for cell in settled(Colours(shrink(painted(lambda *_: WHITE))), "below") for value in cell]
+    asked = lamps.Spread(26, 26).light(cells, strength)
+    sent = with_dim_white(asked)
+    for n in range(26):
+        red, green, blue, white = sent[4 * n : 4 * n + 4]
+        assert min(red, green, blue) + WHITE_WORTH * white == min(asked[3 * n : 3 * n + 3]) and white > 0
 
 
 @pytest.mark.parametrize("size", [(64, 36), (128, 72), (512, 288), (16, 9), (1, 1), (7, 5)])
@@ -148,27 +160,45 @@ def test_without_a_room_file_every_light_shows_the_whole_picture() -> None:
 
 
 def test_a_black_picture_is_a_dark_room_and_dim_ones_are_lifted() -> None:
-    assert glow(0.005, 0.005, 0.005) == (0, 0, 0)  # the black of a film
+    assert max(glow(0.005, 0.002, 0, 0.004)) == 0  # the black of a film
     dim = glow(0.1, 0.05, 0.02)
-    assert 0.15 < max(dim) < 0.4 and dim[0] > dim[1] > dim[2] == 0  # and the colour is stronger than on the screen
+    assert 0.15 < max(dim) < 0.4 and dim[0] > dim[1] > dim[2] == dim[3] == 0  # and the colour is stronger than on the screen
     assert max(glow(0.0061, 0, 0)) < 0.02  # no jump where the black ends
-    assert glow(1, 0, 0) == pytest.approx((1, 0, 0))
+    assert glow(1, 0, 0) == pytest.approx((1, 0, 0, 0))
 
 
-@pytest.mark.parametrize(("name", "colour"), [("studio", (196, 203, 218)), ("skin", (188, 160, 145)), ("snow", (230, 235, 243)), ("sky", (150, 180, 220))])
-def test_pale_pictures_give_colour_and_not_white(name: str, colour) -> None:
+def pale(colour) -> float:
+    return min(colour) / max(colour)
+
+
+@pytest.mark.parametrize(("name", "colour", "least", "most"), [("skin", (188, 160, 145), 0, 0.2), ("sky", (150, 180, 220), 0, 0.1), ("studio", (196, 203, 218), 0.3, 0.75), ("snow", (230, 235, 243), 0.7, 0.95)])
+def test_a_pale_colour_stays_a_colour_and_only_what_is_nearly_white_becomes_white(name: str, colour, least: float, most: float) -> None:
     """The owner on 2026-12-30, on the first evening: "there is too much white". Most of what is on television is pale."""
-    red, green, blue = settled(Colours(shrink(painted(lambda *_: colour))), "below")[5]
-    assert min(red, green, blue) < 0.4 * max(red, green, blue), name
-    order = sorted(range(3), key=colour.__getitem__)
-    assert sorted(range(3), key=(red, green, blue).__getitem__) == order  # and it is the colour of the picture
+    shown = settled(Colours(shrink(painted(lambda *_: colour))), "below")[5]
+    assert least <= pale(shown) <= most, (name, shown)
+    assert sorted(range(3), key=shown.__getitem__) == sorted(range(3), key=colour.__getitem__)  # and it is the colour of the picture
 
 
-def test_white_gives_no_light_and_a_little_colour_in_it_counts() -> None:
+def diner(x: float, y: float) -> tuple[int, int, int]:
+    """A film: a white table in the sun, brown wood above it, and black bars."""
+    if not 0.12 < y < 0.88:
+        return DARK
+    return (240, 233, 222) if y > 0.7 else (110, 70, 45)
+
+
+def test_a_white_table_in_the_sun_gives_warm_white() -> None:
+    """The owner on 2026-12-31, with a photo of a film: "now the white is missing". The strip under a white table glowed in amber."""
+    bars, picture = Bars(), shrink(painted(diner))
+    bars.cut(picture, 0.0)
+    red, green, blue = settled(Colours(bars.cut(picture, 3.0)), "below")[13]
+    assert red > green > blue > 0.6 * red and 0.3 < red < 0.65  # half the light of a colour
+
+
+def test_white_is_softer_than_a_colour_and_a_colour_in_it_counts() -> None:
     white, grey, colourful = (settled(Colours(shrink(painted(lambda *_, c=c: c))), "below")[5] for c in (WHITE, (120, 120, 120), RED))
-    assert max(white) == max(grey) == 0 and max(colourful) > 0.99
+    assert 0.45 < max(white) < 0.55 and pale(white) > 0.99 and 0.1 < max(grey) < 0.3 and max(colourful) > 0.99
     mixed = settled(Colours(shrink(painted(lambda x, _y: BLUE if int(20 * x) % 4 == 0 else WHITE))), "sofa")[0]  # a quarter is blue
-    assert mixed[2] > 3 * mixed[0]
+    assert mixed[2] > 2 * mixed[0]
 
 
 def film(x: float, y: float) -> tuple[int, int, int]:
@@ -218,4 +248,4 @@ def test_every_clear_colour_gives_the_curtain_the_same_light_and_none_too_much()
         for now in (0.0, 60.0):
             leds = curtain.picture(Colours(shrink(painted(lambda *_, c=colour: c))), now, "normal", 1.0)
         light = sum(leds) / 400
-        assert light == 0 if colour is WHITE else 168 <= light <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)
+        assert 80 <= light <= 90 if colour is WHITE else 168 <= light <= 172  # what the board shows without dimming the whole picture (color.LED_LIGHT)

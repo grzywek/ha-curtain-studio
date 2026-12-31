@@ -113,6 +113,7 @@ class Controller:
             return self._shown
         if self.room.runner is None:  # the show is gone, and its stream ends in a moment
             return self._shown or bytes(len(self._pixels))
+        self.stream.dim_white = isinstance(self.room.file, LiveLight) and self.room.file.dim_white
         picture = self._picture()
         if gone < 1:
             before = self._before.ljust(len(picture), b"\0")
