@@ -129,6 +129,7 @@ shows commit hashes in place of versions (2026-12-27).
   cells onto a strip's pixels, `live_light.py` makes the light from the curtain's pictures for songs without a file. `room_lamps.py` `RoomLamps` plays
   either from song to song: strips through `wled.py` (`WledStream`; `wled_protocol.py` has the packets and WLED's settings, `docs/wled-strips.md` the guide
   for owners), lamps in Home Assistant through `bulbs.py` with the few commands that `lamp_plan.py` chooses. Tests: `tests/lamp_fakes.py`.
+- Lamps in other rooms (docs/adr/047): `elsewhere.py` `Elsewhere` has its own list and its own `RoomLamps`, and always plays calm. A show never switches these lamps on or off.
 - The light test (docs/adr/041), in the tab Room: `light_test_score.py` is the score of its piano piece, the only place where it is written. `tools/light_test/render.py` makes the sound from it (`sounds/`, `light_test_sound.py`
   serves it) and `light_test_light.py` the light. `light_test.py` `LightTest` plays it as the choreography `KEY` in `Choreographies.builtin`; `ShowManager.testing` keeps other shows away meanwhile.
 - Hue lamps (docs/adr/043) play through the fast mode of their bridge once it is connected: `hue.py` has the key, our entertainment area and `HueStream`, `dtls.py` the encrypted

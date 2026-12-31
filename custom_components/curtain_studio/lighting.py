@@ -33,6 +33,8 @@ from .choreography import LIT, SIGNAL_CHOREOGRAPHY, ChoreographyError
 from .clock import REAL_TIME, TimeSource
 from .color import frame_light
 from .const import DOMAIN
+from .elsewhere import Elsewhere
+from .elsewhere import check as check_elsewhere
 from .hue import Bridges
 from .lamps import IDLE, MIDDLE, PLAYING, lift
 from .lights_file import CALM, MODES, NORMAL, PARTY, SIGNAL_LIGHTING
@@ -106,6 +108,8 @@ class Lighting:
         self.curtain: str | None = None  # the address of the curtain that hangs in the lamps' room; None: any
         self.hue = Bridges(hass, time_source, lambda: self.room.stream_changed(), **{key: drivers.pop(f"hue_{key}") for key in ("call", "connect") if f"hue_{key}" in drivers})
         self.room = RoomLamps(hass, self.lamps, time=time_source, changed=self._told, fast=self.hue.stream, brightness=self._brightness, **drivers)
+        self.elsewhere = Elsewhere(hass, time_source, self._told, **drivers)  # lamps in other rooms, which always play calm (elsewhere.py)
+        self._elsewhere_begins: asyncio.Task | None = None
         self.show: ShowRunner | None = None  # the last one that began to follow its song
         self.runner: ShowRunner | TvShow | Midnight | None = None  # the same, if the lamps play with it, or the television
         self.dimmed = 1.0  # the share of their light that the lamps keep while the countdown shows
@@ -145,14 +149,23 @@ class Lighting:
         self.hue.keys = {bridge: keys for bridge, keys in (stored.get("hue") or {}).items() if isinstance(keys, dict) and keys.get("key") and keys.get("client_key")}
         self._arrange_hue()
         await self.room.change_lamps(self.lamps)
+        try:
+            elsewhere = check_elsewhere(stored.get("elsewhere") or [], self.lamps)
+        except ValueError as err:
+            _LOGGER.error("The lamps in other rooms cannot be read, so they do not play: %s", err)
+            self._unread_elsewhere = stored["elsewhere"]
+        else:
+            await self.elsewhere.change(elsewhere, self.lamps)
 
     _unread: Any = None
+    _unread_elsewhere: Any = None
 
     async def _save(self) -> None:
         await self._store.async_save(
             {
                 "mode": self.mode, "levels": self.levels, "party_accepted": self.party_accepted, "curtain": self.curtain,
                 "lamps": self.lamps if self._unread is None else self._unread, "hue": self.hue.keys,
+                "elsewhere": self.elsewhere.lamps if self._unread_elsewhere is None else self._unread_elsewhere,
             }
         )
 
@@ -172,6 +185,7 @@ class Lighting:
             "mode": self.mode, "modes": list(MODES), "levels": {mode: dict(levels) for mode, levels in self.levels.items()}, "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain, "hue": self.hue.status(),
             "television": self.television.status() if self.television is not None else None,
             "lamps": [{**lamp, "now": now.get(lamp["id"], {"id": lamp["id"], "name": lamp["name"], "state": IDLE, "problem": "", "sent": 0})} for lamp in self.lamps],
+            "elsewhere": self.elsewhere.status(),
         }
 
     async def release(self, names: list[str]) -> None:
@@ -269,8 +283,10 @@ class Lighting:
     async def save_lamps(self, lamps: Any, curtain: str | None = None) -> None:
         """Other lamps or other settings for them, also during a song: a new strip joins in at once. Raises ValueError with the first mistake."""
         checked = lamp_settings.check(lamps)
+        elsewhere = self._elsewhere_with(checked)
         self.lamps, self.curtain, self._unread = checked, curtain, None
         self._arrange_hue()
+        await self.elsewhere.change(elsewhere, checked)
         await self._save()
         await self.room.change_lamps(checked)
         show = self.show
@@ -280,6 +296,22 @@ class Lighting:
             self.begin(show)
         elif self.runner is not None:
             await self._let_go(self.runner)
+        self._told()
+
+    def _elsewhere_with(self, room: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The lamps in other rooms, for other lamps in this room. One whose model is gone shines like another lamp. Raises ValueError."""
+        ids = [lamp["id"] for lamp in sorted(room, key=lambda lamp: "wled" in lamp)]
+        kept = [lamp if lamp["like"] in ids or not ids else {**lamp, "like": ids[0]} for lamp in self.elsewhere.lamps]
+        return check_elsewhere(kept, room) if ids else kept
+
+    async def save_elsewhere(self, lamps: Any) -> None:
+        """Other lamps in other rooms, also during a song. Raises ValueError with the first mistake."""
+        checked = check_elsewhere(lamps, self.lamps)
+        self._unread_elsewhere = None
+        await self.elsewhere.change(checked, self.lamps)
+        await self._save()
+        if self.show is not None and not self.show.done:
+            self._begin_elsewhere(self.show)
         self._told()
 
     # ---------------------------------------------------------------- shows
@@ -365,12 +397,40 @@ class Lighting:
     def begin(self, runner: ShowRunner) -> None:
         """A show follows its song now."""
         self.show = runner
+        self._begin_elsewhere(runner)
         if self.held is not None or not self._belongs(runner):
             return
         if self._begins is not None:
             self._begins.cancel()
         self.runner = runner
         self._begins = self.hass.async_create_background_task(self._begin(runner), name="curtain_studio lamps begin")
+
+    @callback
+    def _begin_elsewhere(self, runner: ShowRunner) -> None:
+        if not self.elsewhere.lamps or runner.trigger == "calibration" or self._tests(runner) or self._curtain_of(runner) is None:
+            return
+        if self._elsewhere_begins is not None:
+            self._elsewhere_begins.cancel()
+        self._elsewhere_begins = self.hass.async_create_background_task(self._elsewhere_plays(runner), name="curtain_studio lamps elsewhere begin")
+
+    async def _elsewhere_plays(self, runner: ShowRunner) -> None:
+        """Lamps in other rooms get the calm light of the show, whatever mode the home has."""
+        if (curtain := self._curtain_of(runner)) is None:
+            return
+        look, file, more = curtain.cues[-1]["look"] if curtain.cues else {}, None, {}
+        made_for = (lift(100), lift(100), 0.0)
+        if look.get("type") == "choreography" and self.choreographies is not None:
+            try:
+                file = await self.choreographies.lights.shaped(look["id"], CALM, 0, made_for)
+                more = {"rate": look.get("rate", 1.0)}
+            except ChoreographyError as err:
+                _LOGGER.warning("The lamps in other rooms cannot follow the choreography %s: %s", look["id"], err)
+        if runner.done or self.show is not runner:
+            return
+        if file is None or CALM not in file.modes or not file.by_id:
+            file = self.elsewhere.live(lambda: self._picture(curtain), beats=lambda: self._beats(runner), time=self.time, calm=lambda: made_for)
+            more = {}
+        await self.elsewhere.play(runner, file, **more)
 
     async def _begin(self, runner: ShowRunner) -> None:
         curtain = self._curtain_of(runner)
@@ -431,6 +491,7 @@ class Lighting:
     @callback
     def poke(self, runner: ShowRunner, kind: str) -> None:
         """The song jumped, paused or goes on."""
+        self.elsewhere.poke(runner, kind)
         if runner is self.runner:
             self.room.poke(kind)
 
@@ -438,6 +499,10 @@ class Lighting:
         """The show is over. Between two songs, the lamps keep their light for a moment."""
         if runner is self.show:
             self.show = None
+        if self._elsewhere_begins is not None and self.show is None:
+            self._elsewhere_begins.cancel()
+            self._elsewhere_begins = None
+        await self.elsewhere.end(runner, between_songs=between_songs)
         if runner is self.runner:
             await self._let_go(runner, between_songs=between_songs)
 
@@ -458,8 +523,10 @@ class Lighting:
 
     async def shutdown(self) -> None:
         self._unsub()
-        if self._begins is not None:
-            self._begins.cancel()
+        for begins in (self._begins, self._elsewhere_begins):
+            if begins is not None:
+                begins.cancel()
+        await self.elsewhere.stop()
         await self.room.stop()
 
 

@@ -194,6 +194,10 @@ class RoomLamps:
         """How many lamps share the Zigbee network now."""
         return sum(bulb.state not in (TAKEN, FAILED) for bulb in self._bulbs.values())
 
+    def bulb(self, entity: str) -> Bulb | None:
+        """The lamp with this entity, if it is in the settings and enabled."""
+        return self._bulbs.get(entity)
+
     def brightest(self, lamp: dict[str, Any], *, on_the_way: bool = False) -> float:
         """The share of its full light that a lamp gives at most now. `on_the_way`: while the lamps get dimmer, what it is at this moment. Without it, what it
         will be: lamps that get commands glide there by themselves."""
@@ -395,6 +399,9 @@ class RoomLamps:
             self._pass_over(CHANGE_S)
             self._look(jumped=True)
             self.wake.set()
+            for entity, bulb in bulbs.items():
+                if entity not in self._bulbs and entity not in self._aside:
+                    bulb.forget()
             gone = [bulb.give_back() for entity, bulb in bulbs.items() if entity not in self._bulbs]
             gone += [each.stream.stop() for place, each in controllers.items() if place not in self._controllers]
             if gone:
@@ -402,6 +409,13 @@ class RoomLamps:
                 self._gone.add(task)
                 task.add_done_callback(self._gone.discard)
                 await asyncio.shield(task)
+
+    @callback
+    def forget_gone(self) -> None:
+        """A lamp that left the list as somebody's normal light plays like any other when it comes back."""
+        for each in self._aside.values():
+            (each if isinstance(each, Bulb) else each.stream).forget()
+        self._aside.clear()
 
     def _arrange(self, lamps: list[dict[str, Any]]) -> None:
         """Have a `Bulb` for each lamp and a `Controller` for each address, those that are there already if possible.

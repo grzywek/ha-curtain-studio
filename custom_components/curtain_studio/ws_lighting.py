@@ -146,6 +146,16 @@ def television(hass: HomeAssistant) -> Television:
     return found
 
 
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/lighting/elsewhere", vol.Required("lamps"): list})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_guard
+async def ws_lighting_elsewhere(hass, connection, msg):
+    """Save the lamps in other rooms that play along calmly (elsewhere.py)."""
+    await lighting(hass).save_elsewhere(msg["lamps"])
+    return lighting(hass).status()
+
+
 @websocket_api.websocket_command(
     {vol.Required("type"): "curtain_studio/television/set", vol.Optional("on"): bool, **{vol.Optional(kind): vol.Any(int, float) for kind in LEVELS}}
 )
@@ -169,5 +179,5 @@ async def ws_television_allow(hass, connection, msg):
 
 LIGHTING_WS = (
     ws_television_set, ws_television_allow,
-    ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_lighting_hue_connect, ws_lighting_hue_forget, ws_light_test, ws_light_test_start, ws_light_test_stop,
+    ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_lighting_elsewhere, ws_lighting_hue_connect, ws_lighting_hue_forget, ws_light_test, ws_light_test_start, ws_light_test_stop,
 )
