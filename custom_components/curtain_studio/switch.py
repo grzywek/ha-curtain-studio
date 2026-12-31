@@ -1,4 +1,4 @@
-"""Switches: the schedule on or off for one curtain, and for the home the light that follows the music and the light that follows the television."""
+"""Switches: the schedule on or off for one curtain, and for the home the light that follows the music, the light that follows the television and the countdown."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
+from .countdown import SIGNAL_COUNTDOWN, Countdown
 from .entity import EngineEntity
 from .lamps import PLAYING
 from .lighting import Lighting
@@ -26,6 +27,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
     if television is not None and television.switch_of in (None, entry.entry_id):  # the home has one, however many curtains there are
         television.switch_of = entry.entry_id
         add([TelevisionSwitch(television), MusicSwitch(hass.data[DOMAIN]["shows"], lighting)])
+    countdown = hass.data[DOMAIN].get("countdown")
+    if countdown is not None and countdown.switch_of in (None, entry.entry_id):
+        countdown.switch_of = entry.entry_id
+        add([CountdownSwitch(countdown)])
 
 
 class TelevisionSwitch(SwitchEntity):
@@ -89,6 +94,41 @@ class MusicSwitch(SwitchEntity):
 
     async def async_turn_off(self, **kwargs) -> None:
         await self.store.save_settings({"light_with_music": False})
+
+
+class CountdownSwitch(SwitchEntity):
+    """The countdown to the New Year over what the curtain shows (docs/adr/046). `phase` is for automations: "dark" comes ten seconds before midnight."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_translation_key = "countdown"
+    _attr_unique_id = "countdown"
+    _attr_icon = "mdi:party-popper"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, "home")}, name="Curtain Studio", entry_type=DeviceEntryType.SERVICE)
+
+    def __init__(self, countdown: Countdown) -> None:
+        self.countdown = countdown
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_COUNTDOWN, self.async_write_ha_state))
+
+    async def async_will_remove_from_hass(self) -> None:
+        self.countdown.switch_of = None
+
+    @property
+    def is_on(self) -> bool:
+        return self.countdown.on
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        now = self.countdown.status()
+        return {key: now[key] for key in ("phase", "late", "by_itself", "half_hours", "test")}
+
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.countdown.set(on=True)
+
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.countdown.set(on=False)
 
 
 class ScheduleSwitch(EngineEntity, SwitchEntity):

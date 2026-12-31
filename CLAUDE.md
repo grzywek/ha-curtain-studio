@@ -138,6 +138,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Light with television (docs/adr/044): an app on the projector sends small pictures to `tv_pictures.py` (Hyperion's FlatBuffers protocol, port 19400, open only while the feature
   is on). `tv_light.py` makes the light from them and from the room file: `TvLight` (a `LiveLight`) for `RoomLamps`, `TvCurtain` for a curtain by wire. `tv.py` `Television` decides
   who has the lights. It is no show: `TvShow` stands in for a `ShowRunner`, and the lamps go on without the curtain. The page's card is `frontend/room_tv.js`.
+- The countdown to the New Year (docs/adr/046): `countdown.py` decides when it shows and by which clock, `countdown_art.py` draws it and makes the lamps' light, `countdown_sound.py` ticks on a speaker,
+  `countdown_others.py` dims other lights, `countdown_bluetooth.py` draws it for a curtain on Bluetooth, `ws_countdown.py` and `frontend/countdown_card.js` are its card for dashboards. On the curtain it is a cover (`WiredLink.cover`): jobs below it go on.
 - `wled_protocol.py` imports only the standard library: `tools/try_wled.py` loads it without Home Assistant.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.
@@ -230,6 +232,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Pass `eager_start=False` to `hass.async_create_background_task` if the coroutine clears the attribute that stores its task. By default, the coroutine runs
   at once, up to its first pause, so it can finish before the attribute is set. A loop that waits for the finished task then never pauses. This froze the
   owner's Home Assistant (2026-12-29).
+- While the countdown holds the lamps (`Lighting.held`, two minutes before midnight to five after), nothing else may take them. A light that somebody switches on then is his.
+- Before a sound runs that nobody should hear, the speaker must have reported volume 0: one that plays nothing may ignore the command (`Ticks._be_quiet`, 2026-12-31).
 - Music comes before the television. `Television` starts only when no show has these lights, and a show takes them from it without asking (`Television._music`). A lamp that is on as normal
   light when the television starts stays as it is: the strip under the cupboards is the owner's kitchen light, too.
 - Apps with copy protection send a black picture. Do not add or recommend a way around that.

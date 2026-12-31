@@ -16,6 +16,9 @@ Two things the link adds to the pictures it gets (docs/adr/015):
 - **Fades.** `show(fade=...)` fades from what the curtain shows into the new picture. The fade goes on through the pictures that
   follow, so a still picture, an effect and a song's scene all fade alike. The caller decides which change fades.
 - **The beat light.** One LED, on or off, over whatever picture is sent.
+
+And one thing that comes over everything: **a cover** (docs/adr/046). While there is one, every picture that leaves shows it, whatever the callers of the link show. They go
+on as if nothing had happened, so what is below is there at once when the cover goes.
 """
 
 from __future__ import annotations
@@ -241,6 +244,10 @@ class Look(NamedTuple):
         return self.movement in SLIDE and self.at(now) == dimmed(self.rows, self.brightness)
 
 
+def _dark(now: float) -> Look:
+    return Look(bytes(PIXELS * 3), 100, {"mode": proto.MODE_SCENE, "picture": True}, begun=now)
+
+
 class Fade(NamedTuple):
     """From `rows` (as bright as they were) into the look, since `begun`."""
 
@@ -312,6 +319,9 @@ class WiredLink:
         self._slot = -1e9  # when the last picture should have left
         self._looked_at = -1e9  # when _keep_showing last drew the movement
         self._refused_at: float | None = None
+        self.cover: Callable[[], bytes] | None = None  # what is over everything else
+        self.on_uncovered: Callable[[str | None], None] | None = None  # called when somebody else took the light from it, with the reason if it was nobody's choice
+        self._off_below = False  # without the cover, the light would be off
         self.player = BoardPlayer(time, connect_player)  # shows pictures by its own clock (docs/adr/032)
         self.plays_itself = False  # it does now, so this link sends none
 
@@ -414,6 +424,9 @@ class WiredLink:
                         self._takeovers += 1
                     if restarted:
                         self._restarted_at = now
+        uncovered = taken and self.cover is not None
+        if uncovered:
+            self.cover, self._off_below = None, False
         self._judge()
         self._answered.set()
         self._new.set()
@@ -421,6 +434,8 @@ class WiredLink:
             _LOGGER.warning("%s: %s", self.name, why)
         if taken and self.on_taken is not None:
             self.on_taken(why)
+        if uncovered and self.on_uncovered is not None:
+            self.on_uncovered(why)
         self._notify()
 
     @callback
@@ -524,7 +539,7 @@ class WiredLink:
             raise TakenOver(f"{self.entity_id} was switched off or given another effect")
         now = self.time.now()
         self._clean = self._faded(look, now)
-        rows = self.with_beat_light(self._clean, self._beat)
+        rows = self.with_beat_light(self._clean, self._beat) if self.cover is None else self.cover()
         self._sent, self._sent_at = rows, now
         self._slot = slot if now - slot <= CATCH_UP_S else now
         self.packets += 1
@@ -576,6 +591,7 @@ class WiredLink:
         if under is not None and self._fade is not None and self._fade.moves:
             self._fade = self._fade._replace(rows=under)
         self._look = await self._transmit(look._replace(begun=begun))
+        self._off_below = False
         self.state.update(power=True, **look.about)
         self._new.set()
 
@@ -588,7 +604,7 @@ class WiredLink:
         if self._refused_at is None and not self._returning:
             if look.movement != "still":
                 due = max(self._slot, self._looked_at) + PICTURE_S
-            elif self._fade is not None:
+            elif self._fade is not None or self.cover is not None:
                 due = self._slot + PICTURE_S
                 if self._next_at is not None and due > self._next_at - PICTURE_S + EPS:
                     due = max(due, self._next_at + 2 * PICTURE_S)  # the caller's next picture carries the fade on
@@ -697,7 +713,36 @@ class WiredLink:
     @property
     def steady(self) -> bool:
         """Whether nothing is under way that only this link draws: a fade, a movement, or a light that has to come back."""
-        return self._ours and self._ready and self._refused_at is None and self._fade is None and self._look is not None and self._look.movement == "still"
+        return (
+            self._ours and self._ready and self._refused_at is None and self._fade is None and self._look is not None and self._look.movement == "still"
+            and self.cover is None
+        )
+
+    # ------------------------------------------------------------ a cover over everything
+    async def cover_with(self, draw: Callable[[], bytes]) -> None:
+        """From now on, the curtain shows what `draw` gives, 15 times a second, as linear light in rows from the top left. The light is switched on if it is off."""
+
+        async def work() -> None:
+            await self._take()
+            if self._look is None:
+                self._look, self._off_below = _dark(self.time.now()), True
+            self.cover = draw
+            self._new.set()
+
+        await self._exclusive(work)
+
+    async def uncover(self, fade: float = 0.0) -> None:
+        """What is below comes back, in `fade` seconds. The light goes off if it would be off without the cover. Safe to call without one."""
+        if self.cover is None:
+            return
+        last, self.cover = self._sent or bytes(PIXELS * 3), None
+        if self._off_below:
+            self._off_below = False
+            await self.set_power(False)
+            return
+        self._fade = Fade(last, self.next_slot(), fade, moves=False) if fade > 0 else None
+        self._sent_at = -1e9  # at once, also a picture that stands still
+        self._new.set()
 
     def hand_over(self) -> None:
         """The board shows its own pictures from now on. The link sends none, not even its repeats."""
@@ -752,6 +797,15 @@ class WiredLink:
 
     async def set_power(self, on: bool) -> None:
         """Off switches the board's light off. On puts back what the curtain showed before, if that is known."""
+        if self.cover is not None:  # it counts for what is below
+            if not on and not self._off_below:
+                self._before, self._look, self._fade = self._look or self._before, _dark(self.time.now()), None
+            elif on and self._off_below and self._before is not None:
+                self._look = self._before
+            self._off_below = not on
+            self.state["power"] = on
+            self._notify()
+            return
 
         async def switch_on() -> None:
             await self._take()

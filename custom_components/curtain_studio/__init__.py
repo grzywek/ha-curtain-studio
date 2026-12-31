@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.components import panel_custom, websocket_api
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
@@ -71,7 +71,10 @@ from .wired_player import WiredEngine
 from .worker_api import WORKER_VIEWS, WORKER_WS, WorkerQueue
 from .ws_choreography import CHOREOGRAPHY_WS
 from .ws_plays import PLAYS_WS
+from .countdown import Countdown
+from .countdown_sound import TicksView
 from .tv import Television
+from .ws_countdown import COUNTDOWN_WS
 from .ws_lighting import LIGHTING_WS
 from .ws_room import ROOM_WS
 
@@ -883,8 +886,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # The lights follow the picture of the projector (docs/adr/044).
     lighting.television = television = Television(hass, show_manager, lighting, room, scheduler, auto_shows)
     await television.async_load()
+    # The countdown to the New Year, over everything else (docs/adr/046).
+    data["countdown"] = countdown = Countdown(hass, lighting, offset=shows.player_offset)
+    await countdown.async_load()
     await _register_services(hass)
-    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS, *ROOM_WS, *LIGHTING_WS):
+    for cmd in (ws_info, ws_subscribe, ws_render, ws_convert, ws_play, *EXTRA_WS, *SHOW_WS, *WORKER_WS, *BACKDROP_WS, *CHOREOGRAPHY_WS, *PLAYS_WS, *SYNC_WS, *ROOM_WS, *LIGHTING_WS, *COUNTDOWN_WS):
         websocket_api.async_register_command(hass, cmd)
 
     async def _prune_worker_jobs(_now=None) -> None:
@@ -901,6 +907,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         plays.start()
         live_beats.start()
         await television.start()
+        countdown.start()
 
     if hass.state is CoreState.running:
         await _start_scheduler()
@@ -910,6 +917,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
+        await countdown.shutdown()
         await television.shutdown()
         await light_test.shutdown()
         await backdrop.shutdown()
@@ -925,9 +933,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(frontend_dir), False)]
     )
+    # The countdown's card, for any dashboard. Home Assistant loads it with every page.
+    if frontend.DATA_EXTRA_MODULE_URL in hass.data:
+        frontend.add_extra_js_url(hass, f"{STATIC_URL}/countdown_card.js?v={VERSION}")
     # The sync click track: Music Assistant fetches it like any stream URL, without a login.
     hass.http.register_view(ClickTrackView())
     hass.http.register_view(LightTestView())
+    hass.http.register_view(TicksView())
     # The analysis worker's API and the singing app's: their own keys, not Home Assistant's login (api_token.py).
     for view in (*WORKER_VIEWS, *BACKDROP_VIEWS):
         hass.http.register_view(view())

@@ -151,6 +151,9 @@
       "light_with_music": {
         "name": "Light with music"
       },
+      "countdown": {
+        "name": "New Year countdown"
+      },
       "television": {
         "name": "Light with television"
       }

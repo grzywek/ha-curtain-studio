@@ -1017,10 +1017,10 @@ class CurtainWorker(LaneWorker):
 
     # ---------------------------------------------------------- the board plays by itself
     def _can_go_ahead(self) -> bool:
-        """Whether everything that the curtain will show in the next seconds is known: a choreography, and nothing beside it."""
+        """Whether everything that the curtain will show in the next seconds is known: a choreography, and nothing beside or over it."""
         look = self.cues[self.shown]["look"] if self.shown is not None else {}
         return (
-            self.engine.board_plays and look.get("type") == "choreography" and self.reel is not None and self.source is not None and self.shown == len(self.cues) - 1
+            self.engine.board_plays and self.engine.link.cover is None and look.get("type") == "choreography" and self.reel is not None and self.source is not None and self.shown == len(self.cues) - 1
             and self.packet_index >= len(self.packets) and self.leaving is None and not (self.beat_light and self.runner.heard is not None)
         )
 

@@ -62,6 +62,7 @@ class WiredEngine(CurtainEngine):
         super().__init__(hass, link, name, entry_id)
         self.upload_model = WireModel()
         self._was_taken = False
+        self._cover: Callable[[], bytes] | None = None
         self.ahead = SLOWEST_S
         entry = self._entry()
         self.board_plays: bool = entry is None or entry.options.get(BOARD_PLAYS) is not False
@@ -96,6 +97,18 @@ class WiredEngine(CurtainEngine):
                 _LOGGER.debug("%s: the job ends, %s", self.name, err)
 
         await super()._run(until_taken)
+
+    # ------------------------------------------------------------ a cover over everything (docs/adr/046)
+    async def cover(self, draw: Callable[[], bytes]) -> None:
+        """Show what `draw` gives over whatever this curtain plays, which goes on below. `draw`: a picture as the audience sees it, red, green and blue of every LED."""
+        self._cover = draw
+        await self.link.cover_with(lambda: frame_light(to_curtain(draw(), "still", self.view)[0]))
+        self._notify()
+
+    async def uncover(self, fade: float = 0.0) -> None:
+        self._cover = None
+        await self.link.uncover(fade)
+        self._notify()
 
     # ------------------------------------------------------------ pictures
     def board(self) -> Board:
@@ -304,6 +317,8 @@ class WiredEngine(CurtainEngine):
 
     def snapshot(self) -> dict[str, Any]:
         snap = super().snapshot()
+        if self.link.cover is not None and self._cover is not None:
+            snap["frame"] = list(to_curtain(self._cover(), "still", self.view)[0])
         snap["board_plays"] = {"on": self.board_plays, "can": self.link.player.can, "now": self.link.plays_itself}
         if self.beat_light is not None and self.showing == "picture":
             led, frame = corner(self.view), snap["frame"]
