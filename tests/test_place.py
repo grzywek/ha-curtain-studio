@@ -22,6 +22,7 @@ from custom_components.curtain_studio.recording import USUAL_DELAY_S
 
 from .ma_fakes import MA_PLAYER, set_live_player, track
 from .test_beat_light_shows import beats, found
+from .test_capture import FakeRelaySource, player_state
 from .test_choreography import file
 from .test_choreography_plays import rig, settle, song_of, stage, wired  # noqa: F401 - fixtures
 from .test_listening import ears  # noqa: F401 - a fixture
@@ -369,7 +370,83 @@ async def test_the_length_of_the_song_before_is_waited_out(spotify) -> None:  # 
     assert live.duration == LENGTH and live.began == zero
 
 
+# ------------------------------------------------------------- Music Assistant's queue
+async def queued(desk: Any, n: int, position: float = 0.0, state: str = "playing", *, new: bool = True) -> None:  # noqa: F811
+    """A song that somebody started in Music Assistant and not in the Spotify app, or what became of it."""
+    player_state(desk.hass, desk.time, desk.songs[n], state, position)
+    await desk.hass.async_block_till_done()
+    if new:
+        desk.manager.song_started(MA_PLAYER, Track.from_state(desk.hass.states.get(MA_PLAYER)))
+        await desk.time.settle()
+
+
+@pytest.fixture
+def queue_of(spotify):  # noqa: F811
+    spotify.manager.relay_factory = lambda hass, player, sink, *, time_source: FakeRelaySource(hass, player, sink, time_source=time_source)
+    return spotify
+
+
+async def test_a_song_of_the_queue_is_followed_by_its_sound_too(queue_of) -> None:
+    """Incident 2026-12-31: Spotify kept stopping, so the owner played a song in Music Assistant. No delay was set for his new speaker, and the lights were
+    2.5 s early for the whole song, although the listener heard where it was."""
+    heard, zero = Heard(queue_of), queue_of.time.now() + 2.53
+    heard.plays(zero, zero)
+    await queued(queue_of, 0)
+    await queue_of.time.advance(7)
+    song = queue_of.manager.players[MA_PLAYER].queued
+    assert queue_of.began[0] is None and song.began == pytest.approx(zero)
+    assert heard.asked[0][2] == pytest.approx(heard.asked[0][0] - (zero - 2.53)), "the first guess is what is set for the speaker"
+    assert queue_of.store.measured_delay(MA_PLAYER) is None, "that is a delay of the Spotify app"
+    now = queue_of.time.now()
+    heard.plays(now + 2.53, now + 2.53 - 20)  # somebody moves it to second 20
+    await queued(queue_of, 0, 20, new=False)
+    assert queue_of.began[-1] is None
+    await queue_of.time.advance(7)
+    assert song.began == pytest.approx(now + 2.53 - 20)
+    await queued(queue_of, 0, 27, "paused", new=False)
+    asked = len(heard.asked)
+    await queue_of.time.advance(10)
+    assert len(heard.asked) == asked
+    now = queue_of.time.now()
+    heard.plays(now + 2.8, now + 2.8 - 27)
+    await queued(queue_of, 0, 27, new=False)
+    await queue_of.time.advance(7)
+    assert song.began == pytest.approx(now + 2.8 - 27)
+    zero = queue_of.time.now() + 2.53
+    heard.plays(zero, zero)
+    await queued(queue_of, 1)
+    assert queue_of.began[-1] is None and queue_of.manager.players[MA_PLAYER].queued is not song
+    queue_of.manager.player_idle(MA_PLAYER)
+    asked = len(heard.asked)
+    await queue_of.time.advance(20)
+    assert len(heard.asked) == asked and queue_of.manager.players[MA_PLAYER].queued is None
+
+
+async def test_without_a_listener_a_song_of_the_queue_keeps_the_delay_of_the_speaker(queue_of) -> None:
+    queue_of.manager.ears.has = lambda _player: False
+    await queued(queue_of, 0)
+    await queue_of.time.advance(9)
+    assert queue_of.manager.players[MA_PLAYER].queued is None and queue_of.began == [None]
+
+
 # ------------------------------------------------------------- the show and the listener
+@pytest.mark.parametrize("source", ["queue", "spotify"])
+async def test_what_the_sound_says_counts_for_both_sources(hass: HomeAssistant, ears, source: str) -> None:  # noqa: F811
+    song = track()
+    await ears.choreographies.store(file(song_of(song), beats=beats(0.3)))
+    if source == "queue":
+        player_state(hass, ears.time, song)
+    else:
+        set_live_player(hass, ears.time, song)
+    began = ears.time.now()
+    await settle(ears, "choreography")
+    runner = next(iter(ears.manager.runners.values()))
+    ears.manager.song_began(MA_PLAYER, began + 2.53)
+    assert runner.player_offset == pytest.approx(2.53, abs=0.01)
+    ears.manager.song_began(MA_PLAYER, None)
+    assert runner.player_offset == pytest.approx(ears.store.player_offset(MA_PLAYER) if source == "queue" else USUAL_DELAY_S, abs=0.01)
+
+
 async def test_a_show_moves_to_where_the_song_is_heard(hass: HomeAssistant, ears) -> None:  # noqa: F811
     song = track()
     await ears.choreographies.store(file(song_of(song), beats=beats(0.3)))

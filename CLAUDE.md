@@ -69,7 +69,8 @@ shows commit hashes in place of versions (2026-12-27).
   when a song starts on a player. Tests fake Music Assistant 2.10.16 in `tests/ma_fakes.py`.
 - Songs from the Spotify app (docs/adr/021): `clock.Track.source` marks a live source; `ma._find` looks its song up by title, artist and length.
 - Sync with the music (docs/adr/022, 007): the owner taps the strong beats of the song that plays (`ws_sync.py`, `calibrate.song_tap_delay`; its bars
-  from `AutoShows.bars_to_tap`), or moves a slider. A player has one whole delay for queue songs (`offset_ms`) and one for live sources (`live_delay_ms`).
+  from `AutoShows.bars_to_tap`), or moves a slider. A player has one whole delay for queue songs (`offset_ms`) and one for live sources (`live_delay_ms`). With a listener, the sound of an analysed song counts more
+  than either (`capture.QueueSong`, `LiveSong`).
   `clicktrack.py` generates the 120 BPM click track into `.cache/curtain_studio` and serves that one file without a login (`ClickTrackView`);
   `calibrate.py` has the tap maths, `OffsetSearch` (a device's reaction time from "which lit up first?" answers) and `ClickSession`.
   The player lists show only Music Assistant players (`mass_player_type`).

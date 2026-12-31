@@ -41,7 +41,7 @@ from .cover import CoverMissing, player_cover
 from .dossier import dossier_key
 from .ma import MusicAssistantMissing, fetch_song, parse_uri
 from .milkdrop import FATAL, WAVE_SAMPLES, RelayBeat, RelaySession
-from .place import LEARNS, LEAST_LEARNED, SHORT_S, Measured
+from .place import LEARNS, LEAST_LEARNED, SHORT_S, Keeper, Measured
 from .recording import (
     CHANGES,
     LEAST_QUIET_S,
@@ -52,6 +52,7 @@ from .recording import (
     Edge,
     LiveSong,
     Sound,
+    Stretch,
     break_off,
     delay_from,
     silences,
@@ -325,6 +326,33 @@ class SongCapture:
         return CaptureResult(bytes(self.audio), self.rate, self.start_s, beats, self.holes, round(self.filled_s, 3), round(self.trimmed_s, 3))
 
 
+class QueueSong:
+    """A song of Music Assistant's queue while its place is followed by its sound: what `PlayerCapture._keep_place` needs of it."""
+
+    def __init__(self, clock: MediaClock, now: float, delay: float) -> None:
+        """`delay`: how much later than reported this player is heard, as its owner has set it. It is only the first guess."""
+        self.clock, self.started, self.delay = clock, now, delay
+        self.keeper = Keeper(now)
+        self.stretches = [Stretch(clock.zero)]
+        self.began: float | None = None
+
+    @property
+    def track(self) -> Track | None:
+        return self.clock.track
+
+    @property
+    def reported_zero(self) -> float:
+        return self.clock.zero
+
+    @property
+    def paused(self) -> bool:
+        return not self.clock.playing
+
+    @property
+    def usual(self) -> float:
+        return self.delay
+
+
 # ------------------------------------------------------------- one player
 class PlayerCapture:
     """One player's relay session and the song it is capturing; the session's sink."""
@@ -337,8 +365,10 @@ class PlayerCapture:
         self.song: SongCapture | None = None
         self.live: LiveSong | None = None  # the song of a live source; then there is no `song`
         self._last_live: LiveSong | None = None  # the same after its end, until the next one
-        self._keeping: asyncio.Task | None = None  # follows the live song by its sound
-        self._moved = asyncio.Event()  # somebody has moved the live song
+        self.queued: QueueSong | None = None  # the song of the queue whose place is followed by its sound
+        self._unsub_queued: Callable[[], None] | None = None
+        self._keeping: asyncio.Task | None = None  # follows the live song or the queue's by its sound
+        self._moved = asyncio.Event()  # somebody has moved that song
         self.learned: deque[float] = deque(maxlen=LEARNS)  # how much later than reported the last analysed songs were heard
         self.changes: dict[float, list[Edge]] = {}  # by when a change of live songs was reported: the silences after it, in seconds after it
         self.palette: Any = None
@@ -428,6 +458,7 @@ class PlayerCapture:
         if track.source:
             self._live_started(track, name)
             return
+        self._follow_queue()
         parsed = parse_uri(track.content_id)
         if parsed is None or parsed[1] != "track":
             self._set("skipped", name, line="Only Music Assistant tracks are recorded.")
@@ -455,6 +486,47 @@ class PlayerCapture:
                 song.add_beat(local, downbeat)
         song.info_task = self.manager.spawn(self._fetch(song))
         self._report_drop(song, name)
+
+    @callback
+    def _follow_queue(self) -> None:
+        """The place in a song of the queue comes from its sound too, if this player has a listener (docs/adr/031)."""
+        self.manager.song_began(self.player, None)  # what the sound said belongs to the song before
+        ears = self.manager.ears
+        if ears is None or not ears.has(self.player):
+            return
+        clock = MediaClock(self.hass, self.player, self.manager.time)
+        clock.start()
+        song = self.queued = QueueSong(clock, self.manager.time.now(), self.manager.store.player_offset(self.player))
+        self._unsub_queued = clock.add_listener(lambda kind: self._queue_event(song, kind))
+        self._keeping = self.manager.spawn(self._keep_place(song))
+
+    @callback
+    def _queue_event(self, song: QueueSong, kind: str) -> None:
+        if song is not self.queued:
+            return
+        if kind in ("track", "gone"):
+            self._leave_queue()  # the next song is announced by `song_started`
+        elif kind in ("resume", "seek"):  # what is heard from now on is another place
+            now = self.manager.time.now()
+            song.keeper.again(now)
+            song.began = None
+            if kind == "resume":
+                song.stretches.append(Stretch(now))
+            self._moved.set()
+            self.manager.song_began(self.player, None)
+
+    @callback
+    def _leave_queue(self) -> None:
+        song, self.queued = self.queued, None
+        if song is None:
+            return
+        if self._keeping is not None:
+            self._keeping.cancel()
+            self._keeping = None
+        if self._unsub_queued is not None:
+            self._unsub_queued()
+            self._unsub_queued = None
+        song.clock.stop()
 
     @callback
     def _live_started(self, track: Track, name: str) -> None:
@@ -490,8 +562,8 @@ class PlayerCapture:
             song.info_task = self.manager.spawn(self._fetch(song))
         self._report_drop(song, name)
 
-    def _is_on(self, song: LiveSong, stretches: int) -> bool:
-        return song is self.live and not song.paused and len(song.stretches) == stretches
+    def _is_on(self, song: LiveSong | QueueSong, stretches: int) -> bool:
+        return song in (self.live, self.queued) and not song.paused and len(song.stretches) == stretches
 
     async def _find_start(self, song: LiveSong) -> None:
         """Somebody chose this song. The one before breaks off when it is heard, and only the sound says when that is."""
@@ -530,7 +602,7 @@ class PlayerCapture:
             song.began = heard
             self.manager.song_began(self.player, heard)
 
-    async def _keep_place(self, song: LiveSong) -> None:
+    async def _keep_place(self, song: LiveSong | QueueSong) -> None:
         """A song that was analysed is followed by its sound, from its first seconds to its end (place.py)."""
         ears, time, keeper = self.manager.ears, self.manager.time, song.keeper
         measured, unlike, silent_since, told = None, False, None, False
@@ -550,7 +622,9 @@ class PlayerCapture:
             since = max(now - keeper.piece(now), song.stretches[-1].since)
             if song.paused or now - since < SHORT_S - 0.01:
                 continue
-            zero = song.reported_zero + self.manager.store.usual_delay(self.player) if keeper.zero is None else keeper.zero
+            queued = isinstance(song, QueueSong)
+            usual = song.usual if queued else self.manager.store.usual_delay(self.player)
+            zero = song.reported_zero + usual if keeper.zero is None else keeper.zero
             try:
                 place = await ears.place(self.player, measured.bands, since, now, since - zero)
             except ValueError as err:
@@ -563,8 +637,10 @@ class PlayerCapture:
             silent_since = None
             if not self._is_on(song, stretches) or keeper.changed != changed:
                 continue  # somebody moved the song while the listener was looking
-            if place is not None and place.zero >= song.reported_zero - EARLIEST_S and (heard := keeper.take(place)) is not None:
-                self._learn(song, heard)
+            earliest = song.reported_zero - EARLIEST_S + (min(0.0, usual) if queued else 0.0)
+            if place is not None and place.zero >= earliest and (heard := keeper.take(place)) is not None:
+                if not queued:
+                    self._learn(song, heard)
                 song.began = heard
                 self.manager.song_began(self.player, heard, measured)
             if unlike != keeper.unlike(time.now()):
@@ -689,6 +765,7 @@ class PlayerCapture:
 
     @callback
     def finish_song(self) -> None:
+        self._leave_queue()
         song, self.song = self.song, None
         live, self.live = self.live, None
         if song is None and live is None:

@@ -245,8 +245,8 @@ class ShowRunner:
         track = self.clock.track
         if self.trigger == LIGHT_TEST:
             return self.speaker_delay if self.sound_began is None else self.sound_began - self.clock.zero
-        if track is None or not track.source:
-            return self.speaker_delay
+        if track is None or not track.source:  # what the owner has set for the queue counts only until the sound says it
+            return self.speaker_delay if self.began is None else self.began - self.clock.zero
         if self.began is not None:  # what the owner has set stays the same distance from what is usual
             return self.began - self.clock.zero + (0.0 if self.live_delay is None else self.live_delay - self.usual_delay)
         return self.speaker_delay if self.live_delay is None else self.live_delay

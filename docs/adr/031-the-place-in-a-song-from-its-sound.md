@@ -36,6 +36,10 @@ The owner listens with a crossfade, so there is no silence between songs, and ev
 - **An analysed song whose measurements are missing** (added on 2026-12-31): its place cannot be found, so the lights are about half a beat off, and up to 3 seconds after a jump. This happened to 124 songs in one night, because Curtain Studio kept the measurements of only 150 songs. It now keeps all of them ([ADR 020](020-a-stand-in-works-while-the-worker-is-away.md)). If a song has none, the diary on the page Sync says so.
 - **A place before the report** (added on 2026-12-31): some songs begin with bars that sound the same. Right after such a song was chosen, the silence before it and its first bar also fitted later bars. The lights were up to 7.5 seconds ahead for as long as 15 seconds. A speaker cannot play a song before it is reported, so Curtain Studio now ignores such answers.
 
+- **Songs from Music Assistant's queue** (added on 2026-12-31): like Spotify's, they now follow their sound if the player has a listener and the song is analysed. For these songs, the delay the owner set for the speaker is only a starting estimate. Songs from the queue without an analysis, or on a player without a listener, still use that delay.
+
+  Why: that day, Spotify kept stopping, so the owner played a song in Music Assistant. His new speaker had no delay set, so the lights were 2.5 seconds early for the whole song, even though the listener could hear the current position in the song.
+
 Songs without an analysis don't use this method. Their lights follow the beats that the listener hears (docs/adr/023).
 
 **Curtain Studio looks a song up again when Spotify corrects its length.** For about a quarter of a second, Spotify gives a new song the length of the one before it. Curtain Studio uses the length to tell versions of a song apart, so it missed the song's own choreography and played another picture for the whole song.
@@ -46,7 +50,6 @@ Songs without an analysis don't use this method. Their lights follow the beats t
 - A song has no analysis the first time it plays. It has one from the second play on.
 - The listener has to answer `POST /place`. With an older one, everything works as before.
 - The owner's own delay for Spotify still counts: its difference from the usual delay is added.
-- Songs from Music Assistant's queue keep the delay that the owner has set for the speaker.
 
 ## Rejected
 

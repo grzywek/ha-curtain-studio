@@ -450,7 +450,7 @@ class SyncWatch:
         live = track is not None and bool(track.source)
         delay = f"{runner.player_offset:.2f} s"
         settings = self.store.settings()["players"].get(player, {})
-        if live and runner.began is not None:
+        if runner.began is not None:
             facts.append(f"You hear the song {delay} later than reported. The sound of this song showed that.")
         elif live and settings.get("live_delay_ms") is not None:
             facts.append(f"You hear the song {delay} later than reported. You set that.")
@@ -466,7 +466,7 @@ class SyncWatch:
         else:
             facts.append("No delay is set for this speaker, so Curtain Studio assumes you hear the song at once.")
             level, guess = "warn", True
-        if live and player in self.manager.unlike:
+        if player in self.manager.unlike:
             facts.append("The sound doesn't match the analysis of this song, so its place in the song can't be found. It may be another version of it.")
             level = "warn"
         facts += self._jumps(runner)
