@@ -951,7 +951,7 @@ After the third attempt, Curtain Studio stops trying and shows the reason in *Se
 - Curtain Studio keeps a copy of each song's measurements, so that both computers can work on the song:
   - **Where:** ZIP files in `.cache/curtain_studio/measurements/` in your config folder.
   - **What:** the measurements, lyrics and album cover, but no sound.
-  - **Which songs:** the 150 most recently played, and any whose choreography is requested or being designed.
+  - **Which songs:** every analysed song. Curtain Studio never deletes these copies, because it also needs them to sync the lights with the song.
 
 **An analyst.** An analyst is a worker that only analyses songs. Run it on a computer with an NVIDIA graphics card to take this work off your own computer. It uses the same token and sends the header `X-Worker-Role: analyst`.
 

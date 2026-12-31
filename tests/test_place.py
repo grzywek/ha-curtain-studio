@@ -276,6 +276,42 @@ async def test_a_listener_that_cannot_say_the_place_is_told_once(spotify) -> Non
     await spotify.time.advance(20)
 
 
+async def test_a_song_without_its_measurements_is_told_once(spotify) -> None:  # noqa: F811
+    """On 2026-12-31, the lights of 124 songs were half a beat off, and the page Sync called their position "ok"."""
+    Heard(spotify)
+    told = []
+    spotify.manager.no_place = lambda player, why: told.append((player, why))
+
+    async def nothing(_track: Track | None) -> None:
+        return None
+
+    spotify.manager.measured = nothing
+    await start(spotify, 0)
+    await spotify.time.advance(15)
+    assert told == []  # nobody has analysed it: there is nothing to say
+    spotify.manager.is_analysed = lambda _track: True
+    await start(spotify, 1)
+    await spotify.time.advance(30)
+    assert told == [(MA_PLAYER, "The measurements of this song are missing.")]
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
+async def test_a_song_is_never_heard_before_it_was_reported(spotify) -> None:  # noqa: F811
+    """Incident 2026-12-31: a song begins with four bars that sound the same. The silence before them and the first bar fitted the second bar as well, and the
+    lights were 7.5 s ahead for 15 s."""
+    heard, reported = Heard(spotify), spotify.time.now()
+    heard.plays(reported - 60, reported - 6.1)  # what the first pieces of sound fit
+    heard.plays(reported + 4.5, reported + 1.4)
+    await start(spotify, 0)
+    await spotify.time.advance(5.4)
+    assert heard.asked and spotify.began == [None]
+    await spotify.time.advance(2.8)
+    assert spotify.manager.players[MA_PLAYER].live.began == pytest.approx(reported + 1.4)
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
 async def test_the_delay_is_learned_from_the_songs_that_were_found(spotify) -> None:  # noqa: F811
     """With a crossfade, there is no silence to measure it from, so it was never known on the owner's speaker."""
     heard = Heard(spotify)

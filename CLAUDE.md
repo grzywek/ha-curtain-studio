@@ -252,6 +252,8 @@ shows commit hashes in place of versions (2026-12-27).
   `per_day` limits these requests and, in `Choreographies._ready`, how many of them (`by: "playlist"`) the worker gets on a local day: they
   pile up while their songs wait for a full play. The owner's own requests are never held back.
   Whatever takes a choreography or a request away from a song sends `SIGNAL_REMOVED`, or `plays.py` would ask for it again.
+- Never delete songs' measurements (`measurements.py`), however many there are. Without them, nobody finds the place in a song by its sound, and its lights are half a beat off
+  (2026-12-31: 124 of 212 songs had lost theirs in one night).
 - Pruning (`Choreographies.tidy`) deletes only drawings of universal choreographies, which cost nothing to make again. Only `delete`, on the
   owner's command, removes a song's own one. A file with `universal` in its header is refused at `POST choreographies`: it would replace it.
 - Only the main worker's list may change the universal choreographies (`_register`): drawings of what is missing from it are deleted, and a

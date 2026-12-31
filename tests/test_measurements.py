@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -10,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from yarl import URL
 
 from custom_components.curtain_studio.dossier import dossier_key
-from custom_components.curtain_studio.measurements import KEPT_MEASUREMENTS, MAX_MEASUREMENTS_BYTES, Measurements
+from custom_components.curtain_studio.measurements import MAX_MEASUREMENTS_BYTES, Measurements
 from custom_components.curtain_studio.worker_api import API, WorkerQueue
 
 from .test_choreography import OTHER, analysed, desk, track  # noqa: F401 - desk is a fixture
@@ -66,7 +68,7 @@ async def test_a_stand_in_that_gets_no_work_can_still_send_and_fetch_them(desk) 
 
 
 def test_they_are_in_the_cache_folder(hass: HomeAssistant) -> None:
-    assert Measurements(hass, None, None).dir == Path(hass.config.path(".cache", "curtain_studio", "measurements"))
+    assert Measurements(hass, None).dir == Path(hass.config.path(".cache", "curtain_studio", "measurements"))
     assert WorkerQueue(hass, None).measurements is None
 
 
@@ -122,47 +124,22 @@ async def test_every_key_that_the_two_programs_agreed_on_works(desk, key: str) -
     assert (await call(desk, "put", f"songs/{key}", data=ZIP)).status == 200
 
 
-async def test_the_songs_that_played_last_and_those_with_an_open_request_keep_their_copies(desk) -> None:  # noqa: F811
-    assert KEPT_MEASUREMENTS == 150
-    songs = index(desk, KEPT_MEASUREMENTS + 6)
-    keys = [dossier_key(s["uris"]) for s in songs]
-    folder = desk.queue.measurements.dir
-    folder.mkdir()
-    for key in keys:
-        (folder / f"{key}.zip").write_bytes(ZIP)
-    await desk.store.has_played(track(songs[0]))  # analysed first, and played last
-    for n, state in ((1, "waiting"), (2, "working"), (3, "failed")):
-        await desk.store.request(songs[n])
-        desk.store.songs[keys[n]]["request"]["state"] = state
-    assert (await call(desk, "put", f"songs/{keys[-1]}", data=ZIP)).status == 200
-    assert set(keys) - copies(desk) == {keys[3], keys[4], keys[5], keys[6]}
+def whole(bands: bytes) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as file:
+        file.writestr("song.json", "{}")
+        file.writestr("bands.npy", bands)
+    return out.getvalue()
 
 
-async def test_a_copy_without_a_dossier_stays(desk) -> None:  # noqa: F811
-    """No dossier is ever deleted, so one that is missing means that the list of them was lost. That is no reason to delete more."""
-    await analysed(desk)
-    folder = desk.queue.measurements.dir
-    folder.mkdir()
-    (folder / "0123456789abcdef.zip").write_bytes(ZIP)
-    await call(desk, "put", f"songs/{KEY}", data=ZIP)
-    assert copies(desk) == {KEY, "0123456789abcdef"}
-
-
-async def test_a_folder_that_cannot_be_read_loses_nothing(desk, monkeypatch, caplog) -> None:  # noqa: F811
-    keys = [dossier_key(s["uris"]) for s in index(desk, KEPT_MEASUREMENTS + 2)]
-    folder = desk.queue.measurements.dir
-    folder.mkdir()
-    for key in keys[:3]:
-        (folder / f"{key}.zip").write_bytes(ZIP)
-    listing = Path.iterdir
-
-    def breaks(path: Path):
-        found = listing(path)
-        yield next(found)
-        yield next(found)
-        raise OSError("the disk is gone")
-
-    monkeypatch.setattr(Path, "iterdir", breaks)
-    assert (await call(desk, "put", f"songs/{keys[-1]}", data=ZIP)).status == 200  # it is stored; only the clean-up failed
-    monkeypatch.undo()
-    assert copies(desk) == {*keys[:3], keys[-1]} and "the disk is gone" in caplog.text
+async def test_no_song_ever_loses_its_measurements(desk) -> None:  # noqa: F811
+    """Incident 2026-12-31: only the 150 songs that played last kept their copies. After a night with 100 new songs, 124 of 212 had none. Nobody found the
+    place in them by their sound, and their lights were half a beat off, or seconds after a jump. The owner: never delete the measurements."""
+    keys = [dossier_key(s["uris"]) for s in index(desk, 320)]
+    kept, bands = desk.queue.measurements, b"\x93NUMPY of a song"
+    assert (await call(desk, "put", f"songs/{keys[0]}", data=whole(bands))).status == 200
+    for key in [*keys[1:-1], "0123456789abcdef"]:  # the last one has no dossier
+        (kept.dir / f"{key}.zip").write_bytes(ZIP)
+    assert (await call(desk, "put", f"songs/{keys[-1]}", data=whole(bands))).status == 200
+    assert copies(desk) == {*keys, "0123456789abcdef"}
+    assert await kept.bands(keys[0]) == bands and (await call(desk, "get", f"songs/{keys[0]}")).status == 200

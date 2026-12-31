@@ -939,10 +939,6 @@ class Choreographies:
         """The songs that keep their drawings, the last played first."""
         return self.by_last_play({*self.dossiers.index, *(k for k, e in self.songs.items() if e["universal"])})[:KEPT_SONGS]
 
-    def open_requests(self) -> set[str]:
-        """The songs that still get a choreography: their request waits, or the worker is designing it."""
-        return {k for k, e in self.songs.items() if e["request"] and e["request"]["state"] in ("waiting", "working")}
-
     async def _drop_drawings(self, gone: list[tuple[str, str]]) -> None:
         """Forget drawings of universal choreographies and delete their files."""
         if not gone:

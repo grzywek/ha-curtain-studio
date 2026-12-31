@@ -137,7 +137,7 @@ class WorkerQueue:
             choreographies.recordings = self
         self.time = time_source
         self.dir = Path(directory or hass.config.path(".cache", DOMAIN, "capture"))
-        self.measurements = Measurements(hass, dossiers, choreographies, directory=self.dir.parent / "measurements") if choreographies is not None else None
+        self.measurements = Measurements(hass, choreographies, directory=self.dir.parent / "measurements") if choreographies is not None else None
         self._store: Store = Store(hass, STORE_VERSION, STORE_KEY)
         self.data: dict[str, Any] = {"token": "", "jobs": [], "songs": {}, **dict.fromkeys(ROLES.values()), "last_error": None, "recent": []}
 

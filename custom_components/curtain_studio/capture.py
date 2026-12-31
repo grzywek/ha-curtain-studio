@@ -73,6 +73,9 @@ ALLOWED_RATES = (22050, 24000, 32000, 44100, 48000, 88200, 96000)
 RATE_TOLERANCE = 0.01
 RATE_FRAMES = 32  # frames measured before the rate is known (about 0.7 s at 44.1 kHz)
 START_LIMIT_S = 2.0
+# A piece of sound from before the song was heard can fit a later bar that sounds like its first ones. Then the song would have begun before it was reported,
+# and a speaker only ever plays later. On 2026-12-31, two songs with even beginnings were 7.5 s and 3.6 s ahead for some seconds because of that.
+EARLIEST_S = 0.5
 NO_PLACE_S = 15.0  # the listener fails for so long to say where in the song it is, before the diary mentions it
 END_LIMIT_S = 2.0
 GAP_LIMIT_S = 1.0
@@ -539,6 +542,8 @@ class PlayerCapture:
             now = time.now()
             if measured is None:
                 if now - song.started > LOOKS_S[-1]:
+                    if ears.finds_places(self.player) and self.manager.is_analysed(song.clock.track):
+                        self.manager.no_place(self.player, "The measurements of this song are missing.")
                     return
                 continue
             stretches, changed = len(song.stretches), keeper.changed
@@ -558,7 +563,7 @@ class PlayerCapture:
             silent_since = None
             if not self._is_on(song, stretches) or keeper.changed != changed:
                 continue  # somebody moved the song while the listener was looking
-            if place is not None and (heard := keeper.take(place)) is not None:
+            if place is not None and place.zero >= song.reported_zero - EARLIEST_S and (heard := keeper.take(place)) is not None:
                 self._learn(song, heard)
                 song.began = heard
                 self.manager.song_began(self.player, heard, measured)
@@ -783,6 +788,7 @@ class CaptureManager:
         self.song_unlike: Callable[[str, bool], None] = lambda *_: None  # and song_unlike
         self.no_place: Callable[[str, str], None] = lambda *_: None  # and no_place
         self.measured: Callable[[Track | None], Awaitable[Measured | None]] = _nothing_measured  # the analysis of a song (__init__.py)
+        self.is_analysed: Callable[[Track | None], bool] = lambda _track: False  # the same place: whether there is one, also without its measurements
         self.players: dict[str, PlayerCapture] = {}
         self.failed: dict[str, tuple[Track, str]] = {}  # the songs whose last recording failed, by name, and why
         self._tasks: set[asyncio.Task] = set()

@@ -35,7 +35,7 @@ A song's measurements stay on the computer that analysed it (docs/adr/016). With
 
 - **Curtain Studio keeps a copy of each song's measurements.** After an analysis, the worker sends them with `PUT songs/<key>`. A worker that lacks them fetches them with `GET songs/<key>`.
 - **Curtain Studio does not look inside the copy.** It is a ZIP file of 0.25 to 0.65 MB, mostly the cover, and 3 MB at most. The worker that fetches it checks the contents.
-- **The copies are in `.cache/curtain_studio/measurements/`.** Curtain Studio keeps them for the 150 most recently played songs and for every song with an open request. Without a copy, only the computer that analysed the song can work on it; the other one needs a new recording.
+- **The copies are in `.cache/curtain_studio/measurements/`, and none is ever deleted.** Curtain Studio also needs them to find the place in a song by its sound ([ADR 031](031-the-place-in-a-song-from-its-sound.md)). Until 2026-12-31, only the 150 most recently played songs kept theirs, and a song that had lost its copy did not get it back when it was played again. After a night with 100 new songs, 124 of 212 songs had none, and their lights were half a beat off. The owner then decided to keep them all. 1,000 songs need about 0.5 GB.
 - **The copies contain the lyrics and the cover, but no sound**, like the dossiers that Curtain Studio already has.
 
 ## Rejected
