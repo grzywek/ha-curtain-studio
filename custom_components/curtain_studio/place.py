@@ -29,6 +29,7 @@ SAME_S = 0.02  # places are found to within 18 ms
 OFTEN_S, SELDOM_S = 0.5, 10.0  # how often to ask while the place is not known, and afterwards
 SETTLED_S = 8.0  # this long after a change, the sound may still be that of the place before
 UNLIKE_S = 45.0  # after this long without any place, the sound is not that of the recording
+EARLY_S = 15.0  # the same place for so long is right, also when the song would have begun before it was reported: bars that sound the same are over by then
 LEARNS = 8  # songs whose delay is remembered
 LEAST_LEARNED = 3
 MOST_FASTER = 0.015  # two recordings of the same performance differ less in speed
@@ -67,10 +68,11 @@ class Keeper:
     doubt: float | None = None  # another place that was heard once
     asked: int = 0
     unsure: bool = True  # no place since the last change
+    early: tuple[float, float] | None = None  # a place that seems too early, and since when it is heard
 
     def again(self, now: float) -> None:
         """Somebody moved the song, or it goes on after a pause: what was known is no longer true."""
-        self.changed, self.zero, self.doubt, self.unsure = now, None, None, True
+        self.changed, self.zero, self.doubt, self.unsure, self.early = now, None, None, True, None
 
     def wait(self, now: float) -> float:
         return OFTEN_S if self.zero is None or self.doubt is not None or now - self.changed < SETTLED_S else SELDOM_S
@@ -80,6 +82,17 @@ class Keeper:
         self.asked += 1
         steady = self.zero is not None and self.doubt is None and now - self.changed >= SETTLED_S
         return LONG_S if steady or (self.asked % 2 == 0 and now - self.changed > SETTLED_S) else SHORT_S
+
+    def believes(self, place: Place, earliest: float, now: float) -> bool:
+        """Whether this place may count although the song would have begun before `earliest`, when a player could have reported it at the soonest.
+
+        Mostly, a piece of sound fits two places then, and the next bars show which one is right. But a report can also be later than expected: on
+        2027-01-01, the right place of a whole song was refused for 0.16 s."""
+        if not place.sure or place.zero >= earliest:
+            return True
+        if self.early is None or abs(place.zero - self.early[0]) > SAME_S:
+            self.early = place.zero, now
+        return now - self.early[1] >= EARLY_S
 
     def take(self, place: Place) -> float | None:
         """An answer. Returns when the song's first second was heard, if that is news."""

@@ -36,6 +36,12 @@ The owner listens with a crossfade, so there is no silence between songs, and ev
 - **An analysed song whose measurements are missing** (added on 2026-12-31): its place cannot be found, so the lights are about half a beat off, and up to 3 seconds after a jump. This happened to 124 songs in one night, because Curtain Studio kept the measurements of only 150 songs. It now keeps all of them ([ADR 020](020-a-stand-in-works-while-the-worker-is-away.md)). If a song has none, the diary on the page Sync says so.
 - **A place before the report** (added on 2026-12-31): some songs begin with bars that sound the same. Right after such a song was chosen, the silence before it and its first bar also fitted later bars. The lights were up to 7.5 seconds ahead for as long as 15 seconds. A speaker cannot play a song before it is reported, so Curtain Studio now ignores such answers.
 
+  **The limit was too strict** (changed on 2027-01-01). The owner chose another song while the music was paused, and the speaker skipped most of its first second. This put the song's start 0.66 seconds before the first report, but the limit was 0.5. The listener was sure of the place during the whole song, yet Curtain Studio refused it each time. The lights were more than a second late.
+
+  The new rules:
+  - After a pause, a place may be up to 3.2 seconds before the report, because Home Assistant can report the end of a pause 2.7 seconds late.
+  - In all other cases, the limit stays at 0.5 seconds. But an earlier place counts once it has stayed the same for 15 seconds, because bars that sound the same are over by then.
+
 - **Songs from Music Assistant's queue** (added on 2026-12-31): like Spotify's, they now follow their sound if the player has a listener and the song is analysed. For these songs, the delay the owner set for the speaker is only a starting estimate. Songs from the queue without an analysis, or on a player without a listener, still use that delay.
 
   Why: that day, Spotify kept stopping, so the owner played a song in Music Assistant. His new speaker had no delay set, so the lights were 2.5 seconds early for the whole song, even though the listener could hear the current position in the song.

@@ -188,6 +188,31 @@ async def test_pause_holds_the_show_and_resume_continues(hass: HomeAssistant, ri
     assert at == pytest.approx(resumed + 2.0, abs=0.01) and service == "turn_on" and data["brightness_pct"] == 80
 
 
+async def test_the_lights_stop_when_only_the_speaker_of_a_group_says_that_it_is_paused(hass: HomeAssistant, rig) -> None:
+    """Incident 2027-01-01: the music was paused in the Spotify app, its group said "playing" for two more minutes, and the lights blinked in silence."""
+    speaker = "media_player.its_speaker"
+
+    def group(state: str, at: float) -> None:
+        set_player(hass, rig.time, position=at)
+        now = hass.states.get(PLAYER)
+        hass.states.async_set(PLAYER, "playing", {**now.attributes, "mass_player_type": "group", "group_members": [speaker]})
+        hass.states.async_set(speaker, state)
+
+    show = await save(rig, {"name": "Home", "fixtures": [HOME], "cues": [{"t": 0, "look": {"type": "effect", "effect": "plasma"}}]})
+    runner, _t0 = await follow(hass, rig, show)
+    group("playing", 0.0)
+    await rig.time.advance(20)
+    hass.states.async_set(speaker, "paused")
+    await rig.time.advance(3)
+    before = len(uploads(rig))
+    assert before and runner.state == "paused"
+    await rig.time.advance(60)
+    assert len(uploads(rig)) == before
+    hass.states.async_set(speaker, "playing")
+    await rig.time.advance(10)
+    assert runner.state == "playing" and len(uploads(rig)) > before + 2
+
+
 async def test_offsets_shift_every_fixture(hass: HomeAssistant, rig) -> None:
     """Speaker delay 200 ms (later), light reaction 100 ms (earlier): the command goes at 5.1 s."""
     await rig.store.save_settings({"players": {PLAYER: {"offset_ms": 200}}, "fixtures": {CABINET: {"offset_ms": 100}}})

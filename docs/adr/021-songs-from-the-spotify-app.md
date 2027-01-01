@@ -26,6 +26,13 @@ A capture and the source code show what his Music Assistant 2.11.2 reports for s
 - **The delay has its own setting**, because these songs come later than those from the queue. In 2.20.0, it was added to the speaker delay. Since docs/adr/022, it is the whole delay, and the owner sets it by tapping along with a song.
 - **Such a song is not recorded for the worker**, and nothing waits for its beats. The panel says that the song has to be started once in Music Assistant, where it can be recorded and analysed.
 - **A play counts for the playlist** like any other (docs/adr/018).
+- **The lights stop when the speakers stop** (added on 2027-01-01). When the owner paused a song in the Spotify app, Music Assistant's group sometimes kept reporting "playing" for up to 120 seconds, so the lights kept running in silence. This happened six times in 40 hours.
+
+  The speaker in the group reports "paused" at once, so the clock (`MediaClock`) now checks the speakers too:
+  - **Pause:** no speaker is playing and one has been paused for a second.
+  - **Resume:** the lights start again as soon as any speaker plays.
+
+  The one-second wait is needed because a speaker also reports "paused" for up to 0.84 seconds between songs. The clock ignores the silent speaker that the listener hears the music through (docs/adr/023), because it reports "playing" again 0.2 seconds after the pause.
 
 ## Rejected
 

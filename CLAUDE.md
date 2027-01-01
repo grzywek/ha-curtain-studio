@@ -198,6 +198,8 @@ shows commit hashes in place of versions (2026-12-27).
   lengths through `Track.lasts`.
 - Beats from the listener are timed by the sound (monotonic seconds) and are placed again in song time whenever the clock or the delay changes. No
   speaker delay is added to them, and a song's own beats always win (`ShowRunner.knows_beats`).
+- To check whether music is playing, use `MediaClock.playing`, which also looks at the group's speakers. Do not rely on the Music Assistant group's state: after a pause in the Spotify
+  app, it can say "playing" for two minutes. This made the lights blink in silence (2027-01-01).
 - A speaker often has several players: Music Assistant's, those of other integrations and its groups. Auto shows follow only Music Assistant's, and one of
   a group runs the lights (`AutoShows._leader`): the one with a listener, else the speaker. On 2026-12-28 three of them took the curtain from each other.
 - When a song repeats, or continues after a pause in its last seconds, there is no new track. Anything that ends with a song must therefore restart by itself

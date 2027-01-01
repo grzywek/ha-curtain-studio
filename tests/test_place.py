@@ -313,6 +313,36 @@ async def test_a_song_is_never_heard_before_it_was_reported(spotify) -> None:  #
     await spotify.time.advance(20)
 
 
+async def test_a_song_that_was_chosen_during_a_pause_is_found_too(spotify) -> None:  # noqa: F811
+    """Incident 2027-01-01: another song was chosen while the music was paused. The speaker began with its second second, so the song's start was 0.66 s before
+    the first report. The listener was sure of the place for the whole song, and it was refused each time."""
+    heard, chosen = Heard(spotify), spotify.time.now()
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], state="paused")
+    await spotify.hass.async_block_till_done()
+    spotify.manager.song_started(MA_PLAYER, Track.from_state(spotify.hass.states.get(MA_PLAYER)))
+    await spotify.time.advance(2.45)
+    heard.plays(chosen, chosen - 0.66)
+    set_live_player(spotify.hass, spotify.time, spotify.songs[0], position=2)
+    await spotify.hass.async_block_till_done()
+    await spotify.time.advance(4)
+    assert spotify.manager.players[MA_PLAYER].live.began == pytest.approx(chosen - 0.66)
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
+async def test_a_place_that_seems_too_early_counts_when_it_stays(spotify) -> None:  # noqa: F811
+    """A report can be later than expected. Then the lights must not be wrong for the whole song."""
+    heard, reported = Heard(spotify), spotify.time.now()
+    heard.plays(reported, reported - 0.9)
+    await start(spotify, 0)
+    await spotify.time.advance(12)
+    assert heard.asked and spotify.manager.players[MA_PLAYER].live.keeper.zero is None
+    await spotify.time.advance(8)
+    assert spotify.manager.players[MA_PLAYER].live.began == pytest.approx(reported - 0.9)
+    spotify.manager.player_idle(MA_PLAYER)
+    await spotify.time.advance(20)
+
+
 async def test_the_delay_is_learned_from_the_songs_that_were_found(spotify) -> None:  # noqa: F811
     """With a crossfade, there is no silence to measure it from, so it was never known on the owner's speaker."""
     heard = Heard(spotify)

@@ -17,7 +17,9 @@ position that moves smoothly between updates:
 - Music Assistant's players report whole seconds, cut off. A report that says no
   more than the clock already knows is ignored, or the clock would lose up to a
   second at every pause. After a pause, the first report may still have the time
-  from before it, and the song would seem to have played on.
+  from before it, and the song would seem to have played on;
+- a group can go on saying that it plays while its speakers are paused. The clock
+  stops with the speakers, and goes on with the first one that plays.
 
 All show code reads time through a TimeSource, so the tests can run whole
 shows on a virtual clock.
@@ -37,10 +39,16 @@ from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, Home
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN
+
 GLIDE_LIMIT = 0.080  # seconds; smaller differences are glided, larger ones are seeks
 GLIDE_RATE = 0.10  # while gliding, the clock runs at most 10 % fast or slow
 
 RESUMED_S = 2.7  # Home Assistant tells so much later that a song of a live source goes on after a pause
+# Paused in the Spotify app, Music Assistant's group said "playing" for up to 120 s more, six times in 40 hours, and the lights went on in silence. Its
+# speaker was "paused" at once (2027-01-01). Around a new song, a speaker is paused for up to 0.84 s while the group plays, and that is no pause.
+SPEAKERS_REST_S = 1.0
+SPEAKER_RESUMED_S = 0.6  # a speaker tells 2.1 s before its group that the song goes on
 
 PLAYING = "playing"
 PAUSED_STATES = ("paused", "buffering")
@@ -319,31 +327,103 @@ class MediaClock(SongClock):
         self._unsub: CALLBACK_TYPE | None = None
         self._paused_at = 0.0
         self._paused_report: datetime | None = None  # when the position was reported that a pause began with
+        self._members: list[str] = []  # the players in the group, if this is one
+        self._unsub_members: CALLBACK_TYPE | None = None
+        self._rest_since: float | None = None  # since when none of the group's speakers plays and one is paused
+        self._resting = False  # that is a pause, whatever the group says
+        self._rest_task: asyncio.Task | None = None
+
+    @property
+    def paused_at(self) -> float:
+        """When (monotonic seconds) the last pause began. The clock may learn of it a second later."""
+        return self._paused_at
 
     @callback
     def start(self) -> None:
         if self._unsub is None:
             self._unsub = async_track_state_change_event(self.hass, [self.entity_id], self._state_event)
-        self.update(self.hass.states.get(self.entity_id))
+        state = self.hass.states.get(self.entity_id)
+        self._follow_members(state)
+        self.update(state)
 
     @callback
     def stop(self) -> None:
-        if self._unsub is not None:
-            self._unsub()
-            self._unsub = None
+        for unsub in (self._unsub, self._unsub_members):
+            if unsub is not None:
+                unsub()
+        self._unsub = self._unsub_members = None
+        self._members, self._resting = [], False  # nobody is told any more that the song goes on
+        self._forget_rest()
         super().stop()
 
     @callback
     def _state_event(self, event: Event[EventStateChangedData]) -> None:
+        self._follow_members(event.data["new_state"])
         self.update(event.data["new_state"])
+
+    # ------------------------------------------------------------ the speakers of a group
+    @callback
+    def _follow_members(self, state: State | None) -> None:
+        if state is None or state.state not in (PLAYING, *PAUSED_STATES):
+            self._forget_rest()  # the next song begins without a pause
+        members = list(state.attributes.get("group_members") or []) if state is not None else []
+        if members == self._members:
+            return
+        self._members = members
+        if self._unsub_members is not None:
+            self._unsub_members()
+            self._unsub_members = None
+        if others := [m for m in members if m != self.entity_id]:
+            self._unsub_members = async_track_state_change_event(self.hass, others, self._member_event)
+        self._look_at_speakers()
+
+    @callback
+    def _member_event(self, _event: Event[EventStateChangedData]) -> None:
+        self._look_at_speakers()
+
+    @callback
+    def _look_at_speakers(self) -> None:
+        shows = self.hass.data.get(DOMAIN, {}).get("shows")
+        silent = {one["speaker"] for one in shows.listeners().values()} if shows is not None else set()  # it says "playing" during a pause, too
+        states = [s.state for m in self._members if m not in silent and (s := self.hass.states.get(m)) is not None]
+        if not states or PLAYING in states:
+            self._forget_rest()
+        elif "paused" in states and self._rest_since is None:
+            self._rest_since = self.time.now()
+            self._rest_task = self.hass.async_create_background_task(self._rest(), name=f"curtain_studio speakers of {self.entity_id}")
+
+    async def _rest(self) -> None:
+        await self.time.sleep(SPEAKERS_REST_S)
+        self._resting = True
+        if not self.playing or self._rest_since is None:
+            return  # the group says so, too
+        position = max(0.0, self.position(self._rest_since))
+        self._pause(self._rest_since, self.hass.states.get(self.entity_id))
+        self._anchor_pos, self._anchor_mono, self._glide_err = position, self.time.now(), 0.0
+        self._tell("pause")
+
+    @callback
+    def _forget_rest(self) -> None:
+        task, self._rest_task, self._rest_since = self._rest_task, None, None
+        if task is not None:
+            task.cancel()
+        if self._resting:
+            self._resting = False
+            state = self.hass.states.get(self.entity_id)
+            if self.active and not self.playing and state is not None and state.state == PLAYING:
+                self.update(state, SPEAKER_RESUMED_S)
+
+    def _pause(self, since: float, state: State | None) -> None:
+        self.playing, self._paused_at = False, since
+        self._paused_report = _as_datetime(state.attributes.get("media_position_updated_at")) if state is not None else None
 
     # --------------------------------------------------------------- updates
     @callback
-    def update(self, state: State | None) -> str | None:
-        """Re-anchor from a player state. Returns the change (see SongClock) or None."""
-        return self._tell(self._apply(state))
+    def update(self, state: State | None, late: float = RESUMED_S) -> str | None:
+        """Re-anchor from a player state. Returns the change (see SongClock) or None. `late`: how long a live source may have played on after a pause."""
+        return self._tell(self._apply(state, late))
 
-    def _apply(self, state: State | None) -> str | None:
+    def _apply(self, state: State | None, late: float) -> str | None:
         now = self.time.now()
         current = self.position(now)
         track = Track.from_state(state)
@@ -356,11 +436,15 @@ class MediaClock(SongClock):
             self.track = track
             self._anchor(state, now, current, jump=True)
             self.playing = state.state == PLAYING
+            if self.playing and self._resting:
+                self._pause(now, state)
             return "track"
         self.track = track
         was_playing, was_active = self.playing, self.active
         self.active = True
-        if state.state != PLAYING:
+        if self._resting and state.state == PLAYING and was_active and not was_playing:
+            return None  # the group says that it plays, and its speakers are still paused
+        if state.state != PLAYING or self._resting:
             self.playing = False
             reported = self._reported(state, now, playing=False)
             if was_playing or not was_active:
@@ -372,9 +456,11 @@ class MediaClock(SongClock):
             return "pause" if was_playing or not was_active else None
         self.playing = True
         if not was_playing and was_active and self._is_from_before_the_pause(state):
-            on = min(RESUMED_S, now - self._paused_at) if track is not None and track.source else 0.0
+            on = min(late, now - self._paused_at) if track is not None and track.source else 0.0
             self._anchor_at(current + on, now, current, jump=True)
             return "resume"
+        if was_playing and self._is_from_before_the_pause(state):
+            return None  # only the volume changed, for example: this position is as old as the pause is long
         jumped = self._anchor(state, now, current, jump=not was_playing)
         if not was_playing:
             return "resume"

@@ -130,6 +130,7 @@ class LiveSong:
     whole: bool = False  # it played to its end
     change: float | None = None  # when the source reported position 0 of the next song
     learned: bool = False  # its delay counts already
+    resumed: bool = False  # it went on after a pause, or began during one
     old_length: bool = False  # the length may still be that of the song before
     began: float | None = None  # when position 0 was heard, if the sound of the song that still plays says so
     dropped: str | None = None
@@ -184,6 +185,7 @@ class LiveSong:
             if not self.paused:
                 self.stretches[-1].at, self.stretches[-1].until = now - self._now_zero, now
         elif kind in ("seek", "glide", "resume"):
+            self.resumed |= kind == "resume"
             limit = SHIFT_LIMIT_S if len(self.stretches) == 1 else AFTER_PAUSE_S
             if self.paused:
                 # Home Assistant tells of the end of a pause up to 3 s late, and gives the position from before it as if nothing had happened.

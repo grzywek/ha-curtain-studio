@@ -36,7 +36,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from .choreography import same_recording
-from .clock import REAL_TIME, MediaClock, TimeSource, Track
+from .clock import REAL_TIME, RESUMED_S, MediaClock, TimeSource, Track
 from .cover import CoverMissing, player_cover
 from .dossier import dossier_key
 from .ma import MusicAssistantMissing, fetch_song, parse_uri
@@ -77,6 +77,8 @@ START_LIMIT_S = 2.0
 # A piece of sound from before the song was heard can fit a later bar that sounds like its first ones. Then the song would have begun before it was reported,
 # and a speaker only ever plays later. On 2026-12-31, two songs with even beginnings were 7.5 s and 3.6 s ahead for some seconds because of that.
 EARLIEST_S = 0.5
+# After a pause, the report itself comes late. A song that is chosen during one may also begin without its first second (2027-01-01).
+EARLIEST_RESUMED_S = RESUMED_S + EARLIEST_S
 NO_PLACE_S = 15.0  # the listener fails for so long to say where in the song it is, before the diary mentions it
 END_LIMIT_S = 2.0
 GAP_LIMIT_S = 1.0
@@ -335,6 +337,7 @@ class QueueSong:
         self.keeper = Keeper(now)
         self.stretches = [Stretch(clock.zero)]
         self.began: float | None = None
+        self.resumed = False  # it went on after a pause
 
     @property
     def track(self) -> Track | None:
@@ -511,6 +514,7 @@ class PlayerCapture:
             song.keeper.again(now)
             song.began = None
             if kind == "resume":
+                song.resumed = True
                 song.stretches.append(Stretch(now))
             self._moved.set()
             self.manager.song_began(self.player, None)
@@ -637,8 +641,8 @@ class PlayerCapture:
             silent_since = None
             if not self._is_on(song, stretches) or keeper.changed != changed:
                 continue  # somebody moved the song while the listener was looking
-            earliest = song.reported_zero - EARLIEST_S + (min(0.0, usual) if queued else 0.0)
-            if place is not None and place.zero >= earliest and (heard := keeper.take(place)) is not None:
+            earliest = song.reported_zero - (EARLIEST_RESUMED_S if song.resumed else EARLIEST_S) + (min(0.0, usual) if queued else 0.0)
+            if place is not None and keeper.believes(place, earliest, now) and (heard := keeper.take(place)) is not None:
                 if not queued:
                     self._learn(song, heard)
                 song.began = heard
@@ -661,7 +665,7 @@ class PlayerCapture:
     def _live_event(self, song: LiveSong, kind: str) -> None:
         if song is not self.live:
             return
-        paused, now = song.paused, self.manager.time.now()
+        paused, now = song.paused, song.clock.paused_at if kind == "pause" else self.manager.time.now()
         if kind == "resume" or (kind == "seek" and abs(song.clock.jumped) > SHIFT_LIMIT_S):
             song.keeper.again(now)
             self._moved.set()
