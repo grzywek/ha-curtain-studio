@@ -142,6 +142,7 @@ shows commit hashes in place of versions (2026-12-27).
   who has the lights. It is no show: `TvShow` stands in for a `ShowRunner`, and the lamps go on without the curtain. The page's card is `frontend/room_tv.js`.
 - The countdown to the New Year (docs/adr/046): `countdown.py` decides when it shows and by which clock, `countdown_art.py` draws it and makes the lamps' light, `countdown_sound.py` ticks on a speaker,
   `countdown_others.py` dims other lights, `countdown_bluetooth.py` draws it for a curtain on Bluetooth, `ws_countdown.py` and `frontend/countdown_card.js` are its card for dashboards. On the curtain it is a cover (`WiredLink.cover`): jobs below it go on.
+- The New Year's film (docs/adr/049): `new_year.py` calculates a three-minute loop, and the effect `new_year` plays it. An effect with `full_colour` gives a curtain by wire separate pictures in full colour (`Effect.light`).
 - `wled_protocol.py` imports only the standard library: `tools/try_wled.py` loads it without Home Assistant.
 - Songs played often (docs/adr/018): `plays.py` counts plays on the players that `autoshow.py` names, adds songs to the playlist in
   `music_list` and asks for the choreographies of its songs; `ws_plays.py` the panel's commands.

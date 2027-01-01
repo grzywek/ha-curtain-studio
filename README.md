@@ -1,7 +1,7 @@
 # Curtain Studio for Hello Fairy
 
 A standalone Home Assistant integration and page for the **Hello Fairy 20×20 LED curtain** (400 pixels, Bluetooth).
-It gives you a light entity, 53 animated effects, a picture gallery, text, eight clock styles, Home Assistant
+It gives you a light entity, 54 animated effects, a picture gallery, text, eight clock styles, Home Assistant
 sensors as little screens, drawing, image/GIF upload, a library with playlists, and a weekly scheduler.
 Everything runs locally in Home Assistant, with no cloud and no phone app.
 
@@ -26,7 +26,7 @@ Other shops sell the same curtain under other names; if the Hello Fairy app show
 - **A light entity.** On/off, colour, brightness, and every effect and built-in scene in its effect list. It works in dashboards, voice assistants and scenes.
 - **Automatic discovery.** Home Assistant finds the curtain over Bluetooth and offers to set it up.
 - **A sidebar page, "Curtain Studio".** A live preview of the curtain, with tabs for everything below. It works on a phone too.
-- **53 effects,** each with its own settings: click an effect and its settings open right under it. The preview animates in the browser before anything is sent. [All of them are shown below.](#effects)
+- **54 effects,** each with its own settings: click an effect and its settings open right under it. The preview animates in the browser before anything is sent. [All of them are shown below.](#effects)
 - **69 gallery pictures and small animations.** Christmas, hearts, weather, food, animals, icons, flags.
 - **Text.** Static pages, scrolling text, or a short word the curtain scrolls by itself. Two fonts, Polish letters included.
 - **Clocks.** Big, small, analog, binary, date, time + date, a countdown, and time with the weather. Seconds can run around the border.
@@ -151,7 +151,7 @@ The websocket command `curtain_studio/curtain_rest/save` (`curtain`, `minutes`: 
 | Tab | What it does |
 | --- | --- |
 | Music | Preview eight abstract openings and four other scenes at different tempos. Choose a Music Assistant playlist for the songs you play often, and let its songs get their own choreography. Inspect saved curtain cues, the analysis queue and the last 100 distinct songs opened in Wokal (artist, title and duration). |
-| Effects | 53 animated effects with their settings and a live preview |
+| Effects | 54 animated effects with their settings and a live preview |
 | Gallery | Pictures and small animations, by category, with search |
 | Text | Static / scrolling / native text, colours, fonts |
 | Image | Upload, paste or link a picture or GIF and adjust it |
@@ -441,6 +441,7 @@ Christmas lights, candles, fireworks and hearts.
 | **Candlelight** `candles` | Candles with softly flickering, swaying flames. | Candles 1–3 (*1*)<br>Wax: any colour (*white*)<br>Flicker 1–3 (*2*) |
 | **Twinkle** `twinkle` | Lights sparkle on and off at random, like fairy lights. | Colours: any palette or colour (*christmas*)<br>How many 1–6 (*3*)<br>Background: off / red / green / blue / purple / white (*off*) |
 | **Fireworks** `fireworks` | Rockets climb and burst into colourful sparks. | Colours: any palette or colour (*rainbow*)<br>Rockets at once 1–4 (*2*) |
+| **New Year** `new_year` | A silent three-minute film that loops. A sparkler writes the year, which crumbles into snow over a small town. Then come fireworks, a toast, wishes in Polish and the first sunrise. In December it shows the next year. Made for a curtain connected by wire, in full colour; Bluetooth shows only rough outlines. | none |
 | **Floating hearts** `hearts` | Little hearts float up the curtain. | Colours: any palette or colour (*warm*)<br>Hearts 1–5 (*3*) |
 | **Raining hearts** `heart_rain` | Hearts big and small drift down the curtain. | Colours: any palette or colour (*love*)<br>Hearts 2–9 (*5*) |
 | **Heartbeat monitor** `heartbeat` | A hospital-monitor line drawing heartbeats across the curtain. | Colour: any colour (*lime*)<br>Beating heart on/off (*on*) |

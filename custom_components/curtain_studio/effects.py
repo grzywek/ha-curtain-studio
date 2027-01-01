@@ -18,7 +18,8 @@ import random
 from dataclasses import dataclass
 from typing import Any
 
-from .color import NAMED, parse_color
+from . import new_year
+from .color import NAMED, ON_SCREEN, parse_color, rgb_to_byte
 from .const import HEIGHT, OFF, PIXELS, WHITE, WIDTH
 
 Frame = list[int]
@@ -106,6 +107,10 @@ class Effect:
     interval = 0.0
     # Smooth effects: native movement + speed of the curtain.
     movement = "still"
+    # Whether `light` has its pictures in full colour, for a curtain by wire.
+    full_colour = False
+    # The first frame of a preview, for an effect that begins in the dark.
+    preview_from = 0
 
     def __init__(self, seed: int | None = None, **values: Any) -> None:
         self.rng = random.Random(seed)
@@ -133,6 +138,10 @@ class Effect:
         return frame
 
     def render(self) -> Frame:
+        raise NotImplementedError
+
+    def light(self, t: float) -> Frame:
+        """The picture `t` seconds after the effect began: red, green and blue of every LED, as linear light. It may run in a thread."""
         raise NotImplementedError
 
     @property
@@ -2511,6 +2520,29 @@ class Glow(Smooth):
         return frame
 
 
+@register
+class NewYear(Effect):
+    """The film of new_year.py. On Bluetooth, an LED has no dim or pale colours and a picture takes longer, so there it is only an outline of it."""
+
+    id = "new_year"
+    name = "New Year"
+    icon = "mdi:glass-flute"
+    description = "A three-minute film in full colour: a sparkler writing the year, a snowy town, fireworks, a toast, wishes in Polish and the first sunrise. For curtains connected by wire."
+    interval = 0.5
+    full_colour = True
+    preview_from = 52  # the whole year stands there
+
+    def setup(self) -> None:
+        self.year = (datetime.date.today() + datetime.timedelta(days=31)).year  # in December it is the next one already
+
+    def light(self, t: float) -> Frame:
+        return list(new_year.picture(t, self.year))
+
+    def render(self) -> Frame:
+        light = self.light(self.t * self.interval)
+        return [rgb_to_byte(*(ON_SCREEN[value] for value in light[at : at + 3]), black=0.4, white_sat=0.35) for at in range(0, len(light), 3)]
+
+
 def effect_list() -> list[dict[str, Any]]:
     return [cls.describe() for cls in EFFECTS.values()]
 
@@ -2554,5 +2586,6 @@ def simulate_movement(pic: Frame, movement: str) -> list[Frame]:
 def preview_frames(effect: Effect, count: int = 30) -> list[Frame]:
     """Frames for the page preview; smooth effects are simulated by rolling the picture."""
     if effect.kind != "smooth":
+        effect.t = effect.preview_from
         return [effect.next() for _ in range(count)]
     return simulate_movement(effect.next(), effect.movement)

@@ -12,7 +12,7 @@ playlists, the scheduler, services and the page all use the same format:
                         styles: big small analog binary date time_date countdown weather
   {"type": "home",      "screens": [{"entity": "sensor.x", "style": "value", ...}], "seconds": 10}  (home.py)
   {"type": "live",      "template": "{{ ... }}", "mode": "auto", "interval": 30, ...}
-  {"type": "effect",    "effect": "fire", "params": {...}}
+  {"type": "effect",    "effect": "fire", "params": {...}}   by wire in full colour, if the effect has that (new_year)
   {"type": "gallery",   "id": "xmas_tree", "movement": "still", "speed": 40}
   {"type": "prelude",   "style": "vortex", "palette": ["#rrggbb" × 5]}  a scene that follows the song position (prelude.py;
                         by wire prelude_rgb.py), in its own colours or those of `palette` (scene_colors.py)
@@ -258,6 +258,10 @@ async def action_source(
         if effect.kind == "smooth":
             yield Show(effect.next(), None, effect.movement, effect.native_speed)
             return
+        if effect.full_colour and rgb is not None:
+            began = time_source.now()
+            while True:
+                yield Show(await time_source.work(effect.light, time_source.now() - began), RGB_FRAME_S)
         while True:
             yield Show(effect.next(), effect.interval)
 
@@ -499,6 +503,7 @@ def thumbnail(hass: HomeAssistant | None, action: dict[str, Any]) -> Frame:
             return render_screen(hass, action["screens"][0], bg=_bg(action.get("background")))
         if t == "effect":
             effect = make_effect(action["effect"], action.get("params") or {}, seed=7)
+            effect.t = effect.preview_from
             frame = effect.next()
             for _ in range(8 if effect.kind == "live" else 0):
                 frame = effect.next()
@@ -571,7 +576,12 @@ async def preview_action(
         if effect.kind == "smooth":
             frame, movement = put(effect.next(), effect.movement)
             frames = simulate_movement(frame, movement)
+        elif effect.full_colour and rgb is not None:
+            start = effect.preview_from * effect.interval
+            frames = await REAL_TIME.work(lambda: [put(effect.light(start + k * RGB_FRAME_S))[0] for k in range(count)])
+            return {"frames": frames, "durations": [round(RGB_FRAME_S * 1000)] * count, "native": False, "streamed": True, "type": t, "placed": placed}
         else:
+            effect.t = effect.preview_from
             frames = [put(effect.next())[0] for _ in range(count)]
         ms = int(effect.interval * 1000) if effect.kind == "live" else 140
         if effect.kind == "smooth" and effect.movement == "blink":
