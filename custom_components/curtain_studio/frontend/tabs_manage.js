@@ -2,7 +2,7 @@
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
-const { choiceMenu, choiceName, customParts, defaultCards, heardFacts, modelName, models, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
+const { choiceMenu, choiceName, customParts, defaultCards, heardFacts, modelName, models, modelsOf, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
 const { RoomTab } = await import(new URL(`./tabs_room.js${V}`, import.meta.url).href);
 const { syncPage } = await import(new URL(`./sync.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
@@ -2539,7 +2539,7 @@ class MusicTab extends Tab {
   async deleteSong(song, name) {
     const yes = await dialog(this.app.shadowRoot, {
       heading: `Delete the choreography of ${name}?`,
-      body: "You can't undo this. The song will play as if you had never asked for a choreography. Making a new one uses part of your AI plan's limit.",
+      body: `You can't undo this. ${song.versions?.length > 1 ? "The song will play with the latest of its other choreographies." : "The song will play as if you had never asked for a choreography."} Making a new one uses part of your AI plan's limit.`,
       ok: "Delete", danger: true,
     });
     if (yes && (await this.change("delete", { song_key: song.key }))) this.app.toast("Choreography deleted");
@@ -2591,7 +2591,7 @@ class MusicTab extends Tab {
     this.$("#mu_model").replaceChildren(new Option("Any model", ""), ...names.map(([name, n]) => new Option(`${name} (${n})`, name)));
     this.$("#mu_model").value = this.model;
     const hint = (words) => Object.assign(document.createElement("p"), { className: "hint", textContent: words });
-    const rows = (songs) => songs.filter((song) => !this.model || modelName(song.made?.designer) === this.model).map((song) => this.songRow(song, list.universal, true));
+    const rows = (songs) => songs.filter((song) => !this.model || modelsOf(song).includes(this.model)).map((song) => this.songRow(song, list.universal, true));
     if (!list) return box.replaceChildren(hint("Unavailable"));
     if (this.part === "doing" && count.doing) {
       return box.replaceChildren(...parts.doing.flatMap(([name, songs]) => [Object.assign(document.createElement("h3"), { textContent: `${name} (${songs.length})` }), ...rows(songs)]));
@@ -2630,7 +2630,8 @@ class MusicTab extends Tab {
     const plays = song.plays === "own" ? "" : `${busy ? "Until then, it" : "It"} plays with ${other}.`;
     // Under Default, "Analysed, without a choreography of its own" is what the whole list is about.
     const status = [custom || !song.analysed ? song.line : "", plays].filter(Boolean).join(" ");
-    const by = song.made?.designer ? ` · ${modelName(song.made.designer)}` : "";
+    const more = (song.versions?.length || 1) - 1;
+    const by = (song.made?.designer ? ` · ${modelName(song.made.designer)}` : "") + (more ? ` · ${more} more to choose from` : "");
     line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(status + by)}</div>${
       song.made?.idea || song.made?.designer ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea || "")}</div>${designedBy(song.made)}</details>` : ""}</div>`;
     const buttons = document.createElement("div");
@@ -2659,7 +2660,7 @@ class MusicTab extends Tab {
     if (which.media_player === "") return this.app.toast("Pick a media player first.", true);
     const wish = await dialog(this.app.shadowRoot, {
       heading: name,
-      body: "The worker designs one version, using part of your AI plan's limit. If the song already has a choreography, it stays until the new one arrives.",
+      body: "The worker designs one version, using part of your AI plan's limit. If the song already has a choreography, it stays too: once the new one arrives, that one plays, and you can switch between them.",
       fields: [{ key: "note", label: "Your wish (optional), for example: calmer, more blue", value: "", maxlength: 300 }],
       ok: "Ask for choreography",
     });

@@ -38,3 +38,13 @@ def test_the_playlist_keeps_its_order_and_names_each_song_once(page: dict[str, A
 def test_a_model_has_one_name_whatever_its_effort_and_brief(page: dict[str, Any]) -> None:
     assert page["names"] == ["Maker Opal 5.6", "GPT 6.3 Star", "Maker Pearl 5 20270101", "Automatic", "", ""]
     assert page["models"] == [["Maker Opal 5.6", 2], ["Other 6.3 Star", 1]]
+
+
+def test_a_song_with_two_choreographies_of_its_own_offers_both(page: dict[str, Any]) -> None:
+    """docs/adr/048. With one, the page looks as it always did."""
+    assert page["several"]["choices"] == [
+        ["", "Automatic"], ["own", "Own: Maker Opal 5.6, …"], ["own-20261230120000", "Own: Other 6.3 Star, …"], ["tide", "Tide"], ["scene", "Scene"]]
+    assert page["several"]["previews"] == ["own", "own-20261230120000", "tide"] and page["several"]["one"] == "The song's own"
+    assert page["several"]["models"] == [["Maker Opal 5.6", 2], ["Other 6.3 Star", 1]]  # found under each of its models
+    first, second = page["sameDay"]
+    assert first != second and first.startswith("Own: Maker Opal 5.6, ")

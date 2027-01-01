@@ -928,8 +928,9 @@ Under *Done* and *Playlist*, you can show only the songs designed by one AI mode
 
 - **Preview** the whole choreography without sound. This shows only the curtain. *Show it in the 3D room, with the lights* opens the same place in the song in the tab Room.
 - **Switch it off.**
-- **Delete it.** You can't undo this.
-- **Make it again.** You are asked what you want changed, and it uses part of your AI plan's limit again. The old one stays until the new one arrives.
+- **Delete it.** You can't undo this. If the song has another choreography of its own, that one plays instead.
+- **Make it again.** Say what you want changed. This uses part of your AI plan's limit again. The new choreography plays once it arrives, and the old one is kept.
+- **Switch between several.** If a song has more than one choreography of its own, you can choose one in the song's menu, here and under *Music → Playing*. Each is named after the AI model and the day it was made.
 
 Good to know:
 

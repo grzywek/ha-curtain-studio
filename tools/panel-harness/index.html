@@ -104,6 +104,8 @@ for (let n = 0; n < Number(new URLSearchParams(location.search).get("songs") || 
   const designer = ["maker-opal-5-6, medium, brief 18", "maker-opal-5-6, medium, brief 17", "other-6.3-star, high, brief 18", "maker-pearl-5-6"][n % 7 % 4];
   data.songs.push({ key: `m${n}`, title: `Song Number ${n + 1}`, artist: ["The Fake Lanterns", "Test Artist", "Paper Harbour"][n % 3], analysed: true, on: true, made: { ...made, designer }, drawn: ["tide"], request: null, line: "Plays with the song." });
 }
+// The first song has two choreographies of its own. A pick of the other one swaps them, as the server does.
+data.songs[0].versions = [{ id: "own", designer: "maker-opal-5-6, medium, brief 18", made: made.made }, { id: "own-20261230120000", designer: "other-6.3-star, high, brief 18", made: "2026-12-30T12:00:00+00:00" }];
 const stepOf = (song) => ({ working: "design", failed: "failed", waiting: song.analysed ? "wait" : "play" })[song.request?.state] || null;
 // Songs that are played often: a playlist that can be changed, one that cannot, and every state of a song.
 data.plays = {
@@ -227,7 +229,12 @@ const answers = {
   },
   "curtain_studio/choreographies/pick": (msg) => {
     const song = msg.song_key ? data.songs.find((s) => s.key === msg.song_key) : data.songs[0];
-    song.pick = msg.pick;
+    if (msg.pick?.startsWith("own-")) {
+      const [chosen, other] = [song.versions.find((v) => v.id === msg.pick), song.versions.find((v) => v.id === "own")];
+      song.versions = [{ ...chosen, id: "own" }, { ...other, id: msg.pick }];
+      song.made = { ...song.made, designer: chosen.designer, made: chosen.made };
+    }
+    song.pick = msg.pick?.startsWith("own-") ? "own" : msg.pick;
     const { key, pick, plays, why } = choicesOf(song);
     return { key, pick, plays, why };
   },

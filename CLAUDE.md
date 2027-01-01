@@ -269,6 +269,8 @@ shows commit hashes in place of versions (2026-12-27).
   (2026-12-31: 124 of 212 songs had lost theirs in one night).
 - Pruning (`Choreographies.tidy`) deletes only drawings of universal choreographies, which cost nothing to make again. Only `delete`, on the
   owner's command, removes a song's own one. A file with `universal` in its header is refused at `POST choreographies`: it would replace it.
+- Never replace or prune a song's own choreographies (docs/adr/048). Each one uses part of the owner's limit, and the same design never comes twice. When a new one arrives,
+  `Choreographies._put_aside` keeps the previous one as `<key>:own-<when it came>`.
 - Only the main worker's list may change the universal choreographies (`_register`): drawings of what is missing from it are deleted, and a
   stand-in may have other programs.
 - What plays changes during a song only for the owner's choice, his switch or his own choreography. A drawing that arrives replaces a scene only.

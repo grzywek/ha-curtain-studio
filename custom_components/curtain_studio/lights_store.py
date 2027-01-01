@@ -79,6 +79,9 @@ class Lights:
         except LightsError as err:
             raise ChoreographyError(str(err)) from err
         async with store._files:  # noqa: SLF001
+            if ":" not in choreography:  # the owner may have picked another one of this song's choreographies meanwhile
+                choreography = store.version_of(choreography, file.header["choreography"]) or choreography
+                path = store._path(choreography).with_suffix(LIGHTS)  # noqa: SLF001
             facts = store._facts(choreography)  # noqa: SLF001 - it may have been replaced while the file was read
             if facts is None or file.header["choreography"] != facts["made"]:
                 raise ChoreographyError(

@@ -76,8 +76,10 @@ async def test_the_page_gets_the_light_as_the_worker_sent_it(hass: HomeAssistant
     pieces = [(await ask(start=at))["result"] for at in range(0, len(sent), 100)]
     assert b"".join(base64.b64decode(p["data"]) for p in pieces) == sent and {p["total"] for p in pieces} == {len(sent)} and len(pieces) > 1
     assert not (await ask(start=0, universal_id="tide"))["success"]
-    await desk.store.store(file(SONG, made="2026-12-29T12:00:00+01:00"))  # that light belongs to the old one
-    assert desk.store.status()[0]["lit"] == [] and not (await ask(start=0))["success"]
+    await desk.store.store(file(SONG, made="2026-12-29T12:00:00+01:00"))  # that light belongs to the old one, which is still there (docs/adr/048)
+    (earlier,) = desk.store.status()[0]["lit"]
+    assert earlier.startswith("own-") and not (await ask(start=0))["success"]
+    assert (await ask(start=0, universal_id=earlier))["result"]["total"] == len(sent)
 
 
 async def test_light_for_another_version_is_refused(desk) -> None:  # noqa: F811
@@ -108,7 +110,23 @@ async def test_the_light_goes_when_its_choreography_goes(desk) -> None:  # noqa:
     assert desk.store.lights.missing() == [{"id": KEY, "made": "2026-12-29T12:00:00+01:00"}]
     await desk.store.lights.take(KEY, light("2026-12-29T12:00:00+01:00"))
     await desk.store.delete(KEY)
+    assert sorted(f.suffix for f in desk.dir.iterdir()) == [".csch", ".cslt"]  # those of the one before, which plays again
+    await desk.store.delete(KEY)
     assert list(desk.dir.iterdir()) == []
+
+
+async def test_light_that_comes_for_the_choreography_before_goes_there(desk) -> None:  # noqa: F811
+    """The owner picks another choreography while the worker still makes the light for the new one."""
+    first, second = "2026-12-28T12:00:00+01:00", "2026-12-29T12:00:00+01:00"
+    await desk.store.store(file(SONG, made=first))
+    await desk.store.store(file(SONG, made=second))
+    await desk.store.pick(KEY, desk.store.status()[0]["versions"][1]["id"])
+    await desk.store.lights.take(KEY, light(second))
+    now, other = desk.store.status()[0]["versions"]
+    assert (now["made"], other["made"]) == (first, second)
+    assert not desk.store.lights.has(KEY) and desk.store.lights.has(f"{KEY}:{other['id']}")
+    await desk.store.pick(KEY, other["id"])
+    assert desk.store.lights.has(KEY) and (await desk.store.lights.of(KEY)) is not None
 
 
 async def test_a_song_that_gets_its_uri_later_keeps_its_light(desk) -> None:  # noqa: F811

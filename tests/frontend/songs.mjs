@@ -1,7 +1,7 @@
 // What the page Custom makes of the list of songs, as JSON for tests/test_songs_page.py. It needs no browser.
 globalThis.HTMLElement = class {};
 globalThis.customElements = { define() {}, get() {} };
-const { customParts, modelName, models } = await import(new URL("../../custom_components/curtain_studio/frontend/songs.js", import.meta.url));
+const { choices, customParts, modelName, models, previews } = await import(new URL("../../custom_components/curtain_studio/frontend/songs.js", import.meta.url));
 
 const made = (designer) => ({ designer });
 const songs = [
@@ -20,4 +20,11 @@ out.parts = { doing: parts.doing.map(([name, some]) => [name, names(some)]), don
 out.without = [customParts(songs, null).list, customParts(songs, { songs: null, error: null }).list, customParts([], { songs: [] })];
 out.names = ["maker-opal-5-6, medium, brief 18", "gpt-6.3-star, high", "maker-pearl-5-20270101", "automatic", "", undefined].map(modelName);
 out.models = models(songs);
+const several = { key: "h", title: "Twice", made: made("maker-opal-5-6"), plays: "own", drawn: ["tide"], versions: [
+  { id: "own", designer: "maker-opal-5-6, medium", made: "2026-12-28T12:00:00+00:00" }, { id: "own-20261230120000", designer: "other-6.3-star, high", made: "2026-12-30T12:00:00+00:00" }] };
+const universal = [{ id: "tide", name: "Tide" }];
+out.several = { choices: choices(several, universal).map(({ pick, name }) => [pick, name.replace(/, .*/, ", …")]), previews: previews(several, universal).map(({ id }) => id),
+  models: models([several, songs[0]]), one: choices({ versions: several.versions.slice(0, 1) }, universal)[1].name };
+const sameDay = several.versions.map((v, n) => ({ ...v, designer: "maker-opal-5-6", made: `2026-12-28T1${n}:30:00+00:00` }));
+out.sameDay = choices({ versions: sameDay }, universal).slice(1, 3).map(({ name }) => name);
 console.log(JSON.stringify(out));

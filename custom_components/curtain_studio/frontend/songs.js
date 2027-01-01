@@ -17,29 +17,41 @@ export function playerPosition(state) {
   return Math.max(0, Number(a.media_position) + Math.max(0, since));
 }
 
-/** The choices for a song, in the words of the websocket API: "" is Automatic (null there). `why`: the reason one cannot play. */
+const dayOf = (time) => new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+/** One of several choreographies that were designed for a song: "Maker Name 5.6, 28 Dec", with the time if another one would be called the same. */
+function versionName(version, all) {
+  const name = (v) => [modelName(v.designer), dayOf(v.made)].filter(Boolean).join(", ");
+  const time = new Date(version.made).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  return name(version) + (all.some((v) => v !== version && name(v) === name(version)) ? `, ${time}` : "");
+}
+
+/** The choices for a song, in the words of the websocket API: "" is Automatic (null there). `why`: the reason one cannot play. A song can have several
+ * choreographies of its own: "own" is the one that plays, and the ids of the others begin with "own-". */
 export function choices(song, universal) {
-  const reason = (pick) => song.unavailable?.[pick] || "";
+  const reason = (pick) => song.unavailable?.[pick] || "", several = (song.versions?.length || 0) > 1;
   return [
     { pick: "", name: "Automatic", about: "The first one available: the song's own, a default one, the scene." },
-    { pick: "own", name: "The song's own", about: "Made just for this song.", why: reason("own") },
+    { pick: "own", name: several ? `Own: ${versionName(song.versions[0], song.versions)}` : "The song's own", about: "Made just for this song.", why: reason("own") },
+    ...(several ? song.versions.slice(1).map((v) => ({ pick: v.id, name: `Own: ${versionName(v, song.versions)}`, about: "Made just for this song, too." })) : []),
     ...universal.map((u) => ({ pick: u.id, name: u.name, about: "Goes with any song.", why: reason(u.id) })),
     { pick: "scene", name: "Scene", about: "Shown when a song has no choreography." },
   ];
 }
 /** What a pick or `plays` is called. A choreography that the worker no longer has is known by its id only. */
 export const choiceName = (pick, universal) =>
-  ({ "": "Automatic", own: "The song's own", scene: "Scene" })[pick ?? ""] || universal.find((u) => u.id === pick)?.name || pick;
+  ({ "": "Automatic", own: "The song's own", scene: "Scene" })[pick ?? ""] || (pick.startsWith("own-") ? "The song's own" : "") || universal.find((u) => u.id === pick)?.name || pick;
 
 /** The model that designed a choreography, for people: "maker-name-5-6, medium, brief 18" is "Maker Name 5.6". */
 export function modelName(designer) {
   const id = String(designer || "").split(",")[0].trim().replace(/(\d)-(?=\d{1,2}(?!\d))/g, "$1.");
   return id.split("-").filter(Boolean).map((word) => (/^[^aeiouy\d.]+$/i.test(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1))).join(" ");
 }
-/** The models of some songs' own choreographies, with how many each of them made, the busiest first. */
+/** The models that designed a song's own choreographies. */
+export const modelsOf = (song) => [...new Set((song.versions?.length ? song.versions : [song.made]).map((one) => modelName(one?.designer)).filter(Boolean))];
+/** The models of some songs' own choreographies, with the number of songs, the busiest first. */
 export function models(songs) {
   const made = new Map();
-  for (const song of songs) if (song.made?.designer) made.set(modelName(song.made.designer), (made.get(modelName(song.made.designer)) || 0) + 1);
+  for (const name of songs.flatMap(modelsOf)) made.set(name, (made.get(name) || 0) + 1);
   return [...made].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 /**
@@ -56,8 +68,9 @@ export function customParts(songs, listed) {
 
 /** What can be previewed for a song: its own choreography and the drawings of universal ones, what plays first. */
 export function previews(song, universal) {
-  const all = [...(song.made || (song.unavailable && !song.unavailable.own) ? ["own"] : []), ...(song.drawn || [])];
-  return all.sort((a, b) => (b === song.plays) - (a === song.plays)).map((id) => ({ id, name: choiceName(id, universal) }));
+  const all = [...(song.made || (song.unavailable && !song.unavailable.own) ? ["own"] : []), ...(song.versions || []).slice(1).map((v) => v.id), ...(song.drawn || [])];
+  const named = new Map(choices(song, universal).map((c) => [c.pick, c.name]));
+  return all.sort((a, b) => (b === song.plays) - (a === song.plays)).map((id) => ({ id, name: named.get(id) || choiceName(id, universal) }));
 }
 
 /** A song's menu of choices, for the list. `choose(pick)` gets null for Automatic. */

@@ -14,14 +14,18 @@ from typing import Any
 import pytest
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.setup import async_setup_component
 
 from custom_components.curtain_studio.choreography import (
-    PLAYLIST,
     FPS,
     LEASE_S,
     MAX_FILE_BYTES,
+    NEW,
+    PICKED,
     PICTURE_BYTES,
+    PLAYLIST,
+    SIGNAL_CHOREOGRAPHY,
     STORE_KEY,
     Choreographies,
     ChoreographyError,
@@ -327,6 +331,66 @@ async def test_a_request_can_be_taken_back(desk) -> None:
     await desk.store.cancel(KEY)
     assert await desk.store.store(file()) == KEY  # it was under way and is paid for
     assert desk.store.find(track()).id == KEY
+
+
+def design(designer: str, made: str, n: int) -> bytes:
+    """One of several choreographies for SONG. Its first picture says which."""
+    return file(made=made, designer=designer, body=picture_of(n) + file_pictures()[1200:])
+
+
+def file_pictures() -> bytes:
+    return read_file(file())[1]
+
+
+async def test_a_song_keeps_all_its_choreographies_and_the_owner_switches_between_them(hass: HomeAssistant, desk) -> None:
+    """Question of the owner (2027-01-01): "if I generate it once more, will I see two own choreographies and be able to switch?" The new one replaced the
+    old one until then, and nobody could make that one again."""
+    told = []
+    async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, lambda key, change: told.append(change))
+
+    async def plays() -> int:
+        pictures = await desk.store.pictures(KEY)
+        return pictures[0] * 256 + pictures[1]
+
+    def there() -> list[tuple[str, str]]:
+        return [(v["id"][:4], v["designer"]) for v in desk.store.status()[0]["versions"]]
+
+    await desk.store.store(design("maker-a", "2026-12-28T20:00:00+01:00", 1))
+    assert there() == [("own", "maker-a")]
+    await desk.store.store(design("maker-a", "2026-12-28T20:00:00+01:00", 1))  # the worker sends it once more
+    assert there() == [("own", "maker-a")]
+    await desk.time.advance(60)
+    await desk.store.store(design("maker-b", "2026-12-30T20:00:00+01:00", 2))
+    assert await plays() == 2 and there() == [("own", "maker-b"), ("own-", "maker-a")]
+    first = desk.store.status()[0]["versions"][1]["id"]
+    assert (await desk.store.pictures(f"{KEY}:{first}"))[:2] == bytes((0, 1))  # for its preview
+    told.clear()
+    await desk.store.pick(KEY, first)
+    assert await plays() == 1 and there() == [("own", "maker-a"), ("own-", "maker-b")]
+    assert told == [NEW, PICKED] and desk.store.choice(KEY).plays == "own"  # a song that plays changes at once
+    assert len(list(desk.dir.glob("*.csch"))) == 2
+    with pytest.raises(ValueError, match="no such choreography"):
+        await desk.store.pick(KEY, first)  # it is the song's own one now
+
+    again = Choreographies(hass, desk.dossiers, desk.time, directory=str(desk.dir))
+    await again.async_load()
+    assert [v["designer"] for v in again.status()[0]["versions"]] == ["maker-a", "maker-b"] and (await again.pictures(KEY))[:2] == bytes((0, 1))
+
+    await desk.store.delete(KEY)  # the other one takes its place
+    assert await plays() == 2 and there() == [("own", "maker-b")] and len(list(desk.dir.glob("*.csch"))) == 1
+    await desk.store.delete(KEY)
+    assert not desk.store.has(KEY) and list(desk.dir.iterdir()) == []
+
+
+async def test_all_choreographies_of_a_song_move_with_it_when_it_gets_its_uri(desk) -> None:
+    by_hand = {**SONG, "uris": []}
+    for n, made in enumerate(("2026-12-28T20:00:00+01:00", "2026-12-29T20:00:00+01:00", "2026-12-30T20:00:00+01:00")):
+        await desk.store.store(file(by_hand, made=made, designer=f"maker-{n}"))  # in one second, so their ids must not be the same
+    await desk.store.adopt(track(), SONG["uris"])
+    (song,) = [s for s in desk.store.status() if s["key"] == KEY]
+    assert [v["designer"] for v in song["versions"]] == ["maker-2", "maker-1", "maker-0"]
+    assert all([await desk.store.pictures(KEY if v["id"] == "own" else f"{KEY}:{v['id']}") for v in song["versions"]])
+    assert len(list(desk.dir.iterdir())) == 3
 
 
 async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> None:

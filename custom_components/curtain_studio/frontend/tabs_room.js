@@ -49,7 +49,7 @@ async function lightFile(app, which) {
 export function songsOf(app, status, { makeSong, readLights }) {
   return status.songs.flatMap((s) => {
     const choreographies = previews(s, status.universal).map(({ id, name }) => {
-      const which = { song_key: s.key, ...(id === "own" ? {} : { universal_id: id }) }, designed = id === "own" && s.made?.lights?.designer !== "automatic";
+      const which = { song_key: s.key, ...(id === "own" ? {} : { universal_id: id }) }, designed = id.startsWith("own-") || (id === "own" && s.made?.lights?.designer !== "automatic");
       return {
         id, name,
         lights: s.lit?.includes(id) ? [{ name: designed ? "Designed for this song" : "Made for this choreography", designed, load: async () => readLights(await lightFile(app, which)) }] : [],
