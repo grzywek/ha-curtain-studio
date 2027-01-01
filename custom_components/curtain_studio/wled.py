@@ -88,6 +88,7 @@ class WledStream:
         self._fetch = fetch or web(hass, host, port)
         self._changed, self._returned = changed, returned
         self.ordinary = False  # somebody has it on as normal light
+        self.taken_at = 0.0  # when somebody switched it on or off
         self.bright = 0  # how bright that is, from 0 to 255
         self._settles = -1e9  # until then, the strip may be switched off below the stream
         self._used: asyncio.Task | None = None  # waits until he switches it off
@@ -132,7 +133,7 @@ class WledStream:
 
     def _leave_to_him(self, *, ordinary: bool, waits: bool = False) -> None:
         self.forget()
-        self.ordinary = ordinary
+        self.ordinary, self.taken_at = ordinary, self.time.now()
         self._tell(TAKEN)
         self._used = self.hass.async_create_background_task(self._follow(waits), name=f"curtain_studio strip {self.host} normal light", eager_start=False)
 

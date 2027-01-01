@@ -825,6 +825,27 @@ async def test_a_lamp_that_somebody_switches_off_is_his_until_the_next_song(rig:
     assert rig.scenes.saved == {}
 
 
+async def test_lamps_that_are_switched_off_during_a_pause_come_back_with_the_music(rig: Rig) -> None:
+    """Order (owner, 2027-01-01): pause, switch everything off, press play, and the lights play from the first beat. A lamp that he switched off while the
+    music still played is another matter."""
+    await rig.start([bulb(), bulb("desk"), bulb("door")], beats=BEATS)
+    rig.runner.play(0.0)
+    await rig.time.advance(4.1)
+    await call(rig, "turn_off", {"entity_id": "light.door"})
+    await rig.time.advance(2)
+    rig.runner.pause()
+    await rig.time.advance(0.5)  # the lamps still have the show's light
+    for name in ("sofa", "desk"):
+        await call(rig, "turn_off", {"entity_id": f"light.{name}"})
+    await rig.time.advance(5)
+    assert all(rig.hass.states.get(f"light.{name}").state == "off" for name in ("sofa", "desk"))
+    rig.runner.play(0.0)
+    played = rig.time.now()
+    await rig.time.advance(3)
+    assert rig.states() == {"sofa": PLAYING, "desk": PLAYING, "door": TAKEN}
+    assert rig.bulbs.of("light.sofa", played)[0][0] - played < 0.15
+
+
 async def test_a_lamp_that_is_taken_while_a_command_is_on_its_way_stays_his(rig: Rig) -> None:
     """How the command ends says nothing about whose lamp it is, neither when it failed nor when the lamp answers again."""
     slow = asyncio.Event()

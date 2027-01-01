@@ -138,7 +138,7 @@ These stay on:
 - a show while its song plays
 - pictures with a set duration (from the schedule, a playlist or a command with `duration`)
 
-If you pause a song and the curtain switches off, it lights up again when you play on.
+If you pause a song and the curtain switches off, it lights up again when you play on. The curtain and the lamps that you switch off yourself during the pause come back on, too.
 
 After Home Assistant restarts, a Bluetooth curtain keeps its picture until Curtain Studio shows something on it, because the curtain cannot say what it shows. A curtain by wire switches off as usual, because its board reports that the light is on.
 

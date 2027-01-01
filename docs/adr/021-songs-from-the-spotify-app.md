@@ -34,6 +34,15 @@ A capture and the source code show what his Music Assistant 2.11.2 reports for s
 
   The one-second wait is needed because a speaker also reports "paused" for up to 0.84 seconds between songs. The clock ignores the silent speaker that the listener hears the music through (docs/adr/023), because it reports "playing" again 0.2 seconds after the pause.
 
+- **The lights start with the speaker, not with the group** (added on 2027-01-01). The owner pressed play and heard music well before he saw light. The listener's recording showed why:
+  - The speaker reported "playing" within 0.1 seconds of the first sound.
+  - The group reported it 0.9 seconds after the speaker when the music had stopped for a long time, and 2.1 seconds after it when the music was paused.
+  - Spotify's position was up to 3.6 seconds ahead of the sound.
+
+  Now a song from the Spotify app starts as soon as one of the group's speakers plays it (`clock.ahead`). Its position counts from the first sound until the listener has found the exact place in the song. Songs from Music Assistant's queue still start with the group.
+
+  The curtain also hid the first beats, because it took 1.2 seconds to fade in at every start. Now, if the curtain's light was off when the song started, a choreography fades in within 0.15 seconds.
+
 ## Rejected
 
 - **Reading the song from Home Assistant's Spotify integration.** It has the id, but it needs another sign-in and asks Spotify only every 30 s.

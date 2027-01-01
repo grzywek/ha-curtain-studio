@@ -192,6 +192,7 @@ class Bulb:
         self._strike: Level | None = None  # how bright the flash on this bar is
         self._fast: HueStream | None = None  # the one that it played through
         self.ordinary = False  # somebody has it on as normal light, and until it is switched off it takes part in nothing
+        self.taken_at = 0.0  # when somebody switched it on or off
         self._unsub_off: CALLBACK_TYPE | None = None
 
     # ---------------------------------------------------------------- begin and give back
@@ -637,7 +638,7 @@ class Bulb:
         """Somebody uses the lamp: it gets no more commands and is not put back afterwards. `ordinary`: he wants it on as normal light, so it stays his
         until he switches it off. If he switched it off, it plays again with the next song."""
         self._unwatch()
-        self.ordinary = ordinary
+        self.ordinary, self.taken_at = ordinary, self.room.time.now()
         if self._unsub_off is None:
             self._unsub_off = async_track_state_change_event(self.hass, [self.entity_id], self._used)
         self._tell(TAKEN)

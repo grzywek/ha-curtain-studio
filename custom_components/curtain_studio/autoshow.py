@@ -53,7 +53,7 @@ from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, apply_exact_beats
 from .choreography import OWN as OWN_CHOREOGRAPHY, SIGNAL_CHOREOGRAPHY, Choreographies, ChoreographyError, what
-from .clock import Track, in_music_assistant
+from .clock import PLAYING, Track, ahead, in_music_assistant, player_state
 from .const import DOMAIN
 from .cover import COVER_LABEL, CoverMissing, cover_colours, cover_show, player_cover
 from .draft import FALLBACK_LABEL, LIVE_LABEL, RULES_LABEL, fallback_show, make_draft, make_live_draft
@@ -62,7 +62,7 @@ from .ma import MusicAssistantMissing, PlayingTrack, analyse_with_beats, analysi
 from .milkdrop import RelayBeats, collect_beats
 from .place import speed
 from .prelude import select_style
-from .runner import ShowManager, ShowRunner
+from .runner import LaneWorker, ShowManager, ShowRunner
 from .scene_colors import OWN
 from .showmodel import KIND_CURTAIN, MAX_SONG_S, SIGNAL_SHOWS, ShowStore, downbeats, normalize_show, track_matches
 
@@ -153,6 +153,10 @@ class AutoShows:
         self._on = True  # light with music (docs/adr/045). While it is off, songs are followed and recorded as before, but get no lights
         self._keys: dict[str, str | None] = {}
         self._lost: set[str] = set()  # players whose lights went to the television while they were paused (tv.py)
+        self._dark: dict[str, CurtainEngine] = {}  # by player: a curtain that somebody switched off while the music was paused
+        self._speakers: set[str] = set()  # in the groups that are followed
+        self._unsub_speakers: CALLBACK_TYPE | None = None
+        manager.left_in_pause = self._left_in_pause
         self._tracks: dict[str, Track] = {}  # the same song with its length, which may be corrected
         self._tasks: dict[str, asyncio.Task] = {}
         # Per player, while its song's scene plays: the task that reads the cover, the colours it found, or why there are none.
@@ -202,10 +206,11 @@ class AutoShows:
             self.plays.follow(players)
         if players:
             self._unsub_state = async_track_state_change_event(self.hass, list(players), self._state_event)
+        self._follow_speakers()
         for player in sorted(new):
             self._set(player, "idle", None)
             # A song that already plays gets its show now (Home Assistant restarted, or auto shows just turned on).
-            self._consider(player, self.hass.states.get(player))
+            self._consider(player, player_state(self.hass, player))
         self._let_go()
 
     @property
@@ -217,7 +222,7 @@ class AutoShows:
     def _switched(self, player: str) -> None:
         """Light with music was switched on or off while this player may play a song."""
         begun = self._tasks.get(player)
-        key, state = self._keys.get(player), self.hass.states.get(player)
+        key, state = self._keys.get(player), player_state(self.hass, player)
         self._cancel(player)
         if key is not None and state is not None and (track := Track.from_state(state)) is not None and song_key(track) == key:
             self._tasks[player] = self.hass.async_create_background_task(
@@ -234,10 +239,11 @@ class AutoShows:
                 await runner.stop("light with music is off")
 
     async def shutdown(self) -> None:
-        for unsub in (self._unsub_state, self._unsub_signal, self._unsub_arrived):
+        for unsub in (self._unsub_state, self._unsub_signal, self._unsub_arrived, self._unsub_speakers):
             if unsub is not None:
                 unsub()
-        self._unsub_state = self._unsub_signal = self._unsub_arrived = None
+        self._unsub_state = self._unsub_signal = self._unsub_arrived = self._unsub_speakers = None
+        self._speakers = set()
         if self.capture is not None:
             await self.capture.shutdown()
         tasks = [*self._tasks.values(), *self._cover_tasks.values(), *self._beat_tasks.values(), *(task for _key, task in self._tap_bars.values())]
@@ -265,7 +271,35 @@ class AutoShows:
     @callback
     def _state_event(self, event: Event[EventStateChangedData]) -> None:
         self._note_played_through(event.data["old_state"], event.data["new_state"])
-        self._consider(event.data["entity_id"], event.data["new_state"])
+        self._follow_speakers()
+        self._consider(event.data["entity_id"], ahead(self.hass, event.data["new_state"]) or event.data["new_state"])
+        self._let_go()
+
+    @callback
+    def _follow_speakers(self) -> None:
+        """A speaker says up to 2 s before its group that a song plays (clock.ahead)."""
+        speakers = {m for p in self._players if (state := self.hass.states.get(p)) is not None for m in state.attributes.get("group_members") or []}
+        speakers -= set(self._players)
+        if speakers == self._speakers:
+            return
+        self._speakers = speakers
+        if self._unsub_speakers is not None:
+            self._unsub_speakers()
+            self._unsub_speakers = None
+        if speakers:
+            self._unsub_speakers = async_track_state_change_event(self.hass, sorted(speakers), self._speaker_event)
+
+    @callback
+    def _speaker_event(self, event: Event[EventStateChangedData]) -> None:
+        old, new = event.data["old_state"], event.data["new_state"]
+        if (old.state if old is not None else None) == (new.state if new is not None else None):
+            return
+        for player in self._players:
+            state = self.hass.states.get(player)
+            if state is None or event.data["entity_id"] not in (state.attributes.get("group_members") or []):
+                continue
+            if new is not None and new.state == PLAYING or state.state not in ACTIVE:  # else the group is the one to say that the song is over
+                self._consider(player, ahead(self.hass, state) or state)
         self._let_go()
 
     @callback
@@ -307,7 +341,7 @@ class AutoShows:
             return {fx.id for fx in self.manager.resolve_fixtures((settings.get(one) or {}).get("fixtures"))[0]}
 
         def together(one: str) -> set[str]:
-            state = self.hass.states.get(one)
+            state = player_state(self.hass, one)
             return {one, *(state.attributes.get("group_members") or [])} if state is not None and self._plays_here(state) else set()
 
         mine, group = lights(player), together(player)
@@ -322,7 +356,7 @@ class AutoShows:
     @callback
     def _give_way(self, player: str, leader: str) -> None:
         """The leader's shows take the lights. This player starts none until it plays on its own again."""
-        state = self.hass.states.get(leader)
+        state = player_state(self.hass, leader)
         line = f"{state.name if state is not None else leader} runs these lights. Both play the same music."
         if (self.status.get(player) or {}).get("line") == line:
             return
@@ -340,7 +374,7 @@ class AutoShows:
         """Who gave way gets its lights back once its leader stopped, left the group or has its auto shows off. Its own next report could be minutes away."""
         for player in self._players:
             if self.status[player]["state"] == "led" and self._leader(player) == player:
-                self._consider(player, self.hass.states.get(player))
+                self._consider(player, player_state(self.hass, player))
 
     async def _hand_over(self, player: str, leader: str, begun: asyncio.Task | None, line: str) -> None:
         """End the shows of a player that gives way. Before the two were in one group, its show may have taken the lights from the leader's."""
@@ -355,18 +389,29 @@ class AutoShows:
         task = self._tasks.get(leader)
         if self._keys.get(leader) and not self.manager.running_on(leader) and (task is None or task.done()):
             self._keys[leader] = None
-            self._consider(leader, self.hass.states.get(leader))
+            self._consider(leader, player_state(self.hass, leader))
 
     @callback
     def look_again(self) -> None:
         """The light test is over: songs get their lights again."""
         for player in self._players:
-            self._consider(player, self.hass.states.get(player))
+            self._consider(player, player_state(self.hass, player))
 
     @callback
     def lost_lights(self, player: str) -> None:
         """The television took the lights while this player was paused. Its song gets them back when it plays on."""
         self._lost.add(player)
+
+    @callback
+    def _left_in_pause(self, runner: ShowRunner, worker: LaneWorker) -> None:
+        if runner.trigger == "auto" and worker.fixture.kind == KIND_CURTAIN:
+            self._dark[runner.player] = worker.fixture.engine
+
+    def _is_dark(self, player: str) -> bool:
+        """Whether somebody switched the curtain off during the pause that is over now. He wanted a dark room for the silence, and the song gets it back. If
+        he put something else on it, it stays his."""
+        engine = self._dark.pop(player, None)
+        return engine is not None and not engine.running and engine.link.state.get("power") is False
 
     @callback
     def _consider(self, player: str, state: State | None) -> None:
@@ -384,7 +429,7 @@ class AutoShows:
             self._give_way(player, leader)
             return
         for other in self._players:
-            if other != player and self._plays_here(self.hass.states.get(other)) and self._leader(other) == player:
+            if other != player and self._plays_here(player_state(self.hass, other)) and self._leader(other) == player:
                 self._give_way(other, player)
         if state.state not in STARTED:
             return  # paused or buffering: a running show pauses with the player
@@ -396,7 +441,7 @@ class AutoShows:
             self._heard_length(player, track, key)
             if self.capture is not None:
                 self.capture.goes_on(player, track)
-            if player in self._lost and not self.manager.running_on(player):
+            if (player in self._lost and not self.manager.running_on(player)) or self._is_dark(player):
                 self._lost.discard(player)
                 self._cancel(player)
                 self._tasks[player] = self.hass.async_create_background_task(
@@ -404,6 +449,7 @@ class AutoShows:
                 )
             return
         self._lost.discard(player)
+        self._dark.pop(player, None)
         self._keys[player], self._tracks[player] = key, track
         self._cancel(player)
         if self.capture is not None:
@@ -437,7 +483,7 @@ class AutoShows:
         if self.choreographies is None:
             return
         for player in self._players:
-            state = self.hass.states.get(player)
+            state = player_state(self.hass, player)
             track = Track.from_state(state)
             if state is None or state.state not in ACTIVE or track is None:
                 continue
@@ -476,7 +522,7 @@ class AutoShows:
 
     def _still(self, player: str, key: str) -> bool:
         """Whether the player still plays the song this run is for."""
-        state = self.hass.states.get(player)
+        state = player_state(self.hass, player)
         return self._keys.get(player) == key and state is not None and state.state in ACTIVE and song_key(Track.from_state(state)) == key
 
     @callback
@@ -538,7 +584,7 @@ class AutoShows:
     def _beat_light_changed(self) -> None:
         """The owner may have switched the beat light on while a song plays: its show may not know the beats yet."""
         for player in self._players:
-            key, track = self._keys.get(player), Track.from_state(self.hass.states.get(player))
+            key, track = self._keys.get(player), Track.from_state(player_state(self.hass, player))
             running, asked = self._tasks.get(player), self._beat_tasks.get(player)
             if key is None or track is None or any(task is not None and not task.done() for task in (running, asked)):
                 continue  # a show that is being made looks for its beats itself
@@ -595,7 +641,7 @@ class AutoShows:
     def bars_to_tap(self, player: str) -> tuple[list[float], str, bool]:
         """The bars of the song that plays, for the owner's taps (ws_sync.py), whether or not the beat light is on: the bars, why there
         are none, and whether they are still being looked up. The first call for a song starts that."""
-        track = Track.from_state(self.hass.states.get(player))
+        track = Track.from_state(player_state(self.hass, player))
         key = song_key(track)
         if track is None or not key:
             return [], "", False

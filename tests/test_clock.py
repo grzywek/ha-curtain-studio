@@ -190,7 +190,7 @@ class Group:
 
     def __init__(self, hass: HomeAssistant, *members: str) -> None:
         self.hass, self.time, self.members, self.told = hass, FakeTime(), list(members or (SILENT, SPEAKER)), []
-        hass.data.setdefault(DOMAIN, {})["shows"] = SimpleNamespace(listeners=lambda: {PLAYER: {"address": "http://192.0.2.10:8791", "speaker": SILENT}})
+        hass.data.setdefault(DOMAIN, {})["shows"] = SimpleNamespace(usual_delay=lambda _player: 0.78, live_delay=lambda _player: 0.78, listeners=lambda: {PLAYER: {"address": "http://192.0.2.10:8791", "speaker": SILENT}})
         self.reported = self.time.utcnow()
         for member in self.members:
             hass.states.async_set(member, "playing")
@@ -232,10 +232,9 @@ async def test_the_clock_stops_with_the_speaker_of_a_group_that_says_it_plays(ha
     assert group.told == ["pause", "resume"] and group.clock.playing
     assert group.clock.position() == pytest.approx(20.6)
     await group.time.advance(5)
-    group.says("playing")
     hass.states.async_set(PLAYER, "playing", {**hass.states.get(PLAYER).attributes, "volume_level": 0.4})  # with the position from before the pause
     await hass.async_block_till_done()
-    assert group.told == ["pause", "resume"] and group.clock.position() == pytest.approx(25.6)
+    assert group.told == ["pause", "resume", "glide"] and group.clock.position() == pytest.approx(25.6)
     group.clock.stop()
 
 
@@ -304,4 +303,80 @@ async def test_a_pause_that_the_group_tells_of_is_told_once(hass: HomeAssistant)
     group.says("playing", "Paper Tide")
     await hass.async_block_till_done()
     assert group.clock.playing
+    group.clock.stop()
+
+
+# -------------------------------------------------------------- and a speaker that plays before its group says so
+async def begins(group: Group, title: str = "Neon Harbour", *, position: int = 0) -> None:
+    """The speaker plays a song, and its group has not said so yet."""
+    group.hass.states.async_set(SPEAKER, "playing", {
+        "media_content_id": "spotify_connect://audio_source/main", "media_title": title, "media_artist": "The Fake Lanterns", "media_duration": 180,
+        "media_position": position, "media_position_updated_at": group.time.utcnow(),
+    })
+    await group.hass.async_block_till_done()
+
+
+async def test_a_song_begins_with_the_speaker_and_not_with_its_group(hass: HomeAssistant) -> None:
+    """Measured on 2027-01-01 with the listener: the music was heard at 49.22 s, the speaker said so at 49.26 and the group at 50.19. Spotify had counted
+    since 44.9, so its position was 3.6 s ahead of the sound."""
+    group = Group(hass)
+    group.says("idle")
+    await group.speaker("idle")
+    await group.time.advance(30)
+    assert group.told == ["gone"]
+    group.reported = group.time.utcnow()
+    group.says("idle")
+    await group.time.advance(4.3)
+    await begins(group)
+    assert group.told == ["gone", "resume"] and group.clock.playing
+    heard = group.clock.position() - 0.78  # the show takes the usual delay off
+    assert heard == pytest.approx(0.5)
+    await group.time.advance(0.93)
+    group.says("playing")  # with a position that is 5.2 s old by now
+    await hass.async_block_till_done()
+    assert group.told == ["gone", "resume", "glide"] and group.clock.position() - 0.78 == pytest.approx(1.43)
+    group.reported = group.time.utcnow()
+    group.says("playing")  # somebody went back to the start
+    await hass.async_block_till_done()
+    assert group.told[-1] == "seek" and group.clock.position() == pytest.approx(0)
+    group.clock.stop()
+
+
+async def test_a_song_goes_on_with_the_speaker_after_a_pause(hass: HomeAssistant) -> None:
+    group = Group(hass)
+    await group.time.advance(20)
+    group.reported = group.time.utcnow()
+    hass.states.async_set(PLAYER, "paused", {**hass.states.get(PLAYER).attributes, "media_position": 20, "media_position_updated_at": group.reported})
+    await group.speaker("paused")
+    await group.time.advance(10)
+    assert group.told == ["pause"]
+    await begins(group, position=20)
+    assert group.told == ["pause", "resume"]
+    at = group.clock.position()
+    assert at == pytest.approx(20.6)
+    await group.time.advance(2.1)
+    hass.states.async_set(PLAYER, "playing", hass.states.get(PLAYER).attributes)
+    await hass.async_block_till_done()
+    assert group.told == ["pause", "resume", "glide"] and group.clock.position() == pytest.approx(at + 2.1)
+    group.clock.stop()
+
+
+async def test_a_speaker_that_names_another_song_than_its_group_is_not_ahead(hass: HomeAssistant) -> None:
+    """For a moment, each of them may still have the song before."""
+    group = Group(hass)
+    group.says("idle")
+    await group.speaker("idle")
+    await begins(group, "Paper Tide")
+    assert group.told == ["gone"] and not group.clock.playing
+    group.clock.stop()
+
+
+async def test_a_song_that_began_with_the_speaker_ends_with_it(hass: HomeAssistant) -> None:
+    group = Group(hass)
+    group.says("idle")
+    await group.speaker("idle")
+    await begins(group)
+    await group.time.advance(0.4)
+    await group.speaker("idle")  # and the group never said that it plays
+    assert group.told == ["gone", "resume", "gone"]
     group.clock.stop()

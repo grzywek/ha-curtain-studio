@@ -176,6 +176,7 @@ class RoomLamps:
         self._kept = 1.0, 1.0, -1e9, 0.0  # the share of their light that all lamps kept, the one that they keep now, since when, and how long the way takes
         self._other_show = False  # a show has not played yet, so nobody knows whether its song is a new one
         self._other_song = False  # it is, so what somebody took in the last one is free
+        self._paused_at: float | None = None  # since when the music is paused. Who switches the lamps off then wants them back with the music
         self._arrange(lamps)
 
     # ---------------------------------------------------------------- what the lamps ask
@@ -350,6 +351,8 @@ class RoomLamps:
     @callback
     def poke(self, kind: str) -> None:
         """The clock changed: "start", "seek", "pause", "resume" or "glide" (clock.SongClock)."""
+        if kind == "pause" and self.runner is not None:
+            self._paused_at = self.runner.clock.paused_at
         self._look(jumped=kind in ("start", "seek"))
         self.wake.set()
 
@@ -509,6 +512,14 @@ class RoomLamps:
                     for each in self._controllers.values():
                         each.stream.free()
                     await asyncio.gather(*(bulb.free() for bulb in self._bulbs.values()))
+                    self._paused_at = None
+                    self._begin()
+                elif self._paused_at is not None:
+                    since, self._paused_at = self._paused_at, None
+                    for each in self._controllers.values():
+                        if each.stream.taken_at >= since:
+                            each.stream.free()
+                    await asyncio.gather(*(bulb.free() for bulb in self._bulbs.values() if bulb.taken_at >= since))
                     self._begin()
                 await self._sleep(None)
             elif not self._lit:

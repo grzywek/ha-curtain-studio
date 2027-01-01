@@ -22,6 +22,12 @@ Three things stood in the way:
 - A lamp that somebody switches off while it plays stays dark until the next song, as before.
 - A lamp that was on before the first song still joins the show. People forget lights, and a party must not lack half of its lamps.
 
+**Lamps and the curtain that somebody switches off during a pause come back when the music plays again** (added on 2027-01-01). The owner wants to pause a song, switch everything off and press play, and have the lights start with the first beat.
+
+- **Switched off during the pause:** the lamp or the curtain comes back on play, because the pause counts as the end of a song for it.
+- **A lamp switched off while the music played:** it stays dark until the next song, as before.
+- **Another picture put on the curtain during the pause:** that picture stays.
+
 **The action `release_lamps`** takes lamps out of the show right before a button switches them on. Without it, a strip that was already on as white light, covered by the show, would look unchanged to its controller. The attribute `playing` of *Light with music* tells a button which lamps are in the show.
 
 **The action `rejoin_lamps`** is the way back (added later the same day). When the owner switched a strip off, it was dark for up to three seconds before the show took it again: Curtain Studio had to notice it first, and then to wait whether the whole room goes dark. With the action, a strip passes from its white straight into the show, and its own light is switched off below the stream. A Hue lamp passes over inside the stream.

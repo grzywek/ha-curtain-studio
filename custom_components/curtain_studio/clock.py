@@ -19,7 +19,9 @@ position that moves smoothly between updates:
   second at every pause. After a pause, the first report may still have the time
   from before it, and the song would seem to have played on;
 - a group can go on saying that it plays while its speakers are paused. The clock
-  stops with the speakers, and goes on with the first one that plays.
+  stops with the speakers, and goes on with the first one that plays;
+- a group also says late that a song begins. Its speaker says so as soon as it is
+  heard, so a song from a live source begins with the speaker (`ahead`).
 
 All show code reads time through a TimeSource, so the tests can run whole
 shows on a virtual clock.
@@ -49,6 +51,10 @@ RESUMED_S = 2.7  # Home Assistant tells so much later that a song of a live sour
 # speaker was "paused" at once (2027-01-01). Around a new song, a speaker is paused for up to 0.84 s while the group plays, and that is no pause.
 SPEAKERS_REST_S = 1.0
 SPEAKER_RESUMED_S = 0.6  # a speaker tells 2.1 s before its group that the song goes on
+# Measured with the listener on 2027-01-01: when a speaker says that it plays, it is so far in the song. Its group says so 0.9 s later after a long
+# silence, and 2.1 s later when the song was chosen during a pause. Until then, all lights waited while the music could be heard already.
+BEGUN_S, BEGUN_IN_PAUSE_S = 0.5, 1.0
+SAME_PLACE_S = 1.5  # a place reported after a pause that is as near as this is the one where the song was paused
 
 PLAYING = "playing"
 PAUSED_STATES = ("paused", "buffering")
@@ -214,6 +220,41 @@ def in_music_assistant(state: State) -> bool:
     return state.attributes.get("mass_player_type") is not None
 
 
+def speakers(hass: HomeAssistant, state: State | None) -> list[State]:
+    """The speakers of a group that can be heard. The listener's silent one is none of them: it says "playing" during a pause, too."""
+    shows = hass.data.get(DOMAIN, {}).get("shows")
+    silent = {one["speaker"] for one in shows.listeners().values()} if shows is not None else set()
+    members = (state.attributes.get("group_members") or []) if state is not None else []
+    return [found for member in members if member not in silent and (found := hass.states.get(member)) is not None]
+
+
+def ahead(hass: HomeAssistant, state: State | None) -> State | None:
+    """What a group is going to say in a moment: that it plays. One of its speakers plays this song of a live source already. None: nothing of the kind."""
+    if state is None or state.state == PLAYING or not in_music_assistant(state):
+        return None
+    track = Track.from_state(state)
+    if not track.source or not track.title:
+        return None
+    for speaker in speakers(hass, state):
+        if speaker.entity_id != state.entity_id and speaker.state == PLAYING and track.same_song(Track.from_state(speaker)):
+            place = max((state, speaker), key=_reported_at).attributes
+            return State(state.entity_id, PLAYING, {
+                **state.attributes, "media_position": place.get("media_position"), "media_position_updated_at": place.get("media_position_updated_at"),
+            })
+    return None
+
+
+def player_state(hass: HomeAssistant, player: str) -> State | None:
+    """A player's state, and a group's as soon as its speaker plays."""
+    state = hass.states.get(player)
+    return ahead(hass, state) or state
+
+
+def _reported_at(state: State) -> float:
+    at = _as_datetime(state.attributes.get("media_position_updated_at"))
+    return at.timestamp() if at is not None else 0.0
+
+
 def _cut_off(state: State) -> bool:
     """Whether the player's positions are whole seconds with the rest cut off: Home Assistant does that for Music Assistant's players."""
     return in_music_assistant(state)
@@ -247,6 +288,7 @@ class SongClock:
         self._glide_start = 0.0
         self._glide_len = 0.0
         self.jumped = 0.0  # how far the last jump went, in seconds: ahead or back (docs/adr/030)
+        self.paused_at = 0.0  # when (monotonic seconds) the last pause began. The clock may learn of it a second later
         self._listeners: set[Callable[[str], None]] = set()
 
     # ----------------------------------------------------------------- set-up
@@ -325,18 +367,13 @@ class MediaClock(SongClock):
         self.hass = hass
         self.entity_id = entity_id
         self._unsub: CALLBACK_TYPE | None = None
-        self._paused_at = 0.0
         self._paused_report: datetime | None = None  # when the position was reported that a pause began with
         self._members: list[str] = []  # the players in the group, if this is one
         self._unsub_members: CALLBACK_TYPE | None = None
         self._rest_since: float | None = None  # since when none of the group's speakers plays and one is paused
         self._resting = False  # that is a pause, whatever the group says
         self._rest_task: asyncio.Task | None = None
-
-    @property
-    def paused_at(self) -> float:
-        """When (monotonic seconds) the last pause began. The clock may learn of it a second later."""
-        return self._paused_at
+        self._unsaid = False  # the song began with the speaker, and the group has not said so yet
 
     @callback
     def start(self) -> None:
@@ -380,12 +417,13 @@ class MediaClock(SongClock):
     @callback
     def _member_event(self, _event: Event[EventStateChangedData]) -> None:
         self._look_at_speakers()
+        state = self.hass.states.get(self.entity_id)
+        if state is not None and state.state != PLAYING and (self.playing or ahead(self.hass, state) is not None):
+            self.update(state)  # the speaker is ahead of its group, or it was and has stopped
 
     @callback
     def _look_at_speakers(self) -> None:
-        shows = self.hass.data.get(DOMAIN, {}).get("shows")
-        silent = {one["speaker"] for one in shows.listeners().values()} if shows is not None else set()  # it says "playing" during a pause, too
-        states = [s.state for m in self._members if m not in silent and (s := self.hass.states.get(m)) is not None]
+        states = [s.state for s in speakers(self.hass, self.hass.states.get(self.entity_id))]
         if not states or PLAYING in states:
             self._forget_rest()
         elif "paused" in states and self._rest_since is None:
@@ -414,7 +452,7 @@ class MediaClock(SongClock):
                 self.update(state, SPEAKER_RESUMED_S)
 
     def _pause(self, since: float, state: State | None) -> None:
-        self.playing, self._paused_at = False, since
+        self.playing, self.paused_at = False, since
         self._paused_report = _as_datetime(state.attributes.get("media_position_updated_at")) if state is not None else None
 
     # --------------------------------------------------------------- updates
@@ -426,14 +464,16 @@ class MediaClock(SongClock):
     def _apply(self, state: State | None, late: float) -> str | None:
         now = self.time.now()
         current = self.position(now)
+        if (early := ahead(self.hass, state)) is not None:
+            return self._begin_early(early, now, current, in_pause=state.state in PAUSED_STATES)
         track = Track.from_state(state)
         if state is None or state.state not in (PLAYING, *PAUSED_STATES):
             was_active = self.active
-            self.active = self.playing = False
+            self.active = self.playing = self._unsaid = False
             self._anchor_pos, self._anchor_mono, self._glide_err = current, now, 0.0
             return "gone" if was_active else None
         if self.track is not None and self.active and not self.track.same_song(track):
-            self.track = track
+            self.track, self._unsaid = track, False
             self._anchor(state, now, current, jump=True)
             self.playing = state.state == PLAYING
             if self.playing and self._resting:
@@ -448,7 +488,7 @@ class MediaClock(SongClock):
             self.playing = False
             reported = self._reported(state, now, playing=False)
             if was_playing or not was_active:
-                self._paused_at = now
+                self.paused_at = now
             self._paused_report = _as_datetime(state.attributes.get("media_position_updated_at"))
             known = reported is None or (was_active and _cut_off(state) and _says_no_more(reported, current))
             self._anchor_pos = current if known else reported
@@ -456,15 +496,40 @@ class MediaClock(SongClock):
             return "pause" if was_playing or not was_active else None
         self.playing = True
         if not was_playing and was_active and self._is_from_before_the_pause(state):
-            on = min(late, now - self._paused_at) if track is not None and track.source else 0.0
+            on = min(late, now - self.paused_at) if track is not None and track.source else 0.0
             self._anchor_at(current + on, now, current, jump=True)
             return "resume"
+        if self._unsaid:  # the group says it at last. Spotify has counted from the moment of "play", up to 3.6 s before the first sound
+            self._unsaid, self._paused_report = False, _as_datetime(state.attributes.get("media_position_updated_at"))
         if was_playing and self._is_from_before_the_pause(state):
-            return None  # only the volume changed, for example: this position is as old as the pause is long
+            return "glide"  # only the volume changed, for example: this position is as old as the pause is long
         jumped = self._anchor(state, now, current, jump=not was_playing)
         if not was_playing:
             return "resume"
         return "seek" if jumped else "glide"
+
+    def _begin_early(self, state: State, now: float, current: float, *, in_pause: bool) -> str | None:
+        """The speaker plays, and its group still says something else. The place counts from what is heard, and not from what Spotify reports."""
+        track = Track.from_state(state)
+        same = self.active and self.track is not None and self.track.same_song(track)
+        if same and self.playing:
+            return None
+        other = self.active and not same
+        reported = self._reported(state, now, playing=False)
+        if same and (reported is None or abs(reported - current) < SAME_PLACE_S or self._is_from_before_the_pause(state)):
+            at = current + min(SPEAKER_RESUMED_S, now - self.paused_at)
+        else:
+            at = (reported or 0.0) + (BEGUN_IN_PAUSE_S if in_pause else BEGUN_S) + self._usual_delay()
+        self.track, self.active, self.playing, self._unsaid = track, True, True, True
+        self._anchor_at(at, now, current, jump=True)
+        return "track" if other else "resume"
+
+    def _usual_delay(self) -> float:
+        """Whoever asks for the place takes off how much later than reported the player is heard. That is not in a place that was heard."""
+        shows = self.hass.data.get(DOMAIN, {}).get("shows")
+        if shows is None:
+            return 0.0
+        return shows.player_offset(self.entity_id) if shows.live_delay(self.entity_id) is None else shows.usual_delay(self.entity_id)
 
     def _reported(self, state: State, now: float, *, playing: bool) -> float | None:
         """The reported position, extrapolated to `now` when playing."""
@@ -515,6 +580,8 @@ class PushedClock(SongClock):
         current = self.position(now)
         was_playing, was_active = self.playing, self.active
         if not playing:
+            if was_playing:
+                self.paused_at = now
             self.playing = False
             self._anchor_pos, self._anchor_mono, self._glide_err = position, now, 0.0
             self.active = True

@@ -642,3 +642,68 @@ async def test_a_scene_follows_the_mode_too(hass: HomeAssistant, rig) -> None:
     usual = [sum(rig.board.rows(k)) for k in range(len(rig.board.times) - 60, len(rig.board.times))]
     assert max(calm) < 0.85 * max(usual)
     assert max(abs(a - b) for a, b in zip(calm, calm[1:], strict=False)) < 0.5 * max(abs(a - b) for a, b in zip(usual, usual[1:], strict=False))
+
+
+# ------------------------------------------------------------------ from the first beat
+SPEAKER = "media_player.speaker_of_the_group"
+
+
+def spotify(hass: HomeAssistant, stage, state: str, speaker: str, *, position: int = 0, at: Any = None) -> None:
+    """A song from the Spotify app on a group with one speaker."""
+    t, attrs = track(), {}
+    attrs = {
+        "media_content_id": "spotify_connect://audio_source/group", "media_title": t["name"], "media_artist": t["artists"][0]["name"], "media_duration": t["duration"],
+        "media_position": position, "media_position_updated_at": at or stage.time.utcnow(), "mass_player_type": "group", "group_members": [SPEAKER],
+    }
+    hass.states.async_set(SPEAKER, speaker, {**attrs, "mass_player_type": "player"})
+    hass.states.async_set(MA_PLAYER, state, attrs)
+
+
+async def test_the_lights_begin_with_the_speaker_and_not_with_its_group(hass: HomeAssistant, stage) -> None:
+    """Order (owner, 2027-01-01): "I hear music, and only after a longer moment the lights come in". The group says 0.9 s later than its speaker that it plays,
+    and after a pause 2.1 s."""
+    await stage.choreographies.store(file(song_of(track())))
+    spotify(hass, stage, "idle", "idle")
+    await hass.async_block_till_done()
+    await stage.time.advance(5)
+    assert not stage.manager.runners
+    pressed, began = stage.time.utcnow(), stage.time.now()
+    spotify(hass, stage, "idle", "playing", at=pressed)
+    await hass.async_block_till_done()
+    await settle(stage, "choreography")
+    (runner,) = stage.manager.runners.values()
+    await stage.time.advance(0.5)
+    assert stage.board.times[0] - began < 0.25  # 0.2 s of it is for the board, whose light was off
+    assert number(stage.board.rows()) > 0  # and it shows the song's own light by now, not a slow way out of the dark
+    await stage.time.run_until(began + 0.93)
+    spotify(hass, stage, "playing", "playing", at=pressed)
+    await hass.async_block_till_done()
+    await stage.time.run_until(began + 6)
+    assert list(stage.manager.runners.values()) == [runner] and runner.jumps == 0
+    assert abs(number(stage.board.rows()) / FPS - (stage.board.times[-1] - began + 0.5 + stage.engine.ahead)) < 2 / FPS
+
+
+@pytest.mark.parametrize("other", [False, True])
+async def test_a_curtain_that_is_switched_off_during_a_pause_comes_back_with_the_music(hass: HomeAssistant, stage, other: bool) -> None:
+    """Pause, everything off, play. `other`: somebody puts something else on the curtain meanwhile, and it stays."""
+    await stage.choreographies.store(file(song_of(track())))
+    spotify(hass, stage, "playing", "playing")
+    await settle(stage, "choreography")
+    await stage.time.advance(5)
+    spotify(hass, stage, "paused", "paused", position=5)
+    await hass.async_block_till_done()
+    await stage.time.advance(3)
+    stage.board.report("off")
+    await hass.async_block_till_done()
+    await stage.time.advance(4)
+    assert not stage.manager.runners and hass.states.get(stage.board.entity_id).state == "off"
+    if other:
+        await stage.engine.start("his own picture", lambda: stage.time.wait([stage.engine.stopping], None))
+        await stage.time.advance(1)
+    sent, played = len(stage.board.times), stage.time.now()
+    spotify(hass, stage, "paused", "playing", position=5, at=stage.time.utcnow())
+    await hass.async_block_till_done()
+    await stage.time.advance(2)
+    assert bool(stage.manager.runners) is not other
+    if not other:
+        assert stage.board.times[sent] - played < 0.3

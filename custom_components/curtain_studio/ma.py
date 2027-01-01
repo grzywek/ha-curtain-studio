@@ -56,7 +56,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .analysis import AnalysisError, analyse_music_assistant, apply_exact_beats
-from .clock import REAL_TIME, MediaClock, TimeSource, Track, plain, short_title
+from .clock import REAL_TIME, MediaClock, TimeSource, Track, plain, player_state, short_title
 from .const import DOMAIN
 from .milkdrop import RelayBeats, collect_beats
 
@@ -441,7 +441,7 @@ async def fetch_song(hass: HomeAssistant, player: str, *, lookup_lyrics: bool = 
     are the track's ``metadata.lrc_lyrics`` and ``metadata.lyrics``, unchanged, or None. If it has none,
     `lookup_lyrics` asks Music Assistant's lyrics providers. Music Assistant stores no language for lyrics, so ``language`` is None. Raises
     MusicAssistantMissing like fetch_playing()."""
-    state = hass.states.get(player)
+    state = player_state(hass, player)
     if state is None:
         raise MusicAssistantMissing("unknown_player", f"{player} does not exist.")
     mass = find_client(hass, player)
@@ -491,7 +491,7 @@ async def fetch_playing(
     when the track has none (slower; off for auto shows). Every raw response goes into
     `raw` when given (for captures)."""
     raw = raw if raw is not None else {}
-    state = hass.states.get(player)
+    state = player_state(hass, player)
     if state is None:
         raise MusicAssistantMissing("unknown_player", f"{player} does not exist.")
     mass = find_client(hass, player)  # the most basic reason first: no Music Assistant, or not its player

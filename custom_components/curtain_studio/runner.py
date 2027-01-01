@@ -16,7 +16,7 @@ One ShowRunner per running show, one lane worker per fixture (plan, *Runner*):
 - Lights are snapshot with scene.create when the show starts and restored when
   it ends, stops, or the song changes.
 
-On a curtain by wire, looks fade into each other (docs/adr/015): START_FADE_S when a show starts, LOOK_FADE_S from one look
+On a curtain by wire, looks fade into each other (docs/adr/015): START_FADE_S when a show starts (DARK_FADE_S if the curtain was dark), LOOK_FADE_S from one look
 to the next, starting exactly on the cue. The scene of the same song goes on without a fade when its beats arrive. When a song
 is over, its scene moves on for up to BETWEEN_S, until the next show takes the curtain.
 
@@ -62,7 +62,7 @@ from .budget import (
 from . import moods
 from .ahead import SURE_S, Ahead
 from .choreography import FPS, PICTURE_BYTES
-from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track, in_music_assistant
+from .clock import GLIDE_LIMIT, REAL_TIME, MediaClock, SongClock, TimeSource, Track, in_music_assistant, player_state
 from .color import frame_light
 from .const import DOMAIN
 from .fixtures import CurtainFixture, LightFixture, LightSnapshot
@@ -94,6 +94,7 @@ MAX_REPORTS = 100
 EPS = 1e-3
 PULSE_FALL_S = 0.2
 LOOK_FADE_S = 0.65  # the owner approved it on the curtain (2026-12-25)
+DARK_FADE_S = 0.15  # a song's pictures that begin on a dark curtain: with START_FADE_S, its first beats could hardly be seen (the owner, 2027-01-01)
 BETWEEN_S = 10.0  # a scene moves on that long after its song
 FOLLOWS = ("prelude", "choreography")  # looks whose pictures are for one moment of the song
 MOVES_ON = (*FOLLOWS, "ground")  # looks made for a song, which do so
@@ -606,6 +607,8 @@ class ShowRunner:
         self.counts["fixtures_left"] += 1
         self.errors.append(f"{worker.fixture.name} left the show: {why}")
         self.note("left", self.errors[-1], "warn")
+        if self.state == "paused":
+            self.manager.left_in_pause(self, worker)
         if all(w.finished for w in self.workers):
             self._request_stop(NO_FIXTURE_LEFT)
 
@@ -749,6 +752,7 @@ class CurtainWorker(LaneWorker):
         self.last_packet = -1e9  # song time of the last packet
         self.serial: int | None = None
         self.shown: int | None = None  # the cue on the curtain (or None before the first)
+        self.from_dark = False  # the curtain was switched off when the show took it
         self.level = self.default_level  # the brightness on the curtain
         self.source: AsyncIterator[Show] | None = None
         self.next_due: float | None = None
@@ -789,6 +793,7 @@ class CurtainWorker(LaneWorker):
         return self.cues[self.shown or 0]["look"]["type"] if self.cues else None
 
     async def start(self) -> None:
+        self.from_dark = self.engine.link.state.get("power") is False
         self.serial = await self.engine.start(
             f"show {self.runner.show['name']}", self.run, origin="show", item=self.runner.show["name"]
         )
@@ -1280,7 +1285,9 @@ class CurtainWorker(LaneWorker):
             return 0.0
         if self._goes_on(look):
             return None
-        return START_FADE_S if self.shown is None else LOOK_FADE_S
+        if self.shown is None:
+            return DARK_FADE_S if self.from_dark and look.get("type") == "choreography" else START_FADE_S
+        return LOOK_FADE_S
 
     async def _drop_leaving(self) -> None:
         leaving, self.leaving = self.leaving, None
@@ -1701,6 +1708,7 @@ class ShowManager:
 
     def __init__(self, hass: HomeAssistant, store: ShowStore, time_source: TimeSource = REAL_TIME) -> None:
         self.hass = hass
+        self.left_in_pause: Callable[[ShowRunner, LaneWorker], None] = lambda *_: None  # autoshow.py: a curtain left a show whose song was paused
         self.expects_live: Callable[[str, Track], bool] = lambda *_: False  # listening.py: whether a player's new song is going to be drawn while it plays
         self.store = store
         self.time = time_source
@@ -1852,7 +1860,7 @@ class ShowManager:
         """Play a show, saved or not (a draft, a fallback, the calibration show). `show` is validated.
 
         `palette`: the colours for the song's scene in it, if they are known already (ShowRunner.palette)."""
-        state = self.hass.states.get(player)
+        state = player_state(self.hass, player)
         if state is None:
             raise ServiceValidationError(f"{player} does not exist")
         lanes, missing = self.lanes(show, fixtures)
