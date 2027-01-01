@@ -2,7 +2,7 @@
 const V = new URL(import.meta.url).search;
 const ui = await import(new URL(`./ui.js${V}`, import.meta.url).href);
 const { Tab, thumb, animate, debounce, esc, title, segHtml, wireControls, rangeHtml, wireRange, TYPE_LABELS, TYPE_ICONS, dialog, scheduleEnabledFor } = ui;
-const { choiceMenu, choiceName, defaultCards, heardFacts, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
+const { choiceMenu, choiceName, customParts, defaultCards, heardFacts, modelName, models, playerPosition, playingCard, previewSong, previews, songName } = await import(new URL(`./songs.js${V}`, import.meta.url).href);
 const { RoomTab } = await import(new URL(`./tabs_room.js${V}`, import.meta.url).href);
 const { syncPage } = await import(new URL(`./sync.js${V}`, import.meta.url).href);
 const { editPlace, placeText } = await import(new URL(`./view_editor.js${V}`, import.meta.url).href);
@@ -13,6 +13,7 @@ const OPENINGS = [
   ["vortex", "Vortex"], ["resonance", "Resonance"], ["shear", "Offset"], ["spectrum", "Spectrum"],
   ["kaleidoscope", "Kaleidoscope"], ["cascade", "Cascade"],
 ];
+const PARTS = [["doing", "In progress"], ["done", "Done"], ["failed", "Not made"], ["list", "Playlist"]]; // of the page Custom
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const RULE_COLORS = ["#ef5350", "#ffa726", "#d4e157", "#66bb6a", "#26c6da", "#42a5f5", "#7e57c2", "#ec407a", "#8d6e63", "#26a69a"];
 
@@ -2105,13 +2106,15 @@ class MusicTab extends Tab {
       </section>
       <section id="mu_custom" class="hide">
         <div class="row"><button id="mu_refresh" class="act">Refresh</button><span class="hint" id="mu_state" role="status"></span></div>
-        <h3>Songs and their choreographies</h3>
-        <p class="hint">Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If a song is already analysed, you don't need to play it: ask under <i>Default → Songs without their own choreography</i>. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on below. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</p>
-        <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
-        <p class="hint" id="mu_rec" role="status"></p>
-        <div id="mu_own"></div>
-        <h3>Playlist for songs you play often</h3>
-        <p class="hint">Music Assistant adds the songs, so they also appear on this playlist in your music service.</p>
+        <div class="filters" id="mu_parts" role="group" aria-label="Songs">${PARTS.map(([id, name]) =>
+          `<button class="fchip" data-part="${id}">${name}<span class="n"></span></button>`).join("")}</div>
+        <div id="mu_ask">
+          <details class="hint"><summary>How a song gets its choreography</summary>Ask for a choreography, then play the whole song. If you have set up a listener in <i>Settings</i>, songs from the Spotify app work too. If a song is already analysed, you don't need to play it: ask under <i>Default → Songs without their own choreography</i>. The worker on your computer designs the choreography in about 10 minutes. Each design uses part of your AI plan's limit. The worker designs only what you ask for, plus songs on your playlist if you turned that on under <i>Playlist → Playlist settings</i>. Choreographies play on curtains connected by wire. Other curtains show the song's scene.</details>
+          <div class="row"><button class="act" id="mu_make"><ha-icon icon="mdi:creation"></ha-icon>Ask for the playing song</button></div>
+          <p class="hint" id="mu_rec" role="status"></p>
+        </div>
+        <details id="mu_often" style="margin-bottom:14px"><summary><b>Playlist settings</b></summary>
+        <p class="hint">This playlist collects songs you play often. Music Assistant adds them, so they also appear on it in your music service.</p>
         <div class="row"><select id="mu_player" aria-label="Music Assistant player"></select>
           <select id="mu_playlist" aria-label="Playlist"></select>
           <button class="act" id="mu_use">Use this playlist</button></div>
@@ -2130,8 +2133,10 @@ class MusicTab extends Tab {
         <div id="pl_state"></div>
         <details class="hint" id="pl_songs" style="margin-top:14px"><summary>Songs on this playlist</summary><div id="mu_tracks"></div>
           <button id="mu_more" class="act hide">More songs</button></details>
-        <div id="mu_rows" style="margin-top:18px"></div>
-        <div id="mu_cues"></div>
+        </details>
+        <div class="row hide" id="mu_by"><label class="lbl" for="mu_model">Designed by</label><select id="mu_model"></select></div>
+        <div id="mu_own"></div>
+        <details id="mu_saved" style="margin-top:18px"><summary><b>Saved shows and recent songs from Wokal</b></summary><div id="mu_rows"></div><div id="mu_cues"></div></details>
       </section>`;
   }
   mount() {
@@ -2150,7 +2155,9 @@ class MusicTab extends Tab {
     });
     this.$("#mu_bpm").onchange = () => this.preview(this.style || "prism");
     this.$("#mu_live").onclick = () => this.hide();
-    this.$("#mu_refresh").onclick = () => this.refresh().then(() => this.newSongs(true));
+    this.$("#mu_refresh").onclick = () => this.refresh().then(() => this.newSongs(true)).then(() => this.readList());
+    this.$$("[data-part]").forEach((chip) => (chip.onclick = () => { this.part = chip.dataset.part; this.parts(); }));
+    this.$("#mu_model").onchange = (ev) => { this.model = ev.target.value; this.parts(); };
     this.$("#mu_player").onchange = () => { this.playlists(); this.recording(); };
     this.$("#mu_playlist").onchange = () => this.tracks();
     this.$("#mu_use").onclick = () => this.tracks(0, true);
@@ -2185,7 +2192,7 @@ class MusicTab extends Tab {
   show() {
     this.shown = true;
     const loaded = this.refresh();
-    if (this.page === "custom") loaded.then(() => this.newSongs());
+    if (this.page === "custom") loaded.then(() => this.newSongs()).then(() => this.readList());
     if (this.page === "playing" || this.page === "sync") this.follow();
   }
   /** The menu of players, on the pages that are about one of them. */
@@ -2281,6 +2288,8 @@ class MusicTab extends Tab {
         this.selected = {player, uri:playlist};
         this.useButton();
         this.often();
+        this.listed = null;
+        this.readList();
       }
       if (!playlist) { note.textContent = "No playlist in use, so no songs are added."; return; }
       const saved = this.selected?.player === player && this.selected?.uri === playlist;
@@ -2554,18 +2563,58 @@ class MusicTab extends Tab {
       || (now ? (now.song ? now.song + ": " : "") + now.line + (now.details?.length ? " " + now.details[0] : "")
         : "Songs on this player are not recorded, because auto shows are off for it. Turn them on in Settings.");
   }
-  /** Custom lists the songs that have their own choreography or a request for one. All the others are listed under Default. */
+  /** Custom has the songs with their own choreography or a request for one. All the others are listed under Default. */
   own(list) {
-    const box = this.$("#mu_own"), others = this.$("#mu_other_songs");
-    const custom = (song) => !!(song.made || song.request);
-    const fill = (where, songs) => {
-      if (songs.length) where.replaceChildren(...songs.map((song) => this.songRow(song, list.universal, custom(song))));
-      else where.innerHTML = `<p class="hint">${list ? "No songs yet." : "Unavailable"}</p>`;
-    };
-    const songs = list?.songs || [], rest = songs.filter((song) => !custom(song));
-    fill(box, songs.filter(custom));
-    fill(others, rest);
+    this.songs = list;
+    const rest = (list?.songs || []).filter((song) => !song.made && !song.request), others = this.$("#mu_other_songs");
+    if (rest.length) others.replaceChildren(...rest.map((song) => this.songRow(song, list.universal, false)));
+    else others.innerHTML = `<p class="hint">${list ? "No songs yet." : "Unavailable"}</p>`;
     this.$("#mu_others_n").textContent = rest.length ? `(${rest.length})` : "";
+    this.parts();
+  }
+  /** The page Custom shows one part of its songs at a time: what is being made, what is ready, what failed, or the playlist. */
+  parts() {
+    const list = this.songs, parts = customParts(list?.songs || [], this.listed), box = this.$("#mu_own");
+    const count = { doing: parts.doing.reduce((n, [, songs]) => n + songs.length, 0), done: parts.done.length, failed: parts.failed.length, list: parts.list?.length };
+    this.part ||= list ? (count.doing ? "doing" : "done") : undefined;
+    this.$$("[data-part]").forEach((chip) => {
+      chip.classList.toggle("on", chip.dataset.part === this.part);
+      chip.setAttribute("aria-pressed", String(chip.dataset.part === this.part));
+      chip.querySelector(".n").textContent = list && count[chip.dataset.part] != null ? count[chip.dataset.part] : "";
+    });
+    this.$("#mu_ask").classList.toggle("hide", this.part !== "doing");
+    this.$("#mu_often").classList.toggle("hide", this.part !== "list");
+    this.$("#mu_saved").classList.toggle("hide", this.part !== "done");
+    const by = this.$("#mu_by"), names = list && ["done", "list"].includes(this.part) ? models(parts[this.part] || []) : [];
+    if (!names.some(([name]) => name === this.model)) this.model = "";
+    by.classList.toggle("hide", names.length < 2);
+    this.$("#mu_model").replaceChildren(new Option("Any model", ""), ...names.map(([name, n]) => new Option(`${name} (${n})`, name)));
+    this.$("#mu_model").value = this.model;
+    const hint = (words) => Object.assign(document.createElement("p"), { className: "hint", textContent: words });
+    const rows = (songs) => songs.filter((song) => !this.model || modelName(song.made?.designer) === this.model).map((song) => this.songRow(song, list.universal, true));
+    if (!list) return box.replaceChildren(hint("Unavailable"));
+    if (this.part === "doing" && count.doing) {
+      return box.replaceChildren(...parts.doing.flatMap(([name, songs]) => [Object.assign(document.createElement("h3"), { textContent: `${name} (${songs.length})` }), ...rows(songs)]));
+    }
+    const none = {
+      doing: "Nothing is being made right now.", done: "No choreographies yet.", failed: "Every request is done or in progress.",
+      list: this.listed?.error ? `Couldn't read the playlist: ${this.listed.error}` : this.listed ? (parts.list ? "This playlist has no songs yet." : "No playlist selected. Choose one in Playlist settings.") : "Reading the playlist…",
+    };
+    const songs = this.part === "doing" ? [] : parts[this.part] || [];
+    box.replaceChildren(...(songs.length ? rows(songs) : [hint(none[this.part])]));
+  }
+  /** The songs on the playlist, for the part of the same name. */
+  async readList() {
+    const request = this.listAsked = (this.listAsked || 0) + 1;
+    let listed;
+    try {
+      listed = await this.app.ws({ type: "curtain_studio/plays/songs" }, { quiet: true });
+    } catch (e) {
+      listed = { songs: null, error: e.message || "Unknown error." };
+    }
+    if (request !== this.listAsked) return;
+    this.listed = listed;
+    if (this.songs) this.parts();
   }
   /** One song with what the owner can do with it. `custom`: it is on the list of songs with their own choreography. */
   songRow(song, universal, custom) {
@@ -2573,11 +2622,16 @@ class MusicTab extends Tab {
     const busy = ["waiting", "working"].includes(song.request?.state);
     const line = document.createElement("div");
     line.className = "row songrow";
+    if (song.key === null) { // on the playlist, and nobody has asked for it yet
+      line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">Not requested yet.</div></div>`;
+      return line;
+    }
     const other = song.plays === "scene" ? "the scene" : `the default choreography “${choiceName(song.plays, universal)}”`;
     const plays = song.plays === "own" ? "" : `${busy ? "Until then, it" : "It"} plays with ${other}.`;
     // Under Default, "Analysed, without a choreography of its own" is what the whole list is about.
     const status = [custom || !song.analysed ? song.line : "", plays].filter(Boolean).join(" ");
-    line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(status)}</div>${
+    const by = song.made?.designer ? ` · ${modelName(song.made.designer)}` : "";
+    line.innerHTML = `<div class="songname">${esc(name)}<div class="hint">${esc(status + by)}</div>${
       song.made?.idea || song.made?.designer ? `<details class="hint"><summary>The designer's idea</summary><div style="white-space:pre-wrap">${esc(song.made.idea || "")}</div>${designedBy(song.made)}</details>` : ""}</div>`;
     const buttons = document.createElement("div");
     buttons.className = "songacts";

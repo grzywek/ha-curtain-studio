@@ -31,6 +31,29 @@ export function choices(song, universal) {
 export const choiceName = (pick, universal) =>
   ({ "": "Automatic", own: "The song's own", scene: "Scene" })[pick ?? ""] || universal.find((u) => u.id === pick)?.name || pick;
 
+/** The model that designed a choreography, for people: "maker-name-5-6, medium, brief 18" is "Maker Name 5.6". */
+export function modelName(designer) {
+  const id = String(designer || "").split(",")[0].trim().replace(/(\d)-(?=\d{1,2}(?!\d))/g, "$1.");
+  return id.split("-").filter(Boolean).map((word) => (/^[^aeiouy\d.]+$/i.test(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1))).join(" ");
+}
+/** The models of some songs' own choreographies, with how many each of them made, the busiest first. */
+export function models(songs) {
+  const made = new Map();
+  for (const song of songs) if (song.made?.designer) made.set(modelName(song.made.designer), (made.get(modelName(song.made.designer)) || 0) + 1);
+  return [...made].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+/**
+ * The songs of the page Custom in its parts: `doing` in groups by what a song waits for, `done`, `failed`, and `list`: the playlist in its order, or null
+ * if there is none. A song that gets another choreography is in `doing` and in `done`. `listed`: the answer of curtain_studio/plays/songs.
+ */
+export function customParts(songs, listed) {
+  const at = (step) => songs.filter((song) => song.step === step), known = new Map(songs.map((song) => [song.key, song])), seen = new Set();
+  const groups = [["Being designed", at("design")], ["Waiting for the worker", at("wait")], ["Play once in full, to be recorded", at("play")]];
+  const list = listed?.songs?.map((one) => known.get(one.key) || { title: one.title, artist: one.artist, key: null })
+    .filter((song) => song.key === null || (!seen.has(song.key) && seen.add(song.key)));
+  return { doing: groups.filter(([, some]) => some.length), done: songs.filter((song) => song.made), failed: at("failed"), list: list || null };
+}
+
 /** What can be previewed for a song: its own choreography and the drawings of universal ones, what plays first. */
 export function previews(song, universal) {
   const all = [...(song.made || (song.unavailable && !song.unavailable.own) ? ["own"] : []), ...(song.drawn || [])];

@@ -917,7 +917,14 @@ The click track is a WAV file of about 7.9 MB. Curtain Studio saves it in Home A
 2. Play the whole song so that Curtain Studio can record it for the worker. Skip this step if the song is already analysed.
 3. The worker analyses the song and designs the choreography in about 10 minutes. If the song is playing again when the choreography arrives, the curtain fades into it.
 
-From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The list under *Music → Custom* shows the progress of each song you asked for. If a recording failed, it says why. There you can also:
+From then on, the choreography plays whenever you play this recording of the song, even when your computer is off. The page *Music → Custom* shows the progress of each song you asked for. It has four parts:
+
+- *In progress*: what is being designed, what waits for the worker, and the songs that you still have to play once in full
+- *Done*: the songs with their own choreography
+- *Not made*: the requests that failed, with the reason
+- *Playlist*: the songs on your playlist, in its order, and the playlist's settings
+
+Under *Done* and *Playlist*, you can show only the songs designed by one AI model. On this page, you can also:
 
 - **Preview** the whole choreography without sound. This shows only the curtain. *Show it in the 3D room, with the lights* opens the same place in the song in the tab Room.
 - **Switch it off.**

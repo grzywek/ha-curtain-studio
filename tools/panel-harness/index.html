@@ -99,6 +99,12 @@ data.songs = [  // every state a song's own choreography can have
   { key: "k6", title: "A Song With a Very Long Title That Does Not Fit Into One Line on a Phone", artist: "Test Artist", analysed: true, on: true, made: null, request: null, line: "Analysed. It has no choreography of its own yet." },
   { key: "k8", title: "Eighth Song", artist: "Test Artist", analysed: true, on: true, made: null, drawn: ["tide", "ember", "loom"], request: null, line: "Analysed. It has no choreography of its own yet." },
 ];
+// ?songs=200: as many more, ready, by three models.
+for (let n = 0; n < Number(new URLSearchParams(location.search).get("songs") || 0); n++) {
+  const designer = ["maker-opal-5-6, medium, brief 18", "maker-opal-5-6, medium, brief 17", "other-6.3-star, high, brief 18", "maker-pearl-5-6"][n % 7 % 4];
+  data.songs.push({ key: `m${n}`, title: `Song Number ${n + 1}`, artist: ["The Fake Lanterns", "Test Artist", "Paper Harbour"][n % 3], analysed: true, on: true, made: { ...made, designer }, drawn: ["tide"], request: null, line: "Plays with the song." });
+}
+const stepOf = (song) => ({ working: "design", failed: "failed", waiting: song.analysed ? "wait" : "play" })[song.request?.state] || null;
 // Songs that are played often: a playlist that can be changed, one that cannot, and every state of a song.
 data.plays = {
   settings: { add: true, plays: 3, days: 30, choreographies: true, per_day: 2 }, playlist: { player: "media_player.a26_2", uri: "library://playlist/1" },
@@ -203,7 +209,7 @@ const answers = {
     songs: {}, last_error: null, recent: [], dossiers: 1,
     captures: { "media_player.a26_2": { state: "recording", song: "Test Artist – Playing Song", line: "Recording the song for the worker…", details: [] } },
   }),
-  "curtain_studio/choreographies": (msg) => ({ songs: data.songs.map(choicesOf), universal: data.universal, playing: msg.media_player ? playing() : null }),
+  "curtain_studio/choreographies": (msg) => ({ songs: data.songs.map((song) => ({ ...choicesOf(song), step: stepOf(song) })), universal: data.universal, playing: msg.media_player ? playing() : null }),
   // ?story=file: a song drawn before; ?story=none: a scene. Otherwise a drawing that runs since the page was opened.
   "curtain_studio/playing": (msg) => {
     const song = playing(), kind = new URLSearchParams(location.search).get("story") || "live";
@@ -298,6 +304,9 @@ const answers = {
     await new Promise((done) => setTimeout(done, 700));
     return new URLSearchParams(location.search).get("plays") === "broken" ? { asked: 0, left: 0, error: "Music Assistant did not answer within 30 s." } : now ? { asked: 1, left: 12, error: null } : { asked: 0, left: 0, error: null };
   },
+  // The playlist has most of the songs, and one that nobody has asked for yet.
+  "curtain_studio/plays/songs": () => (!data.plays.playlist ? { songs: null, error: null }
+    : { songs: [{ title: "Ninth Song", artist: "Test Artist", key: null }, ...data.songs.filter((s, n) => n % 3 !== 1).map(({ title, artist, key }) => ({ title, artist, key }))], error: null }),
   "curtain_studio/plays/add": () => {
     data.plays.added.unshift({ title: "Playing Song", artist: "Test Artist", at: now() });
     data.plays.added_count += 1;

@@ -1098,6 +1098,15 @@ class Choreographies:
             return "Plays with the song." if self.choice(key).plays == OWN else "Its own choreography is ready."
         return "Analysed. It has no choreography of its own yet." if self.dossiers.has(key) else f"Not analysed yet. Play the song from start to end{self._where}."
 
+    def step(self, key: str) -> str | None:
+        """How far a request is: "design", "wait" (for the worker), "play" (the song has to play once from start to end), "failed", or None without one."""
+        request = (self.songs.get(key) or {}).get("request")
+        if not request:
+            return None
+        if request["state"] != "waiting":
+            return "design" if request["state"] == "working" else "failed"
+        return "play" if self.awaits_play(key) and not self.is_recorded(key) else "wait"
+
     def status(self) -> list[dict[str, Any]]:
         """Every song that is analysed, asked for or has a choreography; the latest first."""
         out = []
@@ -1109,7 +1118,7 @@ class Choreographies:
             when = max(_seconds((request or {}).get("asked")), _seconds((made or {}).get("stored")), _seconds((analysed or {}).get("created")))
             out.append({
                 "key": key, "title": song.get("title", ""), "artist": song.get("artist", ""), "analysed": analysed is not None, "on": entry["on"] if entry else True,
-                "made": made, "request": request, "line": self.line(key), "at": when, **self._choices(self.choice(key), [key]),
+                "made": made, "request": request, "step": self.step(key), "line": self.line(key), "at": when, **self._choices(self.choice(key), [key]),
             })
         return sorted(out, key=lambda s: s["at"], reverse=True)
 

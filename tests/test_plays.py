@@ -34,6 +34,7 @@ from .ma_fakes import (
     set_ma_player,
     unload_music_assistant,
 )
+from .test_choreography import file
 
 DAY = 86400.0
 SONG = provider_track("n1", "Neon Harbour", duration=200)
@@ -812,6 +813,25 @@ async def test_the_panels_commands(hass: HomeAssistant, desk, hass_ws_client) ->
     assert status["playlist"] is None and status["settings"]["add"] is False
 
 
+async def test_the_playlist_names_each_song_as_the_list_of_choreographies_does(hass: HomeAssistant, desk) -> None:
+    """For the part Playlist of the page Custom. It is read at most once a minute, whoever asks."""
+    made, asked, new = songs(3)
+    desk.playlist.items = [new, asked, made]
+    key = await desk.choreographies.store(file(block_of(made)))
+    waits = await desk.choreographies.request(block_of(asked))
+    told = await desk.plays.listed()
+    assert told == {"error": None, "songs": [
+        {"title": "Song 2", "artist": new["artists"][0]["name"], "key": None}, {"title": "Song 1", "artist": asked["artists"][0]["name"], "key": waits},
+        {"title": "Song 0", "artist": made["artists"][0]["name"], "key": key},
+    ]}
+    desk.playlist.items = [made]
+    assert len((await desk.plays.listed())["songs"]) == 3
+    await desk.time.advance(61)
+    assert [s["key"] for s in (await desk.plays.listed())["songs"]] == [key]
+    await desk.shows.save_settings({"music_list": None})
+    assert await desk.plays.listed() == {"songs": None, "error": None}
+
+
 async def test_home_assistant_sets_it_up(hass: HomeAssistant) -> None:
     from .test_setup import setup_two_curtains  # noqa: PLC0415
 
@@ -826,6 +846,6 @@ async def test_only_an_administrator_changes_anything(hass: HomeAssistant, desk,
     for command in PLAYS_WS:
         websocket_api.async_register_command(hass, command)
     client = await hass_ws_client(hass, hass_read_only_access_token)
-    for command, allowed in (("plays", True), ("plays/settings", False), ("plays/check", False), ("plays/add", False)):
+    for command, allowed in (("plays", True), ("plays/songs", True), ("plays/settings", False), ("plays/check", False), ("plays/add", False)):
         await client.send_json_auto_id({"type": f"{DOMAIN}/{command}", **({"media_player": MA_PLAYER} if command == "plays/add" else {})})
         assert (await client.receive_json())["success"] is allowed

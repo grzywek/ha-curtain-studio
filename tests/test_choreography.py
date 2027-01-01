@@ -339,11 +339,18 @@ async def test_a_song_whose_measurements_are_lost_is_recorded_again(desk) -> Non
         "This song's measurements are missing. Play it again from start to end in Music Assistant, not in the Spotify app to record it once more.")
     assert await desk.store.next(WORKER) is None
     assert desk.queue.blocked(KEY) is None
+    assert desk.store.step(KEY) == "play"
     job = await add_job(desk.queue)
     await desk.queue.next_job(WORKER)
+    assert desk.store.step(KEY) == "wait"  # it has played, and its recording is analysed now
     await desk.queue.result(job["job_id"], {**example(), "song": {**example()["song"], "uris": SONG["uris"]}})
     assert desk.queue.blocked(KEY) == "This song already has a dossier."
     assert (await desk.store.next(WORKER))["key"] == KEY
+    assert desk.store.step(KEY) == "design"
+    await desk.store.fail(KEY, "Too bright.")
+    assert desk.store.step(KEY) == "failed" and desk.store.status()[0]["step"] == "failed"
+    await desk.store.store(file())
+    assert desk.store.step(KEY) is None
 
 
 async def test_the_list_says_what_the_recorder_does_with_a_song(desk) -> None:

@@ -48,6 +48,14 @@ async def ws_plays_check(hass, connection, msg):
     return await plays(hass).ask_for_choreographies(now=msg["now"])
 
 
+@websocket_api.websocket_command({vol.Required("type"): "curtain_studio/plays/songs"})
+@websocket_api.async_response
+@_guard
+async def ws_plays_songs(hass, connection, msg):
+    """The songs on the playlist, each with its key in the list of choreographies."""
+    return await plays(hass).listed()
+
+
 @websocket_api.websocket_command({vol.Required("type"): "curtain_studio/plays/add", vol.Required("media_player"): str})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -60,4 +68,4 @@ async def ws_plays_add(hass, connection, msg):
         raise ValueError(f"{err} {err.action}") from err
 
 
-PLAYS_WS = (ws_plays, ws_plays_settings, ws_plays_check, ws_plays_add)
+PLAYS_WS = (ws_plays, ws_plays_settings, ws_plays_check, ws_plays_songs, ws_plays_add)

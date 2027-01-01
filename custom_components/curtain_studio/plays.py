@@ -220,6 +220,7 @@ class Plays:
         self._adding = asyncio.Lock()
         self._asking = asyncio.Lock()
         self._checked: float | None = None
+        self._read: tuple[dict[str, str], float, list[dict[str, Any]]] | None = None  # the playlist, when it was read and its songs
         self.collector = Collector(hass, choreographies, time_source, self._stop_skipping)
 
     async def _stop_skipping(self, why: str) -> None:
@@ -563,6 +564,28 @@ class Plays:
     def _song_ended(self) -> None:
         self._spawn(self.ask_for_choreographies())
 
+    async def _read_playlist(self, chosen: dict[str, str]) -> list[dict[str, Any]]:
+        songs = await self._answer(ma.playlist_songs(self.hass, chosen["player"], chosen["uri"]))
+        self._read = chosen, self.time.now(), songs
+        return songs
+
+    async def listed(self) -> dict[str, Any]:
+        """The songs on the playlist in its order, for the list of choreographies: `songs` is None without a playlist, or if it cannot be read (`error`).
+        A song's `key` is its key in that list, or None if it is not there yet. The playlist is read at most once a minute."""
+        chosen = self.playlist()
+        if chosen is None:
+            return {"songs": None, "error": None}
+        if self._read is None or self._read[0] != chosen or self.time.now() - self._read[1] >= CHECK_GAP_S:
+            try:
+                await self._read_playlist(chosen)
+            except (MusicAssistantMissing, ValueError) as err:
+                return {"songs": None, "error": str(err)}
+        store = self.choreographies
+        known = [{**e["song"], "key": k, "first": 0 if e["made"] else 1 if e["request"] else 2} for k, e in store.songs.items()]
+        known += [{**e["song"], "key": k, "first": 2} for k, e in store.dossiers.index.items() if k not in store.songs]
+        there = Songs(sorted(known, key=lambda song: song["first"]))  # of two releases of a song, the one with a choreography is the one that plays
+        return {"songs": [{"title": s["title"], "artist": s["artist"], "key": (there.find(s) or {}).get("key")} for s in self._read[2]], "error": None}
+
     async def ask_for_choreographies(self, now: bool = False) -> dict[str, Any]:
         """Ask for the choreographies of the songs on the playlist that had no attempt yet, within the daily limit.
 
@@ -581,7 +604,7 @@ class Plays:
                 return done
             self._checked = self.time.now()
             try:
-                songs = await self._answer(ma.playlist_songs(self.hass, chosen["player"], chosen["uri"]))
+                songs = await self._read_playlist(chosen)
             except (MusicAssistantMissing, ValueError) as err:
                 _LOGGER.warning("Curtain Studio could not read the playlist for choreographies: %s", err)
                 self._failed("playlist", "", f"Can't read the playlist: {err}", NEXT_SONG)
