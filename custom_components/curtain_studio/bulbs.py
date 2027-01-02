@@ -183,6 +183,7 @@ class Bulb:
         self._failed = 0
         self._snapshot: LightSnapshot | None = None
         self._before: State | None = None  # the same as a state, for after a stream
+        self.stays_dark = False  # at the end, it goes off instead (ambience.py)
         self._task: asyncio.Task | None = None
         self._unsubs: list[CALLBACK_TYPE] = []
         self._others: deque[str] = deque(maxlen=50)  # contexts of other people's light actions
@@ -219,6 +220,11 @@ class Bulb:
         try:
             if self.state == TAKEN:
                 await snapshot.forget()
+            elif self.stays_dark:
+                await snapshot.forget()
+                await self.hass.services.async_call("light", "turn_off", {"entity_id": self.entity_id}, blocking=True, context=self.context)
+                self._given_back()[self.entity_id] = self.time.now()
+                self._tell(IDLE)
             else:
                 await snapshot.restore()
                 if fast is not None and self._before is not None:

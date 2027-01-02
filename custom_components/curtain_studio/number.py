@@ -1,4 +1,4 @@
-"""Numbers: the brightness of each curtain, and for the home the settings of the lighting mode (docs/adr/034)."""
+"""Numbers: the brightness of each curtain, and for the home the settings of the lighting mode (docs/adr/034) and the brightness of the ambience."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .ambience import Ambience
 from .const import DOMAIN
 from .entity import EngineEntity
 from .lighting import Lighting
@@ -42,6 +43,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, add: AddEnt
             add([LevelNumber(lighting, key) for key in here])
 
     look()
+    if lighting.ambience is not None:
+        add([AmbienceBrightness(lighting.ambience)])
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_LIGHTING, look))
 
 
@@ -81,6 +84,34 @@ class LevelNumber(NumberEntity):
             await self.lighting.set_levels(**{self.key: value})
         except ValueError as err:
             raise ServiceValidationError(str(err)) from err
+
+
+class AmbienceBrightness(NumberEntity):
+    """How bright all moods are (docs/adr/050). At 50, they are as designed."""
+
+    _attr_has_entity_name = True
+    _attr_should_poll = False
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_mode = NumberMode.SLIDER
+    _attr_translation_key = _attr_unique_id = "ambience_brightness"
+    _attr_icon = "mdi:candle"
+    _attr_device_info = DeviceInfo(identifiers={(DOMAIN, "home")}, name="Curtain Studio", entry_type=DeviceEntryType.SERVICE)
+
+    def __init__(self, ambience: Ambience) -> None:
+        self.ambience = ambience
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(async_dispatcher_connect(self.hass, SIGNAL_LIGHTING, self.async_write_ha_state))
+
+    @property
+    def native_value(self) -> float:
+        return self.ambience.brightness
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self.ambience.set_brightness(value)
 
 
 class BrightnessNumber(EngineEntity, RestoreNumber, NumberEntity):

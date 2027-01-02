@@ -217,6 +217,19 @@ Other lights in the room stay as they are. For a dark room, switch them off.
 
 A curtain on Bluetooth shows the same pictures in all modes. The lamps of its room still follow the mode.
 
+### Ambience: light without music
+
+Ambience shows one mood across your curtain, strips and lamps, without music. Choose from Embers, Golden hour, Velvet, Lagoon, Meadow, City after rain, Northern lights, Rainbow or Dusk. The curtain takes part only if an ESP32 drives it by wire. Strips and lamps also work without a curtain.
+
+Open the tab **Room** and choose a mood under **Ambience**. On the same card, you can set the brightness for all moods.
+
+- **Music and the television come first.** The mood gives them the lights and comes back when they end.
+- **Dusk is for falling asleep.** It is a half-hour sunset. At the end, the curtain, strips and lamps are off. If music interrupts it, it still ends at the same time.
+- **All other moods stay on** until you choose *Off*. The curtain then goes dark, and your lamps and strips go back to what they showed before.
+- **To use a lamp as normal light,** switch it on. When you switch it off, it joins the mood again.
+
+For a dashboard, an automation or a wall button, use the entities *Ambience* and *Ambience brightness*.
+
 ### Light with television
 
 The curtain, strips and lamps can glow in the colours of the picture while you watch television. You need a projector, television or box with Android TV or Google TV. The curtain takes part if it is connected by wire. Strips and lamps also work without a curtain.

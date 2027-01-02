@@ -19,7 +19,8 @@ from custom_components.curtain_studio.lighting import Lighting
 from custom_components.curtain_studio.runner import ShowManager
 from custom_components.curtain_studio.showing import showing
 from custom_components.curtain_studio.showmodel import ShowStore
-from custom_components.curtain_studio.tv import LEAVE_S, PAUSED_S, QUIET_S, SILENT_S, Television
+from custom_components.curtain_studio.background import LEAVE_S, PAUSED_S, QUIET_S
+from custom_components.curtain_studio.tv import SILENT_S, Television
 from custom_components.curtain_studio.tv_pictures import PORT, Picture, Pictures
 from custom_components.curtain_studio.ws_lighting import LIGHTING_WS
 

@@ -109,6 +109,21 @@
           "normal": "Normal",
           "party": "Party"
         }
+      },
+      "ambience": {
+        "name": "Ambience",
+        "state": {
+          "off": "Off",
+          "embers": "Embers",
+          "golden_hour": "Golden hour",
+          "velvet": "Velvet",
+          "lagoon": "Lagoon",
+          "meadow": "Meadow",
+          "city": "City after rain",
+          "northern_lights": "Northern lights",
+          "rainbow": "Rainbow",
+          "dusk": "Dusk"
+        }
       }
     },
     "number": {
@@ -129,6 +144,9 @@
       },
       "lighting_darkness": {
         "name": "Lighting darkness"
+      },
+      "ambience_brightness": {
+        "name": "Ambience brightness"
       }
     },
     "button": {

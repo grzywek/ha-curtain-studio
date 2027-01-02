@@ -177,7 +177,24 @@ async def ws_television_allow(hass, connection, msg):
     return lighting(hass).status()
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "curtain_studio/ambience/set", vol.Optional("mood"): vol.Any(None, str), vol.Optional("brightness"): vol.Any(int, float)}
+)
+@websocket_api.async_response
+@_guard
+async def ws_ambience_set(hass, connection, msg):
+    """Show a mood without music, or none with `mood: null`, or change how bright all moods are, from 0 to 100 (ambience.py)."""
+    found = lighting(hass).ambience
+    if found is None:
+        raise ValueError("The ambience is not loaded.")
+    if "brightness" in msg:
+        await found.set_brightness(msg["brightness"])
+    if "mood" in msg:
+        await found.choose(msg["mood"])
+    return lighting(hass).status()
+
+
 LIGHTING_WS = (
-    ws_television_set, ws_television_allow,
+    ws_ambience_set, ws_television_set, ws_television_allow,
     ws_lighting, ws_lighting_subscribe, ws_lighting_mode, ws_lighting_levels, ws_lighting_lamps, ws_lighting_elsewhere, ws_lighting_hue_connect, ws_lighting_hue_forget, ws_light_test, ws_light_test_start, ws_light_test_stop,
 )

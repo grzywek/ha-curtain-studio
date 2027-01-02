@@ -14,7 +14,7 @@ shows; the binding plan is `docs/plans/music-shows-2026-12-11.md`, decisions are
   the new copy after an update.
 - Storage: Home Assistant `.storage` (`curtain_studio.library`, `curtain_studio.schedule`, `curtain_studio.shows`,
   `curtain_studio.worker_jobs`, `curtain_studio.backdrop` (the singing app's key), `curtain_studio.choreographies`,
-  `curtain_studio.plays`, `curtain_studio.lighting`, `curtain_studio.television`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
+  `curtain_studio.plays`, `curtain_studio.lighting`, `curtain_studio.television`, `curtain_studio.ambience`, `curtain_studio.room`, `curtain_studio.room_assets` (its images and models), `curtain_studio.dossiers` and one `curtain_studio.dossier.<key>` per song). Song recordings and covers for the worker:
   `.cache/curtain_studio/capture/`, copies of songs' measurements: `.cache/curtain_studio/measurements/`. Finished choreographies: `curtain_studio/choreographies/<key>.csch` in the config folder.
 
 ## Commands
@@ -32,6 +32,7 @@ PYTHONPATH=. .venv/bin/python tools/beat_preview/build.py songs.json page.html  
 python3 tools/try_by_wire.py --curtain <address> --check   # test pictures on a curtain by wire; --songs for a song
 python3 tools/try_wled.py --host <address> --pixels <length>   # a new LED strip on WLED: its settings, length, colour order and timing
 PYTHONPATH=. .venv/bin/python tools/light_meter.py room.json songs/*/lights.cslt   # how much light songs give a room, and how often it is dark
+uv run --no-project --with numpy tools/ambience/make.py   # the moods of the ambience, after a change of their drawing
 uv run --no-project --with numpy tools/light_test/render.py   # the sound of the light test, after a change of its score (light_test_score.py); needs Logic Pro and ffmpeg
 .venv/bin/python tools/sync_from_film.py film.mov        # how much later the light comes than the sound, from a phone's film
 ```
@@ -140,6 +141,8 @@ shows commit hashes in place of versions (2026-12-27).
 - Light with television (docs/adr/044): an app on the projector sends small pictures to `tv_pictures.py` (Hyperion's FlatBuffers protocol, port 19400, open only while the feature
   is on). `tv_light.py` makes the light from them and from the room file: `TvLight` (a `LiveLight`) for `RoomLamps`, `TvCurtain` for a curtain by wire. `tv.py` `Television` decides
   who has the lights. It is no show: `TvShow` stands in for a `ShowRunner`, and the lamps go on without the curtain. The page's card is `frontend/room_tv.js`.
+- The ambience (docs/adr/050), light without music in one of nine moods: `ambience.py` `Ambience` keeps the chosen mood, `ambience_light.py` reads the files in `ambience/` and makes the light for the curtain, the strips and the lamps.
+  `tools/ambience/make.py` draws the files, `tools/ambience/preview.py` shows them in the room preview. `background.py` is the base of `Ambience` and `Television`: who has the lights, and the curtain's job. The page's card is `frontend/room_ambience.js`.
 - The countdown to the New Year (docs/adr/046): `countdown.py` decides when it shows and by which clock, `countdown_art.py` draws it and makes the lamps' light, `countdown_sound.py` ticks on a speaker,
   `countdown_others.py` dims other lights, `countdown_bluetooth.py` draws it for a curtain on Bluetooth, `ws_countdown.py` and `frontend/countdown_card.js` are its card for dashboards. On the curtain it is a cover (`WiredLink.cover`): jobs below it go on.
 - The New Year's film (docs/adr/049): `new_year.py` calculates a three-minute loop, and the effect `new_year` plays it. An effect with `full_colour` gives a curtain by wire separate pictures in full colour (`Effect.light`).
@@ -246,6 +249,7 @@ shows commit hashes in place of versions (2026-12-27).
 - Before a sound runs that nobody should hear, the speaker must have reported volume 0: one that plays nothing may ignore the command (`Ticks._be_quiet`, 2026-12-31).
 - Music comes before the television. `Television` starts only when no show has these lights, and a show takes them from it without asking (`Television._music`). A lamp that is on as normal
   light when the television starts stays as it is: the strip under the cupboards is the owner's kitchen light, too.
+- The ambience comes last: after music and after the television. Its moods never flash, and the lamps on the curtain's left side stay warm in all of them (people sit in their light).
 - Apps with copy protection send a black picture. Do not add or recommend a way around that.
 - Send light to WLED as linear values. Do not apply gamma at any step.
 - Curtain Studio adds no movement of its own to a design, and nothing changes at a moment that nobody hears in the music (docs/adr/036). Movements that changed every

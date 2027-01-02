@@ -367,13 +367,15 @@ class RoomLamps:
             self._wait()
         self.wake.set()
 
-    async def give_back(self, runner: ShowRunner) -> None:
+    async def give_back(self, runner: ShowRunner, *, dark: bool = False) -> None:
         """Somebody stopped this show: the room gets its own light back now, and the next `play` begins again. If another show has the lamps, nothing
-        happens."""
+        happens. `dark`: the lamps that Home Assistant switches stay off instead."""
         if runner is not self.runner:
             return
         self.runner = None
         self._look()
+        for bulb in self._bulbs.values():
+            bulb.stays_dark = dark
         await self._return()
 
     async def stop(self) -> None:
@@ -585,6 +587,8 @@ class RoomLamps:
             await self._all([*(each.stream.stop() for each in self._controllers.values()), *(bulb.give_back() for bulb in self._bulbs.values())])
         finally:
             self._lit, self._quiet_since, self._left_at, self._returning = False, None, None, None
+            for bulb in self._bulbs.values():
+                bulb.stays_dark = False
 
     async def _all(self, returns: list[Awaitable[None]]) -> None:
         for err in await asyncio.gather(*returns, return_exceptions=True):

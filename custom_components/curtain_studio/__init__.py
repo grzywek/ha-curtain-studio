@@ -73,6 +73,7 @@ from .ws_choreography import CHOREOGRAPHY_WS
 from .ws_plays import PLAYS_WS
 from .countdown import Countdown
 from .countdown_sound import TicksView
+from .ambience import Ambience
 from .tv import Television
 from .ws_countdown import COUNTDOWN_WS
 from .ws_lighting import LIGHTING_WS
@@ -886,6 +887,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     # The lights follow the picture of the projector (docs/adr/044).
     lighting.television = television = Television(hass, show_manager, lighting, room, scheduler, auto_shows)
     await television.async_load()
+    # Light without music, in the mood that somebody chooses (docs/adr/050).
+    lighting.ambience = ambience = Ambience(hass, show_manager, lighting, scheduler, auto_shows)
+    await ambience.async_load()
     # The countdown to the New Year, over everything else (docs/adr/046).
     data["countdown"] = countdown = Countdown(hass, lighting, offset=shows.player_offset)
     await countdown.async_load()
@@ -907,6 +911,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         plays.start()
         live_beats.start()
         await television.start()
+        await ambience.start()
         countdown.start()
 
     if hass.state is CoreState.running:
@@ -918,6 +923,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def _stop_shows(_event) -> None:
         # Put the lights back before Home Assistant goes down; their snapshot does not survive a restart.
         await countdown.shutdown()
+        await ambience.shutdown()
         await television.shutdown()
         await light_test.shutdown()
         await backdrop.shutdown()

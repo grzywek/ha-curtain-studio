@@ -22,7 +22,10 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, TypeGuard
 
+import voluptuous as vol
+from homeassistant.const import STATE_ON
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.storage import Store
@@ -49,7 +52,9 @@ if TYPE_CHECKING:
     from .countdown import Midnight
     from .lights_file import LightsFile
     from .runner import CurtainWorker, ShowRunner
-    from .tv import Television, TvShow
+    from .ambience import Ambience
+    from .background import BackgroundShow
+    from .tv import Television
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -65,6 +70,7 @@ LEVELS = {CALM: {**LIGHTS, "white": 0}, **{mode: {**LIGHTS, "darkness": dark} fo
 CURTAIN_DIMS, CURTAIN_LEAST = 1.5, 0.03  # its light has few steps close to dark, so it does not go as low as the lamps
 SETTINGS = ("brightness", *LIGHTS, "darkness", "white")  # what `set_levels` takes
 TELEVISION = "television"  # the trigger of what tv.py gives the lamps in place of a show
+AMBIENCE = "ambience"  # and of what ambience.py gives them
 COUNTDOWN = "countdown"  # and of what countdown.py gives them at midnight
 CONFIRM_PARTY = 'The mode stays as it is for now. To confirm, choose Party once in Curtain Studio, or call the action "Set lighting mode" with "I have read the warning" switched on.'
 
@@ -111,12 +117,13 @@ class Lighting:
         self.elsewhere = Elsewhere(hass, time_source, self._told, **drivers)  # lamps in other rooms, which always play calm (elsewhere.py)
         self._elsewhere_begins: asyncio.Task | None = None
         self.show: ShowRunner | None = None  # the last one that began to follow its song
-        self.runner: ShowRunner | TvShow | Midnight | None = None  # the same, if the lamps play with it, or the television
+        self.runner: ShowRunner | BackgroundShow | Midnight | None = None  # the same, if the lamps play with it, or the television or the ambience
         self.dimmed = 1.0  # the share of their light that the lamps keep while the countdown shows
         self.held: Midnight | None = None  # it has all lamps, and what else wants them has to wait (countdown.py)
         self.select_of: str | None = None  # the config entry that has the mode as an entity (select.py)
         self.numbers_of: str | None = None  # and the one that has its settings (number.py)
         self.television: Television | None = None  # the lights follow the television's picture (tv.py)
+        self.ambience: Ambience | None = None  # light without music (ambience.py)
         self._begins: asyncio.Task | None = None
         self._unsub = async_dispatcher_connect(hass, SIGNAL_CHOREOGRAPHY, self._choreography_changed)
 
@@ -174,16 +181,17 @@ class Lighting:
         async_dispatcher_send(self.hass, SIGNAL_LIGHTING)
 
     def _brightness(self, lamp: dict[str, Any], mode: str) -> float:
-        """The owner's setting for a lamp, from 0 to 100. The television has its own (tv.py)."""
+        """The owner's setting for a lamp, from 0 to 100. The television and the ambience have their own."""
         if self._tests(self.runner) or self.held is not None:
             return 100
-        return (self.runner.levels if self._television(self.runner) else self.levels[mode])[kind_of(lamp)]
+        return (self.runner.levels if self._background(self.runner) else self.levels[mode])[kind_of(lamp)]
 
     def status(self) -> dict[str, Any]:
         now = {each["id"]: each for each in self.room.status()}  # while the owner saves other lamps, these are still the old ones for a moment
         return {
             "mode": self.mode, "modes": list(MODES), "levels": {mode: dict(levels) for mode, levels in self.levels.items()}, "party_accepted": self.party_accepted, "warning": PARTY_WARNING, "curtain": self.curtain, "hue": self.hue.status(),
             "television": self.television.status() if self.television is not None else None,
+            "ambience": self.ambience.status() if self.ambience is not None else None,
             "lamps": [{**lamp, "now": now.get(lamp["id"], {"id": lamp["id"], "name": lamp["name"], "state": IDLE, "problem": "", "sent": 0})} for lamp in self.lamps],
             "elsewhere": self.elsewhere.status(),
         }
@@ -258,7 +266,7 @@ class Lighting:
         self.levels[mode].update(wanted)
         if self.levels[mode] == before:
             return
-        if mode == self.mode and self.runner is not None and self.held is None and not self._tests(self.runner) and not self._television(self.runner):
+        if mode == self.mode and self.runner is not None and self.held is None and not self._tests(self.runner) and not self._background(self.runner):
             now = self.levels[mode]
             if before.get("darkness") != now.get("darkness") or self._made_for(mode, before) != self._made_for(mode, now):
                 self.begin(self.runner)  # its light has to be made again
@@ -323,12 +331,13 @@ class Lighting:
         return runner is not None and runner.trigger == LIGHT_TEST
 
     @staticmethod
-    def _television(runner: ShowRunner | TvShow | None) -> TypeGuard[TvShow]:
-        """Whether the lamps follow the television now, which is no show (tv.py)."""
-        return runner is not None and runner.trigger == TELEVISION
+    def _background(runner: ShowRunner | BackgroundShow | None) -> TypeGuard[BackgroundShow]:
+        """Whether the lamps follow the television or the ambience now, which are no shows (background.py)."""
+        return runner is not None and runner.trigger in (TELEVISION, AMBIENCE)
 
-    async def follow_television(self, show: TvShow, light: LiveLight, left_out: set[str]) -> None:
-        """The lamps play the light of the television until `end`, or until a show begins. `left_out`: the ids of lamps that stay as they are."""
+    async def follow(self, show: BackgroundShow, light: LiveLight, left_out: set[str]) -> None:
+        """The lamps play the light of the television or the ambience until `end`, or until a show begins. `left_out`: the ids of lamps that stay as
+        they are."""
         if self.held is not None:
             return  # it asks again and again until it has them
         if self._begins is not None:
@@ -371,13 +380,13 @@ class Lighting:
         await self.room.hand_back({lamp["id"] for lamp in self.lamps})
 
     async def let_go_of(self, show: Midnight) -> None:
-        """The lamps go back to the show or the television that would have them now, or else to what they were before."""
+        """The lamps go back to the show or whatever else would have them now, or else to what they were before."""
         if self.held is not show:
             return
         self.held = None
         self.room.dim(self.dimmed, 0.0)
         follows = self.show is not None and not self.show.done and self._belongs(self.show)
-        await self._let_go(show, between_songs=follows or (self.television is not None and self.television.show is not None))
+        await self._let_go(show, between_songs=follows or any(each is not None and each.show is not None for each in (self.television, self.ambience)))
         if follows and self.show is not None:
             self.begin(self.show)
 
@@ -495,8 +504,8 @@ class Lighting:
         if runner is self.runner:
             self.room.poke(kind)
 
-    async def end(self, runner: ShowRunner | TvShow, *, between_songs: bool = False) -> None:
-        """The show is over. Between two songs, the lamps keep their light for a moment."""
+    async def end(self, runner: ShowRunner | BackgroundShow, *, between_songs: bool = False, dark: bool = False) -> None:
+        """The show is over. Between two songs, the lamps keep their light for a moment. `dark`: they stay off, whatever they showed before."""
         if runner is self.show:
             self.show = None
         if self._elsewhere_begins is not None and self.show is None:
@@ -504,9 +513,9 @@ class Lighting:
             self._elsewhere_begins = None
         await self.elsewhere.end(runner, between_songs=between_songs)
         if runner is self.runner:
-            await self._let_go(runner, between_songs=between_songs)
+            await self._let_go(runner, between_songs=between_songs, dark=dark)
 
-    async def _let_go(self, runner: ShowRunner | TvShow | Midnight, *, between_songs: bool = False) -> None:
+    async def _let_go(self, runner: ShowRunner | BackgroundShow | Midnight, *, between_songs: bool = False, dark: bool = False) -> None:
         self.runner = None
         if self._begins is not None:
             self._begins.cancel()
@@ -514,11 +523,26 @@ class Lighting:
         if between_songs:
             self.room.leave(runner)
         else:
-            await self.room.give_back(runner)
+            if dark:
+                await self._switch_strips_off()
+            await self.room.give_back(runner, dark=dark)
+
+    async def _switch_strips_off(self) -> None:
+        """WLED and ESPHome show a strip's own light again after a stream, so it has to be off before. They do it below the stream, and nobody sees it."""
+        registry, off = er.async_get(self.hass), []
+        for host in {lamp["wled"]["host"] for lamp in self.lamps if "wled" in lamp and lamp["enabled"]}:
+            sources = {entry.entry_id for entry in self.hass.config_entries.async_entries() if entry.data.get("host") == host}
+            off += [e.entity_id for e in registry.entities.values() if e.domain == "light" and e.config_entry_id in sources and not e.disabled]
+        off = [entity for entity in off if (state := self.hass.states.get(entity)) is not None and state.state == STATE_ON]
+        if off:
+            try:
+                await self.hass.services.async_call("light", "turn_off", {"entity_id": off}, blocking=True)
+            except (HomeAssistantError, vol.Invalid) as err:
+                _LOGGER.warning("The strips could not be switched off at the end, so they show their own light again: %s", err)
 
     @callback
     def _choreography_changed(self, _key: str | None, change: str) -> None:
-        if change == LIT and self.runner is not None and self.held is None and not self.runner.done and not self._television(self.runner):
+        if change == LIT and self.runner is not None and self.held is None and not self.runner.done and not self._background(self.runner):
             self.begin(self.runner)  # the light for the song that plays has come
 
     async def shutdown(self) -> None:

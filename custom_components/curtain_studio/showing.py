@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import HomeAssistant
 
+from .ambience import ITEM as MOOD_ITEM
 from .const import DOMAIN
 from .cover import COVER_LABEL
 from .lights_file import LightsFile
@@ -19,16 +20,18 @@ if TYPE_CHECKING:
     from .runner import ShowRunner
 
 OWN, DEFAULT, SCENE, COLOURS, FALLBACK = "own", "default", "scene", "colours", "fallback"
-SAVED, DRAFT, TEST, TELEVISION = "saved_show", "draft", "light_test", "television"
+SAVED, DRAFT, TEST, TELEVISION, AMBIENCE = "saved_show", "draft", "light_test", "television", "ambience"
 
 
 def showing(hass: HomeAssistant, engine: CurtainEngine) -> dict[str, Any]:
-    """`kind`: one of the above, or None for everything that is no show. `choreography`: the name of a default choreography. `room_light`: "designed"
+    """`kind`: one of the above, or None for everything that is no show. `choreography`: the name of a default choreography, or of the ambience's mood. `room_light`: "designed"
     for this song, or "live", made from the curtain's pictures."""
     home = hass.data.get(DOMAIN, {})
     nothing = {"kind": None, "choreography": None, "title": None, "artist": None, "room_light": None}
     if engine.status.get("item") == TV_ITEM and engine.status.get("state") == "playing":
         return {**nothing, "kind": TELEVISION}
+    if (item := str(engine.status.get("item") or "")).startswith(MOOD_ITEM) and engine.status.get("state") == "playing":
+        return {**nothing, "kind": AMBIENCE, "choreography": item.removeprefix(MOOD_ITEM)}
     manager = home.get("show_manager")
     if manager is None:
         return nothing
