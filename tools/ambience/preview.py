@@ -4,7 +4,7 @@
     PYTHONPATH=. .venv/bin/python tools/ambience/preview.py
 
 It needs `tools/room-preview/local/lamps.json`: the list `lamps` that the websocket command `curtain_studio/lighting` gives. It writes the files into
-`local/moods/` and puts them at the top of `local/songs.json`. Dusk takes two minutes there instead of half an hour.
+`local/moods/` and puts them at the top of `local/songs.json`. Dusk and Dawn take two minutes there instead of half an hour.
 """
 
 import json

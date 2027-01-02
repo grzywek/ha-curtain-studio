@@ -7,9 +7,11 @@
 | 0-3 | `CSAM` |
 | 4 | the version, 1 |
 | 5-8 | the header length in bytes, big-endian |
-| next | the header, JSON in UTF-8: `id`, `name`, `about`, `colours` (for its button), `seconds`, `loops`, `curtain_fps`, `lamps_fps`, `cells` |
+| next | the header, JSON in UTF-8: `id`, `name`, `about`, `colours` (for its button), `seconds`, `repeats`, `curtain_fps`, `lamps_fps`, `cells` |
 | the rest | compressed with zlib: the curtain's pictures, then the moments of the lamps |
 
+- **`repeats`** is the second at which the mood begins again after its end: 0 for a loop, and later for Dawn, which stays a bright morning. It is null for
+  Dusk, which ends in the dark.
 - **A picture** has red, green and blue of 20 × 20 LEDs, as the curtain gets them (docs/choreography-format.md).
 - **A moment** of the lamps has red, green and blue for each of `cells` places along one long way, and then for SPOTS lamps. Like in a lights file, a
   byte *b* is (*b* / 255)² of a lamp's light.
@@ -54,7 +56,7 @@ class Mood:
         size = int.from_bytes(data[5:9], "big")
         head = json.loads(data[9 : 9 + size])
         self.id, self.name, self.about = str(head["id"]), str(head["name"]), str(head["about"])
-        self.seconds, self.loops = float(head["seconds"]), bool(head["loops"])
+        self.seconds, self.repeats = float(head["seconds"]), head["repeats"]
         self.curtain_fps, self.lamps_fps, self.cells = float(head["curtain_fps"]), float(head["lamps_fps"]), int(head["cells"])
         body = memoryview(zlib.decompress(data[9 + size :]))
         self.pictures, self.moments = round(self.seconds * self.curtain_fps), round(self.seconds * self.lamps_fps)
@@ -64,15 +66,17 @@ class Mood:
         self._curtain, self._lamps = body[: self.pictures * PICTURE_BYTES], body[self.pictures * PICTURE_BYTES :]
 
     def over(self, t: float) -> bool:
-        return not self.loops and t >= self.seconds
+        return self.repeats is None and t >= self.seconds
 
     def _between(self, t: float, fps: float, count: int) -> tuple[int, int, float]:
-        at = max(0.0, t) * fps
-        if self.loops:
-            first = int(at) % count
-            return first, (first + 1) % count, at - math.floor(at)
-        first = min(int(at), count - 1)
-        return first, min(first + 1, count - 1), at - math.floor(at)
+        t = max(0.0, t)
+        if self.repeats is None:
+            first = min(int(t * fps), count - 1)
+            return first, min(first + 1, count - 1), t * fps - math.floor(t * fps)
+        if t >= self.seconds:
+            t = self.repeats + (t - self.repeats) % (self.seconds - self.repeats)
+        first = min(int(t * fps), count - 1)
+        return first, first + 1 if first + 1 < count else round(self.repeats * fps), t * fps - math.floor(t * fps)
 
     def picture(self, t: float) -> list[float]:
         """The curtain at second `t` of the mood: red, green and blue of every LED, 0 to 255."""
@@ -103,7 +107,7 @@ def heads() -> list[dict[str, Any]]:
     for mood in json.loads((FOLDER / "order.json").read_text(encoding="utf-8")):
         with (FOLDER / f"{mood}.csam").open("rb") as file:
             head = json.loads(file.read(int.from_bytes(file.read(9)[5:9], "big")))
-        minutes = None if head["loops"] else round(head["seconds"] / 60)
+        minutes = None if head["repeats"] == 0 else round(head["seconds"] / 60)
         found.append({"id": head["id"], "name": head["name"], "about": head["about"], "colours": head["colours"], "minutes": minutes})
     return found
 

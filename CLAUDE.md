@@ -141,7 +141,7 @@ shows commit hashes in place of versions (2026-12-27).
 - Light with television (docs/adr/044): an app on the projector sends small pictures to `tv_pictures.py` (Hyperion's FlatBuffers protocol, port 19400, open only while the feature
   is on). `tv_light.py` makes the light from them and from the room file: `TvLight` (a `LiveLight`) for `RoomLamps`, `TvCurtain` for a curtain by wire. `tv.py` `Television` decides
   who has the lights. It is no show: `TvShow` stands in for a `ShowRunner`, and the lamps go on without the curtain. The page's card is `frontend/room_tv.js`.
-- The ambience (docs/adr/050), light without music in one of nine moods: `ambience.py` `Ambience` keeps the chosen mood, `ambience_light.py` reads the files in `ambience/` and makes the light for the curtain, the strips and the lamps.
+- The ambience (docs/adr/050), light without music in one of twelve moods: `ambience.py` `Ambience` keeps the chosen mood, `ambience_light.py` reads the files in `ambience/` and makes the light for the curtain, the strips and the lamps.
   `tools/ambience/make.py` draws the files, `tools/ambience/preview.py` shows them in the room preview. `background.py` is the base of `Ambience` and `Television`: who has the lights, and the curtain's job. The page's card is `frontend/room_ambience.js`.
 - The countdown to the New Year (docs/adr/046): `countdown.py` decides when it shows and by which clock, `countdown_art.py` draws it and makes the lamps' light, `countdown_sound.py` ticks on a speaker,
   `countdown_others.py` dims other lights, `countdown_bluetooth.py` draws it for a curtain on Bluetooth, `ws_countdown.py` and `frontend/countdown_card.js` are its card for dashboards. On the curtain it is a cover (`WiredLink.cover`): jobs below it go on.

@@ -37,8 +37,7 @@ ALL = [mood["id"] for mood in heads()]
 def test_each_mood_flows_and_suits_the_curtain(name: str) -> None:
     """Nothing may flash or jump, also where the loop begins again. The owner asked for light that is there all evening."""
     mood = read(name)
-    steps = int(min(mood.seconds, 240) * 15) if mood.loops else 900
-    each = 1 / 15 if mood.loops else mood.seconds / steps
+    steps, each = (1800, 1 / 15) if mood.repeats == 0 else (900, mood.seconds / 900)
     before, most = None, 0.0
     for n in range(steps + 2):  # and a little further, over the seam
         now = mood.picture(n * each)
@@ -50,23 +49,48 @@ def test_each_mood_flows_and_suits_the_curtain(name: str) -> None:
 
 
 def test_dusk_ends_in_the_dark_and_no_other_mood_ends() -> None:
-    assert [mood["id"] for mood in heads() if mood["minutes"]] == ["dusk"]
+    assert [(mood["id"], mood["minutes"]) for mood in heads() if mood["minutes"]] == [("dusk", 30), ("dawn", 30)]
     dusk, out = read("dusk"), []
     assert dusk.seconds == 1800 and not dusk.over(1799) and dusk.over(1800)
     assert not any(on_curtain(dusk, 1799, 1.0))
     dusk.light(1799, list(range(dusk.cells + 3)), out)
     assert max(out) < 0.001
-    assert not read("embers").over(1e9)
+    assert not read("embers").over(1e9) and not read("dawn").over(1e9)
+
+
+def test_dawn_rises_slowly_and_stays_a_bright_morning() -> None:
+    """Whoever wakes up by it needs the light. So it must not begin again in the dark, and nothing may jump where its last two minutes begin again."""
+    dawn, out = read("dawn"), []
+    light = []
+    for second in (0, 300, 600, 900, 1200, 1500, 1799, 1801, 5000, 100_000):
+        dawn.light(second, [dawn.cells], out)
+        light.append(sum(dawn.picture(second)) / 1000 + 100 * sum(out))
+    assert light[0] < 1 and light[:7] == sorted(light[:7]) and light[1] < light[6] / 10
+    assert min(light[7:]) > 0.9 * light[6]
+    before, after = dawn.picture(1799.9), dawn.picture(1800.1)
+    assert max(abs(a - b) for a, b in zip(before, after, strict=True)) < 4
+
+
+def test_a_falling_star_crosses_the_sky_now_and_then() -> None:
+    mood, falls, last = read("shooting_stars"), 0, -99.0
+    for n in range(1800):
+        now, before = mood.picture(n / 15), mood.picture(n / 15 - 1 / 15)
+        if sum(1 for a, b in zip(now, before, strict=True) if a - b > 60) > 3:
+            falls += n / 15 - last > 4
+            last = n / 15
+    assert 6 <= falls <= 12  # in two minutes
 
 
 @pytest.mark.parametrize("name", ALL)
 def test_the_lamp_that_people_sit_under_is_warm_in_every_mood(name: str) -> None:
     """Nobody looks good in green or blue light from above."""
-    mood, out = read(name), []
-    for second in range(0, 120, 10):
-        mood.light(second, [mood.cells], out)
+    mood, out, lit = read(name), [], 0
+    for part in range(20):
+        mood.light(mood.seconds * part / 20, [mood.cells], out)
         red, green, blue = out
-        assert red > green > blue
+        assert red > green > blue or red < 0.02  # at the beginning of Dawn and at the end of Dusk, it is off
+        lit += red > 0.02
+    assert lit > 8
 
 
 def test_strips_are_windows_onto_one_way_and_lamps_have_a_side() -> None:
@@ -191,6 +215,15 @@ async def test_dusk_puts_everything_out_for_good(hass: HomeAssistant, room) -> N
     await do(room, room.ambience.choose("embers"))
     await do(room, room.ambience.choose(None), 8)
     assert hass.states.get("light.sofa").state == "on"
+
+
+async def test_dawn_stays_on_after_its_half_hour(hass: HomeAssistant, room) -> None:
+    await do(room, room.ambience.choose("dawn"))
+    assert room.ambience.status()["state"] == "playing" and sum(strip(room)) == 0 and room.wled.live
+    room.ambience._began -= 1795  # noqa: SLF001 - as after a restart of Home Assistant, half an hour later
+    await room.time.advance(20)
+    assert room.ambience.status()["state"] == "playing" and room.ambience.chosen == "dawn"
+    assert sum(strip(room)) > 100 and sum(curtain(room)) > 30_000 and hass.states.get("light.sofa").state == "on"
 
 
 async def test_brightness_counts_at_once_and_for_all_moods(hass: HomeAssistant, room) -> None:

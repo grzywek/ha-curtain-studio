@@ -6,7 +6,8 @@
 `tools/ambience/preview.py` makes files for the room preview from the finished moods.
 
 A mood is one field of light over the whole room: the curtain and the strips are windows onto it. It loops without a visible cut, because every movement
-is a sum of waves that run a whole number of times in the loop. Dusk is the exception: it ends in the dark.
+is a sum of waves that run a whole number of times in the loop. Dusk and Dawn take half an hour: Dusk ends in the dark, and Dawn stays a bright morning,
+whose last two minutes loop.
 
 What the owner asked for (2027-01-02): light without music, slow and without flashes. The lamps on the curtain's left side stay warm in every mood, so
 that faces look good in their light.
@@ -22,7 +23,7 @@ import numpy as np
 
 HOME = Path(__file__).resolve().parents[2] / "custom_components" / "curtain_studio"
 LOOP_S, CURTAIN_FPS, LAMPS_FPS = 120.0, 7.5, 5.0
-DUSK_S, DUSK_FPS = 1800.0, 0.5  # half an hour
+SLOW_S, SLOW_FPS = 1800.0, 0.5  # dusk and dawn: half an hour
 CELLS = 140  # places along the strips, 14 a metre
 T = LOOP_S
 Y, X = np.mgrid[0:20, 0:20].astype(np.float32)
@@ -66,6 +67,12 @@ SILK = palette((0, "#4a0a6b"), (0.22, "#a50f72"), (0.42, "#f0205e"), (0.6, "#ff5
 BOW = palette(
     (0, "#ff2d3a"), (0.12, "#ff7a1c"), (0.24, "#ffc61f"), (0.37, "#4fd34a"), (0.5, "#12c9b4"), (0.62, "#2a86ff"), (0.75, "#6a45ff"), (0.88, "#d433d6"), (1, "#ff2d3a")
 )
+FLAME = palette((0, "#4a0e00"), (0.25, "#b83400"), (0.5, "#ff7a14"), (0.75, "#ffb640"), (1, "#fff0c0"))
+HEAVEN = palette((0, "#040a5c"), (0.5, "#0a1870"), (0.82, "#232f94"), (1, "#4a3ca6"))  # never so dark that its LEDs go out
+MORNING = [  # dawn: the colours low, in the middle and high up, one after another
+    ("#0a0a2c", "#05071e", "#020312"), ("#3a1c58", "#161a58", "#0a1038"), ("#b03a5c", "#56307e", "#1c2a70"),
+    ("#ff7a3c", "#d85a78", "#4a5ab4"), ("#ffb65a", "#ff9c7c", "#6a94dc"), ("#ffd68c", "#ffcf9e", "#74b6f2"),
+]
 SKY = [  # dusk: the colours low, in the middle and high up, one after another
     ("#ffd27a", "#ff9a4a", "#f4683f"), ("#ffad4d", "#ff5f4a", "#a83a86"), ("#ff6a3a", "#b0327c", "#3a2a86"),
     ("#7a2050", "#3a2174", "#0c1348"), ("#1a0f3a", "#0a0f3a", "#03051a"), ("#05040f", "#03040f", "#010207"),
@@ -110,6 +117,12 @@ def borders(u, v, tau, seed, size, n=6):
 
 def swing(tau, turns, phase=0.0):
     return 0.5 - 0.5 * np.cos(2 * np.pi * (turns * tau + phase))
+
+
+def flicker(tau, r, slow=18, quick=150, n=7):
+    """The shiver of a flame, from about -1 to 1: waves of half a second to some seconds. `r`: a flame's own random numbers."""
+    turns, phase = r.integers(slow, quick, n), r.uniform(0, 1, n)
+    return float(np.sin(2 * np.pi * (turns * tau + phase)).sum() / math.sqrt(n / 2) / 2)
 
 
 def smooth(a, b, v):
@@ -293,16 +306,111 @@ def dusk(tau, _t):
     return np.clip(curtain, 0, 1) * 0.78 * goes, strips, lamps
 
 
+CANDLES = (2, 14, 1.1), (5, 7, 0.95), (8, 17, 1.15), (11, 10, 1.0), (14, 16, 1.05), (16, 7, 0.95), (18, 13, 1.0)  # column, row, size
+
+
+def candles(tau, _t):
+    """Small flames float in the dark and flicker in the draught."""
+    curtain = np.zeros((20, 20, 3), np.float32)
+    for k, (x, y, size) in enumerate(CANDLES):
+        r = np.random.default_rng(1000 + k)
+        draught = 0.9 * waves(np.array([x]), np.array([y]), tau, 101, 14, 14)[0] + 0.35 * flicker(tau, r, 30, 120)
+        light = 0.84 + 0.13 * flicker(tau, r) + 0.06 * draught
+        high = 5.0 * size * (1 + 0.10 * flicker(tau, r, 20, 90))
+        up = (y + 0.6 - Y) / high  # 0 at the wick, 1 at the tip
+        wide = 1.3 * size * np.clip(np.minimum(up / 0.34, (1 - up) / 0.60), 0, 1) ** 0.85  # a drop: narrow at the wick, widest at a third
+        side = np.abs(X - x - draught * np.clip(up, 0, 1) ** 1.5)
+        flame = np.clip(wide + 0.5 - side, 0, 1) * (up > 0) * (up < 1.05)
+        curtain = np.maximum(curtain, lit(FLAME(np.clip(0.97 - 0.58 * np.clip(up, 0, 1) - 0.20 * side, 0, 1)), flame * light))
+    strips = np.zeros((CELLS, 3))
+    for k in range(29):  # tea lights on a shelf: a warm pool of light under each, and nearly dark between them
+        r = np.random.default_rng(1100 + k)
+        at, light = (k + 0.5) * 10 / 29 + r.uniform(-0.09, 0.09), 0.72 + 0.16 * flicker(tau, r)
+        pool = np.exp(-(((S - at) / 0.115) ** 2))
+        strips = np.maximum(strips, lit(FLAME(0.30 + 0.42 * pool), (0.07 + 0.93 * pool) * light * r.uniform(0.7, 1)))
+    shiver = [0.9 + 0.10 * flicker(tau, np.random.default_rng(1200 + k), 12, 70) for k in range(3)]
+    return np.clip(curtain, 0, 1), strips, tuple(lin(c) * much * s for c, much, s in zip(("#ff9a48", "#ff7a26", "#ff8a36"), (0.17, 0.09, 0.09), shiver, strict=True))
+
+
+def shooting_stars(tau, _t):
+    """A clear night sky. Now and then, a star falls."""
+    curtain = HEAVEN(np.clip(1 - H + 0.16 * waves(X, Y, tau, 111, 22, 2), 0, 1))
+    placed = []
+    for k in range(34):
+        r = np.random.default_rng(1300 + k)
+        while True:  # two neighbours would look like a line
+            y, x = int(r.integers(0, 20)), int(r.integers(0, 20))
+            if all(max(abs(y - b), abs(x - a)) > 1 for b, a in placed):
+                break
+        placed.append((y, x))
+        twinkle = 0.35 + 0.65 * swing(tau, int(r.integers(6, 22)), r.random())
+        star = lin(("#fff4e0", "#cfe0ff", "#ffd9b0")[k % 3]) * (0.20 + 0.55 * r.random() ** 2) * twinkle
+        curtain[y, x] = np.maximum(curtain[y, x], star)
+    strips = HEAVEN(0.45 + 0.35 * waves(S, LINE, tau, 112, 2.4, 2)) * 0.6
+    for k in range(46):
+        r = np.random.default_rng(1400 + k)
+        strips[int(r.integers(0, CELLS))] += lin("#dfe8ff") * 0.34 * swing(tau, int(r.integers(5, 16)), r.random()) ** 3
+    for k in range(9):  # every 13 seconds or so, each from another place, down to the left or to the right
+        r = np.random.default_rng(1500 + k)
+        since = (tau * T - T * (k + 0.15 + 0.6 * r.random()) / 9) % T
+        way, slope, fast = (-1 if k % 2 else 1), r.uniform(0.38, 0.72), 13.5
+        x0, y0 = (r.uniform(-1, 7) if way > 0 else r.uniform(12, 20)), r.uniform(0.5, 7)
+        if since < 3.2:
+            long = math.hypot(1, slope)
+            along = ((X - x0) * way + (Y - y0) * slope) / long
+            aside = np.abs(-(X - x0) * way * slope + (Y - y0)) / long
+            head = min(since * fast, 15.5)
+            goes = smooth(1.45, 0.95, since)  # the head burns out, and its trail fades behind it
+            ago = since - along / fast
+            trail = np.where((along >= -0.3) & (along <= head), np.exp(-np.maximum(ago, 0) / 0.42), 0) * np.clip(1.15 - aside, 0, 1)
+            point = np.clip(1 - np.hypot(along - head, aside) / 1.25, 0, 1) * goes
+            curtain = np.maximum(curtain, lit(lin("#8fb4ff"), 0.62 * trail) + lit(lin("#fffaf0"), point))
+            far = np.exp(-(((S - 10 * since / 1.9) / 0.34) ** 2)) * smooth(1.9, 1.2, since) * (k % 3 == 0)  # every third one crosses the room
+            strips = strips + lit(lin("#b9d0ff"), 0.5 * far)
+    return np.clip(curtain, 0, 1), np.clip(strips, 0, 1), (WARM * 0.04, lin("#3d5bd0") * 0.09, lin("#5a4bc8") * 0.08)
+
+
+def dawn(tau, t):
+    """Half an hour from darkness to a bright morning. The light rises slowly and stays."""
+    p = min(1.0, t / (SLOW_S - T))  # the last two minutes are a loop, and so is every movement
+    small = t / T
+    u = smooth(0, 1, p) * 0.35 + p * 0.65
+    u *= len(MORNING) - 1
+    i = min(int(u), len(MORNING) - 2)
+    low, middle, high = ((1 - u + i) * lin(a) + (u - i) * lin(b) for a, b in zip(MORNING[i], MORNING[i + 1], strict=True))
+    h = np.clip(H + 0.06 * waves(X, Y, small, 121, 15, 2), 0, 1)[..., None]
+    sky = np.where(h < 0.45, low + (middle - low) * h / 0.45, middle + (high - middle) * (h - 0.45) / 0.55)
+    curtain = lit(sky, (0.80 + 0.20 * waves(X, Y * 3, small, 122, 20, 2)) * (0.45 + 0.47 * p))
+    first = 0.06 + 0.24 * np.random.default_rng(1600).random((20, 20, 1)) * (0.45 + 0.55 * H[..., None])  # the LEDs near the horizon wake first
+    least = np.maximum(1, 0.125 * smooth(first, first + 0.05, p) / np.maximum(curtain.max(axis=-1, keepdims=True), 1e-3))
+    curtain = np.where(p > first, least * curtain, 0)
+    for k in range(20):
+        r = np.random.default_rng(800 + k)  # the stars of dusk
+        star = np.array([1, 0.94, 0.85]) * smooth(0.42, 0.12 + 0.15 * r.random(), p) * (0.22 + 0.30 * swing(small, int(r.integers(4, 9)), r.random()))
+        curtain[int(r.integers(0, 17)), int(r.integers(0, 20))] += star * smooth(0, 0.01, p)
+    rise = smooth(0.42, 1.0, p)
+    sun = np.clip(3.3 - np.hypot(X - 6.5, Y - (22.5 - 15.5 * rise)), 0, 1)[..., None]
+    curtain = curtain * (1 - sun) + sun * (lin("#ffb35a") * (1 - rise) + lin("#ffe9b0") * rise)
+    w = (0.5 + 0.5 * waves(S, LINE, small, 123, 2.2, 2))[:, None]
+    comes = smooth(0.05, 1.0, p)
+    strips = (low * w + middle * (1 - w)) * (0.95 * comes)
+    warm = lin("#ff7a2a") * (1 - p) + lin("#ffd3a0") * p
+    return np.clip(curtain, 0, 1), strips, (warm * 0.95 * smooth(0.18, 1, p) ** 1.3, low * 0.75 * comes, middle * 0.75 * comes)
+
+
 MOODS = {  # in the order of the page, with the colours of its button
     "embers": ("Embers", embers, ("#2a0300", "#a81c04", "#ff6a14", "#ffb45a")),
+    "candles": ("Candles", candles, ("#2a0a00", "#a8400c", "#ffa53a", "#ffe2a0")),
     "golden_hour": ("Golden hour", golden_hour, ("#a8400c", "#f08a24", "#ffb257", "#ff9c86")),
     "velvet": ("Velvet", velvet, ("#4a0a6b", "#c8146a", "#ff4a4a", "#ff9a3c")),
     "lagoon": ("Lagoon", lagoon, ("#021a52", "#047f97", "#1fd6c0", "#b4fbec")),
     "meadow": ("Meadow", meadow, ("#0b4a22", "#2f8f2a", "#9dbf2e", "#ffd24d")),
     "city": ("City after rain", city, ("#0a1038", "#ff3f7d", "#ffae45", "#26c9d9")),
     "northern_lights": ("Northern lights", northern_lights, ("#10e6b4", "#1aa0ee", "#6f45f5", "#c43bd0")),
+    "shooting_stars": ("Shooting stars", shooting_stars, ("#050a2e", "#16246e", "#3d3a9c", "#cfe0ff")),
     "rainbow": ("Rainbow", rainbow, ("#ff2d3a", "#ffc61f", "#12c9b4", "#2a86ff", "#d433d6")),
     "dusk": ("Dusk", dusk, ("#ffad4d", "#e0455a", "#5a2a86", "#0c1348")),
+    "dawn": ("Dawn", dawn, ("#1b1a5c", "#a83a86", "#ff8a4a", "#ffe2a0", "#8cc8ff")),
 }
 
 
@@ -323,8 +431,11 @@ def load(pictures):
 
 def make(mood):
     name, paint, colours = MOODS[mood]
-    loops = mood != "dusk"
-    seconds, curtain_fps, lamps_fps = (LOOP_S, CURTAIN_FPS, LAMPS_FPS) if loops else (DUSK_S, DUSK_FPS, DUSK_FPS)
+    slow = mood in ("dusk", "dawn")
+    seconds, curtain_fps, lamps_fps = (SLOW_S, SLOW_FPS, SLOW_FPS) if slow else (LOOP_S, CURTAIN_FPS, LAMPS_FPS)
+    if mood == "shooting_stars":
+        curtain_fps = lamps_fps = 15.0  # a falling star moves by one LED from picture to picture
+    repeats = {"dusk": None, "dawn": SLOW_S - LOOP_S}.get(mood, 0.0)  # the second at which the loop begins. None: the mood ends in the dark
     count, moments = round(seconds * curtain_fps), round(seconds * lamps_fps)
     raw = np.clip(np.stack([paint(n / count, n / curtain_fps)[0] for n in range(count)]), 0, 1) * 255
     most = float(load(for_curtain(raw)).max())
@@ -333,13 +444,13 @@ def make(mood):
     pictures = for_curtain(raw)
     light = np.stack([np.concatenate([strips, np.stack(lamps)]) for _, strips, lamps in (paint(n / moments, n / lamps_fps) for n in range(moments))])
     body = pictures.tobytes() + np.rint(255 * np.sqrt(np.clip(light, 0, 1))).astype(np.uint8).tobytes()
-    head = {"id": mood, "name": name, "about": paint.__doc__, "colours": colours, "seconds": seconds, "loops": loops}
+    head = {"id": mood, "name": name, "about": paint.__doc__, "colours": colours, "seconds": seconds, "repeats": repeats}
     head |= {"curtain_fps": curtain_fps, "lamps_fps": lamps_fps, "cells": CELLS}
     packed = json.dumps(head).encode()
     (HOME / "ambience").mkdir(exist_ok=True)
     (HOME / "ambience" / f"{mood}.csam").write_bytes(b"CSAM\x01" + len(packed).to_bytes(4, "big") + packed + zlib.compress(body, 9))
     steps = np.abs(np.diff(raw, axis=0)).mean(axis=(1, 2, 3)) * curtain_fps
-    seam = np.abs(raw[-1] - raw[0]).mean() * curtain_fps
+    seam = np.abs(raw[-1] - raw[round((repeats or 0) * curtain_fps)]).mean() * curtain_fps
     return f"{mood:16s} {(HOME / 'ambience' / f'{mood}.csam').stat().st_size // 1000:4d} kB  load {load(pictures).max():6.0f}  change a second {steps.mean():.1f}, most {steps.max():.1f}, at the seam {seam:.1f}"
 
 

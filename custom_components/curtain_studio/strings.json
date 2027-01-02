@@ -115,14 +115,17 @@
         "state": {
           "off": "Off",
           "embers": "Embers",
+          "candles": "Candles",
           "golden_hour": "Golden hour",
           "velvet": "Velvet",
           "lagoon": "Lagoon",
           "meadow": "Meadow",
           "city": "City after rain",
           "northern_lights": "Northern lights",
+          "shooting_stars": "Shooting stars",
           "rainbow": "Rainbow",
-          "dusk": "Dusk"
+          "dusk": "Dusk",
+          "dawn": "Dawn"
         }
       }
     },

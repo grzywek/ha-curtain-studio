@@ -8,7 +8,8 @@ together until he switches it off.
 - **The lamps join in,** also those that are on as normal light: whoever chooses a mood wants the room in it. At the end, they get back what they showed
   before. One that somebody switches on during a mood is normal light and stays his, as during a song (docs/adr/045).
 - **Dusk ends in the dark,** after half an hour: everything goes off, and lamps that were on before stay off, because people are asleep by then.
-- **A restart** of Home Assistant does not end a mood. It goes on, and Dusk goes on where it would be by now.
+- **Dawn stays bright** after its half hour, until somebody switches it off: whoever wakes up by it needs the light.
+- **A restart** of Home Assistant does not end a mood. It goes on, and Dusk and Dawn go on where they would be by now.
 
 `ambience_light.py` reads the moods and makes the light from them.
 """
@@ -96,7 +97,7 @@ class Ambience(Background):
             self._follow()
 
     async def choose(self, mood: str | None) -> None:
-        """Show this mood from now on, or nothing. Raises ValueError for one that does not exist. Choosing it once more begins Dusk anew, and gets the
+        """Show this mood from now on, or nothing. Raises ValueError for one that does not exist. Choosing it once more begins Dusk or Dawn anew, and gets the
         curtain back if it shows something else."""
         if mood is not None and mood not in self.names:
             raise ValueError(f"There is no mood {mood}. Choose one of {', '.join(self.names)}.")
@@ -113,7 +114,7 @@ class Ambience(Background):
         self._tell()
 
     def _ends(self) -> bool:
-        """Whether the chosen mood has an end."""
+        """Whether the chosen mood takes its time from a beginning to an end."""
         return any(mood["id"] == self.chosen and mood["minutes"] is not None for mood in self.moods)
 
     async def set_brightness(self, brightness: float) -> None:
