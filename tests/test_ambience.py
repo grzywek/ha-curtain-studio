@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+from pathlib import Path
 
 import pytest
 from homeassistant.components import websocket_api
@@ -293,3 +295,9 @@ async def test_the_pages_command(hass: HomeAssistant, hass_storage, hass_ws_clie
     refused = await ask(mood="nothing")
     assert not refused["success"] and "no mood nothing" in refused["error"]["message"]
     assert (await ask(mood=None))["result"]["ambience"]["mood"] is None
+
+
+def test_what_the_card_says() -> None:
+    """Run in Node, with the page's own code."""
+    done = subprocess.run(["node", str(Path(__file__).parent / "frontend" / "room_ambience.mjs")], capture_output=True, text=True, timeout=60, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr

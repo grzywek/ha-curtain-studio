@@ -51,6 +51,7 @@ const testing = () => {
   return { state, problem: "", player: test?.player || null, players: [{ id: "media_player.living_room", name: "Living room" }, { id: "media_player.kitchen", name: "Kitchen" }], now: state === "playing" ? names[Math.floor(gone / 4) % 4] : "", timing: state === "playing" ? "The lights follow the sound itself." : "", ready: true, why: "" };
 };
 const lighting = { mode: "normal", modes: ["calm", "normal", "party"], party_accepted: false, warning: "In party mode, the whole room can flash. (The harness's text.)", curtain: null, lamps: [], hue: [{ bridge: "001788fffe000001", lamps: 3, connected: false, works: false, problem: "" }],
+  ambience: { mood: null, state: "off", text: "", brightness: 50, moods: [{"id": "embers", "name": "Embers", "about": "Embers glow low on the curtain. Now and then, a spark rises.", "colours": ["#2a0300", "#a81c04", "#ff6a14", "#ffb45a"], "minutes": null}, {"id": "golden_hour", "name": "Golden hour", "about": "Low sun through a light curtain, with folds that move in the draught. The brightest mood.", "colours": ["#a8400c", "#f08a24", "#ffb257", "#ff9c86"], "minutes": null}, {"id": "velvet", "name": "Velvet", "about": "Heavy folds in plum, raspberry and apricot. For guests.", "colours": ["#4a0a6b", "#c8146a", "#ff4a4a", "#ff9a3c"], "minutes": null}, {"id": "lagoon", "name": "Lagoon", "about": "The net of light that the sun draws on the bottom of warm, shallow water.", "colours": ["#021a52", "#047f97", "#1fd6c0", "#b4fbec"], "minutes": null}, {"id": "meadow", "name": "Meadow", "about": "Wind moves through tall grass in slow waves, with fireflies above.", "colours": ["#0b4a22", "#2f8f2a", "#9dbf2e", "#ffd24d"], "minutes": null}, {"id": "city", "name": "City after rain", "about": "Blurred city lights behind a wet window. Now and then, a drop runs down and takes their light along.", "colours": ["#0a1038", "#ff3f7d", "#ffae45", "#26c9d9"], "minutes": null}, {"id": "northern_lights", "name": "Northern lights", "about": "Green and violet veils over a dark horizon, with a few stars.", "colours": ["#10e6b4", "#1aa0ee", "#6f45f5", "#c43bd0"], "minutes": null}, {"id": "rainbow", "name": "Rainbow", "about": "All colours flow through the room, from the curtain along the strips.", "colours": ["#ff2d3a", "#ffc61f", "#12c9b4", "#2a86ff", "#d433d6"], "minutes": null}, {"id": "dusk", "name": "Dusk", "about": "Half an hour from sunset to stars to darkness. For falling asleep: at the end, everything is off.", "colours": ["#ffad4d", "#e0455a", "#5a2a86", "#0c1348"], "minutes": 30}] },
   television: { on: false, state: "off", text: "", levels: { curtain: 40, strips: 50, lamps: 30 }, address: null, asks: null, server: "192.0.2.5", port: 19400 },
   levels: { calm: { curtain: 100, strips: 50, lamps: 50, white: 0 }, normal: { curtain: 100, strips: 50, lamps: 50, darkness: 60 }, party: { curtain: 100, strips: 50, lamps: 50, darkness: 70 } } };
 let fakeToken = crypto.randomUUID();  // a fresh invented token per page load
@@ -301,6 +302,11 @@ const answers = {
   "curtain_studio/television/set": ({ type, on = lighting.television.on, ...levels }) => {
     Object.assign(lighting.television, { on, state: on ? "waiting" : "off", text: on ? "Waiting for the projector. (The harness's text.)" : "" });
     Object.assign(lighting.television.levels, levels);
+    return lighting;
+  },
+  "curtain_studio/ambience/set": ({ type, ...changes }) => {
+    Object.assign(lighting.ambience, changes);
+    lighting.ambience.state = lighting.ambience.mood ? "playing" : "off";
     return lighting;
   },
   "curtain_studio/television/allow": ({ address }) => (Object.assign(lighting.television, { address, asks: null }), lighting),

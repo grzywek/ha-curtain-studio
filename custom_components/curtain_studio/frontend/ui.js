@@ -460,6 +460,11 @@ input[type=checkbox] { accent-color: var(--primary-color); width:16px; height:16
 .row { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin:10px 0; }
 .rng { display:flex; align-items:center; gap:10px; } .rng input { flex:1; max-width:260px; } .rng output { min-width:44px; font-size:13px; font-variant-numeric: tabular-nums; }
 .chips { display:flex; flex-wrap:wrap; gap:6px; }
+.moods { display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:8px; }
+.mood { display:flex; flex-direction:column; gap:6px; padding:6px; border:2px solid var(--divider-color); border-radius:12px; background:none; color:var(--primary-text-color); font:inherit; font-size:13px; text-align:left; cursor:pointer; }
+.mood i { display:block; height:36px; border-radius:7px; }
+.mood[aria-pressed=true] { border-color:var(--primary-color); font-weight:600; }
+.mood:focus-visible { outline:2px solid var(--primary-color); outline-offset:2px; }
 .chip { width:26px; height:26px; border-radius:50%; border:2px solid rgba(127,127,127,.25); cursor:pointer; padding:0; transition: transform .1s; }
 .chip.on { border-color: var(--primary-text-color); transform: scale(1.15); box-shadow: 0 0 0 2px var(--card-background-color) inset; }
 .chip.rainbow { background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red); }
